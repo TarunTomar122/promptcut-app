@@ -1,13 +1,13 @@
 /* the home page's New video (DropStart): a wide card in the start row, beside the templates and as tall as they are.
    Its picture is a little edit drawn in the app's own colours; the whole card takes a dropped video. */
 .hero {
-  grid-column: span 2; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); min-height: 100%;
+  grid-column: 1 / -1; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 280px;
   overflow: hidden; border-radius: 12px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--bg-raised)) 0%, var(--bg-raised) 58%);
   box-shadow: inset 0 0 0 1px var(--frame-line, var(--border)); transition: box-shadow .15s, background .15s;
 }
 .hero[data-over] { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--bg-raised)); }
 .heroArt {
-  position: relative; margin: 14px 0 14px 14px; border-radius: 9px; overflow: hidden;
+  position: relative; margin: 16px 0 16px 16px; border-radius: 9px; overflow: hidden;
   background: radial-gradient(90% 80% at 50% 30%, #2c313b 0%, #16181d 75%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%);
 }
 .heroHead { position: absolute; left: 50%; top: 16%; width: 30%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50% 50% 46% 46%;
@@ -19,10 +19,10 @@
 .heroTrack i { display: block; height: 100%; border-radius: 3px; background: color-mix(in srgb, var(--accent) 70%, #1b6ef3); }
 .heroSpots { bottom: 21%; height: 6%; gap: 0; }
 .heroSpots i { background: color-mix(in srgb, #e8c547 45%, transparent); box-shadow: inset 0 0 0 1px #e8c547; }
-.heroBody { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; padding: 18px 22px; }
+.heroBody { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-width: 0; padding: 28px 40px; }
 .heroKicker { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
-.heroTitle { font-size: 19px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; color: var(--text); }
-.heroNote { font-size: 12.5px; line-height: 1.45; color: var(--text-muted); max-width: 34ch; }
+.heroTitle { font-size: 24px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; color: var(--text); }
+.heroNote { font-size: 14px; line-height: 1.5; color: var(--text-muted); max-width: 44ch; }
 .heroActions { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
 .heroHint { font-size: 12px; color: var(--text-faint); }
 .choose { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-radius: 8px; background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; font-size: 13px; }
