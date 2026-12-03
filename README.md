@@ -36,6 +36,16 @@ Codex you already have signed in.
   - It mixes live as you edit. A sound you drop on the timeline is recognised as an effect, music or a voice and
     leveled for you. Volumes you set by hand are left alone.
 
+**Your B-roll** (an Auto edit step, on in the Talking head explainer template)
+- Put your own clips and pictures in the project's Media.
+- Each one is placed where it shows or illustrates what you're saying. The AI looks at the clips themselves, not just
+  their names.
+- It's trimmed to the line, starting on the word it matches, and plays quietly under your voice (about the music's
+  level).
+- New clips you add while the project is open are placed automatically.
+- Each placement says why it's there; clips that fit nowhere are listed with the reason. Delete any you don't want.
+  A clip you move by hand stays where you put it.
+
 **B-roll spots**
 - The AI marks the sections that need visuals (explanations, news, numbers, products) as yellow bands above the tracks.
 - Click one to see its plan beat by beat: what to show, a screenshot to grab, a sticker word, a reaction GIF.

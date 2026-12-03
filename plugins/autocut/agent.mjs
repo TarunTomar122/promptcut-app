@@ -1,13 +1,14 @@
 /**
- * The person's own AI agent on this computer, asked one question with no tools: Claude Code's CLI first, then Codex's
+ * The person's own AI agent on this computer, asked one question with no tools (or only reading the pictures it is given):
+ * Claude Code's CLI first, then Codex's
  * (a usage limit or a missing sign-in on one falls to the other). Used where Promptcut needs judgment on a transcript
  * (B-roll spots, retakes). Each runs in an empty folder of its own, with only the prompt.
  */
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { access, copyFile, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 
 const AGENT_TIMEOUT_MS = 300_000;
 
@@ -63,14 +64,16 @@ async function claudeAccounts() {
   return [process.env.CLAUDE_CONFIG_DIR || null, ...others.filter((dir) => dir !== process.env.CLAUDE_CONFIG_DIR)];
 }
 
-async function askClaude(prompt, cwd, signal) {
+async function askClaude(prompt, cwd, signal, images = []) {
   const file = await cli('claude');
   if (!file) return { why: 'Claude Code is not installed' };
+  /* pictures to look at: copied into its own empty folder, the only thing its one tool (Read) may open */
+  const tools = images.length ? ['--tools', 'Read', '--allowedTools', 'Read'] : ['--tools', ''];
   const why = [];
   for (const account of await claudeAccounts()) {
     let out;
     try {
-      out = JSON.parse(await run(file, ['-p', '--output-format', 'json', '--model', 'sonnet', '--tools', '', '--no-session-persistence', '--strict-mcp-config'],
+      out = JSON.parse(await run(file, ['-p', '--output-format', 'json', '--model', 'sonnet', ...tools, '--no-session-persistence', '--strict-mcp-config'],
         prompt, cwd, signal, { CLAUDE_CONFIG_DIR: account }));
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -86,27 +89,30 @@ async function askClaude(prompt, cwd, signal) {
 }
 
 /** Codex's answer: its last message, or why there is none. */
-async function askCodex(prompt, cwd, signal) {
+async function askCodex(prompt, cwd, signal, images = []) {
   const file = await cli('codex');
   if (!file) return { why: 'Codex is not installed' };
   const answer = join(cwd, 'answer.txt');
   // Keep the CLI's login while leaving its configured tools and servers out of transcript requests.
   await run(file, ['exec', '--skip-git-repo-check', '-s', 'read-only', '--ephemeral', '--ignore-user-config',
     '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'apps', '-c', 'web_search="disabled"',
-    '-o', answer, '-'], prompt, cwd, signal);
+    ...images.flatMap((image) => ['-i', join(cwd, basename(image))]), '-o', answer, '-'], prompt, cwd, signal);
   return { text: await readFile(answer, 'utf8') };
 }
 
 /**
  * Ask the agents in turn until one gives an answer `accept` takes (it returns the parsed answer, or null to try the
- * next). Returns `{ value, by }`, or `{ why }` with what each said.
+ * next). `images` are pictures to look at (absolute paths; the prompt names them by file name). Returns
+ * `{ value, by }`, or `{ why }` with what each said.
  */
-export async function askAgent(prompt, accept, { signal } = {}) {
+export async function askAgent(prompt, accept, { signal, images = [] } = {}) {
   const why = [];
   for (const [name, ask] of [['Claude Code', askClaude], ['Codex', askCodex]]) {
     const cwd = await mkdtemp(join(tmpdir(), 'promptcut-agent-'));
     try {
-      const answer = await ask(prompt, cwd, signal);
+      /* `images`: pictures the prompt names by their file name, put beside it */
+      for (const image of images) await copyFile(image, join(cwd, basename(image)));
+      const answer = await ask(prompt, cwd, signal, images);
       if (answer.why) { why.push(answer.why); continue; }
       const value = accept(answer.text);
       if (value != null) return { value, by: name };

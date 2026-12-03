@@ -30,3 +30,16 @@ export async function readAutoCutState(root, anchor) {
   if (saved.version !== 1 || saved.original.id !== anchor.id) throw new HttpError(409, 'The Auto Cut state is incompatible.');
   return saved;
 }
+
+/**
+ * The film's videos Auto Cut may cut: none of its own pieces (OWNER), none placed by Arrange B-roll or on its track,
+ * none of the B-roll it made. Of several, the one already cut (it carries STATE) is the talking head: B-roll the person
+ * laid over it does not make the film ambiguous.
+ */
+export function cuttableVideos(kindOf, tracks) {
+  const videos = tracks.filter((track) => !track.attrs?.['data-promptcut-arrange-track']).flatMap((track) => track.clips)
+    .filter((clip) => kindOf(clip) === 'video' && !clip.attrs?.[OWNER] && !clip.attrs?.['data-promptcut-arranged']
+      && !clip.attrs?.['data-promptcut-broll-owner']);
+  const cut = videos.filter((clip) => clip.attrs?.[STATE]);
+  return cut.length === 1 ? cut : videos;
+}

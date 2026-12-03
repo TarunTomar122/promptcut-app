@@ -14,7 +14,8 @@ import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
 import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
 import { mixSound, soundSetting, soundSignature } from './sound.mjs';
-import { readAutoCutState } from './state.mjs';
+import { arrangeBroll, arrangeStatus } from './arrange.mjs';
+import { cuttableVideos, readAutoCutState } from './state.mjs';
 import manifest from './plugin.json' with { type: 'json' };
 export { history } from './history.mjs';
 
@@ -28,9 +29,11 @@ const OWNER = 'data-promptcut-owner';
 async function projectVideos(root) {
   const film = await library('film');
   const current = await film.readProjectFilm(root);
-  const clips = (current.value?.tracks ?? []).flatMap((track) => track.clips)
-    .filter((clip) => film.kindOf(clip) === 'video' && !clip.attrs?.[OWNER]);
-  return { film, clips };
+  const tracks = current.value?.tracks ?? [];
+  const clips = cuttableVideos(film.kindOf, tracks);
+  /* every video but Auto Cut's own pieces: what a clip id or source may name */
+  const all = tracks.flatMap((track) => track.clips).filter((clip) => film.kindOf(clip) === 'video' && !clip.attrs?.[OWNER]);
+  return { film, clips, all };
 }
 
 async function videoClips(root) {
@@ -40,8 +43,8 @@ async function videoClips(root) {
 
 /** Every word heard in the cut clip (its saved analysis), in the source's seconds: the Auto edit tab's transcript. Read only. */
 async function transcriptOf(root, { clipId, source } = {}) {
-  const { clips } = await projectVideos(root);
-  const matches = clips.filter((clip) => (!clipId || clip.id === clipId) && (!source || clip.src === source));
+  const { clips, all } = await projectVideos(root);
+  const matches = (clipId || source ? all : clips).filter((clip) => (!clipId || clip.id === clipId) && (!source || clip.src === source));
   if (matches.length !== 1) throw new HttpError(matches.length ? 400 : 404, matches.length ? 'Choose the source video by clipId.' : 'No such video clip in the film.');
   const saved = await readAutoCutState(root, matches[0]);
   const ms = (v) => Math.round(Number(v) * 1000) / 1000;
@@ -287,6 +290,23 @@ export default function routes(studio) {
       throw error;
     }
   };
+  /* the person's own clips in Media arranged on the film (arrange.mjs), a step of its own: the cut stands if it fails */
+  const arrange = async (root, progress = () => {}, signal, fresh = false) => {
+    progress({ step: 'arrange', status: 'running' });
+    try {
+      const done = await arrangeBroll(root, { signal, fresh });
+      if (done.change) record(root, { before: done.change.current, after: { text: done.change.text, rev: done.change.rev } }, 'Arrange B-roll');
+      progress({ step: 'arrange', status: 'done' });
+      const { change: _, ...result } = done;
+      return result;
+    } catch (error) {
+      signal?.throwIfAborted();
+      progress({ step: 'arrange', status: 'error', message: error.message });
+      return null;
+    }
+  };
+  /** Whether Arrange B-roll is on for the film's cut (the saved modules). */
+  const arrangeOn = async (root) => Boolean((await getModules(root, {}).catch(() => null))?.modules?.arrange?.on);
   /** Whether any clip of the film plays cleaned dialogue (the film plugin's voice edits). */
   const voiceCleaned = async (root) => {
     const { value } = await (await library('film')).readProjectFilm(root).catch(() => ({ value: null }));
@@ -314,6 +334,7 @@ export default function routes(studio) {
           () => progress({ step: 'voice', status: 'done' }),
           (error) => progress({ step: 'voice', status: 'error', message: error.message }));
       }
+      if ((name === 'apply' || name === 'modules') && await arrangeOn(project.path)) await arrange(project.path, progress, controller.signal);
       return { requestId, ...result };
     };
     return name === 'apply' || name === 'modules' ? runEdit(project.path, requestId, name, perform) : perform();
@@ -382,7 +403,8 @@ export default function routes(studio) {
             () => progress({ step: 'voice', status: 'done' }),
             (error) => progress({ step: 'voice', status: 'error', message: error.message }));
         }
-        if (known?.spots) await markSpots(project.path, progress);
+        if (known?.spots) await markSpots(project.path, progress).catch(() => null);
+        if (input.modules?.arrange?.on) await arrange(project.path, progress);
       }).catch(placed.reject);
       return placed.promise;
     },
@@ -408,6 +430,16 @@ export default function routes(studio) {
       const project = await studio.project(params.id);
       rejectWhileRunning(project.path, 'finding B-roll spots');
       return serialize(project.path, () => markSpots(project.path));
+    },
+    /* Arrange B-roll: what there is to arrange (the person's clips, and whether they are all arranged), and arranging
+       them now (the panel asks when new clips land in Media while the module is on) */
+    'GET /projects/:id/arrange': async ({ params }) => arrangeStatus((await studio.project(params.id)).path),
+    'POST /projects/:id/arrange': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = (await readJson(req).catch(() => null)) ?? {};
+      const requestId = typeof body.requestId === 'string' && body.requestId ? body.requestId.slice(0, 120) : randomUUID();
+      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'arrange', ...event });
+      return runEdit(project.path, requestId, 'arrange', async () => ({ requestId, ...(await arrange(project.path, progress, undefined, body.fresh === true)) }));
     },
     'POST /projects/:id/plan': handle('plan', actions.plan.input, inspectPlan),
     'POST /projects/:id/verify': handle('verify', actions.verify.input, (root, input, opts) => inspectPlan(root, input, { ...opts, force: true })),

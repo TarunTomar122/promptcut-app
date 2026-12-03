@@ -118,8 +118,17 @@
                   "sound": {
                     "type": "object",
                     "properties": {
-                      "on": { "type": "boolean", "default": true },
-                      "music": { "enum": ["low", "medium", "high"] }
+                      "on": {
+                        "type": "boolean",
+                        "default": true
+                      },
+                      "music": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ]
+                      }
                     },
                     "additionalProperties": false
                   },
@@ -196,6 +205,16 @@
                           ]
                         },
                         "uniqueItems": true
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "arrange": {
+                    "type": "object",
+                    "description": "Arrange B-roll: the person's own clips in Media placed where each shows what is said, at a low volume.",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -319,8 +338,17 @@
                   "sound": {
                     "type": "object",
                     "properties": {
-                      "on": { "type": "boolean", "default": true },
-                      "music": { "enum": ["low", "medium", "high"] }
+                      "on": {
+                        "type": "boolean",
+                        "default": true
+                      },
+                      "music": {
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high"
+                        ]
+                      }
                     },
                     "additionalProperties": false
                   },

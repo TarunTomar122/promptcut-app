@@ -89,7 +89,8 @@ test('GET transcript reads the cut clip\'s words from its saved analysis, and no
   assert.deepEqual(await get({ clipId: 'take' }), { clipId: 'take', words: [word('Hello', 0.123, 0.4), word('there.', 0.7, 1.05)] });
   assert.deepEqual(await get({ clipId: 'other' }), { clipId: 'other', words: [] }, 'a clip not cut yet has no words');
   await assert.rejects(get({ clipId: 'missing' }), (error) => (error.status ?? error.statusCode) === 404);
-  await assert.rejects(get({}), (error) => (error.status ?? error.statusCode) === 400, 'two clips: one has to be picked');
+  /* two clips, one of them cut: that one is the talking head, nothing to pick */
+  assert.deepEqual((await get({})).clipId, 'take');
   await assert.rejects(get({ clipId: 'take', extra: '1' }), (error) => (error.status ?? error.statusCode) === 400);
   assert.equal(await readFile(join(root, 'film.html'), 'utf8'), before, 'reading the transcript changes nothing');
 });

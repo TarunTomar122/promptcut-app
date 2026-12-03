@@ -11,7 +11,7 @@ import { findRetakes } from './retakes.mjs';
 /* what the repeated-take pass finds: a new pass (2: false starts inside lines) is run again on a cut made before it */
 const RETAKES_VERSION = 2;
 export const EDITED = 'You changed this cut on the timeline. Applying will replace those changes.';
-import { OWNER, STATE, STORE, readAutoCutState } from './state.mjs';
+import { cuttableVideos, OWNER, STATE, STORE, readAutoCutState } from './state.mjs';
 import { BROLL_OWNER, brollOccupied, isAutoBroll, mountBroll, stripAutoBroll } from './broll.mjs';
 import { autoBroll } from './broll-auto.mjs';
 import { publishBrollAssets } from './broll-assets.mjs';
@@ -31,6 +31,7 @@ export const DEFAULT_MODULES = {
   look: { on: false, path: null, strength: 100 },
   captions: { on: true, style: 'quiet' },
   broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] },
+  arrange: { on: false },
 };
 
 const noVerification = () => ({ checked: 0, fixed: 0, restored: 0, remaining_issues: [] });
@@ -66,7 +67,9 @@ async function sourceOf(root, { clipId, source }) {
   const current = await film.readProjectFilm(root);
   if (!current.value && current.text.trim()) throw new HttpError(409, current.problems.join('\n'));
   const tracks = current.value?.tracks ?? [];
-  const videos = tracks.flatMap((track) => track.clips).filter((clip) => film.kindOf(clip) === 'video' && !clip.attrs?.[OWNER]);
+  const all = tracks.flatMap((track) => track.clips).filter((clip) => film.kindOf(clip) === 'video' && !clip.attrs?.[OWNER]);
+  /* asked for by id or source: any of them; else the talking head (cuttableVideos) */
+  const videos = clipId || source ? all : cuttableVideos(film.kindOf, tracks);
   const matches = videos.filter((clip) => (!clipId || clip.id === clipId) && (!source || clip.src === source));
   if (matches.length > 1) throw new HttpError(400, 'Choose the source video by clipId.');
   let anchor = matches[0];

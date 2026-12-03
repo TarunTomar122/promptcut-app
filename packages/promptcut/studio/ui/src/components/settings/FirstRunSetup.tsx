@@ -12,13 +12,13 @@ type Onboarding = NonNullable<StudioHost['onboarding']>;
 const TIPS = [
   [FolderOpen, 'Start a video', 'Drop footage on the home page, or pick a template.'],
   [MousePointer2, 'Ask about a moment', 'Drag across the timeline to select a range, then ask the chat.'],
-  [Film, 'Make B-roll', 'Yellow bands mark B-roll spots. Click one, then Make it.'],
+  [Film, 'Add your B-roll', 'Put your own clips in Media and they’re placed where they fit. Yellow bands mark spots that still need visuals.'],
   [Layers3, 'Tune the edit', 'Modules on the left turn cuts, look, captions and sound on or off.'],
 ] as const;
 const FEATURES = [
   [Scissors, 'Cuts', 'Ums, silences and retakes'],
   [AudioLines, 'Sound', 'Clean voice, music mixed'],
-  [Sparkle, 'B-roll spots', 'Marked for you to make'],
+  [Sparkle, 'B-roll', 'Your clips placed, spots marked'],
 ] as const;
 const STEPS = [
   ['Welcome', 'What Promptcut does'],

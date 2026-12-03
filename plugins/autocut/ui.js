@@ -153,6 +153,7 @@ const ICON = {
   sound: '<path d="M3 12h2m3-5v10m4-14v18m4-14v10m3-5h2"/>',
   mirror: '<path d="M12 3v18M8 7 3 12l5 5M16 7l5 5-5 5"/>',
   broll: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 15 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/>',
+  arrange: '<rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   play: '<path d="M7 5v14l12-7Z" fill="currentColor" stroke="none"/>',
   save: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
@@ -284,6 +285,12 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .drill small { display: block; color: var(--text-2); font-size: 12px; }
 .drill .chev { color: var(--text-2); flex: none; }
 .hint { color: var(--text-2); font-size: 12.5px; margin: 0; }
+.arr { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.arr li { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.arr li.off { opacity: .8; }
+.arr-t { display: grid; gap: 2px; min-width: 0; }
+.arr-t b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arr-t small { font-size: 12px; color: var(--text-2); line-height: 1.4; }
 
 /* the review: opened in place of the steps, back to them at the top */
 .review { padding: 0 0 8px; }
@@ -417,7 +424,7 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .quiet-btn:hover { color: var(--text); border-color: var(--border-strong, var(--border)); }
 .empty { text-align: center; padding: 28px 14px; color: var(--text-2); border: 1px dashed var(--line); border-radius: 12px; }
 .empty b { display: block; color: var(--text); font-size: 14px; margin-bottom: 4px; }
-.clip-pick { display: flex; }
+.clip-pick { display: flex; flex: none; }
 `;
 
 export default class PromptcutModules extends HTMLElement {
@@ -430,7 +437,7 @@ export default class PromptcutModules extends HTMLElement {
     this.state = {
       draft: null, applied: false, report: null, clipId: null, clipAt: 0, clips: [], problem: null, error: null,
       busy: false, requestId: null, steps: {}, recipe: read(PICKED) || 'x-edit', edited: false, loaded: false,
-      opened: readSession(OPENED) || null, filter: 'all', review: false, transcript: false, txAt: null, spots: [],
+      opened: readSession(OPENED) || null, filter: 'all', review: false, transcript: false, txAt: null, spots: [], arrange: null,
       /* the transcript's search: what is typed, and the match gone to (-1: none yet) */
       txQuery: '', txHit: -1,
       stills: null, stillsKey: null, stillsError: false,
@@ -473,7 +480,7 @@ export default class PromptcutModules extends HTMLElement {
   }
 
   disconnectedCallback() {
-    clearInterval(this.ticker); clearTimeout(this.previewTimer);
+    clearInterval(this.ticker); clearTimeout(this.previewTimer); clearInterval(this.arrangePoll); this.arrangePoll = null;
     this.loadGen = (this.loadGen ?? 0) + 1;
     this.stopEvents?.(); this.stopProject?.(); clearTimeout(this.timer); clearTimeout(this.reread);
     for (const url of this.clipUrls.values()) if (typeof url === 'string') URL.revokeObjectURL(url);
@@ -533,8 +540,54 @@ export default class PromptcutModules extends HTMLElement {
     this.draw();
     void this.loadStills();
     void this.loadSpots();
+    void this.loadArrange();
+    /* Your B-roll on: clips put in Media while the project is open are placed without being asked (looked for every
+       few seconds, a cheap read) */
+    this.arrangePoll ??= setInterval(() => {
+      if (this.isConnected && this.state.draft?.arrange?.on && !this.state.busy) void this.loadArrange();
+    }, 6000);
     /* the transcript open: its words for this clip (read again once a run has ended) */
     if (s.transcript && s.applied && s.report) { const force = this.wordsStale; this.wordsStale = false; void this.loadWords(force); }
+  }
+
+  /* Your B-roll: the person's clips in Media, where they were placed and why, what fits nowhere; arranged again when
+     new clips are there and the step is on */
+  async loadArrange() {
+    const gen = this.loadGen, s = this.state;
+    try {
+      const got = await this.api.get(`projects/${encodeURIComponent(this.projectId)}/arrange`);
+      if (!this.isConnected || gen !== this.loadGen) return;
+      const changed = JSON.stringify(got) !== JSON.stringify(s.arrange);
+      s.arrange = got;
+      if (s.draft?.arrange?.on && s.applied && !s.busy && !got.current && got.clips > 0 && !this.arranging) void this.arrangeNow();
+      else if (changed) this.draw();
+    } catch { /* not read: nothing said */ }
+  }
+
+  async arrangeNow(fresh = false) {
+    if (this.arranging || this.state.busy) return;
+    this.arranging = true;
+    const requestId = crypto.randomUUID();
+    this.follow(requestId);
+    try {
+      await this.api.post(`projects/${encodeURIComponent(this.projectId)}/arrange`, { requestId, ...(fresh ? { fresh: true } : {}) });
+    } catch (error) {
+      toast(`Couldn't place your B-roll: ${error?.message ?? error}`, { error: true });
+    } finally {
+      this.arranging = false;
+      void this.loadArrange();
+    }
+  }
+
+  arrangeBody() {
+    const a = this.state.arrange;
+    const name = (path) => esc(String(path).split('/').pop());
+    const items = Array.isArray(a?.items) ? a.items : [];
+    const skipped = Array.isArray(a?.skipped) ? a.skipped : [];
+    return `<p class="hint">Put your own clips in Media. Each one goes where it shows what you're saying, trimmed to the line and quiet under your voice. Delete any you don't want.</p>
+      ${items.length ? `<div class="label">Placed</div><ul class="arr">${items.map((it) => `<li><span class="arr-t"><b>${name(it.path)}</b><small>${esc(mmss(num(it.at)))}${it.why ? ` · ${esc(it.why)}` : ''}</small></span></li>`).join('')}</ul>` : ''}
+      ${skipped.length ? `<div class="label">Not used</div><ul class="arr">${skipped.map((it) => `<li class="off"><span class="arr-t"><b>${name(it.path)}</b><small>${esc(it.why ?? '')}</small></span></li>`).join('')}</ul>` : ''}
+      <button class="quiet-btn needs-on" data-arrange ${a?.clips ? '' : 'disabled'}>${svg('refresh', 14)} Arrange again</button>`;
   }
 
   /* the B-roll spots marked on the timeline (film markers with a `spot`), to be made or dismissed there */
@@ -681,7 +734,7 @@ export default class PromptcutModules extends HTMLElement {
     /* undone or redone in the timeline: the film's modules are what it has now */
     if (event.type === 'edit-state') { this.state.edited = false; void this.load(); return; }
     if (event.type === 'run' && !this.state.busy && event.status === 'started') return;
-    if (event.operation && !['apply', 'modules'].includes(event.operation)) return;
+    if (event.operation && !['apply', 'modules', 'arrange'].includes(event.operation)) return;
     if (event.requestId !== this.state.requestId) {
       /* a run this tab did not start (Promptcut's start): followed from its first step */
       if (event.type === 'progress' && !this.state.busy && typeof event.requestId === 'string') this.follow(event.requestId);
@@ -886,7 +939,7 @@ export default class PromptcutModules extends HTMLElement {
   headHtml() {
     const s = this.state, r = s.applied ? s.report : null;
     if (s.busy) {
-      const steps = [...STEPS, ...(s.steps.voice ? [['voice', 'Cleaning up your voice']] : []), ...(s.steps.spots ? [['spots', 'Finding spots for B-roll']] : [])];
+      const steps = [...STEPS, ...(s.steps.voice ? [['voice', 'Cleaning up your voice']] : []), ...(s.steps.spots ? [['spots', 'Finding spots for B-roll']] : []), ...(s.steps.arrange ? [['arrange', 'Placing your B-roll']] : [])];
       const done = steps.filter(([id]) => ['done', 'completed', 'skipped'].includes(s.steps[id]?.status)).length;
       const now = steps.find(([id]) => ['running', 'started', 'progress'].includes(s.steps[id]?.status)) ?? steps.find(([id]) => !s.steps[id]) ?? [null, 'Finishing'];
       const msg = now ? s.steps[now[0]]?.message : null;
@@ -1098,6 +1151,7 @@ export default class PromptcutModules extends HTMLElement {
         mirror: m.mirror?.on ? 'Flipped left to right' : 'Off',
         sound: m.sound?.on ? `Music · ${MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium'}` : 'Off',
         broll: m.broll?.on ? (m.broll?.amount === 'lots' ? 'Lots' : 'A few') : 'Off',
+        arrange: !m.arrange?.on ? 'Off' : s.arrange?.clips || s.arrange?.placed ? `${plural(num(s.arrange?.placed), 'clip')} placed · ${num(s.arrange?.clips)} in Media` : 'Add your clips to Media',
       };
       const mods = [
         ['cuts', 'Cuts', this.cutsBody(m, r)],
@@ -1105,7 +1159,8 @@ export default class PromptcutModules extends HTMLElement {
         ['captions', 'Captions', this.captionsBody(m)],
         ['mirror', 'Mirror', ''],
         ['sound', 'Sound', `<div class="label">Music volume</div><div class="seg needs-on" role="group" aria-label="Music volume">${MUSIC.map(([value, title]) => `<button data-music="${value}" aria-pressed="${m.sound?.music === value}">${title}</button>`).join('')}</div>`],
-        /* no B-roll row: B-roll is made from the spots marked on the timeline, or asked for in the chat */
+        ['arrange', 'Your B-roll', this.arrangeBody()],
+        /* B-roll made for you: from the spots marked on the timeline, or asked for in the chat */
       ].map(([key, title, inner]) => `<section class="mod" ${m[key]?.on ? 'data-on' : ''} ${s.opened === key ? 'data-open' : ''}>
         <div class="row">
           ${inner ? `<button class="disc" data-open-row="${key}" aria-expanded="${s.opened === key}">` : '<div class="disc">'}
@@ -1214,6 +1269,7 @@ export default class PromptcutModules extends HTMLElement {
       });
     }
     $$('[data-spot]').forEach((b) => b.addEventListener('click', () => this.seek(Number(b.dataset.spot))));
+    this.root.querySelector('[data-arrange]')?.addEventListener('click', () => void this.arrangeNow(true));
     $$('[data-sw]').forEach((b) => b.addEventListener('click', () => this.change(b.dataset.sw, { on: b.getAttribute('aria-checked') !== 'true' })));
     $$('[data-pace]').forEach((b) => b.addEventListener('click', () => { if (s.draft?.cuts?.pace !== b.dataset.pace || !s.draft?.cuts?.on) this.change('cuts', { pace: b.dataset.pace, on: true }); }));
     this.root.querySelector('[data-retakes]')?.addEventListener('change', (e) => this.change('cuts', { retakes: e.target.checked }));

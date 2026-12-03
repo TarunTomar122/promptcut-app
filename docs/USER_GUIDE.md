@@ -48,6 +48,7 @@ The project opens straight into the editor while Auto Cut works. The panel on th
   - **Look:** the grade and its strength.
   - **Captions:** the style.
   - **Mirror:** flips the picture left to right.
+  - **Your B-roll:** places your own clips from Media (see below).
   - **Sound:**
     - How far music sits under your voice.
     - Voice cleanup and the -14 LUFS level are automatic.
@@ -61,6 +62,25 @@ The project opens straight into the editor while Auto Cut works. The panel on th
 - ⏸ chips are removed pauses. A **retake** marker shows a line you said again.
 - Click any other word to play from there. Click a paragraph's time to jump to it.
 - ⌘F searches. Enter goes to the next match, Esc clears.
+
+### Your B-roll
+
+1. Turn on **Your B-roll** in Auto edit. It's already on in the Talking head explainer.
+2. Put your clips and pictures in Media.
+
+Promptcut looks at each one (a strip of frames from a video, or the picture) along with your transcript. It places each
+clip where it shows or illustrates what you're saying, on a **Your B-roll** track above the talking head:
+- The clip starts just before the word it matches.
+- It's trimmed to 2–6 seconds; a picture stays 3 seconds.
+- Its sound sits low under your voice, about the music's level.
+
+- **Where to see it:** open the row to see what was placed and why, and which clips weren't used and why.
+- **Arrange again** thinks it over from scratch.
+- **Adding clips:** new clips added to Media while the project is open are placed within a few seconds.
+- **Your changes win:**
+  - Delete any placement you don't want.
+  - A clip you move or trim stays where you put it.
+  - A recut moves each placement along with its line.
 
 ### B-roll spots
 

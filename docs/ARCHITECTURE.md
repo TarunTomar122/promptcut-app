@@ -24,8 +24,9 @@ A project is a folder: `film.html` (the edit), `assets/`, `.promptcut/` (setting
 | `planner.mjs` | Cut placement: fillers, stutters, pauses by pace, retakes. `tidyCuts` trims dead air at both ends and folds slivers between cuts into one cut. |
 | `retakes.mjs` | Repeated takes and false starts, by the AI agent with rules as a fallback. |
 | `verify.mjs` | Re-transcribes every join to catch clipped words. |
+| `arrange.mjs` | Your B-roll: the person's own clips in Media (no `.source.json`, not on the timeline) as frame strips for the agent with the numbered transcript; it answers the line, word, part and length for each, or why it fits nowhere. Placements are kept by the words they land on (`.autocut/arrange.json`) and written to a B-roll track above the talking head, at the music's level. |
 | `spots.mjs` | B-roll spots: the agent picks sections and plans visual beats; each becomes a yellow marker with its plan as the note. |
-| `agent.mjs` | Asks Claude Code (each signed-in account in turn), then Codex. |
+| `agent.mjs` | Asks Claude Code (each signed-in account in turn), then Codex; with `images`, the agent can look at pictures. |
 | `recipes.mjs` | Templates and recipes: Talking head explainer, plus their modules, loudness and voice settings. |
 | `sound.mjs` | The project's Sound setting (on unless turned off). |
 | `ui.js` | The Auto edit panel: summary card, step rows, review, transcript. |

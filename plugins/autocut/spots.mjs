@@ -24,7 +24,7 @@ const MIN_SECTION = 6;
 const MAX_SECTION = 45;
 
 /** The cut's words over the whole film, in film seconds. */
-async function filmWords(root, signal) {
+export async function filmWords(root, signal) {
   const film = await library('film');
   const current = await film.readProjectFilm(root);
   if (!current.value) throw new HttpError(404, 'Open a film with a talking-head clip first.');
