@@ -1,0 +1,78 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vimeo",
+  "description": "Publish with Vimeo: the agent uploads the film, sets its title and description, and reads how it does.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "order": 25,
+      "icon": "plug",
+      "title": {
+        "en": "Vimeo"
+      },
+      "summary": {
+        "en": "Publish with Vimeo: the agent uploads the film, sets its title and description, and reads how it does."
+      },
+      "details": {
+        "en": "When to use it: you host or share films on Vimeo (Professional, Studio or Enterprise plans; in beta).\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Upload this film to Vimeo and write its title and description\". The agent asks you before it changes anything in Vimeo."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Upload this film to Vimeo and write its title and description",
+            "does": "Exports, uploads to Vimeo, writes a title and description from the film and gives you the link."
+          },
+          {
+            "say": "Look at the stats of my last three Vimeo videos: which one is watched to the end most?",
+            "does": "Reads plays and completion for the three videos and tells you which does best, and likely why."
+          },
+          {
+            "say": "Update the description of the \"Launch\" video on Vimeo",
+            "does": "Finds that video and updates its description, showing you the new text first."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "en": [
+            {
+              "icon": "upload",
+              "title": "Publish in a line",
+              "text": "Export, upload, title and description, all at once."
+            },
+            {
+              "icon": "gauge",
+              "title": "Read the numbers",
+              "text": "Plays, completion and sources, compared across videos."
+            },
+            {
+              "icon": "pen",
+              "title": "Edit the details",
+              "text": "Titles, descriptions and tags updated any time."
+            },
+            {
+              "icon": "video",
+              "title": "Your library",
+              "text": "Lists and finds the videos in your Vimeo."
+            }
+          ]
+        }
+      },
+      "about": "uploads films, edits their details and reads their analytics on Vimeo (Vimeo's own MCP server, beta)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who publishes films on Vimeo"
+      },
+      "on": false,
+      "beta": true
+    }
+  }
+}

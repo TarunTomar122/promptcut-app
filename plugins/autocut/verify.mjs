@@ -1,0 +1,115 @@
+import { cutPlan, frameAt, isFiller, keptWords, round, wordKey } from './planner.mjs';
+import { SAMPLE_RATE, spliceSpeech, transcribe } from './speech.mjs';
+
+const numberWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const equivalent = (text) => {
+  const word = wordKey(text).replace(/'/g, '');
+  if (word === 'claude' || word === 'cloud') return 'claude';
+  return numberWords.indexOf(word) >= 0 ? String(numberWords.indexOf(word)) : word;
+};
+const center = ({ start, end }) => (start + end) / 2;
+const sample = (seconds) => Math.round(seconds * SAMPLE_RATE);
+const WINDOW = 2.2;
+const SEPARATOR = sample(0.65);
+
+function joins(plan) {
+  let removed = 0;
+  return plan.removed.map((cut, index) => {
+    const join = round(cut.start - removed);
+    removed += cut.end - cut.start;
+    return { cut, index, join };
+  });
+}
+
+/** Ordered matches with each observed word used once, breaking ties toward the closest times. */
+function align(expected, heard) {
+  const count = heard.length;
+  const scores = Array.from({ length: expected.length + 1 }, () => new Float64Array(count + 1));
+  for (let i = 1; i <= expected.length; i++) {
+    for (let j = 1; j <= count; j++) {
+      const error = Math.abs(center(expected[i - 1]) - center(heard[j - 1]));
+      const match = error <= 0.46 && equivalent(expected[i - 1].text) === equivalent(heard[j - 1].text);
+      scores[i][j] = Math.max(scores[i - 1][j], scores[i][j - 1], match ? scores[i - 1][j - 1] + 1 - error : 0);
+    }
+  }
+  const matched = new Set();
+  let i = expected.length, j = count;
+  while (i && j) {
+    const score = scores[i][j];
+    if (score === scores[i][j - 1]) j--;
+    else if (score === scores[i - 1][j]) i--;
+    else { matched.add(expected[--i]); j--; }
+  }
+  return matched;
+}
+
+export function joinIssues(words, plan, heard, targets = joins(plan)) {
+  const expected = keptWords(words, plan).filter((word) => !isFiller(word.text));
+  const issues = [];
+  for (const { cut, index, join } of targets) {
+    const before = cut.start > 0 ? expected.filter((word) => word.end <= join + 0.001 && center(word) >= join - 1.75).slice(-4) : [];
+    const after = cut.end < plan.duration_before ? expected.filter((word) => word.start >= join - 0.001 && center(word) <= join + 1.75).slice(0, 4) : [];
+    const window = heard.filter((word) => Math.abs(center(word) - join) <= WINDOW);
+    const matched = align([...before, ...after], window);
+    for (const [side, flank] of [['left', before.slice(-2)], ['right', after.slice(0, 2)]]) {
+      const missing = flank.filter((word) => !matched.has(word));
+      if (missing.length) issues.push({ index, join, side, expected: missing.map((word) => word.text).join(' ') });
+    }
+  }
+  return issues;
+}
+
+/** Batch nearby windows without sending Whisper the uninvolved portions of the edit. */
+async function listen(pcm, plan, targets, fades, recognize, tmp, signal) {
+  const ranges = [];
+  for (const { join } of targets) {
+    const start = sample(Math.max(0, join - WINDOW));
+    const end = sample(Math.min(plan.duration_after, join + WINDOW));
+    const last = ranges.at(-1);
+    if (last && start <= last.end) last.end = end;
+    else ranges.push({ start, end });
+  }
+  const edited = spliceSpeech(pcm, plan, fades);
+  const size = ranges.reduce((sum, { start, end }) => sum + end - start + SEPARATOR, 0) - SEPARATOR;
+  const input = new Int16Array(size);
+  let at = 0;
+  for (const range of ranges) {
+    range.at = at;
+    input.set(edited.subarray(range.start, range.end), at);
+    at += range.end - range.start + SEPARATOR;
+  }
+  const heard = await recognize(input, tmp, signal);
+  return heard.flatMap((word) => {
+    const t = sample(center(word));
+    const range = ranges.find(({ at, start, end }) => t >= at && t < at + end - start);
+    if (!range) return [];
+    const offset = (range.start - range.at) / SAMPLE_RATE;
+    return [{ ...word, start: word.start + offset, end: word.end + offset }];
+  });
+}
+
+/** Try a wider keep on each affected flank once. Every cut without enough evidence is restored. */
+export async function verifyPlan(initial, words, { pcm, frames, fades = [0, 0] }, tmp, signal, recognize = transcribe) {
+  const checked = initial.removed.length;
+  const report = (plan, fixed) => ({ plan, verify: { checked, fixed, restored: checked - plan.removed.length, remaining_issues: [] } });
+  if (!checked) return report(initial, 0);
+  const inspect = async (plan, targets) => targets.length
+    ? joinIssues(words, plan, await listen(pcm, plan, targets, fades, recognize, tmp, signal), targets) : [];
+  const issues = await inspect(initial, joins(initial));
+  if (!issues.length) return report(initial, 0);
+  const repaired = new Set();
+  const candidates = initial.removed.flatMap((cut, index) => {
+    const sides = issues.filter((issue) => issue.index === index).map((issue) => issue.side);
+    if (!sides.length) return [cut];
+    const start = sides.includes('left') ? frameAt(frames, cut.start + 0.055, 'after') : cut.start;
+    const end = sides.includes('right') ? frameAt(frames, cut.end - 0.055, 'before') : cut.end;
+    if (!(end - start >= 0.075)) return [];
+    const next = { ...cut, start, end };
+    repaired.add(next);
+    return [next];
+  });
+  const plan = cutPlan(initial.duration_before, candidates);
+  const failed = new Set((await inspect(plan, joins(plan).filter(({ cut }) => repaired.has(cut)))).map((issue) => issue.index));
+  const accepted = candidates.filter((_, index) => !failed.has(index));
+  return report(cutPlan(initial.duration_before, accepted), accepted.filter((cut) => repaired.has(cut)).length);
+}

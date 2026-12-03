@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 540">
+<rect width="1320" height="540" fill="#fffdf7"/><circle cx="100" cy="103" r="47" fill="#ffd23f"/>
+<path d="M78 106l15 14 28-34" fill="none" stroke="#181817" stroke-width="8" stroke-linecap="round"/>
+<g fill="#171714" font-family="Arial,sans-serif"><text x="169" y="98" font-size="43" font-weight="700">Studio Notes</text>
+<text x="171" y="138" font-size="29" fill="#62615c">Sample post</text>
+<text x="58" y="255" font-size="48" font-weight="700">Make the useful thing obvious.</text>
+<text x="58" y="328" font-size="39">One clear idea gives the viewer something to remember.</text>
+<text x="58" y="470" font-size="29" fill="#62615c">An example from the Promptcut library</text></g></svg>

@@ -1,0 +1,251 @@
+import React from 'react';
+import { AudioLines, Bot, Loader2, Check, Clapperboard, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
+import { usePlugins } from '@/lib/plugins';
+import { call } from '@/api';
+import { useHostAgents } from '@/lib/host-agents';
+import type { HostFfmpegStatus, StudioHost } from '@/lib/host';
+import { sizeText } from '@/lib/local-models';
+import styles from './FirstRunSetup.module.css';
+
+type Speech = { name: string; bytes: number; ready: boolean; received?: number; installed?: boolean; error?: string };
+type Onboarding = NonNullable<StudioHost['onboarding']>;
+const TIPS = [
+  [FolderOpen, 'Start a video', 'Drop footage on the home page, or pick a template.'],
+  [MousePointer2, 'Ask about a moment', 'Drag across the timeline to select a range, then ask the chat.'],
+  [Film, 'Make B-roll', 'Yellow bands mark B-roll spots. Click one, then Make it.'],
+  [Layers3, 'Tune the edit', 'Modules on the left turn cuts, look, captions and sound on or off.'],
+] as const;
+const FEATURES = [
+  [Scissors, 'Cuts', 'Ums, silences and retakes'],
+  [AudioLines, 'Sound', 'Clean voice, music mixed'],
+  [Sparkle, 'B-roll spots', 'Marked for you to make'],
+] as const;
+const STEPS = [
+  ['Welcome', 'What Promptcut does'],
+  ['Set up', 'Speech model and chat'],
+  ['The basics', 'Four things to know'],
+] as const;
+
+export function FirstRunSetup({ host, resume, onAgents, onClose }: {
+  host: Onboarding; resume: boolean; onAgents: () => void; onClose: () => void;
+}) {
+  const [step, setStep] = React.useState(resume ? 1 : 0);
+  const [saving, setSaving] = React.useState(false);
+  const [saveFailed, setSaveFailed] = React.useState(false);
+  const [canContinue, setCanContinue] = React.useState(false);
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  const titleId = React.useId();
+  const starter = usePlugins().find((p) => p.on && p.footageStart);
+  const poster = starter ? `/api/plugins/${encodeURIComponent(starter.id)}/templates/talking-head.jpg` : null;
+
+  React.useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  React.useLayoutEffect(() => heading.current?.focus(), [step]);
+
+  async function finish() {
+    setSaving(true);
+    setSaveFailed(false);
+    try { await host.finish(); onClose(); }
+    catch { setSaveFailed(true); setSaving(false); }
+  }
+
+  const next = step === 0 ? () => setStep(1) : step === 1 ? () => setStep(2) : () => void finish();
+  return (
+    <dialog ref={dialog} data-theme="dark" className={styles.dialog} aria-labelledby={titleId}
+      onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
+      <div className={styles.frame}>
+        <aside className={styles.rail}>
+          <span className={styles.brand}><span className={styles.logo} aria-hidden><Scissors size={14} strokeWidth={2.2} /></span>Promptcut</span>
+          <ol className={styles.steps}>
+            {STEPS.map(([name, note], i) => (
+              <li key={name} data-state={i < step ? 'done' : i === step ? 'current' : 'next'} aria-current={i === step ? 'step' : undefined}>
+                <span className={styles.stepMark}>{i < step ? <Check size={12} strokeWidth={3} aria-hidden /> : i + 1}</span>
+                <span className={styles.stepText}><strong>{name}</strong><small>{note}</small></span>
+              </li>
+            ))}
+          </ol>
+          <p className={styles.railNote}>You can change all of this later in Settings.</p>
+        </aside>
+        <section className={styles.main}>
+          <button type="button" className={styles.close} onClick={onClose} disabled={saving} aria-label="Close setup"><X size={16} /></button>
+          <div className={styles.body}>
+            {step === 0 && <>
+              <div className={styles.hero} aria-hidden>{poster ? <img src={poster} alt="" draggable={false} /> : null}</div>
+              <span className={styles.kicker}>Welcome</span>
+              <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>Edit talking-head videos, the fast way</h1>
+              <p className={styles.lede}>Drop your raw footage. Promptcut cuts it, cleans the sound and marks where B-roll fits. Then you edit by chatting.</p>
+              <ul className={styles.features}>
+                {FEATURES.map(([Icon, name, note]) => <li key={name}><Icon size={16} aria-hidden /><span><strong>{name}</strong><small>{note}</small></span></li>)}
+              </ul>
+            </>}
+            {step === 1 && <>
+              <span className={styles.kicker}>Setup</span>
+              <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>Set up Promptcut</h1>
+              <p className={styles.lede}>A few things it needs, downloaded once. Everything runs on this Mac.</p>
+              <Requirements host={host} onAgents={onAgents} onReady={setCanContinue} gifs={resume} />
+            </>}
+            {step === 2 && <>
+              <span className={styles.kicker}>Basics</span>
+              <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>The basics</h1>
+              <p className={styles.lede}>Four things worth knowing before your first edit.</p>
+              <ul className={styles.tips}>{TIPS.map(([Icon, name, text]) => (
+                <li key={name}><span className={styles.tipIcon}><Icon size={16} aria-hidden /></span><strong>{name}</strong><small>{text}</small></li>
+              ))}</ul>
+              {saveFailed && <p className={styles.error} role="alert">Couldn’t save setup. Try again.</p>}
+            </>}
+          </div>
+          <footer className={styles.actions}>
+            <span className={styles.footNote}>{step === 1 && !canContinue ? 'Waiting for the speech model…' : `Step ${step + 1} of ${STEPS.length}`}</span>
+            {step > 0 ? <button className={styles.secondary} onClick={() => setStep(step - 1)} disabled={saving}>Back</button> : null}
+            <button className={styles.primary} onClick={next} disabled={saving || (step === 1 && !canContinue)}>
+              {step === 0 ? 'Get started' : step === 1 ? 'Continue' : saving ? 'Saving…' : 'Start editing'}
+            </button>
+          </footer>
+        </section>
+      </div>
+    </dialog>
+  );
+}
+
+function Requirements({ host, onAgents, onReady, gifs }: {
+  host: Onboarding; onAgents: () => void; onReady: (ready: boolean) => void;
+  /** the optional GIF service: offered in Settings' setup, not on a first run */
+  gifs: boolean;
+}) {
+  const agents = useHostAgents();
+  const chat = agents?.filter((agent) => agent.id === 'claude' || agent.id === 'codex');
+  const readyAgents = chat?.filter((agent) => agent.status === 'ready' && agent.account && !agent.problem && !agent.connectionIssue) ?? [];
+  const checking = !chat || chat.some((agent) => agent.status === 'checking');
+  const [speech, setSpeech] = React.useState<Speech | null>(null);
+  const [problem, setProblem] = React.useState(false);
+  const [sending, setSending] = React.useState(false);
+  const request = React.useRef(0);
+  const [ffmpeg, setFfmpeg] = React.useState<HostFfmpegStatus>(null);
+  const [showFfmpeg, setShowFfmpeg] = React.useState(false);
+
+  const readSpeech = React.useCallback(async (method: 'GET' | 'POST' = 'GET', signal?: AbortSignal) => {
+    const revision = ++request.current;
+    try {
+      const next = await call<Speech>('speech-setup', { method, signal, cache: 'no-store' });
+      if (revision === request.current && !signal?.aborted) { setSpeech(next); setProblem(false); }
+    } catch {
+      if (revision === request.current && !signal?.aborted) setProblem(true);
+    }
+  }, []);
+
+  const downloading = speech?.received !== undefined;
+  React.useEffect(() => {
+    if (sending) return;
+    const active = new AbortController();
+    const refresh = () => void readSpeech('GET', active.signal);
+    refresh();
+    const timer = downloading ? window.setInterval(refresh, 1000) : undefined;
+    window.addEventListener('focus', refresh);
+    return () => { active.abort(); window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [downloading, sending, readSpeech]);
+
+  React.useEffect(() => host.onFfmpeg((status) => {
+    if (status !== null && status !== true) setShowFfmpeg(true);
+    setFfmpeg(status);
+  }), [host]);
+
+  async function download() {
+    setSending(true);
+    await readSpeech('POST');
+    setSending(false);
+  }
+
+  const ready = Boolean(speech?.ready) && !problem && ffmpeg === true;
+  React.useEffect(() => onReady(ready), [ready, onReady]);
+  const ffmpegProgress = typeof ffmpeg === 'object' && ffmpeg?.state === 'downloading' ? ffmpeg.progress : null;
+  return (
+    <>
+      <div className={styles.rows}>
+        <div className={styles.row}>
+          <Mic size={18} aria-hidden />
+          <div className={styles.detail}>
+            <strong>Speech model</strong>
+            <span role="status">
+              {problem ? 'Couldn’t check the speech model.' : speech?.error ? 'Download failed.' : !speech ? 'Checking…'
+                : downloading ? `${speech.name} · ${speech.received === 0 ? '0 MB' : sizeText(speech.received!)} of ${sizeText(speech.bytes)}`
+                  : speech.ready ? speech.name : `${speech.name} · ${speech.installed ? 'Off' : sizeText(speech.bytes)}`}
+            </span>
+            {downloading && <progress aria-label="Speech model download" value={speech.received} max={speech.bytes} />}
+          </div>
+          {problem ? <button onClick={() => void readSpeech()}>Retry</button> : speech?.ready ? <Ready /> : speech && !downloading
+            ? <button disabled={sending} onClick={() => void download()}>{sending ? 'Starting…' : speech.installed ? 'Turn on' : speech.error ? 'Retry' : 'Download'}</button> : null}
+        </div>
+        {showFfmpeg && <div className={styles.row}>
+          <Clapperboard size={18} aria-hidden />
+          <div className={styles.detail}>
+            <strong>FFmpeg</strong>
+            <span role="status">{ffmpeg === true ? 'Ready' : ffmpegProgress === null ? ffmpeg === false ? 'Required for video editing' : 'Download failed.' : `Downloading · ${Math.round(ffmpegProgress * 100)}%`}</span>
+            {ffmpegProgress !== null && <progress aria-label="FFmpeg download" value={ffmpegProgress} max={1} />}
+          </div>
+          {ffmpeg === true ? <Ready /> : ffmpegProgress === null ? <button onClick={() => void host.retryFfmpeg()}>{ffmpeg === false ? 'Download' : 'Retry'}</button> : null}
+        </div>}
+        <div className={styles.row}>
+          <Bot size={18} aria-hidden />
+          <div className={styles.detail}>
+            <strong>AI editor</strong>
+            <span role="status">{readyAgents.length ? `Using ${readyAgents.map((agent) => agent.name).join(' and ')}`
+              : checking ? 'Looking for Claude or Codex on this Mac…' : 'Sign in to Claude or Codex to edit by chatting'}</span>
+          </div>
+          {readyAgents.length ? <Ready /> : checking ? <Loader2 size={16} className={styles.spin} aria-label="Checking" /> : <button onClick={onAgents}>Connect</button>}
+        </div>
+        {gifs ? <ReactionGifs /> : null}
+      </div>
+    </>
+  );
+}
+
+function Ready() {
+  return <span className={styles.ready} aria-label="Ready" role="img"><Check size={13} strokeWidth={2.6} aria-hidden />Ready</span>;
+}
+
+/**
+ * Optional: a GIF service for B-roll reactions (memes). Without one, the B-roll kit shows a still instead. A free GIPHY
+ * key, pasted here, is kept as Settings keeps any service's key (providers' `key`).
+ */
+function ReactionGifs() {
+  const [state, setState] = React.useState<{ ready: boolean; keysUrl: string } | null>(null);
+  const [key, setKey] = React.useState('');
+  const [saving, setSaving] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    let live = true;
+    void call<{ providers?: { id: string; last4?: string | null; keysUrl?: string }[] }>('providers').then((got) => {
+      const gifs = (got.providers ?? []).filter((p) => p.id === 'giphy' || p.id === 'klipy');
+      const giphy = gifs.find((p) => p.id === 'giphy');
+      if (live) setState({ ready: gifs.some((p) => p.last4), keysUrl: giphy?.keysUrl ?? 'https://developers.giphy.com/dashboard/' });
+    }).catch(() => { if (live) setState(null); });
+    return () => { live = false; };
+  }, []);
+  if (!state) return null;
+  const save = async () => {
+    setSaving(true); setFailed(false);
+    try { await call('providers/giphy/key', { method: 'PUT', json: { key: key.trim() } }); setState({ ...state, ready: true }); }
+    catch { setFailed(true); }
+    setSaving(false);
+  };
+  return (
+    <div className={styles.row}>
+      <Laugh size={18} aria-hidden />
+      <div className={styles.detail}>
+        <strong>Reaction GIFs <em className={styles.optional}>optional</em></strong>
+        {state.ready ? <span role="status">GIPHY</span> : (
+          <span className={styles.keyLine}>
+            <input aria-label="GIPHY key" placeholder="Paste a free GIPHY key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} />
+            <a href={state.keysUrl} target="_blank" rel="noreferrer">Get one</a>
+          </span>
+        )}
+        {failed ? <span role="alert">That key didn’t save.</span> : null}
+      </div>
+      {state.ready ? <Ready /> : <button disabled={!key.trim() || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>}
+    </div>
+  );
+}

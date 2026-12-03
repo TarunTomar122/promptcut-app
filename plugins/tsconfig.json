@@ -1,0 +1,68 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "types": [
+      "../packages/promptcut/node_modules/vite/client"
+    ],
+    "allowJs": true,
+    "allowImportingTsExtensions": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": [
+        "../packages/promptcut/studio/ui/src/*"
+      ],
+      "promptcut/studio": [
+        "../packages/promptcut/studio/ui/src/studio/index.ts"
+      ],
+      "promptcut/studio/base": [
+        "../packages/promptcut/studio/ui/src/studio/base.ts"
+      ],
+      "promptcut/studio/react": [
+        "../packages/promptcut/studio/ui/src/studio/react.ts"
+      ],
+      "@promptcut/film/page": [
+        "./film/src/index.ts"
+      ],
+      "promptcut/color": [
+        "../packages/promptcut/src/color/index.mjs"
+      ],
+      "promptcut/make": [
+        "../packages/promptcut/studio/ui/src/lib/make.ts"
+      ],
+      "promptcut/studio/ui": [
+        "../packages/promptcut/studio/ui/src/studio/ui.ts"
+      ],
+      "react": [
+        "../packages/promptcut/node_modules/@types/react"
+      ],
+      "react/*": [
+        "../packages/promptcut/node_modules/@types/react/*"
+      ],
+      "react-dom": [
+        "../packages/promptcut/node_modules/@types/react-dom"
+      ],
+      "react-dom/*": [
+        "../packages/promptcut/node_modules/@types/react-dom/*"
+      ]
+    }
+  },
+  "include": [
+    "*/src"
+  ],
+  "exclude": [
+    "*/src/**/*.test.ts"
+  ]
+}

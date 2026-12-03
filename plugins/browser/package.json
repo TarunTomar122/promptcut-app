@@ -1,0 +1,6 @@
+{
+  "name": "@promptcut/browser",
+  "private": true,
+  "type": "module",
+  "browser": "ui.js"
+}

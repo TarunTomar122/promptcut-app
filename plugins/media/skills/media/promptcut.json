@@ -1,0 +1,13 @@
+{
+  "order": 2,
+  "icon": "music",
+  "title": {
+    "en": "Media"
+  },
+  "summary": {
+    "en": "Music, sound effects and stickers from the library; voice-over, pictures, video and transcripts made for the film."
+  },
+  "details": {
+    "en": "When it is used: when music, a sound effect or a sticker goes in, or when voice-over, pictures, video or captions are made, or the web is searched.\nWhat it teaches: to look in Promptcut's own library first (free, offline, CC0); when nothing there fits, to use the services you connected in Settings; and to keep what it gets in the project's assets folder.\nWho needs it: the agent gets it while a plugin that uses media is on (the edit, the canvas)."
+  }
+}

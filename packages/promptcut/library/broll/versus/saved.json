@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "kind": "clip",
+  "clip": {
+    "src": "versus-shot.html",
+    "time": [
+      0,
+      4
+    ],
+    "attrs": {
+      "data-props": "[{\"name\": \"Sticker\", \"type\": \"text\", \"at\": \"#label\"}, {\"name\": \"Other side\", \"type\": \"text\", \"at\": \"#label2\"}, {\"name\": \"Entrance time (s)\", \"type\": \"var\", \"var\": \"--enter\", \"advanced\": true}, {\"name\": \"Emphasis time (s)\", \"type\": \"var\", \"var\": \"--accent-at\", \"advanced\": true}]"
+    }
+  },
+  "durationMs": 4000
+}

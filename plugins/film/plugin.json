@@ -1,0 +1,329 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "film",
+  "description": "The film itself: how film.html is written, read and changed, played and rendered. The editors build on it.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "library": true,
+      "parts": [
+        "parts/*",
+        "covers/*"
+      ],
+      "shares": [
+        ".promptcut/settings.json",
+        ".promptcut/subtitles.json"
+      ],
+      "order": 0,
+      "icon": "film",
+      "title": {
+        "en": "Film"
+      },
+      "summary": {
+        "en": "The film itself: its format, its player and its engine, which the editors build on."
+      },
+      "about": "the film's format, player and engine, which the editors build on",
+      "actions": {
+        "sound-library": {
+          "title": {"en": "Find music and sound effects"},
+          "description": "Find licensed bundled and Saved music by mood, energy and fit for a time range, or find local and bundled sound effects by name. Returns exact IDs and credits.",
+          "effects": "read",
+          "command": "sound-library",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kind": {"type": "string", "enum": ["music", "sfx"]},
+              "id": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Exact library ID."},
+              "mood": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Mood or search term, such as chill."},
+              "energy": {"type": "integer", "description": "Energy from 1 (gentle) to 5 (intense).", "minimum": 1, "maximum": 5},
+              "length": {"type": "number", "description": "Preferred track length in seconds.", "minimum": 0},
+              "limit": {"type": "integer", "description": "Maximum results.", "minimum": 1, "maximum": 80},
+              "start": {"type": "number", "description": "Start in film seconds. Defaults to 0.", "minimum": 0},
+              "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0}
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#soundLibrary"
+        },
+        "sound-music": {
+          "title": {"en": "Place or edit a music bed"},
+          "description": "Add, swap, remove, duck or unduck music in a film range. Add and swap fit and fade the track, duck under dialogue by default, and copy its credit.",
+          "effects": "write",
+          "command": "sound-music",
+          "args": ["op"],
+          "input": {
+            "type": "object",
+            "properties": {
+              "op": {"type": "string", "enum": ["add", "swap", "remove", "duck", "unduck"]},
+              "id": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Exact library ID."},
+              "mood": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Mood or search term, such as chill."},
+              "energy": {"type": "integer", "description": "Energy from 1 (gentle) to 5 (intense).", "minimum": 1, "maximum": 5},
+              "clip": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timeline clip ID."},
+              "track": {"type": "integer", "description": "One-based track number.", "minimum": 1},
+              "db": {"type": "number", "description": "Clip gain in dB relative to the media file.", "minimum": -90, "maximum": 36},
+              "fadeIn": {"type": "number", "description": "Fade-in duration in seconds.", "minimum": 0},
+              "fadeOut": {"type": "number", "description": "Fade-out duration in seconds.", "minimum": 0},
+              "start": {"type": "number", "description": "Start in film seconds. Defaults to 0.", "minimum": 0},
+              "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0},
+              "duck": {"type": "boolean", "description": "Automatically duck a new bed. Defaults to true."},
+              "depth": {"type": "number", "description": "Ducking depth in dB. Defaults to 8.", "minimum": 0, "maximum": 30}
+            },
+            "required": ["op"],
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#soundMusic"
+        },
+        "sound-voice": {
+          "title": {"en": "Clean and level dialogue"},
+          "description": "Clean dialogue in a range with high-pass, gentle denoise, de-ess, compression, and presence EQ. Video and mix exports with audible cleaned dialogue target -14 LUFS and -1.5 dBTP. Returns measured before and after cleanup. Use restore to bring the original back.",
+          "effects": "write",
+          "command": "sound-voice",
+          "input": {
+            "type": "object",
+            "properties": {
+              "start": {"type": "number", "description": "Start in film seconds. Defaults to 0.", "minimum": 0},
+              "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0},
+              "clip": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timeline clip ID."},
+              "track": {"type": "integer", "description": "One-based track number.", "minimum": 1},
+              "denoise": {"type": "boolean", "description": "Apply gentle FFT denoise if available. Defaults to true."},
+              "restore": {"type": "boolean", "description": "Restore original dialogue in the range."}
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#soundVoice"
+        },
+        "sound-sfx": {
+          "title": {"en": "Place a sound effect or cue sheet"},
+          "description": "Place one effect by timeline second or timed transcript word, or place a whole cue sheet. Keeps effects quiet and spaced. Cue times are absolute film seconds.",
+          "effects": "write",
+          "command": "sound-sfx",
+          "args": ["id"],
+          "input": {
+            "type": "object",
+            "properties": {
+              "start": {"type": "number", "description": "Start in film seconds. Defaults to 0.", "minimum": 0},
+              "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0},
+              "id": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Exact sound ID from sound-library."},
+              "at": {"type": "number", "description": "Timeline second.", "minimum": 0},
+              "word": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timed word or phrase in the project transcript."},
+              "near": {"type": "number", "description": "Resolve a repeated word near this timeline second.", "minimum": 0},
+              "peak": {"type": "number", "description": "Peak target in dBFS.", "minimum": -32, "maximum": -27},
+              "shutter": {"type": "boolean", "description": "This beat is a camera shutter. Required for clicks."},
+              "cues": {
+                "type": "array", "description": "Cue sheet as JSON or a project JSON file. Entries have id and at or word, or are [at, id, peak].", "minItems": 1, "maxItems": 100,
+                "items": { "oneOf": [
+                  { "type": "object", "required": ["id"], "additionalProperties": false, "properties": {
+                    "id": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Exact sound ID from sound-library."},
+                    "at": {"type": "number", "description": "Timeline second.", "minimum": 0},
+                    "word": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timed word or phrase in the project transcript."},
+                    "near": {"type": "number", "description": "Resolve a repeated word near this timeline second.", "minimum": 0},
+                    "peak": {"type": "number", "description": "Peak target in dBFS.", "minimum": -32, "maximum": -27},
+                    "shutter": {"type": "boolean", "description": "This beat is a camera shutter. Required for clicks."}
+                  } },
+                  { "type": "array", "minItems": 2, "maxItems": 3 }
+                ] }
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#soundSfx"
+        },
+        "sound-mix": {
+          "title": {"en": "Set gain, fades, mute or solo"},
+          "description": "Adjust the gain or fades of a clip or track, or mute, unmute, solo or unsolo in a film range. These edits apply to preview and export.",
+          "effects": "write",
+          "command": "sound-mix",
+          "args": ["op"],
+          "input": {
+            "type": "object",
+            "properties": {
+              "op": {"type": "string", "enum": ["adjust", "mute", "unmute", "solo", "unsolo"]},
+              "clip": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timeline clip ID."},
+              "track": {"type": "integer", "description": "One-based track number.", "minimum": 1},
+              "db": {"type": "number", "description": "Clip gain in dB relative to the media file.", "minimum": -90, "maximum": 36},
+              "fadeIn": {"type": "number", "description": "Fade-in duration in seconds.", "minimum": 0},
+              "fadeOut": {"type": "number", "description": "Fade-out duration in seconds.", "minimum": 0},
+              "start": {"type": "number", "description": "Start in film seconds. Defaults to 0.", "minimum": 0},
+              "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0}
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#soundMix"
+        },
+        "sound-inspect": {
+          "title": {"en": "Inspect the audio mix"},
+          "description": "Measure track and mix LUFS and true peak in a film range, including clipping and music level while speech is active. Lists clip IDs, gain, fades and processing.",
+          "effects": "read",
+          "command": "sound-inspect",
+          "input": {
+            "type": "object",
+            "properties": {
+              "start": {"type": "number", "description": "Start in film seconds. Defaults to 0.", "minimum": 0},
+              "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0},
+              "clip": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timeline clip ID."},
+              "track": {"type": "integer", "description": "One-based track number.", "minimum": 1}
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#soundInspect"
+        },
+        "look-apply": {
+          "title": {
+            "en": "Apply a bundled LUT look"
+          },
+          "description": "Apply a bundled Rec.709 look (warm-film, teal-orange, clean-bright, moody, pastel-film or mono). Choose a video clip by id or all video clips. A percentage from 0 to 100 overrides the look's default strength.",
+          "effects": "write",
+          "command": "look-apply",
+          "args": ["id"],
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "clip": { "type": "string", "minLength": 1 },
+              "allVideo": { "type": "boolean" },
+              "strength": { "type": "number", "minimum": 0, "maximum": 100 }
+            },
+            "required": ["id"],
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#lookApply"
+        },
+        "look": {
+          "title": {
+            "en": "Look at the film"
+          },
+          "description": "Check the film and draw it, to see what it looks like and catch what is wrong. Without a time: a contact sheet of the whole film with its sound and loudness, and a check that the same t draws the same picture. A time (4.5): that frame. A stretch (3-6): a dense sheet of it. Several (8.4-8.8 26.5): one sheet of them all, every cut checked at once. What is looked at is the project's film unless a web page (.html) or a media file is named first. Writes pictures under the project's .promptcut/cache/look/ and says their paths: read them to see. A project Studio has not shown yet is shown first, so the person watches.",
+          "effects": "read",
+          "command": "look",
+          "args": [
+            "target"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "description": "What and when: a web page or a media file first (the project's film without one), then times (4.5) and stretches (3-6).",
+                "type": "array",
+                "maxItems": 24,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              },
+              "count": {
+                "description": "Frames in a sheet (12), or across each stretch of several (3).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "full": {
+                "description": "Watch every frame of the rendered film (what render wrote beside film.html), or of a video named: white flashes, frames unlike those on both sides, still pictures (6 s or more) and black, each with its time.",
+                "type": "boolean"
+              },
+              "loudness": {
+                "description": "Say how far the mix is from this many LUFS and -1 dBTP, the target render --loudness brings it to.",
+                "type": "number",
+                "minimum": -70,
+                "maximum": -5
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#look"
+        },
+        "render": {
+          "title": {
+            "en": "Render the film"
+          },
+          "description": "Render the project's film to video. The whole film goes to <project>/<folder name>.mp4, beside film.html; a stretch (a-b) goes to .promptcut/cache/render/. A project Studio has not shown yet is shown first. Says where the file is.",
+          "effects": "write",
+          "command": "render",
+          "args": [
+            "target"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "description": "A stretch to render (3-6); the whole film without one.",
+                "type": "array",
+                "maxItems": 2,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              },
+              "out": {
+                "description": "Another path for it; .webm or .mov with alpha.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "fps": {
+                "description": "Frame rate, decimals too (29.97); 30 without it.",
+                "type": "number",
+                "minimum": 1,
+                "maximum": 240
+              },
+              "4k": {
+                "description": "3840 px wide.",
+                "type": "boolean"
+              },
+              "scale": {
+                "description": "Any device pixel ratio.",
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 8
+              },
+              "blur": {
+                "description": "Motion blur (8 samples).",
+                "type": "boolean"
+              },
+              "samples": {
+                "description": "Motion blur samples.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "shutter": {
+                "description": "Motion blur shutter, 0 to 1.",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "alpha": {
+                "description": "A transparent background.",
+                "type": "boolean"
+              },
+              "workers": {
+                "description": "Browsers drawing at once.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "subtitles": {
+                "description": "Burn in a project's subtitles from before caption tracks.",
+                "type": "boolean"
+              },
+              "loudness": {
+                "description": "The sound at this many LUFS (-14 for online video), true peaks under -1 dBTP; the picture is not touched. Without it, the sound as mixed, its peaks caught so it never clips.",
+                "type": "number",
+                "minimum": -70,
+                "maximum": -5
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#render"
+        }
+      }
+    }
+  }
+}

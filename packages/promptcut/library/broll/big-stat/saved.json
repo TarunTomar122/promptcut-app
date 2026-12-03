@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "kind": "clip",
+  "clip": {
+    "src": "big-stat.html",
+    "time": [
+      0,
+      4
+    ],
+    "attrs": {
+      "data-props": "[{\"name\": \"Value\", \"type\": \"var\", \"var\": \"--value\"}, {\"name\": \"Before the number\", \"type\": \"text\", \"at\": \".pre\"}, {\"name\": \"After the number\", \"type\": \"text\", \"at\": \".suf\"}, {\"name\": \"Kicker\", \"type\": \"text\", \"at\": \".kicker\"}, {\"name\": \"Label\", \"type\": \"text\", \"at\": \".label\"}, {\"name\": \"Note\", \"type\": \"text\", \"at\": \".note\"}, {\"name\": \"Count from\", \"type\": \"var\", \"var\": \"--from\", \"advanced\": true}, {\"name\": \"Decimals\", \"type\": \"var\", \"var\": \"--decimals\", \"advanced\": true}, {\"name\": \"Bar whole (0 hides it)\", \"type\": \"var\", \"var\": \"--of\"}, {\"name\": \"Accent\", \"type\": \"var\", \"var\": \"--accent\"}, {\"name\": \"Count time (s)\", \"type\": \"var\", \"var\": \"--count-time\", \"advanced\": true}, {\"name\": \"Background\", \"type\": \"var\", \"var\": \"--bg\", \"advanced\": true}, {\"name\": \"Length\", \"type\": \"var\", \"var\": \"--clip-length\", \"advanced\": true}]"
+    }
+  },
+  "durationMs": 4000
+}

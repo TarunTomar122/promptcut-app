@@ -1,0 +1,534 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "frame",
+      "name": {
+        "en": "Over the picture"
+      }
+    },
+    {
+      "id": "design",
+      "name": {
+        "en": "Designs"
+      }
+    }
+  ],
+  "categories": [
+    {
+      "id": "knowledge",
+      "name": {
+        "en": "Talks & tips"
+      }
+    },
+    {
+      "id": "vlog",
+      "name": {
+        "en": "Vlog"
+      }
+    },
+    {
+      "id": "food",
+      "name": {
+        "en": "Food"
+      }
+    },
+    {
+      "id": "game",
+      "name": {
+        "en": "Games"
+      }
+    },
+    {
+      "id": "review",
+      "name": {
+        "en": "Reviews"
+      }
+    },
+    {
+      "id": "film",
+      "name": {
+        "en": "Film"
+      }
+    },
+    {
+      "id": "news",
+      "name": {
+        "en": "News"
+      }
+    },
+    {
+      "id": "design",
+      "name": {
+        "en": "Pure design"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "bold-left",
+      "group": "frame",
+      "name": {
+        "en": "Big headline"
+      },
+      "src": "covers/bold-left/look.html",
+      "poster": "covers/bold-left/poster.jpg",
+      "about": "A huge two-line headline on the left over a shade, the second line in the accent color, a tag above and a line under it.",
+      "props": [
+        {
+          "at": ".tag",
+          "name": "Tag",
+          "type": "text"
+        },
+        {
+          "at": ".t1",
+          "name": "Title",
+          "type": "text"
+        },
+        {
+          "at": ".t2",
+          "name": "Highlight",
+          "type": "text"
+        },
+        {
+          "at": ".t3",
+          "name": "Subtitle",
+          "type": "text"
+        },
+        {
+          "var": "--font",
+          "name": "Font",
+          "type": "var"
+        },
+        {
+          "var": "--accent",
+          "name": "Accent",
+          "type": "var"
+        },
+        {
+          "var": "--ink",
+          "name": "Text",
+          "type": "var"
+        }
+      ],
+      "categories": [
+        "knowledge",
+        "review",
+        "game"
+      ]
+    },
+    {
+      "id": "labels",
+      "group": "frame",
+      "name": {
+        "en": "Labels"
+      },
+      "src": "covers/labels/look.html",
+      "poster": "covers/labels/poster.jpg",
+      "about": "Words on three tilted labels stacked, one in the accent color: a how-to or tips cover.",
+      "props": [
+        {
+          "at": ".t1",
+          "name": "Title",
+          "type": "text"
+        },
+        {
+          "at": ".t2",
+          "name": "Highlight",
+          "type": "text"
+        },
+        {
+          "at": ".t3",
+          "name": "Subtitle",
+          "type": "text"
+        },
+        {
+          "var": "--font",
+          "name": "Font",
+          "type": "var"
+        },
+        {
+          "var": "--accent",
+          "name": "Accent",
+          "type": "var"
+        },
+        {
+          "var": "--paper",
+          "name": "Label",
+          "type": "var"
+        },
+        {
+          "var": "--ink",
+          "name": "Text",
+          "type": "var"
+        }
+      ],
+      "categories": [
+        "knowledge",
+        "food",
+        "review"
+      ]
+    },
+    {
+      "id": "cinema",
+      "group": "frame",
+      "name": {
+        "en": "Cinema"
+      },
+      "src": "covers/cinema/look.html",
+      "poster": "covers/cinema/poster.jpg",
+      "about": "Letterbox bars, a wide-spaced title and a credit line: a cover for a short film.",
+      "props": [
+        {
+          "at": ".t1",
+          "name": "Title",
+          "type": "text"
+        },
+        {
+          "at": ".t2",
+          "name": "Subtitle",
+          "type": "text"
+        },
+        {
+          "at": ".t3",
+          "name": "Tag",
+          "type": "text"
+        },
+        {
+          "var": "--font",
+          "name": "Font",
+          "type": "var"
+        },
+        {
+          "var": "--accent",
+          "name": "Accent",
+          "type": "var"
+        },
+        {
+          "var": "--ink",
+          "name": "Text",
+          "type": "var"
+        }
+      ],
+      "categories": [
+        "film",
+        "vlog"
+      ]
+    },
+    {
+      "id": "magazine",
+      "group": "frame",
+      "name": {
+        "en": "Magazine"
+      },
+      "src": "covers/magazine/look.html",
+      "poster": "covers/magazine/poster.jpg",
+      "about": "A serif masthead across the top, an issue line and cover lines in a corner: a lifestyle or fashion cover.",
+      "props": [
+        {
+          "at": ".t1",
+          "name": "Masthead",
+          "type": "text"
+        },
+        {
+          "at": ".t3",
+          "name": "Tag",
+          "type": "text"
+        },
+        {
+          "at": ".t2",
+          "name": "Title",
+          "type": "text"
+        },
+        {
+          "at": ".t4",
+          "name": "Subtitle",
+          "type": "text"
+        },
+        {
+          "var": "--serif",
+          "name": "Masthead font",
+          "type": "var"
+        },
+        {
+          "var": "--font",
+          "name": "Font",
+          "type": "var"
+        },
+        {
+          "var": "--accent",
+          "name": "Accent",
+          "type": "var"
+        },
+        {
+          "var": "--ink",
+          "name": "Text",
+          "type": "var"
+        }
+      ],
+      "categories": [
+        "vlog",
+        "food"
+      ]
+    },
+    {
+      "id": "news",
+      "group": "frame",
+      "name": {
+        "en": "Breaking"
+      },
+      "src": "covers/news/look.html",
+      "poster": "covers/news/poster.jpg",
+      "about": "A breaking label and a headline in a white box at the bottom, a live tag in the corner: a news cover.",
+      "props": [
+        {
+          "at": ".t3",
+          "name": "Tag",
+          "type": "text"
+        },
+        {
+          "at": ".t1",
+          "name": "Title",
+          "type": "text"
+        },
+        {
+          "at": ".t2",
+          "name": "Subtitle",
+          "type": "text"
+        },
+        {
+          "at": ".live",
+          "name": "Corner",
+          "type": "text"
+        },
+        {
+          "var": "--font",
+          "name": "Font",
+          "type": "var"
+        },
+        {
+          "var": "--accent",
+          "name": "Accent",
+          "type": "var"
+        },
+        {
+          "var": "--paper",
+          "name": "Box",
+          "type": "var"
+        },
+        {
+          "var": "--ink",
+          "name": "Text",
+          "type": "var"
+        }
+      ],
+      "categories": [
+        "news"
+      ]
+    },
+    {
+      "id": "vlog",
+      "group": "frame",
+      "name": {
+        "en": "Photo border"
+      },
+      "src": "covers/vlog/look.html",
+      "poster": "covers/vlog/poster.jpg",
+      "about": "A white photo border with a handwritten title, a date stamp and an episode tag: a vlog cover.",
+      "props": [
+        {
+          "at": ".t1",
+          "name": "Title",
+          "type": "text"
+        },
+        {
+          "at": ".t2",
+          "name": "Date",
+          "type": "text"
+        },
+        {
+          "at": ".t3",
+          "name": "Tag",
+          "type": "text"
+        },
+        {
+          "var": "--script",
+          "name": "Handwriting",
+          "type": "var"
+        },
+        {
+          "var": "--paper",
+          "name": "Border",
+          "type": "var"
+        },
+        {
+          "var": "--accent",
+          "name": "Date color",
+          "type": "var"
+        },
+        {
+          "var": "--ink",
+          "name": "Text",
+          "type": "var"
+        }
+      ],
+      "categories": [
+        "vlog",
+        "food"
+      ]
+    },
+    {
+      "id": "versus",
+      "group": "frame",
+      "name": {
+        "en": "Versus"
+      },
+      "src": "covers/versus/look.html",
+      "poster": "covers/versus/poster.jpg",
+      "about": "Two sides tinted in two colors with a VS between them and a question on top: a comparison cover.",
+      "props": [
+        {
+          "at": ".t3",
+          "name": "Title",
+          "type": "text"
+        },
+        {
+          "at": ".t1",
+          "name": "Left",
+          "type": "text"
+        },
+        {
+          "at": ".t2",
+          "name": "Right",
+          "type": "text"
+        },
+        {
+          "var": "--font",
+          "name": "Font",
+          "type": "var"
+        },
+        {
+          "var": "--left",
+          "name": "Left color",
+          "type": "var"
+        },
+        {
+          "var": "--right",
+          "name": "Right color",
+          "type": "var"
+        },
+        {
+          "var": "--ink",
+          "name": "Text",
+          "type": "var"
+        }
+      ],
+      "categories": [
+        "review",
+        "game"
+      ]
+    },
+    {
+      "id": "knowledge",
+      "group": "design",
+      "name": {
+        "en": "Knowledge card"
+      },
+      "src": "covers/knowledge/look.html",
+      "poster": "covers/knowledge/poster.jpg",
+      "about": "A paper card with a big number and a title, the picture showing through a rounded window: an explainer or series cover.",
+      "props": [
+        {
+          "at": ".t3",
+          "name": "Tag",
+          "type": "text"
+        },
+        {
+          "at": ".t1",
+          "name": "Title",
+          "type": "text"
+        },
+        {
+          "at": ".t2",
+          "name": "Subtitle",
+          "type": "text"
+        },
+        {
+          "var": "--font",
+          "name": "Font",
+          "type": "var"
+        },
+        {
+          "var": "--paper",
+          "name": "Paper",
+          "type": "var"
+        },
+        {
+          "var": "--accent",
+          "name": "Number color",
+          "type": "var"
+        },
+        {
+          "var": "--ink",
+          "name": "Text",
+          "type": "var"
+        }
+      ],
+      "categories": [
+        "knowledge",
+        "design"
+      ]
+    },
+    {
+      "id": "poster",
+      "group": "design",
+      "name": {
+        "en": "Poster"
+      },
+      "src": "covers/poster/look.html",
+      "poster": "covers/poster/poster.jpg",
+      "about": "A big circle and huge words over a plain color (the cover’s picture: pick a color or a gradient), no photo needed: a cover designed from nothing.",
+      "props": [
+        {
+          "at": ".t1",
+          "name": "Title",
+          "type": "text"
+        },
+        {
+          "at": ".t2",
+          "name": "Subtitle",
+          "type": "text"
+        },
+        {
+          "at": ".t3",
+          "name": "Tag",
+          "type": "text"
+        },
+        {
+          "var": "--font",
+          "name": "Font",
+          "type": "var"
+        },
+        {
+          "var": "--bg",
+          "name": "Background",
+          "type": "var"
+        },
+        {
+          "var": "--accent",
+          "name": "Circle",
+          "type": "var"
+        },
+        {
+          "var": "--ink",
+          "name": "Text",
+          "type": "var"
+        }
+      ],
+      "categories": [
+        "design",
+        "knowledge"
+      ]
+    }
+  ]
+}

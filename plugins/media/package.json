@@ -1,0 +1,11 @@
+{
+  "name": "@promptcut/media",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "promptcut": "workspace:*"
+  },
+  "devDependencies": {
+    "promptcut": "workspace:*"
+  }
+}

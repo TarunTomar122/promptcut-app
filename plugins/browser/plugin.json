@@ -1,0 +1,37 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "browser",
+  "description": "The web beside your chat: look things up and find references without leaving the project.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "order": 7,
+      "beta": true,
+      "icon": "globe",
+      "title": {
+        "en": "Browser"
+      },
+      "summary": {
+        "en": "The web beside your chat: look things up and find references without leaving the project."
+      },
+      "details": {
+        "en": "When to use it: you want to read a page, check a reference or look at a site while you work on the film.\nHow it is kept apart: sites get their own storage, never the app's or your own browser's, and none of them reaches your projects or this computer's files.\nWhat it asks: a site gets your camera, microphone or notifications only after you say so, site by site.\nWhere it works: in the desktop app.\nWhat agents do there: the agent you chat with can open, read and click through pages in the project's tabs while you watch; Take Over stops it, and a form it would send waits for you."
+      },
+      "about": "tabs of the web beside the chat, each page kept apart from the app and the computer; once on, agents use the project's tabs too (promptcut-browser tools), the person watching",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who looks things up while making a film"
+      },
+      "workbench": "browser",
+      "on": true
+    }
+  }
+}

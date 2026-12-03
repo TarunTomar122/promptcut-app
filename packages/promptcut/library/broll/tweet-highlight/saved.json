@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "kind": "clip",
+  "clip": {
+    "src": "tweet-highlight-shot.html",
+    "time": [
+      0,
+      5
+    ],
+    "attrs": {
+      "data-props": "[{\"name\": \"Post screenshot\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \"#media1\"}, {\"name\": \"Sticker\", \"type\": \"text\", \"at\": \"#label\"}, {\"name\": \"Left (%)\", \"type\": \"var\", \"var\": \"--x\", \"advanced\": true}, {\"name\": \"Top (%)\", \"type\": \"var\", \"var\": \"--y\", \"advanced\": true}, {\"name\": \"Width (%)\", \"type\": \"var\", \"var\": \"--w\", \"advanced\": true}, {\"name\": \"Height (%)\", \"type\": \"var\", \"var\": \"--h\", \"advanced\": true}, {\"name\": \"Entrance time (s)\", \"type\": \"var\", \"var\": \"--enter\", \"advanced\": true}, {\"name\": \"Emphasis time (s)\", \"type\": \"var\", \"var\": \"--accent-at\", \"advanced\": true}]"
+    }
+  },
+  "durationMs": 5000
+}

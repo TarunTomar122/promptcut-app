@@ -1,0 +1,495 @@
+import { appEnv } from 'promptcut/kernel/brand-compat';
+import { realpath, stat } from 'node:fs/promises';
+import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withScreen } from 'promptcut/color';
+import { HttpError, library, readable } from 'promptcut/plugin-server';
+import { captionVtt, hash, lookStyle, readLook, writeProjectAsset } from './layers.mjs';
+import { cutPlan, PACES, planCuts, round } from './planner.mjs';
+import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
+import { verifyPlan } from './verify.mjs';
+import { findRetakes } from './retakes.mjs';
+
+/* what the repeated-take pass finds: a new pass (2: false starts inside lines) is run again on a cut made before it */
+const RETAKES_VERSION = 2;
+export const EDITED = 'You changed this cut on the timeline. Applying will replace those changes.';
+import { OWNER, STATE, STORE, readAutoCutState } from './state.mjs';
+import { BROLL_OWNER, brollOccupied, isAutoBroll, mountBroll, stripAutoBroll } from './broll.mjs';
+import { autoBroll } from './broll-auto.mjs';
+import { publishBrollAssets } from './broll-assets.mjs';
+import { balanceStage, DEFAULT_SOUND, soundSetting, withSoundSetting } from './sound.mjs';
+export { STORE } from './state.mjs';
+const sessionCache = new Map();
+
+function rememberAnalysis(signature, analysis) {
+  sessionCache.delete(signature);
+  sessionCache.set(signature, analysis);
+  if (sessionCache.size > 12) sessionCache.delete(sessionCache.keys().next().value);
+}
+export const DEFAULT_MODULES = {
+  cuts: { on: true, pace: 'natural', retakes: true },
+  mirror: { on: false },
+  sound: DEFAULT_SOUND,
+  look: { on: false, path: null, strength: 100 },
+  captions: { on: true, style: 'quiet' },
+  broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] },
+};
+
+const noVerification = () => ({ checked: 0, fixed: 0, restored: 0, remaining_issues: [] });
+
+function clipWithoutState(film, clip) {
+  const { [STATE]: _, ...attrs } = clip.attrs ?? {};
+  return withoutProcessing(film, { ...clip, attrs });
+}
+
+/* Sound and voice processing can run between cuts without changing the underlying edit. */
+function withoutProcessing(film, clip) {
+  clip = film.withoutMixGain(clip);
+  const entries = Object.entries(clip.attrs ?? {});
+  if (!entries.some(([key]) => key.startsWith('data-voice-'))) return clip;
+  const kept = entries.filter(([key]) => !key.startsWith('data-voice-'));
+  const { attrs: _, ...rest } = clip;
+  return kept.length ? { ...rest, attrs: Object.fromEntries(kept) } : rest;
+}
+
+function fingerprint(film, value, id) {
+  const { clipTag } = film;
+  const owned = value.tracks.flatMap((track) => {
+    if (track.attrs?.[BROLL_OWNER] === id) return [];
+    if (track.attrs?.[OWNER] === id) return [JSON.stringify({ ...track, clips: track.clips.map((clip) => withoutProcessing(film, clip)) })];
+    const clips = track.clips.filter((clip) => clip.id === id || clip.attrs?.[OWNER] === id);
+    return clips.length ? [clips.map((clip) => clipTag(clipWithoutState(film, clip)))] : [];
+  });
+  return hash(JSON.stringify(owned));
+}
+
+async function sourceOf(root, { clipId, source }) {
+  const film = await library('film');
+  const current = await film.readProjectFilm(root);
+  if (!current.value && current.text.trim()) throw new HttpError(409, current.problems.join('\n'));
+  const tracks = current.value?.tracks ?? [];
+  const videos = tracks.flatMap((track) => track.clips).filter((clip) => film.kindOf(clip) === 'video' && !clip.attrs?.[OWNER]);
+  const matches = videos.filter((clip) => (!clipId || clip.id === clipId) && (!source || clip.src === source));
+  if (matches.length > 1) throw new HttpError(400, 'Choose the source video by clipId.');
+  let anchor = matches[0];
+  const newClip = !anchor;
+  if (!anchor) {
+    if (!source || clipId || tracks.some((t) => t.clips.length)) {
+      throw new HttpError(404, 'Select a video clip from the project, or supply source for an empty film.');
+    }
+    anchor = { id: film.clipIdFor(source, []), src: source, at: 0 };
+  }
+  const saved = await readAutoCutState(root, anchor);
+  return { root, film, current, anchor, original: saved?.original ?? beforePreview(film, anchor), newClip, saved };
+}
+
+const PREVIEW_BASE = 'data-promptcut-preview-base';
+const PREVIEW_OWNED = 'data-promptcut-preview-owned';
+const FLIP = '--pc-flip-x';
+const styleText = (declarations) => declarations.map(([key, value]) => value ? `${key}: ${value}` : key).join('; ');
+const mirrored = (film, style) => styleText([...film.declarations(style ?? '').filter(([key]) => key !== FLIP), [FLIP, '-1']]);
+
+// Compare occurrences: a screen LUT can have the same path as an existing layer.
+function chainDifference(from, other) {
+  const remaining = [...other];
+  return from.flatMap((path, index) => {
+    const match = remaining.indexOf(path);
+    if (match === -1) return [[index, path]];
+    remaining.splice(match, 1);
+    return [];
+  });
+}
+
+function gradeChanges(before, shown) {
+  const added = chainDifference(shown, before).map(([, path]) => [path, before.filter((entry) => entry === path).length]);
+  return { added, removed: chainDifference(before, shown) };
+}
+
+function priorPreview(film, base, style) {
+  const before = chainOf(base), live = chainOf(style);
+  const layer = chainDifference(live, before).map(([, path]) => path)
+    .findLast((path) => /^looks\/(?:luts\/)?autocut-[a-f0-9]{24}\.cube$/.test(path));
+  const shown = !layer ? before : isImportedLut(layer) ? withScreen(before, layer, () => false) : withLayer(before, layer);
+  return { flip: film.declarations(base).findLast(([key]) => key === FLIP)?.[1] ?? null, grade: gradeChanges(before, shown) };
+}
+
+function beforePreview(film, clip) {
+  const { [PREVIEW_BASE]: base, [PREVIEW_OWNED]: owned, ...attrs } = clip.attrs ?? {};
+  if (base === undefined && owned === undefined) return clip;
+  const { style, ...rest } = clip;
+  const { flip, grade } = owned === undefined ? priorPreview(film, base, style) : JSON.parse(owned);
+  let live = style;
+  if (flip !== undefined) {
+    const declarations = film.declarations(live ?? '');
+    const index = declarations.findLastIndex(([key, value]) => key === FLIP && value === '-1');
+    if (index !== -1) {
+      declarations.splice(index, 1);
+      if (flip !== null && !declarations.some(([key]) => key === FLIP)) declarations.splice(index, 0, [FLIP, flip]);
+      live = styleText(declarations);
+    }
+  }
+  if (grade?.added.length) {
+    const chain = chainOf(live);
+    let changed = false;
+    for (const [path, priorCopies] of grade.added) {
+      if (chain.filter((entry) => entry === path).length <= priorCopies) continue;
+      chain.splice(chain.lastIndexOf(path), 1);
+      changed = true;
+    }
+    if (changed) {
+      for (const [index, path] of grade.removed) {
+        const role = roleOf(path);
+        const { input, output, after } = partsOf(chain);
+        if (role === 'input') {
+          if (!input) chain.unshift(path);
+        } else if (role === 'output') {
+          if (!output) chain.splice(chain.length - after.length, 0, path);
+        } else if (!chain.includes(path)) chain.splice(index, 0, path);
+      }
+      live = withChain(live, chain);
+    }
+  }
+  return { ...rest, ...(live ? { style: live } : {}), attrs };
+}
+
+/** The clip's picture with a look and mirror as the person picks them, before any cut: shown at once on the timeline. */
+export async function previewLayers(root, input = {}, { onHistory } = {}) {
+  const selection = await sourceOf(root, input);
+  const { anchor, original, saved, film, current, newClip } = selection;
+  if (saved) throw new HttpError(409, 'This clip is already cut: change its modules instead.');
+  if (newClip) throw new HttpError(404, 'Put the footage on the timeline first.');
+  const look = input.look ?? { on: false, path: null, strength: 100 };
+  const read = await readLook(root, look);
+  let style = original.style;
+  const owned = {};
+  if (input.mirror?.on) {
+    const flip = film.declarations(style ?? '').findLast(([key]) => key === FLIP)?.[1] ?? null;
+    if (flip !== '-1') {
+      owned.flip = flip;
+      style = mirrored(film, style);
+    }
+  }
+  if (look.on) {
+    const shown = await lookStyle(root, style, look, read);
+    const grade = gradeChanges(chainOf(style), chainOf(shown));
+    if (grade.added.length || grade.removed.length) {
+      owned.grade = grade;
+      style = shown;
+    }
+  }
+  const value = structuredClone(current.value);
+  const row = value.tracks.flatMap((track) => track.clips).find((clip) => clip.id === anchor.id);
+  row.attrs = { ...original.attrs };
+  if (Object.keys(owned).length) row.attrs[PREVIEW_OWNED] = JSON.stringify(owned);
+  if (style) row.style = style; else delete row.style;
+  const checked = film.readFilmFile(film.filmHtml(value, current.text));
+  if (!checked.doc) throw new HttpError(422, checked.problems.join('\n'));
+  const change = await film.changeProjectFilm(root, (_, latest) => {
+    if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed meanwhile. Try again.');
+    return film.filmHtml(checked.value, current.text) === latest.text ? null : { value: checked.value };
+  });
+  if (change) onHistory?.({ before: change.current, after: { text: change.text, rev: change.rev } });
+  return { clipId: anchor.id, revision: change?.rev ?? current.rev };
+}
+
+export async function getModules(root, input = {}) {
+  const { anchor, original, saved, current } = await sourceOf(root, input);
+  return { clipId: anchor.id, source: original.src, applied: Boolean(saved),
+    modules: { ...(saved?.modules ?? DEFAULT_MODULES), sound: soundSetting(current) ?? DEFAULT_SOUND }, report: saved?.report ?? null };
+}
+
+function mergeModules(current, patch) {
+  const next = structuredClone({ ...DEFAULT_MODULES, ...current });
+  for (const key of Object.keys(next)) {
+    if (Object.hasOwn(patch ?? {}, key)) next[key] = { ...next[key], ...patch[key] };
+  }
+  return next;
+}
+
+async function stage(progress, step, perform) {
+  progress({ step, status: 'running' });
+  try {
+    const value = await perform();
+    progress({ step, status: 'done' });
+    return value;
+  } catch (error) {
+    progress({ step, status: 'error', message: error.message });
+    throw error;
+  }
+}
+
+async function analyze(selection, modules, { verify, force, preview, progress, signal }) {
+  const { root, film, original, saved } = selection;
+  if (original.reverse || film.clipSpeed(original) !== 1 || original.disabled) {
+    throw new HttpError(400, 'Auto Cut needs an enabled, forward-playing video clip at 1× speed.');
+  }
+  const file = readable(root, original.src);
+  const [media, info, physical] = await Promise.all([probeVideo(file), stat(file), realpath(file)]);
+  const { from, length } = film.clipSpan(original, media.duration, original.id);
+  const duration = round(length);
+  if (duration <= 0) throw new HttpError(400, 'The source clip is empty.');
+  const signature = hash(JSON.stringify([4, physical, from, duration, info.size, info.ino, info.mtimeMs, appEnv.PROMPTCUT_WHISPER_MODEL, film.clipFade(original)]));
+  const cache = sessionCache.get(signature) ?? (saved?.analysis?.signature === signature ? saved.analysis : null);
+  const pace = modules.cuts.pace;
+  const canCut = modules.cuts.on && media.audio;
+  const needsWords = media.audio && (canCut || modules.captions.on || modules.broll.on);
+  const analyzeAudio = needsWords && !cache?.words;
+  const retakesOn = modules.cuts.retakes !== false;
+  // A legacy plan has no repeated-take decisions, or older ones. Its transcript is still reusable.
+  const planKey = retakesOn ? `${pace}:retakes${RETAKES_VERSION}` : pace;
+  const cachedPlan = cache?.plans?.[planKey];
+  const reuse = canCut && cachedPlan && !force
+    && (cachedPlan.verified || (!verify && cachedPlan.preview === Boolean(preview)));
+  if (!analyzeAudio) progress({ step: 'transcribe', status: 'skipped', reason: needsWords ? 'cached' : 'disabled' });
+  return withScratch(async (tmp) => {
+    const read = () => readSpeech(file, from, duration, tmp, signal);
+    let speech;
+    const words = analyzeAudio ? await stage(progress, 'transcribe', async () => {
+      speech = await read();
+      return recoverSkipped(speech.pcm, await transcribe(speech.pcm, tmp, signal), speech.quiet, tmp, signal);
+    }) : cache?.words;
+    let retakeRanges = cache?.retakeVersion === RETAKES_VERSION ? cache?.retakeRanges : undefined;
+    if (canCut && retakesOn && !retakeRanges && !reuse && !(force && cachedPlan)) {
+      ({ ranges: retakeRanges } = await stage(progress, 'retakes', async () => {
+        speech ??= await read();
+        return findRetakes(words, { quiet: speech.quiet, signal });
+      }));
+    } else {
+      progress({ step: 'retakes', status: 'skipped', reason: canCut && retakesOn ? 'cached' : 'disabled' });
+    }
+    let plan = canCut && reuse ? cachedPlan.plan : cutPlan(duration, []);
+    let checked = canCut && reuse ? cachedPlan.verify : noVerification();
+    if (!canCut || reuse) {
+      progress({ step: 'plan', status: 'skipped', reason: reuse ? 'cached' : 'disabled' });
+      progress({ step: 'verify', status: 'skipped', reason: reuse ? 'cached' : 'disabled' });
+    } else {
+      let frames;
+      await stage(progress, 'plan', async () => {
+        const work = await Promise.all([speech ?? read(), frameTimes(file, from, duration, media.start, signal)]);
+        [speech, frames] = work;
+        plan = force && cachedPlan ? cachedPlan.plan : planCuts(words, duration, { pace, quiet: speech.quiet, energy: verify || preview ? speech.energy : undefined, frames,
+          retakeRanges: retakesOn ? retakeRanges : [] });
+      });
+      if (verify && plan.removed.length) {
+        const result = await stage(progress, 'verify', () => verifyPlan(plan, words, { ...speech, frames, fades: film.clipFade(original) ?? [0, 0] }, tmp, signal));
+        ({ plan, verify: checked } = result);
+      } else {
+        progress({ step: 'verify', status: 'skipped', reason: verify ? 'no-cuts' : 'disabled' });
+      }
+    }
+    const plans = { ...cache?.plans };
+    if (canCut && !reuse) plans[planKey] = { plan, verify: checked, verified: verify, preview: Boolean(preview) };
+    const { kept, ...summary } = plan;
+    const report = { ...summary, verify: checked };
+    const analysis = { signature, words, plans, retakeRanges, retakeVersion: RETAKES_VERSION };
+    if (!force && (needsWords || cache)) rememberAnalysis(signature, analysis);
+    return { plan, report, media, from, analysis };
+  });
+}
+
+export async function inspectPlan(root, input, options = {}) {
+  const selection = await sourceOf(root, input);
+  const modules = mergeModules(selection.saved?.modules ?? DEFAULT_MODULES, {
+    cuts: { on: true, ...(input.pace ? { pace: input.pace } : {}) }, captions: { on: false },
+  });
+  if (!Object.hasOwn(PACES, modules.cuts.pace)) throw new HttpError(400, 'Choose loose, natural or tight pace.');
+  const { plan, report } = await analyze(selection, modules, { progress: () => {}, ...options, preview: true, verify: options.force === true });
+  return { clipId: selection.anchor.id, source: selection.original.src, ...report,
+    kept: plan.kept, timebase: 'relative-to-source-trim' };
+}
+
+function clipRows(film, original, { plan, from, media }, style) {
+  const { kept, duration_before: duration, removed } = plan;
+  const base = { ...original, ...(style ? { style } : {}) };
+  if (!removed.length) return { video: [base], audio: [] };
+  const video = [], audio = [];
+  const audible = media.audio && original.volume !== 0;
+  const originalFade = film.clipFade(original) ?? [0, 0];
+  let at = original.at ?? 0;
+  for (const [i, { start, end }] of kept.entries()) {
+    const id = i === 0 ? original.id : `autocut-${hash(original.id)}-v${i + 1}`;
+    const time = [round(from + start), round(from + end)];
+    const outer = [start === 0 ? originalFade[0] : 0, end === duration ? originalFade[1] : 0];
+    const overrides = outer.some(Boolean) ? [{ fade: fitFades(outer, end - start) }] : undefined;
+    video.push({ ...base, id, at: round(at), time, overrides, ...(audible ? { volume: 0 } : {}),
+      attrs: { ...original.attrs, ...(i ? { [OWNER]: original.id } : {}) } });
+    if (audible) {
+      const fade = joinFades({ start, end }, duration, originalFade);
+      const attrs = Object.fromEntries(Object.entries(original.attrs ?? {}).filter(([key]) =>
+        ['data-sound-manual', 'data-sound-role', 'data-audio-gain'].includes(key)));
+      audio.push(film.trimAudioLanes(original, {
+        sound: true, src: original.src, id: `autocut-${hash(original.id)}-a${i + 1}`, at: round(at), time,
+        volume: original.volume, overrides: [{ fade }], ...(Object.keys(attrs).length ? { attrs } : {}),
+      }));
+    }
+    at += end - start;
+  }
+  return { video, audio };
+}
+
+function makeFilm({ film, current, newClip, original }, prepared, style, captions) {
+  const id = original.id;
+  const value = structuredClone(current.value ?? film.EMPTY_FILM);
+  if (newClip) {
+    putSource(film, current, value, original, prepared.media);
+  }
+  stripAutoBroll(value, id);
+  value.tracks = value.tracks.filter((track) => track.attrs?.[OWNER] !== id || track.attrs?.[BROLL_OWNER] === id);
+  const track = value.tracks.find((track) => track.clips.some((clip) => clip.id === id));
+  const clips = clipRows(film, original, prepared, style);
+  track.clips = track.clips.flatMap((clip) => clip.id === id ? clips.video : clip.attrs?.[OWNER] === id ? [] : [clip]);
+  if (clips.audio.length) value.tracks.splice(value.tracks.indexOf(track) + 1, 0, {
+    clips: clips.audio, attrs: { [OWNER]: id, title: 'Auto Cut audio' },
+  });
+  if (captions) value.tracks.unshift({ clips: [], attrs: { [OWNER]: id }, captions: { kind: 'captions', src: captions, label: 'Auto Cut' } });
+  const ids = value.tracks.flatMap((row) => row.clips.map((clip) => clip.id));
+  if (new Set(ids).size !== ids.length) throw new HttpError(409, 'A generated Auto Cut clip id already exists.');
+  const checked = film.readFilmFile(film.filmHtml(value, current.text));
+  if (!checked.doc) throw new HttpError(422, checked.problems.join('\n'));
+  return checked.value;
+}
+
+// Old projects stored start times. Use their report to carry the original selection through a replan.
+const KEEP_MATCH = 0.02;
+function keepIntervals(keep, cuts) {
+  return keep.map((decision) => {
+    if (!Number.isFinite(decision)) return decision;
+    const cut = cuts.find(({ start }) => Math.abs(decision - start) <= KEEP_MATCH);
+    return cut ? [cut.start, cut.end] : decision;
+  });
+}
+
+export function withKept(prepared, keep) {
+  if (!Array.isArray(keep) || !keep.length) return prepared;
+  const restored = [], removed = [];
+  for (const cut of prepared.plan.removed) {
+    const kept = keep.some((decision) => {
+      if (Number.isFinite(decision)) return Math.abs(decision - cut.start) <= KEEP_MATCH;
+      if (!Array.isArray(decision) || decision.length !== 2) return false;
+      const [start, end] = decision;
+      const shorter = Math.min(end - start, cut.end - cut.start);
+      const overlap = Math.min(end, cut.end) - Math.max(start, cut.start);
+      return shorter > 0 && overlap > 0 && overlap + 1e-9 >= shorter / 2;
+    });
+    (kept ? restored : removed).push(cut);
+  }
+  const plan = cutPlan(prepared.plan.duration_before, removed);
+  const { kept: _spans, ...summary } = plan;
+  return { ...prepared, plan, report: { ...prepared.report, ...summary, restored_cuts: restored } };
+}
+
+function putSource(film, current, value, clip, media) {
+  if (!current.value || !film.readFilmFile(current.text).layout?.viewport) value.stage = { w: media.w, h: media.h };
+  const track = value.tracks.find((track) => !track.locked && !track.captions && !track.clips.length);
+  if (track) track.clips.push(clip);
+  else value.tracks.push({ clips: [clip] });
+}
+
+/**
+ * A new video's footage on the timeline at once (an empty film: Promptcut's start), so the person sees and can play it
+ * while it is cut; the cut then works on that clip. Nothing is changed in a film that already has something in it.
+ */
+export async function placeSource(root, source) {
+  const film = await library('film');
+  const current = await film.readProjectFilm(root);
+  if (current.value?.tracks.some((t) => t.clips.length) || (!current.value && current.text.trim())) return false;
+  const media = await probeVideo(readable(root, source));
+  const value = structuredClone(current.value ?? film.EMPTY_FILM);
+  putSource(film, current, value, { id: film.clipIdFor(source, []), src: source, at: 0 }, media);
+  const checked = film.readFilmFile(film.filmHtml(value, current.text));
+  if (!checked.doc) return false;
+  const change = await film.changeProjectFilm(root, (_, latest) => (latest.rev !== current.rev ? null : { value: checked.value }));
+  return Boolean(change);
+}
+
+export const applyModules = (root, input = {}, options = {}) =>
+  withScratch((staged) => apply(root, input, { ...options, staged }));
+
+async function apply(root, input, { progress = () => {}, signal, onHistory, staged }) {
+  const selection = await sourceOf(root, input);
+  const { anchor, original, saved, film, current } = selection;
+  const currentSound = soundSetting(current) ?? DEFAULT_SOUND;
+  const previous = { ...DEFAULT_MODULES, ...saved?.modules, sound: currentSound };
+  const modules = mergeModules(previous, input.modules);
+  const format = (text) => withSoundSetting(film, text, modules.sound);
+  if (saved && !input.replaceEdits && JSON.stringify(currentSound) !== JSON.stringify(modules.sound)
+      && Object.keys(modules).every((key) => key === 'sound' || JSON.stringify(previous[key]) === JSON.stringify(modules[key]))) {
+    const value = await balanceStage(root, current.value, modules.sound, progress, signal);
+    const change = await film.changeProjectFilm(root, (_, latest) => {
+      signal?.throwIfAborted();
+      if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed during Sound. Try again.');
+      return { value };
+    }, { format });
+    onHistory?.({ before: change.current, after: { text: change.text, rev: change.rev } });
+    if (modules.sound.on && (await film.readProjectSettings(root)).loudness == null) await film.patchProjectSettings(root, { loudness: -14 });
+    return { clipId: anchor.id, source: original.src, revision: change.rev, modules, ...saved.report };
+  }
+  /* clips of the cut changed by hand: replaced only when the person says so (`replaceEdits`) */
+  if (saved && !input.replaceEdits && fingerprint(film, current.value, anchor.id) !== saved.fingerprint) {
+    throw new HttpError(409, EDITED);
+  }
+  if (!Object.hasOwn(PACES, modules.cuts.pace)) throw new HttpError(400, 'Choose loose, natural or tight pace.');
+  const look = await readLook(root, modules.look);
+  const analyzed = await analyze(selection, modules, { verify: input.verify !== false, progress, signal });
+  const previousCuts = [...(saved?.report?.restored_cuts ?? []), ...(saved?.report?.removed ?? [])];
+  const keep = Array.isArray(modules.cuts.keep) ? keepIntervals(modules.cuts.keep, previousCuts) : null;
+  const prepared = withKept(analyzed, keep);
+  if (keep) modules.cuts.keep = keepIntervals(keep, prepared.report.restored_cuts ?? []);
+  let style = modules.mirror.on ? mirrored(film, original.style) : original.style;
+  if (modules.look.on) style = await stage(progress, 'look', () => lookStyle(root, style, modules.look, look));
+  else progress({ step: 'look', status: 'skipped', reason: 'disabled' });
+  let captions = null;
+  if (modules.captions.on && prepared.analysis.words?.length) {
+    captions = await stage(progress, 'captions', async () => {
+      const text = captionVtt(prepared.analysis.words, prepared.plan, modules.captions.style, original.at ?? 0);
+      return text ? writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text) : null;
+    });
+  } else progress({ step: 'captions', status: 'skipped', reason: modules.captions.on ? 'no-speech' : 'disabled' });
+  let value = makeFilm(selection, prepared, style, captions);
+  const { analysis, report } = prepared;
+  let broll = [], pending = [];
+  const previousBroll = current.value?.tracks.find((track) => track.attrs?.[BROLL_OWNER] === anchor.id);
+  const reuseBroll = saved?.brollApplied === true && saved.analysis?.signature === analysis.signature
+    && JSON.stringify(saved?.report?.removed) === JSON.stringify(report.removed)
+    && JSON.stringify(saved?.modules?.broll) === JSON.stringify(modules.broll);
+  if (modules.broll.on && reuseBroll) {
+    broll = current.value.tracks.flatMap((track) => track.clips.filter((clip) =>
+      isAutoBroll(track, clip, anchor.id) && !brollOccupied(value, clip.at ?? 0, (clip.at ?? 0) + clip.time[1] - clip.time[0])));
+    mountBroll(value, broll, anchor.id, previousBroll);
+    progress({ step: 'broll', status: 'skipped', reason: 'unchanged' });
+  } else if (modules.broll.on && modules.broll.sources.length && analysis.words?.length) {
+    ({ clips: broll, pending } = await stage(progress, 'broll', () => autoBroll(root, value, original, prepared, modules.broll, {
+      signal, staged, report: (message) => progress({ step: 'broll', status: 'skipped', reason: message }),
+    })));
+    mountBroll(value, broll, anchor.id, previousBroll);
+  } else progress({ step: 'broll', status: 'skipped', reason: modules.broll.on ? 'no-speech-or-sources' : 'disabled' });
+  const state = JSON.stringify({ version: 1, original, modules, analysis, report, ...(modules.broll.on ? { brollApplied: true } : {}), fingerprint: fingerprint(film, value, anchor.id) });
+  const pointer = hash(state);
+  const row = value.tracks.flatMap((track) => track.clips).find((clip) => clip.id === anchor.id);
+  row.attrs = { ...row.attrs, [STATE]: pointer };
+  if (!modules.sound.on && current.value) {
+    const prior = new Map(current.value.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip])));
+    for (const track of value.tracks) track.clips = track.clips.map((clip) => {
+      const before = prior.get(clip.id);
+      const marker = before?.attrs?.['data-sound-mix'];
+      if (!marker || clip.src !== before.src || clip.volume === 0
+          || JSON.stringify(clip.time) !== JSON.stringify(before.time)) return clip;
+      const { lanes } = film.clipAudio(clip);
+      const duck = film.clipAudio(before).lanes['auto-duck'];
+      if (duck) lanes['auto-duck'] = duck;
+      return film.withAudioLanes({ ...clip, volume: before.volume, attrs: { ...clip.attrs, 'data-sound-mix': marker } }, lanes);
+    });
+  }
+  value = await balanceStage(root, value, modules.sound, progress, signal);
+  signal?.throwIfAborted();
+  // Publish the immutable state and assets first. The film revision is the only pointer to the active configuration.
+  await writeProjectAsset(root, `${STORE}/${pointer}.json`, state);
+  const change = await publishBrollAssets(root, pending, () => film.changeProjectFilm(root, (_, latest) => {
+    signal?.throwIfAborted();
+    if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed during Auto Cut. Run it again on the current edit.');
+    if (format(film.filmHtml(value, current.text)) === latest.text) return null;
+    return { value };
+  }, { format }));
+  if (change) onHistory?.({ before: change.current, after: { text: change.text, rev: change.rev } });
+  if (modules.sound.on && (await film.readProjectSettings(root)).loudness == null) await film.patchProjectSettings(root, { loudness: -14 });
+  return { clipId: anchor.id, source: original.src, revision: change?.rev ?? current.rev, modules, captions, broll: broll.map((clip) => clip.id), ...report };
+}
+export const __fingerprintForTest = fingerprint;

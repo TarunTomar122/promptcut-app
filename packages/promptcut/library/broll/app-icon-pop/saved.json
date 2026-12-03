@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "kind": "clip",
+  "clip": {
+    "src": "app-icon-pop-shot.html",
+    "time": [
+      0,
+      4
+    ],
+    "attrs": {
+      "data-props": "[{\"name\": \"Icon 1\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \"#media1\"}, {\"name\": \"Name 1\", \"type\": \"text\", \"at\": \"#label1\"}, {\"name\": \"Icon 2\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \"#media2\"}, {\"name\": \"Name 2\", \"type\": \"text\", \"at\": \"#label2\"}, {\"name\": \"Icon 3\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \"#media3\"}, {\"name\": \"Name 3\", \"type\": \"text\", \"at\": \"#label3\"}, {\"name\": \"Entrance time (s)\", \"type\": \"var\", \"var\": \"--enter\", \"advanced\": true}, {\"name\": \"Emphasis time (s)\", \"type\": \"var\", \"var\": \"--accent-at\", \"advanced\": true}]"
+    }
+  },
+  "durationMs": 4000
+}

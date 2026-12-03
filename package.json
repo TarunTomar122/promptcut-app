@@ -1,0 +1,27 @@
+{
+  "name": "promptcut-monorepo",
+  "private": true,
+  "description": "Promptcut desktop video editor and command line tools.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "pnpm --filter promptcut dev",
+    "dev:desktop": "pnpm --filter @promptcut/desktop start",
+    "build": "pnpm --filter promptcut build:ui && pnpm --filter @promptcut/desktop build:shell",
+    "test": "pnpm -r --workspace-concurrency=1 --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck && node packages/promptcut/node_modules/typescript/bin/tsc -p plugins",
+    "audit:public": "node scripts/audit-public.mjs",
+    "check:pack": "node scripts/check-pack.mjs"
+  },
+  "pnpm": {
+    "overrides": {
+      "zod@>=4 <4.6.6": "^4.6.6",
+      "undici@>=8 <8.12.2": "^8.12.2",
+      "minimatch@>=7 <11.0.1": "^11.0.1"
+    }
+  }
+}

@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Terminal</title>
+<style>
+/*
+ * Promptcut B-roll: a terminal window where a prompt types itself out, then its output lines appear one by one.
+ * The window title, the command, the output lines, typing speed and colours are properties. What it shows at t comes
+ * from t alone (the typing is worked out from t).
+ */
+:root {
+  --bg: radial-gradient(120vh 80vh at 50% 55%, #15171d 0%, #0a0b0e 70%);
+  --win: #101217;
+  --ink: #e8eaf0;
+  --dim: #7d8496;
+  --accent: #b6f36a;
+  --cps: 22;        /* characters typed a second */
+  --start: 0.5;     /* seconds before typing begins */
+  --line-gap: 0.45; /* seconds between output lines */
+  --clip-length: 3600s;
+}
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+.stage { position: fixed; inset: 0; background: var(--bg); display: grid; place-items: center; }
+.win { width: min(74vw, 132vh); border-radius: 1.6vh; background: var(--win); box-shadow: 0 4vh 12vh -3vh #000c, 0 0 0 1px #ffffff14;
+  overflow: hidden; animation: in .55s cubic-bezier(.2, .9, .25, 1.1) both, leave .3s ease-in calc(var(--clip-length) - .3s) forwards; }
+@keyframes in { from { opacity: 0; transform: translateY(5vh) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes leave { to { opacity: 0; transform: scale(.97); } }
+.top { height: 5.2vh; display: flex; align-items: center; gap: 1vh; padding: 0 2vh; background: #ffffff08; border-bottom: 1px solid #ffffff10; }
+.top i { width: 1.5vh; height: 1.5vh; border-radius: 50%; background: #ff5f57; }
+.top i:nth-child(2) { background: #febc2e; } .top i:nth-child(3) { background: #28c840; }
+.ttl { flex: 1; text-align: center; margin-right: 6vh; color: var(--dim); font: 500 2vh -apple-system, 'SF Pro Text', sans-serif; }
+.body { padding: 3.4vh 3.6vh 4vh; font: 400 4.2vh/1.55 ui-monospace, 'SF Mono', Menlo, monospace; color: var(--ink); min-height: 34vh; }
+.line { white-space: pre-wrap; word-break: break-word; }
+.ps { color: var(--accent); margin-right: .6em; }
+.cur { display: inline-block; width: .58em; height: 1.1em; vertical-align: -.18em; background: var(--ink); margin-left: .06em; }
+.out { color: var(--dim); opacity: 0; transform: translateY(.4em); }
+.out.on { opacity: 1; transform: none; transition: none; }
+.out.ok { color: var(--accent); }
+.out:empty { display: none; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="win">
+    <div class="top"><i></i><i></i><i></i><span class="ttl">~/promptcut — zsh</span></div>
+    <div class="body">
+      <div class="line"><span class="ps">❯</span><span class="typed"></span><span class="cur"></span></div>
+      <div class="line out o1">Reading 2,431 files…</div>
+      <div class="line out o2">Planning 14 screens, 3 services</div>
+      <div class="line out ok o3">✓ Done in 4m 12s</div>
+    </div>
+  </div>
+</div>
+<!-- the command: a hidden layer, so a clip can change its words as a property -->
+<div class="cmd" hidden>claude "recreate the entire Spotify app"</div>
+<script>
+/* A page of Promptcut's library (CC0). Tried from the library: ?vars= its variables, ?words= the command. */
+try {
+  const q = new URLSearchParams(location.search);
+  const vars = JSON.parse(q.get('vars') ?? 'null');
+  if (vars && typeof vars === 'object') for (const [k, v] of Object.entries(vars)) if (k.startsWith('--')) document.documentElement.style.setProperty(k, String(v));
+  if (q.has('words')) document.querySelector('.cmd').textContent = q.get('words');
+} catch { /* the clip's own */ }
+const css = (k, d) => { const n = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(k)); return Number.isFinite(n) ? n : d; };
+const typed = document.querySelector('.typed'), cur = document.querySelector('.cur'), cmd = document.querySelector('.cmd');
+const outs = [...document.querySelectorAll('.out')];
+window.film = {
+  frameReadsOverrides: true,
+  frame(t) {
+    const text = cmd.textContent, cps = Math.max(1, css('--cps', 22)), start = css('--start', 0.5), gap = Math.max(0.05, css('--line-gap', 0.45));
+    const n = Math.max(0, Math.min(text.length, Math.floor((t - start) * cps)));
+    typed.textContent = text.slice(0, n);
+    const done = start + text.length / cps;
+    /* the cursor blinks while waiting, stays solid while typing */
+    const typing = t >= start && t < done;
+    cur.style.visibility = typing || Math.floor(t * 1.8) % 2 === 0 ? 'visible' : 'hidden';
+    outs.forEach((o, i) => o.classList.toggle('on', t >= done + 0.35 + i * gap));
+  },
+};
+if (!window.filmHost) { const t0 = performance.now(); const loop = () => { window.film.frame((performance.now() - t0) / 1000); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+</script>
+</body>
+</html>

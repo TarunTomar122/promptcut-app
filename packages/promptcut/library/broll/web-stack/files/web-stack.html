@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Web stack</title>
+<style>
+/*
+ * Promptcut B-roll: up to three web pages (screenshots) land on top of each other in browser windows, then the top one
+ * gets a hand-drawn highlight box. Each page's picture and address, the highlight's place and colours are properties.
+ * A window without a picture is left out. What it shows at t comes from t alone.
+ */
+:root {
+  --bg: radial-gradient(120vh 80vh at 50% 55%, #171a21 0%, #0b0c10 70%);
+  --accent: #f6c344;
+  /* where the highlight box sits on the top page, in % of it */
+  --mark-x: 8%; --mark-y: 30%; --mark-w: 46%; --mark-h: 18%;
+  --clip-length: 3600s;
+}
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+body { font-family: -apple-system, 'SF Pro Text', 'Inter', sans-serif; }
+.stage { position: fixed; inset: 0; background: var(--bg); perspective: 220vh; }
+.w { position: absolute; left: 50%; top: 52%; width: min(64vw, 114vh); aspect-ratio: 16 / 10.4; border-radius: 1.4vh; overflow: hidden;
+  background: #fff; box-shadow: 0 5vh 12vh -3vh #000d, 0 0 0 1px #00000026; display: grid; grid-template-rows: 4.6vh 1fr; }
+.w.none { display: none; }
+.w1 { transform: translate(-58%, -56%) rotate(-4deg); animation: in1 .7s cubic-bezier(.2, .9, .25, 1.1) .0s both; }
+.w2 { transform: translate(-48%, -50%) rotate(2.5deg); animation: in2 .7s cubic-bezier(.2, .9, .25, 1.1) .35s both; }
+.w3 { transform: translate(-50%, -46%) rotate(-.5deg); animation: in3 .7s cubic-bezier(.2, .9, .25, 1.1) .7s both; }
+@keyframes in1 { from { opacity: 0; transform: translate(-58%, -10%) rotate(-10deg) scale(.9); } }
+@keyframes in2 { from { opacity: 0; transform: translate(-30%, -6%) rotate(9deg) scale(.9); } }
+@keyframes in3 { from { opacity: 0; transform: translate(-50%, 4%) rotate(-5deg) scale(.9); } }
+.stack { position: absolute; inset: 0; animation: leave .35s ease-in calc(var(--clip-length) - .35s) forwards; }
+@keyframes leave { to { opacity: 0; transform: scale(.97); } }
+.chrome { display: flex; align-items: center; gap: .8vh; padding: 0 1.6vh; background: #f1f2f4; border-bottom: 1px solid #e2e4e8; }
+.chrome i { width: 1.2vh; height: 1.2vh; border-radius: 50%; background: #ff5f57; flex: none; }
+.chrome i:nth-child(2) { background: #febc2e; } .chrome i:nth-child(3) { background: #28c840; }
+.url { margin-left: 1.4vh; flex: 1; max-width: 60%; height: 2.8vh; border-radius: 1.4vh; background: #fff; color: #5f6672; font-size: 1.6vh;
+  display: flex; align-items: center; padding: 0 1.4vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot { background: #f7f7f8 top center / cover no-repeat; position: relative; }
+/* a page with no picture yet: a plain sketch of one (title, lines, a block), so the window never shows empty */
+.shot.blank::before { content: ""; position: absolute; inset: 0; background-image:
+  linear-gradient(#1f2430, #1f2430), linear-gradient(#c9ced8, #c9ced8), linear-gradient(#dfe3ea, #dfe3ea), linear-gradient(#dfe3ea, #dfe3ea),
+  linear-gradient(#dfe3ea, #dfe3ea), linear-gradient(135deg, #e9edf5, #d5dcea);
+  background-size: 46% 6%, 70% 2.4%, 80% 2.4%, 64% 2.4%, 74% 2.4%, 84% 34%;
+  background-position: 8% 12%, 8% 26%, 8% 32%, 8% 38%, 8% 44%, 8% 88%; background-repeat: no-repeat; }
+.mark { z-index: 1; }
+.mark { position: absolute; left: var(--mark-x); top: var(--mark-y); width: var(--mark-w); height: var(--mark-h);
+  border: .55vh solid var(--accent); border-radius: 1.2vh; box-shadow: 0 0 0 100vmax #0000; transform-origin: 0 50%;
+  animation: draw .5s cubic-bezier(.3, .7, .2, 1) 1.5s both, dim .5s ease 1.5s both; }
+.mark.none { display: none; }
+@keyframes draw { from { clip-path: inset(0 100% 0 0 round 1.2vh); } to { clip-path: inset(-2vh -2vh -2vh -2vh); } }
+@keyframes dim { from { box-shadow: 0 0 0 100vmax #0000; } to { box-shadow: 0 0 0 100vmax #00000059; } }
+</style>
+</head>
+<body>
+<div class="stage"><div class="stack">
+  <div class="w w1"><div class="chrome"><i></i><i></i><i></i><span class="url u1">news.ycombinator.com</span></div><div class="shot s1"></div></div>
+  <div class="w w2"><div class="chrome"><i></i><i></i><i></i><span class="url u2">github.com</span></div><div class="shot s2"></div></div>
+  <div class="w w3"><div class="chrome"><i></i><i></i><i></i><span class="url u3">vite.dev</span></div><div class="shot s3"><div class="mark"></div></div></div>
+</div></div>
+<script>
+/* A page of Promptcut's library (CC0). Tried from the library: ?vars= its variables as JSON. */
+try {
+  const vars = JSON.parse(new URLSearchParams(location.search).get('vars') ?? 'null');
+  if (vars && typeof vars === 'object') for (const [k, v] of Object.entries(vars)) if (k.startsWith('--')) document.documentElement.style.setProperty(k, String(v));
+} catch { /* the clip's own */ }
+/* a window shows when its page has a picture; with none at all (fresh from the library) all three show as blanks */
+const wins = [...document.querySelectorAll('.w')];
+const mark = document.querySelector('.mark');
+const hasPic = (w) => /url\(/.test(getComputedStyle(w.querySelector('.shot')).backgroundImage);
+window.film = {
+  frameReadsOverrides: true,
+  frame() {
+    const any = wins.some(hasPic);
+    wins.forEach((w) => { w.classList.toggle('none', any && !hasPic(w)); w.querySelector('.shot').classList.toggle('blank', !hasPic(w)); });
+    /* the highlight box is on the top page shown */
+    const top = [...wins].reverse().find((w) => !w.classList.contains('none'));
+    const shot = top?.querySelector('.shot');
+    if (shot && mark.parentElement !== shot) shot.append(mark);
+  },
+};
+if (!window.filmHost) { const t0 = performance.now(); const loop = () => { window.film.frame((performance.now() - t0) / 1000); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+</script>
+</body>
+</html>

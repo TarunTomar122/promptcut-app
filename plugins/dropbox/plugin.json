@@ -1,0 +1,77 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dropbox",
+  "description": "Your Dropbox for the agent: find footage, pictures and documents, and bring them into the film.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "order": 20,
+      "icon": "plug",
+      "title": {
+        "en": "Dropbox"
+      },
+      "summary": {
+        "en": "Your Dropbox for the agent: find footage, pictures and documents, and bring them into the film."
+      },
+      "details": {
+        "en": "When to use it: your footage or brief lives in Dropbox.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Cut the footage in the \"Product shoot\" folder of my Dropbox into a 30-second teaser\". The agent asks you before it changes anything in Dropbox."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Cut the footage in the \"Product shoot\" folder of my Dropbox into a 30-second teaser",
+            "does": "Reads the videos in that folder, orders them by when they were shot and cuts 30 seconds onto the timeline."
+          },
+          {
+            "say": "Find last week's interview footage in my Dropbox and pick the best three takes",
+            "does": "Finds the interviews by date, transcribes them and shows you the three best takes."
+          },
+          {
+            "say": "Export this film and put it in the \"Finals\" folder of my Dropbox",
+            "does": "Exports the film, uploads it to \"Finals\" and gives you the link."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "en": [
+            {
+              "icon": "search",
+              "title": "Find your media",
+              "text": "Find videos, pictures and documents by name, folder and date."
+            },
+            {
+              "icon": "film",
+              "title": "Cut from it",
+              "text": "What you pick comes into the project and onto the timeline."
+            },
+            {
+              "icon": "upload",
+              "title": "Send the film back",
+              "text": "Exports and saves into the folder you name."
+            },
+            {
+              "icon": "folder",
+              "title": "Asks before changing",
+              "text": "Before your agent changes anything in your Dropbox, it asks you."
+            }
+          ]
+        }
+      },
+      "about": "finds and fetches files from the person's Dropbox (Dropbox's own MCP server)",
+      "category": "material",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone whose footage and files are in Dropbox"
+      },
+      "on": false
+    }
+  }
+}

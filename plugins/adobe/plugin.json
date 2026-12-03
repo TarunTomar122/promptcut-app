@@ -1,0 +1,77 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "adobe",
+  "description": "Adobe's creative tools for the agent: Express, Firefly, Photoshop edits and Adobe Stock.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "order": 23,
+      "icon": "plug",
+      "title": {
+        "en": "Adobe"
+      },
+      "summary": {
+        "en": "Adobe's creative tools for the agent: Express, Firefly, Photoshop edits and Adobe Stock."
+      },
+      "details": {
+        "en": "When to use it: you want a picture retouched, a design made or stock found with Adobe.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a title background with Adobe Firefly and put it at the start of the film\". The agent asks you before it changes anything in Adobe."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Make a title background with Adobe Firefly and put it at the start of the film",
+            "does": "Generates a background in the film's style with Firefly and puts it on the opening's picture track."
+          },
+          {
+            "say": "Find three city-at-night clips on Adobe Stock",
+            "does": "Searches Adobe Stock and shows you three to preview; only the ones you pick go into the project."
+          },
+          {
+            "say": "Remove the background of this product photo with Photoshop",
+            "does": "Removes the background with Photoshop, saves a transparent PNG and swaps it in for the original."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "en": [
+            {
+              "icon": "sparkles",
+              "title": "Firefly images",
+              "text": "Pictures and backgrounds from a description, in the film's style."
+            },
+            {
+              "icon": "search",
+              "title": "Adobe Stock",
+              "text": "Search video, pictures and music; the ones you pick go straight into the project."
+            },
+            {
+              "icon": "crop",
+              "title": "Photoshop edits",
+              "text": "Remove backgrounds, crop and fix light and colour; the result goes back into the film."
+            },
+            {
+              "icon": "image",
+              "title": "Express designs",
+              "text": "Posters, thumbnails and social images made from the film's frames."
+            }
+          ]
+        }
+      },
+      "about": "Adobe Express, Firefly, Photoshop and Adobe Stock tools (Adobe's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators who use Adobe's tools"
+      },
+      "on": false
+    }
+  }
+}

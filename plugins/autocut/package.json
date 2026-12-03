@@ -1,0 +1,12 @@
+{
+  "name": "@promptcut/autocut",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-timeout=240000 test/*.test.mjs"
+  },
+  "devDependencies": {
+    "promptcut": "workspace:*"
+  },
+  "browser": "ui.js"
+}

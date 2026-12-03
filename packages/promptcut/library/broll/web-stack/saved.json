@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "kind": "clip",
+  "clip": {
+    "src": "web-stack.html",
+    "time": [
+      0,
+      4
+    ],
+    "attrs": {
+      "data-props": "[{\"name\": \"Page 1\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \".s1\"}, {\"name\": \"Address 1\", \"type\": \"text\", \"at\": \".u1\"}, {\"name\": \"Page 2\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \".s2\"}, {\"name\": \"Address 2\", \"type\": \"text\", \"at\": \".u2\"}, {\"name\": \"Page 3 (top)\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \".s3\"}, {\"name\": \"Address 3\", \"type\": \"text\", \"at\": \".u3\"}, {\"name\": \"Highlight box\", \"type\": \"boolean\", \"at\": \".mark\"}, {\"name\": \"Box left\", \"type\": \"var\", \"var\": \"--mark-x\"}, {\"name\": \"Box top\", \"type\": \"var\", \"var\": \"--mark-y\"}, {\"name\": \"Box width\", \"type\": \"var\", \"var\": \"--mark-w\"}, {\"name\": \"Box height\", \"type\": \"var\", \"var\": \"--mark-h\"}, {\"name\": \"Box color\", \"type\": \"var\", \"var\": \"--accent\"}, {\"name\": \"Background\", \"type\": \"var\", \"var\": \"--bg\", \"advanced\": true}, {\"name\": \"Length\", \"type\": \"var\", \"var\": \"--clip-length\", \"advanced\": true}]"
+    }
+  },
+  "durationMs": 4000
+}

@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "kind": "clip",
+  "clip": {
+    "src": "terminal.html",
+    "time": [
+      0,
+      5
+    ],
+    "attrs": {
+      "data-props": "[{\"name\": \"Command\", \"type\": \"text\", \"at\": \".cmd\"}, {\"name\": \"Window title\", \"type\": \"text\", \"at\": \".ttl\"}, {\"name\": \"Output 1\", \"type\": \"text\", \"at\": \".o1\"}, {\"name\": \"Output 2\", \"type\": \"text\", \"at\": \".o2\"}, {\"name\": \"Result\", \"type\": \"text\", \"at\": \".o3\"}, {\"name\": \"Typing speed (chars/s)\", \"type\": \"var\", \"var\": \"--cps\"}, {\"name\": \"Accent\", \"type\": \"var\", \"var\": \"--accent\"}, {\"name\": \"Start delay (s)\", \"type\": \"var\", \"var\": \"--start\", \"advanced\": true}, {\"name\": \"Background\", \"type\": \"var\", \"var\": \"--bg\", \"advanced\": true}, {\"name\": \"Length\", \"type\": \"var\", \"var\": \"--clip-length\", \"advanced\": true}]"
+    }
+  },
+  "durationMs": 5000
+}

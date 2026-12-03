@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Big stat</title>
+<style>
+/*
+ * Promptcut B-roll: one big number that counts up, a kicker above it and a label under it, with a bar that fills to
+ * the share it is of its whole. The value, its start, prefix, suffix, decimals, the words and colours are properties.
+ * What it shows at t comes from t alone.
+ */
+:root {
+  --bg: radial-gradient(120vh 80vh at 50% 55%, #161a14 0%, #0b0c0a 70%);
+  --ink: #f2f4ec;
+  --dim: #9aa38f;
+  --accent: #b6f36a;
+  --value: 41;
+  --from: 0;
+  --decimals: 0;
+  --of: 50;          /* the whole the bar is a share of (0: no bar) */
+  --count-time: 1.4; /* seconds the number takes to count */
+  --clip-length: 3600s;
+}
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+body { font-family: -apple-system, 'SF Pro Display', 'Inter', 'Helvetica Neue', sans-serif; color: var(--ink); }
+.stage { position: fixed; inset: 0; background: var(--bg); display: grid; place-items: center; }
+.wrap { display: grid; justify-items: center; gap: 1.4vh; text-align: center; animation: leave .35s ease-in calc(var(--clip-length) - .35s) forwards; }
+.kicker { font-size: 2.8vh; letter-spacing: .32em; text-transform: uppercase; color: var(--dim); font-weight: 600;
+  animation: up .5s cubic-bezier(.2, .8, .2, 1) .05s both; }
+.num { font-size: 30vh; line-height: .95; font-weight: 800; letter-spacing: -.045em; font-variant-numeric: tabular-nums;
+  color: var(--accent); animation: pop .6s cubic-bezier(.2, .9, .25, 1.2) both; display: flex; align-items: baseline; }
+.pre, .suf { font-size: .42em; letter-spacing: -.02em; margin: 0 .06em; color: var(--ink); }
+.label { font-size: 4.6vh; font-weight: 600; letter-spacing: -.01em; animation: up .5s cubic-bezier(.2, .8, .2, 1) .35s both; }
+.bar { width: min(56vw, 100vh); height: 1.4vh; border-radius: 1vh; background: #ffffff1a; overflow: hidden; margin-top: 2vh;
+  animation: up .5s ease .45s both; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; }
+.bar.none { display: none; }
+.note { font-size: 2.4vh; color: var(--dim); animation: up .5s ease .6s both; }
+@keyframes pop { from { opacity: 0; transform: scale(.7) translateY(4vh); } to { opacity: 1; transform: none; } }
+@keyframes up { from { opacity: 0; transform: translateY(2vh); } to { opacity: 1; transform: none; } }
+@keyframes leave { to { opacity: 0; transform: scale(.96); } }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="wrap">
+    <div class="kicker">this week</div>
+    <div class="num"><span class="pre"></span><span class="v">0</span><span class="suf">km</span></div>
+    <div class="label">ran in seven days</div>
+    <div class="bar"><i></i></div>
+    <div class="note">training for a 90K</div>
+  </div>
+</div>
+<script>
+/* A page of Promptcut's library (CC0). Tried from the library: ?vars= its variables as JSON. */
+try {
+  const vars = JSON.parse(new URLSearchParams(location.search).get('vars') ?? 'null');
+  if (vars && typeof vars === 'object') for (const [k, v] of Object.entries(vars)) if (k.startsWith('--')) document.documentElement.style.setProperty(k, String(v));
+} catch { /* the clip's own */ }
+const css = (k, d) => { const n = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(k)); return Number.isFinite(n) ? n : d; };
+const ease = (x) => 1 - Math.pow(1 - x, 4);
+const v = document.querySelector('.v'), bar = document.querySelector('.bar'), fill = bar.querySelector('i');
+window.film = {
+  frameReadsOverrides: true,
+  frame(t) {
+    const to = css('--value', 0), from = css('--from', 0), dec = Math.max(0, Math.min(3, Math.round(css('--decimals', 0))));
+    const span = Math.max(0.1, css('--count-time', 1.4)), of = css('--of', 0);
+    const k = ease(Math.min(1, Math.max(0, (t - 0.15) / span)));
+    const now = from + (to - from) * k;
+    v.textContent = now.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    bar.classList.toggle('none', !(of > 0));
+    fill.style.width = of > 0 ? `${Math.max(0, Math.min(100, (now / of) * 100))}%` : '0';
+  },
+};
+if (!window.filmHost) { const t0 = performance.now(); const loop = () => { window.film.frame((performance.now() - t0) / 1000); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+</script>
+</body>
+</html>

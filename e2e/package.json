@@ -1,0 +1,16 @@
+{
+  "name": "@promptcut/e2e",
+  "private": true,
+  "type": "module",
+  "description": "Promptcut's own tests as it comes: Studio with the plugins it ships with (packages/promptcut's own tests hold Studio alone; each plugin's, the plugin).",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 src/*.test.mjs src/color/*.test.mjs studio/server/*.test.mjs studio/*.test.mjs"
+  },
+  "devDependencies": {
+    "@promptcut/canvas": "workspace:*",
+    "@promptcut/cut": "workspace:*",
+    "@promptcut/film": "workspace:*",
+    "promptcut": "workspace:*",
+    "playwright-core": "1.64.1"
+  }
+}

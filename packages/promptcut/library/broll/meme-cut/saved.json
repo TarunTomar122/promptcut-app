@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "kind": "clip",
+  "clip": {
+    "src": "meme-cut-shot.html",
+    "time": [
+      0,
+      4
+    ],
+    "attrs": {
+      "data-props": "[{\"name\": \"Still / poster\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \"#media1\"}, {\"name\": \"Sticker\", \"type\": \"text\", \"at\": \"#label\"}, {\"name\": \"Entrance time (s)\", \"type\": \"var\", \"var\": \"--enter\", \"advanced\": true}, {\"name\": \"Emphasis time (s)\", \"type\": \"var\", \"var\": \"--accent-at\", \"advanced\": true}]"
+    }
+  },
+  "durationMs": 4000
+}

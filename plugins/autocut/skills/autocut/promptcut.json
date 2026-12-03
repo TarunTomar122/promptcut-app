@@ -1,0 +1,5 @@
+{
+  "requires": ["film"],
+  "title": { "en": "Auto Cut" },
+  "summary": { "en": "Edit a talking-head video with reversible modules and local verification." }
+}

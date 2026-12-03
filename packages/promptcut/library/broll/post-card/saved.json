@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "kind": "clip",
+  "clip": {
+    "src": "post-card.html",
+    "time": [
+      0,
+      5
+    ],
+    "attrs": {
+      "data-props": "[{\"name\": \"Avatar\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \".av\"}, {\"name\": \"Name\", \"type\": \"text\", \"at\": \".name\"}, {\"name\": \"Handle\", \"type\": \"text\", \"at\": \".handle\"}, {\"name\": \"Words before\", \"type\": \"text\", \"at\": \".b1\"}, {\"name\": \"Highlight\", \"type\": \"text\", \"at\": \".hl\"}, {\"name\": \"Words after\", \"type\": \"text\", \"at\": \".b2\"}, {\"name\": \"Picture\", \"type\": \"image\", \"kind\": \"bg\", \"at\": \".pic\"}, {\"name\": \"Replies\", \"type\": \"text\", \"at\": \".replies\"}, {\"name\": \"Reposts\", \"type\": \"text\", \"at\": \".reposts\"}, {\"name\": \"Likes\", \"type\": \"text\", \"at\": \".likes\"}, {\"name\": \"Highlight color\", \"type\": \"var\", \"var\": \"--accent\"}, {\"name\": \"Background\", \"type\": \"var\", \"var\": \"--bg\", \"advanced\": true}, {\"name\": \"Tilt\", \"type\": \"var\", \"var\": \"--tilt\", \"advanced\": true}, {\"name\": \"Length\", \"type\": \"var\", \"var\": \"--clip-length\", \"advanced\": true}]"
+    }
+  },
+  "durationMs": 5000
+}

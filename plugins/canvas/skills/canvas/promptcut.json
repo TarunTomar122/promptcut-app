@@ -1,0 +1,16 @@
+{
+  "order": 3,
+  "icon": "layers",
+  "requires": [
+    "media"
+  ],
+  "title": {
+    "en": "Canvas"
+  },
+  "summary": {
+    "en": "The board beside the edit: ideas, references and shots laid out before they go into the film."
+  },
+  "details": {
+    "en": "When it is used: when you ask an agent to use the canvas, point it at a node on the canvas, or want ideas, references and shots laid out before the edit.\nWhat it teaches: that the canvas is the board beside the edit, whose notes, files and nodes making pictures, video and sound are not in the film; to read it with promptcut canvas, and to add, change, wire and remove nodes with promptcut canvas apply, which you see on the canvas at once.\nTurned off: agents can't read the canvas or lay things out on it. Fine to turn off if you don't use the canvas."
+  }
+}

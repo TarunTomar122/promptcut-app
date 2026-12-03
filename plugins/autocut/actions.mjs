@@ -1,0 +1,71 @@
+import { mkdir, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { bringIn, HttpError } from 'promptcut/plugin-server';
+import { projectAround } from 'promptcut/kernel/project-folder';
+import { applyModules, getModules, inspectPlan } from './edit.mjs';
+import { importLook } from './layers.mjs';
+import { changeBroll } from './broll.mjs';
+import { wordsForRange } from './broll-words.mjs';
+import { findSpots } from './spots.mjs';
+
+const answer = (data) => ({ ok: true, data, lines: [JSON.stringify(data)] });
+const progressTo = (say) => ({ step, status, reason, message }) => say(`autocut ${step}: ${status}${reason || message ? ` (${reason ?? message})` : ''}`);
+
+async function action(job) {
+  try { return answer(await job()); }
+  catch (error) {
+    return { ok: false, usage: error instanceof HttpError && error.status === 400, lines: [`autocut: ${error.message}`] };
+  }
+}
+
+async function resolveTarget(input, context) {
+  if (!input.target) return { root: context.project ?? context.cwd, source: input.source };
+  const target = resolve(context.cwd, input.target);
+  const info = await stat(target);
+  if (info.isDirectory()) return { root: await realpath(target), source: input.source };
+  if (basename(target) === 'film.html') return { root: await realpath(dirname(target)), source: input.source };
+  const project = projectAround(dirname(target));
+  if (project) return { root: await realpath(project), source: relative(project, target).split(sep).join('/') };
+  const root = join(dirname(target), `${basename(target, extname(target))}-edit`);
+  await mkdir(root, { recursive: true });
+  const [source] = await bringIn(root, 'assets', [target], 'link');
+  return { root: await realpath(root), source };
+}
+
+export const plan = (input, context) => action(() => inspectPlan(context.project ?? context.cwd, input, { progress: progressTo(context.say) }));
+
+export const verify = (input, context) => action(() => inspectPlan(context.project ?? context.cwd, input,
+  { force: true, progress: progressTo(context.say) }));
+
+export const modules = (input, context) => action(() => input.modules
+  ? applyModules(context.project ?? context.cwd, input, { progress: progressTo(context.say) })
+  : getModules(context.project ?? context.cwd, input));
+
+export const apply = (input, context) => action(async () => {
+  const { root, source } = await resolveTarget(input, context);
+  const modules = structuredClone(input.modules ?? {});
+  if (input.pace) modules.cuts = { ...modules.cuts, on: true, pace: input.pace };
+  if (input.mirror !== undefined) modules.mirror = { ...modules.mirror, on: input.mirror };
+  if (input.captions) modules.captions = { ...modules.captions, on: true, style: input.captions };
+  if (input.look) {
+    const file = isAbsolute(input.look) ? input.look : resolve(context.cwd, input.look);
+    modules.look = { ...modules.look, on: true, path: await importLook(root, file) };
+  }
+  const result = await applyModules(root, { ...input, source, modules, verify: input.noVerify ? false : input.verify },
+    { progress: progressTo(context.say) });
+  return { project: root, ...result };
+});
+
+function brollAction(run) {
+  return (input, context) => action(() => {
+    if (!context.project) throw new HttpError(400, 'Run this from the film project.');
+    return run(context.project, input);
+  });
+}
+
+export const brollWords = brollAction(wordsForRange);
+export const brollAdd = brollAction((root, input) => changeBroll(root, input, 'add'));
+export const brollReplace = brollAction((root, input) => changeBroll(root, input, 'replace'));
+export const brollRemove = brollAction((root, input) => changeBroll(root, input, 'remove'));
+
+export const spots = (input, context) => action(() => findSpots(context.project ?? context.cwd, { agent: input.agent !== false }));

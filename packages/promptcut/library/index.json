@@ -1,0 +1,684 @@
+{
+  "version": 1,
+  "groups": {
+    "broll": [
+      {
+        "id": "motion",
+        "name": {
+          "en": "Essentials"
+        }
+      }
+    ],
+    "music": [
+      {
+        "id": "promptcut-music",
+        "name": {
+          "en": "Essentials"
+        }
+      }
+    ],
+    "filter": [
+      {
+        "id": "promptcut-looks",
+        "name": {
+          "en": "Essentials"
+        }
+      }
+    ]
+  },
+  "items": [
+    {
+      "id": "text/text",
+      "cat": "text",
+      "group": "basic",
+      "name": {
+        "en": "Default text"
+      },
+      "kind": "page",
+      "durationMs": 3000,
+      "src": "text.html",
+      "w": 1600,
+      "h": 260,
+      "fit": 0.14,
+      "about": "A single line of words whose font, size, color, style, entrance, loop and exit can all be changed. For any title, caption or label.",
+      "tags": [
+        "title",
+        "subtitle",
+        "minimal"
+      ]
+    },
+    {
+      "id": "text/motions/in-none",
+      "cat": "text",
+      "group": "in",
+      "name": {
+        "en": "None"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--in": "none",
+        "--in-time": "0.6s"
+      },
+      "about": "Text appears at once with no entrance animation. For plain captions that should not move.",
+      "tags": [
+        "minimal",
+        "subtitle"
+      ]
+    },
+    {
+      "id": "text/motions/loop-none",
+      "cat": "text",
+      "group": "loop",
+      "name": {
+        "en": "None"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--loop": "none"
+      },
+      "about": "Text stays still while it shows, with no looping movement. For plain, steady captions.",
+      "tags": [
+        "minimal",
+        "subtitle"
+      ]
+    },
+    {
+      "id": "text/motions/out-none",
+      "cat": "text",
+      "group": "out",
+      "name": {
+        "en": "None"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--out": "none",
+        "--out-time": "0.5s"
+      },
+      "about": "Text disappears at once at the end with no exit animation. For plain captions that cut away.",
+      "tags": [
+        "minimal",
+        "subtitle"
+      ]
+    },
+    {
+      "id": "broll/terminal",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Terminal prompt"
+      },
+      "kind": "page",
+      "durationMs": 5000,
+      "src": "terminal.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "A terminal window types out a command or a prompt, then its output appears line by line. For showing what you asked an AI agent, a CLI command, or code running.",
+      "tags": [
+        "terminal",
+        "code",
+        "command",
+        "prompt",
+        "cli",
+        "claude code",
+        "codex",
+        "developer",
+        "typing"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/bar-chart",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Bar chart"
+      },
+      "kind": "page",
+      "durationMs": 5000,
+      "src": "bar-chart.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "A titled chart whose bars grow one after another with their numbers counting up; the last bar is lit. For progress over weeks, comparisons and before/after numbers.",
+      "tags": [
+        "chart",
+        "bar chart",
+        "graph",
+        "data",
+        "progress",
+        "comparison",
+        "numbers",
+        "growth"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "music/morning-coffee.m4a",
+      "cat": "music",
+      "group": "promptcut-music",
+      "kind": "sound",
+      "name": {
+        "en": "Morning Coffee"
+      },
+      "durationMs": 191953,
+      "bpm": 85,
+      "energy": 2,
+      "about": "Lo-fi hip-hop by HoliznaCC0.",
+      "tags": [
+        "relaxed",
+        "study",
+        "warm",
+        "lo-fi hip-hop",
+        "lofi"
+      ],
+      "sample": "music/previews/morning-coffee.m4a",
+      "license": "CC0-1.0",
+      "credit": "\"Morning Coffee\" by HoliznaCC0 · CC0 1.0 Universal · https://creativecommons.org/publicdomain/zero/1.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+      "source": {
+        "kind": "third-party",
+        "name": "HoliznaCC0",
+        "url": "https://freemusicarchive.org/music/holiznacc0/lo-fi-and-chill/morning-coffee/"
+      }
+    },
+    {
+      "id": "music/birds.m4a",
+      "cat": "music",
+      "group": "promptcut-music",
+      "kind": "sound",
+      "name": {
+        "en": "Birds ( LoFi , Chill )"
+      },
+      "durationMs": 169681,
+      "bpm": 70,
+      "energy": 1,
+      "about": "Ambient lo-fi hip-hop by HoliznaCC0.",
+      "tags": [
+        "calm",
+        "dreamy",
+        "study",
+        "ambient lo-fi hip-hop",
+        "lofi"
+      ],
+      "sample": "music/previews/birds.m4a",
+      "license": "CC0-1.0",
+      "credit": "\"Birds ( LoFi , Chill )\" by HoliznaCC0 · CC0 1.0 Universal · https://creativecommons.org/publicdomain/zero/1.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+      "source": {
+        "kind": "third-party",
+        "name": "HoliznaCC0",
+        "url": "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/birds-lofi-chill/"
+      }
+    },
+    {
+      "id": "music/mta.m4a",
+      "cat": "music",
+      "group": "promptcut-music",
+      "kind": "sound",
+      "name": {
+        "en": "MTA"
+      },
+      "durationMs": 176901,
+      "bpm": 95,
+      "energy": 4,
+      "about": "Drum-forward hip-hop by Kevin MacLeod.",
+      "tags": [
+        "bold",
+        "focused",
+        "driving",
+        "drum-forward hip-hop",
+        "drums"
+      ],
+      "sample": "music/previews/mta.m4a",
+      "license": "CC-BY-4.0",
+      "credit": "\"MTA\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+      "source": {
+        "kind": "third-party",
+        "name": "Kevin MacLeod",
+        "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100631"
+      }
+    },
+    {
+      "id": "music/funkorama.m4a",
+      "cat": "music",
+      "group": "promptcut-music",
+      "kind": "sound",
+      "name": {
+        "en": "Funkorama"
+      },
+      "durationMs": 201500,
+      "bpm": 101,
+      "energy": 4,
+      "about": "Percussive funk by Kevin MacLeod.",
+      "tags": [
+        "funky",
+        "confident",
+        "groovy",
+        "percussive funk",
+        "drums"
+      ],
+      "sample": "music/previews/funkorama.m4a",
+      "license": "CC-BY-4.0",
+      "credit": "\"Funkorama\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+      "source": {
+        "kind": "third-party",
+        "name": "Kevin MacLeod",
+        "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100474"
+      }
+    },
+    {
+      "id": "music/tech-live.m4a",
+      "cat": "music",
+      "group": "promptcut-music",
+      "kind": "sound",
+      "name": {
+        "en": "Tech Live"
+      },
+      "durationMs": 228441,
+      "bpm": 124,
+      "energy": 5,
+      "about": "Electronic by Kevin MacLeod.",
+      "tags": [
+        "upbeat",
+        "focused",
+        "bright",
+        "electronic"
+      ],
+      "sample": "music/previews/tech-live.m4a",
+      "license": "CC-BY-4.0",
+      "credit": "\"Tech Live\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+      "source": {
+        "kind": "third-party",
+        "name": "Kevin MacLeod",
+        "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700030"
+      }
+    },
+    {
+      "id": "music/clear-air.m4a",
+      "cat": "music",
+      "group": "promptcut-music",
+      "kind": "sound",
+      "name": {
+        "en": "Clear Air"
+      },
+      "durationMs": 183800,
+      "bpm": 68,
+      "energy": 1,
+      "about": "Acoustic guitar and piano by Kevin MacLeod.",
+      "tags": [
+        "warm",
+        "gentle",
+        "easygoing",
+        "acoustic guitar and piano"
+      ],
+      "sample": "music/previews/clear-air.m4a",
+      "license": "CC-BY-4.0",
+      "credit": "\"Clear Air\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+      "source": {
+        "kind": "third-party",
+        "name": "Kevin MacLeod",
+        "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100626"
+      }
+    },
+    {
+      "id": "music/rains-will-fall.m4a",
+      "cat": "music",
+      "group": "promptcut-music",
+      "kind": "sound",
+      "name": {
+        "en": "Rains Will Fall"
+      },
+      "durationMs": 222500,
+      "bpm": 85,
+      "energy": 2,
+      "about": "Cinematic piano waltz by Kevin MacLeod.",
+      "tags": [
+        "reflective",
+        "cinematic",
+        "bittersweet",
+        "cinematic piano waltz"
+      ],
+      "sample": "music/previews/rains-will-fall.m4a",
+      "license": "CC-BY-4.0",
+      "credit": "\"Rains Will Fall\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+      "source": {
+        "kind": "third-party",
+        "name": "Kevin MacLeod",
+        "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100723"
+      }
+    },
+    {
+      "id": "music/sneaky-snitch.m4a",
+      "cat": "music",
+      "group": "promptcut-music",
+      "kind": "sound",
+      "name": {
+        "en": "Sneaky Snitch"
+      },
+      "durationMs": 136700,
+      "bpm": 87,
+      "energy": 3,
+      "about": "Comedy chamber music by Kevin MacLeod.",
+      "tags": [
+        "playful",
+        "quirky",
+        "mischievous",
+        "comedy chamber music"
+      ],
+      "sample": "music/previews/sneaky-snitch.m4a",
+      "license": "CC-BY-4.0",
+      "credit": "\"Sneaky Snitch\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+      "source": {
+        "kind": "third-party",
+        "name": "Kevin MacLeod",
+        "url": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100772"
+      }
+    },
+    {
+      "id": "luts/warm-film",
+      "cat": "filter",
+      "group": "promptcut-looks",
+      "kind": "look",
+      "name": {
+        "en": "Warm Film"
+      },
+      "about": "Creamy highlights, warm skin and soft blacks for talking-head vlogs.",
+      "tags": [
+        "warm",
+        "film",
+        "talking-head"
+      ],
+      "lut": "luts/warm-film.cube",
+      "strength": 85,
+      "sample": "luts/previews/warm-film.jpg",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "luts/teal-orange",
+      "cat": "filter",
+      "group": "promptcut-looks",
+      "kind": "look",
+      "name": {
+        "en": "Teal Orange"
+      },
+      "about": "Cinematic teal shadows and warm skin with moderate contrast.",
+      "tags": [
+        "cinematic",
+        "teal",
+        "warm"
+      ],
+      "lut": "luts/teal-orange.cube",
+      "strength": 75,
+      "sample": "luts/previews/teal-orange.jpg",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "luts/clean-bright",
+      "cat": "filter",
+      "group": "promptcut-looks",
+      "kind": "look",
+      "name": {
+        "en": "Clean Bright"
+      },
+      "about": "Crisp contrast, clean whites and a little extra color for reviews.",
+      "tags": [
+        "neutral",
+        "bright",
+        "tech"
+      ],
+      "lut": "luts/clean-bright.cube",
+      "strength": 90,
+      "sample": "luts/previews/clean-bright.jpg",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "luts/moody",
+      "cat": "filter",
+      "group": "promptcut-looks",
+      "kind": "look",
+      "name": {
+        "en": "Moody"
+      },
+      "about": "Deep midtones, subdued greens and a cool toe for low-key interviews.",
+      "tags": [
+        "cool",
+        "low-key",
+        "documentary"
+      ],
+      "lut": "luts/moody.cube",
+      "strength": 80,
+      "sample": "luts/previews/moody.jpg",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "luts/pastel-film",
+      "cat": "filter",
+      "group": "promptcut-looks",
+      "kind": "look",
+      "name": {
+        "en": "Pastel Film"
+      },
+      "about": "Soft contrast, faded shadows and warm pastel highlights.",
+      "tags": [
+        "soft",
+        "film",
+        "pastel"
+      ],
+      "lut": "luts/pastel-film.cube",
+      "strength": 80,
+      "sample": "luts/previews/pastel-film.jpg",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "luts/mono",
+      "cat": "filter",
+      "group": "promptcut-looks",
+      "kind": "look",
+      "name": {
+        "en": "Mono"
+      },
+      "about": "Rich black and white with luminous skin and filmic contrast.",
+      "tags": [
+        "black-and-white",
+        "film",
+        "contrast"
+      ],
+      "lut": "luts/mono.cube",
+      "strength": 100,
+      "sample": "luts/previews/mono.jpg",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/tweet-highlight",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Post highlight"
+      },
+      "kind": "page",
+      "durationMs": 5000,
+      "src": "tweet-highlight-shot.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "A large post screenshot with an orange highlighter sweep on a quoted phrase.",
+      "tags": [
+        "tweet",
+        "post",
+        "social",
+        "quote",
+        "highlight"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/screenshot-zoom",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Screenshot punch-in"
+      },
+      "kind": "page",
+      "durationMs": 5000,
+      "src": "screenshot-zoom-shot.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "A product or article screenshot zooms into a chosen detail with an arrow and orange outline.",
+      "tags": [
+        "website",
+        "screenshot",
+        "product",
+        "zoom",
+        "article",
+        "photos"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/app-icon-pop",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "App icon pop"
+      },
+      "kind": "page",
+      "durationMs": 4000,
+      "src": "app-icon-pop-shot.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "One to three app icons with rotated sticker names and a hand-drawn arrow.",
+      "tags": [
+        "app",
+        "icon",
+        "iTunes",
+        "logos",
+        "comparison"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/gif-reaction",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Reaction box"
+      },
+      "kind": "page",
+      "durationMs": 4000,
+      "src": "gif-reaction-shot.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "A bordered reaction animation on black, with a caption sticker.",
+      "tags": [
+        "GIF",
+        "reaction",
+        "loop",
+        "meme",
+        "video"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/meme-cut",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Full-frame meme"
+      },
+      "kind": "page",
+      "durationMs": 4000,
+      "src": "meme-cut-shot.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "A full-frame photo or silent clip with an optional caption sticker.",
+      "tags": [
+        "meme",
+        "video",
+        "photo",
+        "cutaway"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/sticker-title",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Sticker words"
+      },
+      "kind": "page",
+      "durationMs": 4000,
+      "src": "sticker-title-shot.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "A short emphatic phrase lands on a yellow sticker with an optional second red sticker.",
+      "tags": [
+        "title",
+        "words",
+        "sticker",
+        "emphasis"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/stat",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Sticker stat"
+      },
+      "kind": "page",
+      "durationMs": 4000,
+      "src": "stat-shot.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "One sourced number counts up with a sticker caption and a source line.",
+      "tags": [
+        "stat",
+        "number",
+        "counter",
+        "count",
+        "data",
+        "source",
+        "percent"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/versus",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Versus"
+      },
+      "kind": "page",
+      "durationMs": 4000,
+      "src": "versus-shot.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "Two chunky contrasting words sit either side of VS.",
+      "tags": [
+        "comparison",
+        "versus",
+        "contrast"
+      ],
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "broll/list",
+      "cat": "broll",
+      "group": "motion",
+      "name": {
+        "en": "Sticker list"
+      },
+      "kind": "page",
+      "durationMs": 5000,
+      "src": "list-shot.html",
+      "w": 1920,
+      "h": 1080,
+      "about": "Two or three plain spoken ideas land on staggered stickers.",
+      "tags": [
+        "list",
+        "checklist",
+        "takeaways"
+      ],
+      "license": "CC0-1.0"
+    }
+  ]
+}

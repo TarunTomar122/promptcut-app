@@ -1,0 +1,1343 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cut",
+  "description": "Making and cutting the film: the picture, the timeline and export.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "order": 1,
+      "icon": "scissors",
+      "title": {
+        "en": "Cut"
+      },
+      "summary": {
+        "en": "Making and cutting the film: the picture, the timeline and export."
+      },
+      "details": {
+        "en": "When to use it: in every film: placing material, trimming, ordering, adding captions and sound, exporting.\nWhat your agent does: say what you want and it changes the timeline; you can also drag, cut and adjust by hand.\nTurned off: no timeline, only the conversation and the other editors on; films made still play and export."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Cut the empty start and tighten the pace",
+            "does": "Finds the stretches with nothing in them, cuts them and shortens the pauses between shots, right on the timeline."
+          },
+          {
+            "say": "Add English captions to the whole film",
+            "does": "Transcribes every voice into a caption track you can edit line by line."
+          },
+          {
+            "say": "Add light, upbeat music that ends with the film",
+            "does": "Picks fitting music from the library, puts it on a music track and cuts it to end with the film."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "en": [
+            {
+              "icon": "scissors",
+              "title": "Fast cutting",
+              "text": "Split, trim and move clips; the timeline snaps them into place."
+            },
+            {
+              "icon": "layers",
+              "title": "Layers on tracks",
+              "text": "Picture, text, stickers and music on tracks of their own; reorder them in Layers."
+            },
+            {
+              "icon": "captions",
+              "title": "Captions and voice-over",
+              "text": "Captions from what is said, edited line by line; pick a voice for a voice-over."
+            },
+            {
+              "icon": "upload",
+              "title": "Export the film",
+              "text": "Export an MP4 at the size and quality each platform wants, with its cover."
+            }
+          ]
+        },
+        "keys": [
+          "play-pause",
+          "split",
+          "ripple-delete",
+          "undo",
+          "mark-in",
+          "loop",
+          "preview-fullscreen"
+        ]
+      },
+      "about": "the film itself and its timeline: making and cutting the film",
+      "category": "edit",
+      "difficulty": 2,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "Everyone who makes films"
+      },
+      "workbench": "cut",
+      "start": true,
+      "web": true,
+      "fixedLayout": true,
+      "history": true,
+      "formerly": [
+        "edit"
+      ],
+      "blocks": [
+        {
+          "id": "layers",
+          "title": {
+            "en": "Layers"
+          },
+          "edge": "left",
+          "size": 240,
+          "open": false,
+          "min": [
+            160,
+            120
+          ],
+          "range": [
+            180,
+            600
+          ]
+        },
+        {
+          "id": "viewer",
+          "title": {
+            "en": "Viewer"
+          },
+          "edge": "center",
+          "min": [
+            240,
+            220
+          ]
+        },
+        {
+          "id": "inspector",
+          "title": {
+            "en": "Inspector"
+          },
+          "edge": "right",
+          "size": 360,
+          "min": [
+            240,
+            180
+          ],
+          "range": [
+            280,
+            800
+          ],
+          "appOpen": false
+        },
+        {
+          "id": "timeline",
+          "title": {
+            "en": "Timeline"
+          },
+          "edge": "bottom",
+          "min": [
+            240,
+            104
+          ],
+          "range": [
+            104,
+            1600
+          ]
+        }
+      ],
+      "on": true,
+      "requires": [
+        "film",
+        "media"
+      ],
+      "opens": [
+        "film.html"
+      ],
+      "actions": {
+        "add": {
+          "title": {
+            "en": "Put into the film"
+          },
+          "description": "Put files of the project into the film: each a clip at the end of the track its kind goes on (a video or a picture on the last picture track, a sound on the last sound track), one after the other; a picture stays 4 s. Use promptcut/broll/<slug> to copy and place a bundled B-roll template with its editable props. For other web pages, write the clip into film.html. Says each new clip as a link, film.html#<id>, with where it is.",
+          "effects": "write",
+          "args": [
+            "files"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "description": "The files, by their paths in the project (or from where it is asked).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                }
+              }
+            },
+            "required": [
+              "files"
+            ],
+            "additionalProperties": false
+          },
+          "run": "add.mjs#add"
+        }
+      },
+      "shortcuts": {
+        "tabs": [
+          {
+            "id": "timeline",
+            "order": 10,
+            "title": {
+              "en": "Timeline"
+            }
+          },
+          {
+            "id": "player",
+            "order": 20,
+            "title": {
+              "en": "Player"
+            }
+          },
+          {
+            "id": "basic",
+            "order": 30,
+            "title": {
+              "en": "Basic"
+            }
+          },
+          {
+            "id": "other",
+            "order": 40,
+            "title": {
+              "en": "Other"
+            }
+          }
+        ],
+        "actions": [
+          {
+            "id": "split",
+            "tab": "timeline",
+            "keys": [
+              "mod+b"
+            ],
+            "premiere": [
+              "mod+k"
+            ],
+            "fcp": [
+              "mod+b"
+            ],
+            "title": {
+              "en": "Split at playhead"
+            }
+          },
+          {
+            "id": "split-all",
+            "tab": "timeline",
+            "keys": [
+              "mod+shift+b",
+              "mod+k"
+            ],
+            "premiere": [
+              "mod+shift+k"
+            ],
+            "fcp": [
+              "mod+shift+b"
+            ],
+            "title": {
+              "en": "Split all tracks"
+            }
+          },
+          {
+            "id": "select-mode",
+            "tab": "timeline",
+            "keys": [
+              "a",
+              "v"
+            ],
+            "premiere": [
+              "v"
+            ],
+            "fcp": [
+              "a"
+            ],
+            "title": {
+              "en": "Select tool"
+            }
+          },
+          {
+            "id": "split-mode",
+            "tab": "timeline",
+            "keys": [
+              "b",
+              "c"
+            ],
+            "premiere": [
+              "c"
+            ],
+            "fcp": [
+              "b"
+            ],
+            "title": {
+              "en": "Split tool"
+            }
+          },
+          {
+            "id": "ripple-start",
+            "tab": "timeline",
+            "keys": [
+              "q"
+            ],
+            "premiere": [
+              "q"
+            ],
+            "fcp": [
+              "alt+["
+            ],
+            "title": {
+              "en": "Ripple trim start"
+            }
+          },
+          {
+            "id": "ripple-end",
+            "tab": "timeline",
+            "keys": [
+              "w"
+            ],
+            "premiere": [
+              "w"
+            ],
+            "fcp": [
+              "alt+]"
+            ],
+            "title": {
+              "en": "Ripple trim end"
+            }
+          },
+          {
+            "id": "select-left",
+            "tab": "timeline",
+            "keys": [
+              "["
+            ],
+            "title": {
+              "en": "Select all to the left"
+            }
+          },
+          {
+            "id": "select-right",
+            "tab": "timeline",
+            "keys": [
+              "]"
+            ],
+            "title": {
+              "en": "Select all to the right"
+            }
+          },
+          {
+            "id": "nudge-back",
+            "tab": "timeline",
+            "keys": [
+              "alt+ArrowLeft"
+            ],
+            "premiere": {
+              "mac": [
+                "mod+ArrowLeft"
+              ],
+              "other": [
+                "alt+ArrowLeft"
+              ]
+            },
+            "fcp": [
+              ","
+            ],
+            "title": {
+              "en": "Move clips 1 frame left"
+            }
+          },
+          {
+            "id": "nudge-forward",
+            "tab": "timeline",
+            "keys": [
+              "alt+ArrowRight"
+            ],
+            "premiere": {
+              "mac": [
+                "mod+ArrowRight"
+              ],
+              "other": [
+                "alt+ArrowRight"
+              ]
+            },
+            "fcp": [
+              "."
+            ],
+            "title": {
+              "en": "Move clips 1 frame right"
+            }
+          },
+          {
+            "id": "overwrite-track-down",
+            "tab": "timeline",
+            "keys": [
+              "alt+ArrowDown"
+            ],
+            "title": {
+              "en": "Move clips down and overwrite"
+            }
+          },
+          {
+            "id": "overwrite-track-up",
+            "tab": "timeline",
+            "keys": [
+              "alt+ArrowUp"
+            ],
+            "title": {
+              "en": "Move clips up and overwrite"
+            }
+          },
+          {
+            "id": "toggle-magnet",
+            "tab": "timeline",
+            "keys": [
+              "p",
+              "shift+n"
+            ],
+            "title": {
+              "en": "Main track magnet on / off"
+            }
+          },
+          {
+            "id": "toggle-snap",
+            "tab": "timeline",
+            "keys": [
+              "n"
+            ],
+            "premiere": [
+              "s"
+            ],
+            "fcp": [
+              "n"
+            ],
+            "title": {
+              "en": "Snapping on / off"
+            }
+          },
+          {
+            "id": "toggle-linkage",
+            "tab": "timeline",
+            "keys": [
+              "shift+`"
+            ],
+            "title": {
+              "en": "Linkage on / off"
+            }
+          },
+          {
+            "id": "toggle-skimming",
+            "tab": "timeline",
+            "keys": [
+              "s",
+              "shift+s"
+            ],
+            "title": {
+              "en": "Mouse preview"
+            }
+          },
+          {
+            "id": "zoom-in",
+            "tab": "timeline",
+            "keys": [
+              "+",
+              "=",
+              "mod++",
+              "mod+="
+            ],
+            "premiere": [
+              "=",
+              "+"
+            ],
+            "fcp": [
+              "mod++",
+              "mod+=",
+              "+",
+              "="
+            ],
+            "title": {
+              "en": "Zoom in"
+            }
+          },
+          {
+            "id": "zoom-out",
+            "tab": "timeline",
+            "keys": [
+              "-",
+              "mod+-"
+            ],
+            "premiere": [
+              "-"
+            ],
+            "fcp": [
+              "mod+-",
+              "-"
+            ],
+            "title": {
+              "en": "Zoom out"
+            }
+          },
+          {
+            "id": "zoom-reset",
+            "tab": "timeline",
+            "keys": [
+              "mod+0"
+            ],
+            "title": {
+              "en": "Reset zoom"
+            }
+          },
+          {
+            "id": "zoom-fit",
+            "tab": "timeline",
+            "keys": [
+              "shift+z"
+            ],
+            "premiere": [
+              "\\"
+            ],
+            "fcp": [
+              "shift+z"
+            ],
+            "title": {
+              "en": "Zoom to fit"
+            }
+          },
+          {
+            "id": "add-marker",
+            "tab": "timeline",
+            "keys": [
+              "m"
+            ],
+            "premiere": [
+              "m"
+            ],
+            "fcp": [
+              "m"
+            ],
+            "title": {
+              "en": "Add marker"
+            }
+          },
+          {
+            "id": "next-marker",
+            "tab": "timeline",
+            "keys": [
+              "shift+m"
+            ],
+            "premiere": [
+              "shift+m"
+            ],
+            "fcp": [
+              "ctrl+'"
+            ],
+            "title": {
+              "en": "Next marker"
+            }
+          },
+          {
+            "id": "prev-marker",
+            "tab": "timeline",
+            "keys": [
+              "alt+m",
+              "alt+shift+m"
+            ],
+            "premiere": [
+              "mod+shift+m"
+            ],
+            "fcp": [
+              "ctrl+;"
+            ],
+            "title": {
+              "en": "Previous marker"
+            }
+          },
+          {
+            "id": "speed",
+            "tab": "timeline",
+            "keys": [
+              "mod+r"
+            ],
+            "premiere": [
+              "mod+r"
+            ],
+            "fcp": [
+              "mod+r"
+            ],
+            "title": {
+              "en": "Speed: the clips selected, or the whole film"
+            }
+          },
+          {
+            "id": "detach-audio",
+            "tab": "timeline",
+            "keys": [
+              "ctrl+shift+s"
+            ],
+            "fcp": [
+              "ctrl+shift+s"
+            ],
+            "title": {
+              "en": "Detach audio"
+            }
+          },
+          {
+            "id": "toggle-clip",
+            "tab": "timeline",
+            "keys": [
+              "shift+e"
+            ],
+            "title": {
+              "en": "Disable / enable selected clips"
+            }
+          },
+          {
+            "id": "compound",
+            "tab": "timeline",
+            "keys": [
+              "alt+g"
+            ],
+            "fcp": [
+              "alt+g"
+            ],
+            "title": {
+              "en": "New compound clip"
+            }
+          },
+          {
+            "id": "uncompound",
+            "tab": "timeline",
+            "keys": [
+              "alt+shift+g"
+            ],
+            "fcp": [
+              "mod+shift+g"
+            ],
+            "title": {
+              "en": "Break apart compound clip"
+            }
+          },
+          {
+            "id": "preview-fullscreen",
+            "tab": "player",
+            "keys": [
+              "`"
+            ],
+            "title": {
+              "en": "Preview full screen"
+            }
+          },
+          {
+            "id": "compare-grades",
+            "tab": "player",
+            "keys": [
+              "shift+d"
+            ],
+            "title": {
+              "en": "Before / after color"
+            }
+          },
+          {
+            "id": "play-pause",
+            "tab": "player",
+            "keys": [
+              "Space"
+            ],
+            "premiere": [
+              "Space"
+            ],
+            "fcp": [
+              "Space"
+            ],
+            "title": {
+              "en": "Play / pause"
+            }
+          },
+          {
+            "id": "play-range",
+            "tab": "player",
+            "keys": [
+              "shift+Space"
+            ],
+            "premiere": {
+              "mac": [
+                "alt+k"
+              ],
+              "other": [
+                "mod+shift+Space"
+              ]
+            },
+            "fcp": [
+              "/"
+            ],
+            "title": {
+              "en": "Play in to out"
+            }
+          },
+          {
+            "id": "loop",
+            "tab": "player",
+            "keys": [
+              "shift+l"
+            ],
+            "fcp": [
+              "mod+l"
+            ],
+            "title": {
+              "en": "Loop playback"
+            }
+          },
+          {
+            "id": "shuttle-back",
+            "tab": "player",
+            "keys": [
+              "j"
+            ],
+            "premiere": [
+              "j"
+            ],
+            "fcp": [
+              "j"
+            ],
+            "title": {
+              "en": "Play backward"
+            }
+          },
+          {
+            "id": "shuttle-stop",
+            "tab": "player",
+            "keys": [
+              "k"
+            ],
+            "premiere": [
+              "k"
+            ],
+            "fcp": [
+              "k"
+            ],
+            "title": {
+              "en": "Stop"
+            }
+          },
+          {
+            "id": "shuttle-forward",
+            "tab": "player",
+            "keys": [
+              "l"
+            ],
+            "premiere": [
+              "l"
+            ],
+            "fcp": [
+              "l"
+            ],
+            "title": {
+              "en": "Play forward"
+            }
+          },
+          {
+            "id": "frame-back",
+            "tab": "player",
+            "keys": [
+              "ArrowLeft"
+            ],
+            "premiere": [
+              "ArrowLeft"
+            ],
+            "fcp": [
+              "ArrowLeft"
+            ],
+            "title": {
+              "en": "Back 1 frame"
+            }
+          },
+          {
+            "id": "frame-forward",
+            "tab": "player",
+            "keys": [
+              "ArrowRight"
+            ],
+            "premiere": [
+              "ArrowRight"
+            ],
+            "fcp": [
+              "ArrowRight"
+            ],
+            "title": {
+              "en": "Forward 1 frame"
+            }
+          },
+          {
+            "id": "jump-back",
+            "tab": "player",
+            "keys": [
+              "shift+ArrowLeft"
+            ],
+            "premiere": [
+              "shift+ArrowLeft"
+            ],
+            "fcp": [
+              "shift+ArrowLeft"
+            ],
+            "title": {
+              "en": "Back 10 frames"
+            }
+          },
+          {
+            "id": "jump-forward",
+            "tab": "player",
+            "keys": [
+              "shift+ArrowRight"
+            ],
+            "premiere": [
+              "shift+ArrowRight"
+            ],
+            "fcp": [
+              "shift+ArrowRight"
+            ],
+            "title": {
+              "en": "Forward 10 frames"
+            }
+          },
+          {
+            "id": "prev-cut",
+            "tab": "player",
+            "keys": [
+              "ArrowUp"
+            ],
+            "premiere": [
+              "ArrowUp"
+            ],
+            "fcp": [
+              "ArrowUp",
+              ";"
+            ],
+            "title": {
+              "en": "Previous cut"
+            }
+          },
+          {
+            "id": "next-cut",
+            "tab": "player",
+            "keys": [
+              "ArrowDown"
+            ],
+            "premiere": [
+              "ArrowDown"
+            ],
+            "fcp": [
+              "ArrowDown",
+              "'"
+            ],
+            "title": {
+              "en": "Next cut"
+            }
+          },
+          {
+            "id": "start",
+            "tab": "player",
+            "keys": [
+              "Home"
+            ],
+            "premiere": [
+              "Home"
+            ],
+            "fcp": [
+              "Home"
+            ],
+            "title": {
+              "en": "Go to start"
+            }
+          },
+          {
+            "id": "end",
+            "tab": "player",
+            "keys": [
+              "End"
+            ],
+            "premiere": [
+              "End"
+            ],
+            "fcp": [
+              "End"
+            ],
+            "title": {
+              "en": "Go to end"
+            }
+          },
+          {
+            "id": "mark-in",
+            "tab": "player",
+            "keys": [
+              "i"
+            ],
+            "premiere": [
+              "i"
+            ],
+            "fcp": [
+              "i"
+            ],
+            "title": {
+              "en": "Mark in"
+            }
+          },
+          {
+            "id": "mark-out",
+            "tab": "player",
+            "keys": [
+              "o"
+            ],
+            "premiere": [
+              "o"
+            ],
+            "fcp": [
+              "o"
+            ],
+            "title": {
+              "en": "Mark out"
+            }
+          },
+          {
+            "id": "clear-range",
+            "tab": "player",
+            "keys": [
+              "x",
+              "alt+x"
+            ],
+            "premiere": {
+              "mac": [
+                "alt+x"
+              ],
+              "other": [
+                "mod+shift+x"
+              ]
+            },
+            "fcp": [
+              "alt+x"
+            ],
+            "title": {
+              "en": "Clear in and out"
+            }
+          },
+          {
+            "id": "range-clip",
+            "tab": "player",
+            "keys": [
+              "shift+x"
+            ],
+            "premiere": [
+              "/"
+            ],
+            "fcp": [
+              "x"
+            ],
+            "title": {
+              "en": "Mark selected clips"
+            }
+          },
+          {
+            "id": "go-in",
+            "tab": "player",
+            "keys": [
+              "shift+i"
+            ],
+            "premiere": [
+              "shift+i"
+            ],
+            "fcp": [
+              "shift+i"
+            ],
+            "title": {
+              "en": "Go to in"
+            }
+          },
+          {
+            "id": "go-out",
+            "tab": "player",
+            "keys": [
+              "shift+o"
+            ],
+            "premiere": [
+              "shift+o"
+            ],
+            "fcp": [
+              "shift+o"
+            ],
+            "title": {
+              "en": "Go to out"
+            }
+          },
+          {
+            "id": "insert-source",
+            "tab": "player",
+            "keys": [
+              ","
+            ],
+            "premiere": [
+              ","
+            ],
+            "fcp": [
+              "w"
+            ],
+            "title": {
+              "en": "Insert from source viewer"
+            }
+          },
+          {
+            "id": "overwrite-source",
+            "tab": "player",
+            "keys": [
+              "."
+            ],
+            "premiere": [
+              "."
+            ],
+            "fcp": [
+              "d"
+            ],
+            "title": {
+              "en": "Overwrite from source viewer"
+            }
+          },
+          {
+            "id": "undo",
+            "tab": "basic",
+            "keys": [
+              "mod+z"
+            ],
+            "premiere": [
+              "mod+z"
+            ],
+            "fcp": [
+              "mod+z"
+            ],
+            "title": {
+              "en": "Undo"
+            }
+          },
+          {
+            "id": "redo",
+            "tab": "basic",
+            "keys": [
+              "mod+shift+z"
+            ],
+            "premiere": [
+              "mod+shift+z"
+            ],
+            "fcp": [
+              "mod+shift+z"
+            ],
+            "title": {
+              "en": "Redo"
+            }
+          },
+          {
+            "id": "cut",
+            "tab": "basic",
+            "keys": [
+              "mod+x"
+            ],
+            "premiere": [
+              "mod+x"
+            ],
+            "fcp": [
+              "mod+x"
+            ],
+            "title": {
+              "en": "Cut"
+            }
+          },
+          {
+            "id": "copy",
+            "tab": "basic",
+            "keys": [
+              "mod+c"
+            ],
+            "premiere": [
+              "mod+c"
+            ],
+            "fcp": [
+              "mod+c"
+            ],
+            "title": {
+              "en": "Copy"
+            }
+          },
+          {
+            "id": "paste",
+            "tab": "basic",
+            "keys": [
+              "mod+v"
+            ],
+            "premiere": [
+              "mod+v"
+            ],
+            "fcp": [
+              "mod+v"
+            ],
+            "title": {
+              "en": "Paste at playhead"
+            }
+          },
+          {
+            "id": "duplicate",
+            "tab": "basic",
+            "keys": [
+              "mod+d"
+            ],
+            "premiere": [
+              "mod+shift+/"
+            ],
+            "fcp": [
+              "mod+d"
+            ],
+            "title": {
+              "en": "Duplicate"
+            }
+          },
+          {
+            "id": "remove",
+            "tab": "basic",
+            "keys": [
+              "Backspace",
+              "Delete"
+            ],
+            "premiere": [
+              "Backspace",
+              "Delete"
+            ],
+            "fcp": [
+              "shift+Backspace",
+              "shift+Delete"
+            ],
+            "title": {
+              "en": "Delete"
+            }
+          },
+          {
+            "id": "ripple-delete",
+            "tab": "basic",
+            "keys": [
+              "shift+Backspace",
+              "shift+Delete"
+            ],
+            "premiere": [
+              "shift+Delete",
+              "alt+Backspace"
+            ],
+            "fcp": [
+              "Backspace",
+              "Delete"
+            ],
+            "title": {
+              "en": "Ripple delete"
+            }
+          },
+          {
+            "id": "select-all",
+            "tab": "basic",
+            "keys": [
+              "mod+a"
+            ],
+            "premiere": [
+              "mod+a"
+            ],
+            "fcp": [
+              "mod+a"
+            ],
+            "title": {
+              "en": "Select all"
+            }
+          },
+          {
+            "id": "copy-attrs",
+            "tab": "basic",
+            "keys": [
+              "mod+shift+c"
+            ],
+            "title": {
+              "en": "Copy attributes"
+            }
+          },
+          {
+            "id": "paste-attrs",
+            "tab": "basic",
+            "keys": [
+              "mod+shift+v"
+            ],
+            "premiere": [
+              "mod+alt+v"
+            ],
+            "fcp": [
+              "mod+shift+v"
+            ],
+            "title": {
+              "en": "Paste attributes"
+            }
+          },
+          {
+            "id": "export",
+            "tab": "other",
+            "keys": [
+              "mod+m"
+            ],
+            "title": {
+              "en": "Open export"
+            }
+          },
+          {
+            "id": "refer",
+            "tab": "other",
+            "keys": [
+              "mod+l"
+            ],
+            "title": {
+              "en": "Add to chat"
+            }
+          }
+        ],
+        "fixed": [
+          {
+            "id": "shuttle-hold",
+            "tab": "other",
+            "held": [
+              [
+                "shuttle-stop",
+                "shuttle-back"
+              ],
+              [
+                "shuttle-stop",
+                "shuttle-forward"
+              ]
+            ],
+            "title": {
+              "en": "Step one frame back / forward (hold stop)"
+            }
+          },
+          {
+            "id": "deselect",
+            "tab": "other",
+            "keys": [
+              "Escape"
+            ],
+            "title": {
+              "en": "Deselect"
+            }
+          },
+          {
+            "id": "add-media",
+            "tab": "other",
+            "keys": [
+              "Enter"
+            ],
+            "title": {
+              "en": "Add the media picked to the timeline"
+            }
+          },
+          {
+            "id": "split-mode-all",
+            "tab": "other",
+            "keys": [
+              "shift+"
+            ],
+            "title": {
+              "en": "With the split tool, click with it held: every track is cut there"
+            }
+          },
+          {
+            "id": "edit-mode-swap",
+            "tab": "other",
+            "keys": [
+              "alt+"
+            ],
+            "title": {
+              "en": "Hold while dropping a clip: it goes in between and what follows moves along"
+            }
+          },
+          {
+            "id": "copy-drag",
+            "tab": "other",
+            "keys": [
+              "alt+"
+            ],
+            "title": {
+              "en": "Drag a clip with it held: a copy goes where you let go, the clip stays"
+            }
+          },
+          {
+            "id": "nudge",
+            "tab": "other",
+            "keys": [
+              "ArrowUp",
+              "ArrowDown",
+              "ArrowLeft",
+              "ArrowRight"
+            ],
+            "title": {
+              "en": "Move selected element 1 px"
+            }
+          },
+          {
+            "id": "nudge-fast",
+            "tab": "other",
+            "keys": [
+              "shift+ArrowUp",
+              "shift+ArrowDown",
+              "shift+ArrowLeft",
+              "shift+ArrowRight"
+            ],
+            "title": {
+              "en": "Move selected element 10 px"
+            }
+          },
+          {
+            "id": "edit-text",
+            "tab": "other",
+            "keys": [
+              "Enter"
+            ],
+            "title": {
+              "en": "Edit selected text"
+            }
+          },
+          {
+            "id": "commit-text",
+            "tab": "other",
+            "keys": [
+              "mod+Enter"
+            ],
+            "title": {
+              "en": "Apply text edit"
+            }
+          },
+          {
+            "id": "cancel-text",
+            "tab": "other",
+            "keys": [
+              "Escape"
+            ],
+            "title": {
+              "en": "Cancel text edit / deselect"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

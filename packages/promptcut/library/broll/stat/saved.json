@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "kind": "clip",
+  "clip": {
+    "src": "stat-shot.html",
+    "time": [
+      0,
+      4
+    ],
+    "attrs": {
+      "data-props": "[{\"name\": \"Sticker\", \"type\": \"text\", \"at\": \"#label\"}, {\"name\": \"Value\", \"type\": \"var\", \"var\": \"--value\", \"advanced\": true}, {\"name\": \"Suffix\", \"type\": \"var\", \"var\": \"--suffix\", \"advanced\": true}, {\"name\": \"Source\", \"type\": \"text\", \"at\": \"#source\"}, {\"name\": \"Entrance time (s)\", \"type\": \"var\", \"var\": \"--enter\", \"advanced\": true}, {\"name\": \"Emphasis time (s)\", \"type\": \"var\", \"var\": \"--accent-at\", \"advanced\": true}]"
+    }
+  },
+  "durationMs": 4000
+}

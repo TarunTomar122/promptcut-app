@@ -1,0 +1,98 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "media",
+  "description": "Media for a project: the person's own, Promptcut's free library and the services they connect; what `promptcut get` brings. The editors that use media build on it.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "library": true,
+      "order": 1,
+      "icon": "music",
+      "title": {
+        "en": "Media"
+      },
+      "summary": {
+        "en": "Media for a project: the person's own, Promptcut's free library, and the services they connect."
+      },
+      "about": "media for a project: the person's own, Promptcut's free library and the services they connect",
+      "actions": {
+        "get": {
+          "title": {
+            "en": "Get media"
+          },
+          "description": "Media for the project: the person's own media and Promptcut's free library (music, sound effects, stickers, B-roll templates and LUT looks) first, else made by a service the person connected (a picture, a video, a voice, music). Without what: what can be got here now, the free first, each kind with its options. Making with a service may cost money: it says what it costs, and makes it once told yes (yes: true, after the person agreed). Saves what it gets into the project and says where.",
+          "effects": "write",
+          "command": "get",
+          "args": [
+            "what",
+            "term"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "what": {
+                "description": "The kind of media (music-search, broll-search, look-search, sfx-search, sticker, image, video, voice…); without it, what there is.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "term": { "type": "string", "description": "A B-roll search term or capture URL." },
+              "via": {
+                "description": "A service to make it with this once (elevenlabs…), over the person's choice.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "model": {
+                "description": "A model to make it with this once, over the person's choice.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "yes": {
+                "description": "The person agreed to what it costs.",
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "run": "actions.mjs#get"
+        },
+        "credits": {
+          "title": { "en": "Asset credits" },
+          "description": "Print the project's recorded asset sources as Markdown.",
+          "effects": "read",
+          "command": "credits",
+          "input": { "type": "object", "properties": {}, "additionalProperties": false },
+          "run": "actions.mjs#credits"
+        }
+      }
+    }
+  }
+}

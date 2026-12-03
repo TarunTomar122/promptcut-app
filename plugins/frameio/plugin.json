@@ -1,0 +1,77 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "frameio",
+  "description": "Review with Frame.io: the agent reads your team's comments, uploads cuts and fetches media.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "order": 21,
+      "icon": "plug",
+      "title": {
+        "en": "Frame.io"
+      },
+      "summary": {
+        "en": "Review with Frame.io: the agent reads your team's comments, uploads cuts and fetches media."
+      },
+      "details": {
+        "en": "When to use it: you share cuts for review in Frame.io (V4 accounts).\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Read every comment on this film in Frame.io and make a new cut that answers them\". The agent asks you before it changes anything in Frame.io."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Read every comment on this film in Frame.io and make a new cut that answers them",
+            "does": "Reads each comment and its timecode, changes the timeline as asked and makes a new cut."
+          },
+          {
+            "say": "Upload this version to the \"Client review\" project in Frame.io",
+            "does": "Exports this cut and uploads it to that project as a new version, the old one kept to compare."
+          },
+          {
+            "say": "List the issues the client marked in Frame.io and tell me which are fixed",
+            "does": "Lists the client's notes and marks against the timeline which are done and which are not."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "en": [
+            {
+              "icon": "message",
+              "title": "Read review notes",
+              "text": "Timecoded comments read one by one, so it knows where to change."
+            },
+            {
+              "icon": "upload",
+              "title": "Upload versions",
+              "text": "Exports and uploads as a new version for the team to review."
+            },
+            {
+              "icon": "list",
+              "title": "What is fixed",
+              "text": "A list of which notes are done and which are not."
+            },
+            {
+              "icon": "folder",
+              "title": "Fetch media",
+              "text": "Brings media from a Frame.io project into the film."
+            }
+          ]
+        }
+      },
+      "about": "reads review comments, uploads versions and fetches media in Frame.io (Frame.io's own MCP server)",
+      "category": "edit",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Editors and teams who review cuts in Frame.io"
+      },
+      "on": false
+    }
+  }
+}

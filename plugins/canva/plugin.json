@@ -1,0 +1,77 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "canva",
+  "description": "Designs from Canva: the agent finds or makes a thumbnail, a cover or a social post for the film.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "order": 24,
+      "icon": "plug",
+      "title": {
+        "en": "Canva"
+      },
+      "summary": {
+        "en": "Designs from Canva: the agent finds or makes a thumbnail, a cover or a social post for the film."
+      },
+      "details": {
+        "en": "When to use it: your brand kit or templates are in Canva, or the film needs a thumbnail.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a cover for this video in Canva\". The agent asks you before it changes anything in Canva."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Make a cover for this video in Canva",
+            "does": "Takes the film's best frame, lays out a cover in Canva and sets it as the project's cover."
+          },
+          {
+            "say": "Use my \"New launch\" design in Canva for the film's captions and end card",
+            "does": "Reads the fonts and colours of that design and makes the captions and end card match."
+          },
+          {
+            "say": "Make three social posts in Canva from this film's frames",
+            "does": "Picks three frames and makes three posts at the right sizes in your Canva."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "en": [
+            {
+              "icon": "image",
+              "title": "Covers and thumbnails",
+              "text": "Covers from the film's frames, at each platform's size."
+            },
+            {
+              "icon": "palette",
+              "title": "Your brand designs",
+              "text": "Reads designs in your Canva and brings their fonts and colours to the film."
+            },
+            {
+              "icon": "share",
+              "title": "Social posts",
+              "text": "Several promo images at different sizes in one go."
+            },
+            {
+              "icon": "folder",
+              "title": "Kept in your Canva",
+              "text": "What it makes stays in your account to change later."
+            }
+          ]
+        }
+      },
+      "about": "finds and makes Canva designs (Canva's own MCP server)",
+      "category": "picture",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Creators and marketers who design in Canva"
+      },
+      "on": false
+    }
+  }
+}

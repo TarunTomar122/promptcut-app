@@ -1,0 +1,42 @@
+import { execFile } from 'node:child_process';
+import { accessSync, constants, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { appEnv } from './brand-compat.mjs';
+import { sharedHome, studioHomeDir } from './locations.mjs';
+
+const exec = promisify(execFile);
+const MODEL = 'ggml-large-v3-turbo.bin';
+export const sharedWhisperModel = () => join(sharedHome(), 'models', MODEL);
+
+export function whisperModel() {
+  return [
+    appEnv.PROMPTCUT_WHISPER_MODEL,
+    sharedWhisperModel(),
+    join(studioHomeDir(), 'models', MODEL),
+    join(homedir(), '.cache', 'whisper-cpp', MODEL),
+  ].find((file) => {
+    if (!file) return false;
+    try {
+      accessSync(file, constants.R_OK);
+      return statSync(file).isFile();
+    } catch { return false; }
+  });
+}
+
+export async function findWhisperCli() {
+  for (const command of ['whisper-cli', '/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli']) {
+    try {
+      await exec(command, ['--help'], { timeout: 3000, windowsHide: true });
+      return command;
+    } catch { /* another installation or Studio's Local services can still work */ }
+  }
+  return null;
+}
+
+export async function nativeWhisper() {
+  const model = whisperModel();
+  const command = model && await findWhisperCli();
+  return command ? { command, model } : null;
+}

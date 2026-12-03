@@ -1,0 +1,135 @@
+import { createHash } from 'node:crypto';
+import { mkdir, readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { chainOf, compile, cubeText, isImportedLut, parseCube, withChain, withLayer, withScreen } from 'promptcut/color';
+import { HttpError, inside, readable, writeAtomic } from 'promptcut/plugin-server';
+import { segmentLine, SUBTITLE_SEGMENT_RULES } from 'promptcut/kernel/server/subtitle-segments';
+import { cueEscape, writeVtt } from 'promptcut/kernel/webvtt';
+import { isFiller, keptWords } from './planner.mjs';
+
+export const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 24);
+
+export async function writeProjectAsset(root, src, text) {
+  const file = inside(root, src);
+  await mkdir(dirname(file), { recursive: true });
+  const previous = await readFile(file, 'utf8').catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (previous === null) await writeAtomic(file, text);
+  else if (previous !== text) throw new HttpError(409, `The generated file ${src} was edited. Preserve it separately before reapplying Auto Cut.`);
+  return src;
+}
+
+export async function importLook(root, file) {
+  if (!/\.cube$/i.test(file)) throw new HttpError(400, 'The look must be a .cube LUT.');
+  const text = await readFile(file, 'utf8');
+  checkCube(text);
+  return writeProjectAsset(root, `looks/autocut-${hash(text)}.cube`, text);
+}
+
+function checkCube(text) {
+  try { return parseCube(text); }
+  catch (error) { throw new HttpError(400, error.message); }
+}
+
+export async function readLook(root, { on, path, strength }) {
+  if (!on || (!path && strength === 0)) return null;
+  if (!path || !/\.cube$/i.test(path)) throw new HttpError(400, 'Choose a project-relative .cube look.');
+  const text = await readFile(readable(root, path), 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') throw new HttpError(404, `The look ${path} is missing from this project.`);
+    throw error;
+  });
+  return { text, ops: checkCube(text) };
+}
+
+/** Sample the transform on the same RGB coordinates as the identity, including both sides of custom domain edges. */
+export function mixCube(ops, fraction) {
+  const mapping = ops[0].type === 'matrix' ? ops[0] : null;
+  const size = Math.max(mapping || ops.at(-1).type === 'lut1d' ? 65 : 33, ops.at(-1).type === 'lut3d' ? Math.min(65, ops.at(-1).size) : 0);
+  const min = [0, 1, 2].map((c) => mapping ? Math.min(0, -mapping.offset[c] / mapping.matrix[c * 4]) : 0);
+  const max = [0, 1, 2].map((c) => mapping ? Math.max(1, (1 - mapping.offset[c]) / mapping.matrix[c * 4]) : 1);
+  const axis = min.map((lo, c) => Array.from({ length: size }, (_, i) => lo + (max[c] - lo) * i / (size - 1)));
+  const lut = new Float32Array(size ** 3 * 3);
+  const out = [0, 0, 0];
+  const grade = compile(ops);
+  let at = 0;
+  for (const b of axis[2]) for (const g of axis[1]) for (const r of axis[0]) {
+    grade(r, g, b, out);
+    lut[at++] = r + (out[0] - r) * fraction;
+    lut[at++] = g + (out[1] - g) * fraction;
+    lut[at++] = b + (out[2] - b) * fraction;
+  }
+  const domain = mapping ? `DOMAIN_MIN ${min.join(' ')}\nDOMAIN_MAX ${max.join(' ')}\n` : '';
+  return domain + cubeText({ size, lut, shaper: null }, 'Promptcut Look');
+}
+
+export async function lookStyle(root, style, { path, strength }, look) {
+  if (!look || strength === 0) return style;
+  const lut = strength < 100 ? mixCube(look.ops, strength / 100) : look.text;
+  const screen = isImportedLut(path);
+  const layer = await writeProjectAsset(root, `looks/${screen ? 'luts/' : ''}autocut-${hash(lut)}.cube`, lut);
+  const original = chainOf(style);
+  const chain = screen ? withScreen(original, layer, () => false) : withLayer(original, layer);
+  for (const transform of chain.filter((name) => ['looks/in-rec709.ctf', 'looks/out-rec709.ctf'].includes(name))) {
+    try { await readFile(readable(root, transform)); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      const filename = transform.slice('looks/'.length);
+      const url = import.meta.resolve(`promptcut/color/transforms/${filename}`);
+      await writeProjectAsset(root, transform, await readFile(new URL(url), 'utf8'));
+    }
+  }
+  return withChain(style, chain);
+}
+
+const CAPTIONS = {
+  quiet: { chars: 38, css: 'font: 600 4.1vh system-ui, sans-serif; color: white; background: transparent; text-shadow: 0 2px 5px #000b;' },
+  bold: { chars: 26, css: 'font: 850 6.1vh system-ui, sans-serif; color: white; background: transparent; text-shadow: 0 2px 6px #000c;' },
+  boxed: { chars: 36, css: 'font: 650 4.3vh system-ui, sans-serif; color: white; background-color: rgba(18, 18, 18, .91);' },
+};
+
+function captionText(text, preset) {
+  const corrected = text.replace(/\bcloud\b(?=\s+(?:work|code|cowork)\b)/gi, 'Claude');
+  if (preset !== 'bold') return cueEscape(corrected);
+  const words = corrected.toUpperCase().split(/\s+/);
+  const index = words.reduce((best, word, i) => word.replace(/\W/g, '').length > words[best].replace(/\W/g, '').length ? i : best, 0);
+  return words.map((word, i) => i === index ? `<c.key>${cueEscape(word)}</c>` : cueEscape(word)).join(' ');
+}
+
+export function captionVtt(words, plan, preset, offset) {
+  const kept = keptWords(words, plan).filter((word) => !isFiller(word.text));
+  if (!kept.length) return null;
+  const { chars, css } = CAPTIONS[preset];
+  const rules = { ...SUBTITLE_SEGMENT_RULES, maxChars: chars, maxMs: 4000, pauseMs: 400 };
+  const cues = [];
+  // Segment speech by pauses and sentences before running the caption engine's phrase splitter.
+  let phrase = [];
+  const flush = () => {
+    if (!phrase.length) return;
+    let text = '';
+    const marks = phrase.map((word) => {
+      if (text) text += ' ';
+      const mark = { index: text.length, startMs: Math.round(word.start * 1000) };
+      text += word.text;
+      return mark;
+    });
+    const endMs = Math.round(phrase.at(-1).end * 1000);
+    for (const part of segmentLine({ text, marks, startMs: marks[0].startMs, endMs }, rules)) {
+      const start = Math.max(0, part.startMs / 1000);
+      const end = Math.min(plan.duration_after, Math.max(start + 0.15, part.endMs / 1000));
+      if (end > start) cues.push({ id: `c${cues.length + 1}`, start: start + offset, end: end + offset,
+        settings: 'line:90% position:50% align:center size:86%', text: captionText(part.text, preset) });
+    }
+    phrase = [];
+  };
+  for (const word of kept) {
+    if (phrase.length && (word.start - phrase.at(-1).end > 0.4 || word.start - phrase[0].start > 7)) flush();
+    phrase.push(word);
+    if (/[.!?]["')\]]*$/.test(word.text)) flush();
+  }
+  flush();
+  for (let i = 0; i + 1 < cues.length; i++) cues[i].end = Math.min(cues[i].end, cues[i + 1].start);
+  return writeVtt({ header: 'WEBVTT', notes: [], regions: [], cues: cues.filter((cue) => cue.end > cue.start + 0.001),
+    styles: [`::cue { ${css} }${preset === 'bold' ? '\n::cue(.key) { color: #ffe34d; }' : ''}`] });
+}

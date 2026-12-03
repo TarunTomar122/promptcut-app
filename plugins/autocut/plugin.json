@@ -1,0 +1,990 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "autocut",
+  "description": "One-button talking-head edits in Promptcut.",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "title": {
+        "en": "Auto Cut"
+      },
+      "summary": {
+        "en": "Clean up a talking-head clip locally and check the joins."
+      },
+      "about": "Clean up a talking-head clip and verify its joins locally.",
+      "category": "edit",
+      "on": true,
+      "requires": [
+        "film"
+      ],
+      "actions": {
+        "plan": {
+          "title": {
+            "en": "Plan Auto Cut"
+          },
+          "description": "Analyze the selected talking-head clip locally. Return source-relative cuts, reasons, and seconds saved. Writes nothing to the project.",
+          "effects": "read",
+          "input": {
+            "type": "object",
+            "properties": {
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "pace": {
+                "type": "string",
+                "enum": [
+                  "loose",
+                  "natural",
+                  "tight"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#plan"
+        },
+        "apply": {
+          "title": {
+            "en": "Auto Cut a talking-head video"
+          },
+          "description": "Apply reversible talking-head modules to a clip and verify the joins by default. With a local project or video path as target, use the indicated project or create a new edit beside the video. Returns a JSON report.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "modules": {
+                "type": "object",
+                "properties": {
+                  "cuts": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "pace": {
+                        "type": "string",
+                        "enum": [
+                          "loose",
+                          "natural",
+                          "tight"
+                        ]
+                      },
+                      "retakes": {
+                        "type": "boolean",
+                        "default": true
+                      },
+                      "keep": {
+                        "type": "array",
+                        "maxItems": 500,
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number",
+                                "minimum": 0
+                              }
+                            }
+                          ]
+                        },
+                        "description": "Cuts brought back: [start,end] in seconds relative to the source trim (from removed or restored_cuts). Legacy start times are also accepted."
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "sound": {
+                    "type": "object",
+                    "properties": {
+                      "on": { "type": "boolean", "default": true },
+                      "music": { "enum": ["low", "medium", "high"] }
+                    },
+                    "additionalProperties": false
+                  },
+                  "mirror": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "look": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "path": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 4096
+                      },
+                      "strength": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "captions": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "style": {
+                        "type": "string",
+                        "enum": [
+                          "quiet",
+                          "bold",
+                          "boxed"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "broll": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "enum": [
+                          "few",
+                          "lots"
+                        ]
+                      },
+                      "sources": {
+                        "type": "array",
+                        "maxItems": 3,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "folder",
+                            "web",
+                            "generated"
+                          ]
+                        },
+                        "uniqueItems": true
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "verify": {
+                "type": "boolean"
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "pace": {
+                "type": "string",
+                "enum": [
+                  "loose",
+                  "natural",
+                  "tight"
+                ]
+              },
+              "noVerify": {
+                "type": "boolean"
+              },
+              "look": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "captions": {
+                "type": "string",
+                "enum": [
+                  "quiet",
+                  "bold",
+                  "boxed"
+                ]
+              },
+              "mirror": {
+                "type": "boolean"
+              },
+              "replaceEdits": {
+                "type": "boolean",
+                "description": "Replace hand edits made to the cut's own clips on the timeline (only when the person asked)."
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#apply",
+          "default": true,
+          "args": [
+            "target"
+          ]
+        },
+        "modules": {
+          "title": {
+            "en": "Get or set Auto Cut modules"
+          },
+          "description": "Read the settings for a source clip. Supply a modules object to patch independent layers and reapply. B-roll settings are saved for the acquisition module.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "modules": {
+                "type": "object",
+                "properties": {
+                  "cuts": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "pace": {
+                        "type": "string",
+                        "enum": [
+                          "loose",
+                          "natural",
+                          "tight"
+                        ]
+                      },
+                      "retakes": {
+                        "type": "boolean",
+                        "default": true
+                      },
+                      "keep": {
+                        "type": "array",
+                        "maxItems": 500,
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number",
+                                "minimum": 0
+                              }
+                            }
+                          ]
+                        },
+                        "description": "Cuts brought back: [start,end] in seconds relative to the source trim (from removed or restored_cuts). Legacy start times are also accepted."
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "sound": {
+                    "type": "object",
+                    "properties": {
+                      "on": { "type": "boolean", "default": true },
+                      "music": { "enum": ["low", "medium", "high"] }
+                    },
+                    "additionalProperties": false
+                  },
+                  "mirror": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "look": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "path": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 4096
+                      },
+                      "strength": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "captions": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "style": {
+                        "type": "string",
+                        "enum": [
+                          "quiet",
+                          "bold",
+                          "boxed"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "broll": {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "enum": [
+                          "few",
+                          "lots"
+                        ]
+                      },
+                      "sources": {
+                        "type": "array",
+                        "maxItems": 3,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "folder",
+                            "web",
+                            "generated"
+                          ]
+                        },
+                        "uniqueItems": true
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "verify": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#modules"
+        },
+        "verify": {
+          "title": {
+            "en": "Verify Auto Cut joins"
+          },
+          "description": "Re-transcribe the proposed or applied edit locally, compare words on both sides of each cut, and return repairs and any remaining issues. Writes nothing to the project.",
+          "effects": "read",
+          "input": {
+            "type": "object",
+            "properties": {
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "pace": {
+                "type": "string",
+                "enum": [
+                  "loose",
+                  "natural",
+                  "tight"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#verify"
+        },
+        "broll-words": {
+          "title": {
+            "en": "Read B-roll word timings"
+          },
+          "description": "Read the selected timeline range, in film seconds. Reuse timed VTT or Auto Cut speech, or transcribe the selected span locally. Optional clipId selects the speaker.",
+          "effects": "read",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "number",
+                "minimum": 0
+              },
+              "to": {
+                "type": "number",
+                "minimum": 0
+              },
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "transcribe": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "args": [
+            "from",
+            "to"
+          ],
+          "command": "broll-words",
+          "run": "actions.mjs#brollWords"
+        },
+        "broll-add": {
+          "title": {
+            "en": "Add timed B-roll"
+          },
+          "description": "Overlay B-roll without moving the footage or sound. Give ordered shots with template and local assets, or fetch items with a public get verb and term. cue and emphasis are spoken words in the range. Each element holds at least two seconds. Returns a contact sheet, which you must inspect before reporting success. Read the media skill for the shot schema and sourcing rules.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "number",
+                "minimum": 0
+              },
+              "to": {
+                "type": "number",
+                "minimum": 0
+              },
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "transcribe": {
+                "type": "boolean"
+              },
+              "shots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "template": {
+                      "enum": [
+                        "tweet-highlight",
+                        "app-icon-pop",
+                        "screenshot-zoom",
+                        "gif-reaction",
+                        "sticker-title",
+                        "versus",
+                        "stat",
+                        "list",
+                        "meme-cut"
+                      ]
+                    },
+                    "cue": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "emphasis": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "start": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "end": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 90
+                    },
+                    "labels": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "maxItems": 3
+                    },
+                    "assets": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600
+                      },
+                      "maxItems": 3
+                    },
+                    "fetch": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "verb": {
+                            "enum": [
+                              "post-shot",
+                              "app-icon",
+                              "web-shot",
+                              "gif-search",
+                              "image-search",
+                              "video-search"
+                            ]
+                          },
+                          "term": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048
+                          },
+                          "selector": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 400
+                          },
+                          "via": {
+                            "enum": [
+                              "web-shots",
+                              "itunes",
+                              "commons",
+                              "openverse"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "verb",
+                          "term"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 3
+                    },
+                    "region": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "zoom": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 2.5
+                    },
+                    "placement": {
+                      "enum": [
+                        "full",
+                        "pip"
+                      ]
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "suffix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 12
+                    },
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "corner": {
+                      "enum": [
+                        "top-left",
+                        "top-right",
+                        "bottom-left",
+                        "bottom-right"
+                      ]
+                    },
+                    "pipScale": {
+                      "type": "number",
+                      "minimum": 0.24,
+                      "maximum": 0.63
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 12,
+                "minItems": 1
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "shots"
+            ],
+            "additionalProperties": false
+          },
+          "args": [
+            "from",
+            "to"
+          ],
+          "command": "broll-add",
+          "run": "actions.mjs#brollAdd"
+        },
+        "broll-replace": {
+          "title": {
+            "en": "Replace B-roll in a range"
+          },
+          "description": "Replace the B-roll clips entirely within the range. Supply shots as for broll-add. Returns a contact sheet for inspection.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "number",
+                "minimum": 0
+              },
+              "to": {
+                "type": "number",
+                "minimum": 0
+              },
+              "clipId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "transcribe": {
+                "type": "boolean"
+              },
+              "shots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "template": {
+                      "enum": [
+                        "tweet-highlight",
+                        "app-icon-pop",
+                        "screenshot-zoom",
+                        "gif-reaction",
+                        "sticker-title",
+                        "versus",
+                        "stat",
+                        "list",
+                        "meme-cut"
+                      ]
+                    },
+                    "cue": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "emphasis": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "start": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "end": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 90
+                    },
+                    "labels": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "maxItems": 3
+                    },
+                    "assets": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600
+                      },
+                      "maxItems": 3
+                    },
+                    "fetch": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "verb": {
+                            "enum": [
+                              "post-shot",
+                              "app-icon",
+                              "web-shot",
+                              "gif-search",
+                              "image-search",
+                              "video-search"
+                            ]
+                          },
+                          "term": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048
+                          },
+                          "selector": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 400
+                          },
+                          "via": {
+                            "enum": [
+                              "web-shots",
+                              "itunes",
+                              "commons",
+                              "openverse"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "verb",
+                          "term"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 3
+                    },
+                    "region": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "zoom": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 2.5
+                    },
+                    "placement": {
+                      "enum": [
+                        "full",
+                        "pip"
+                      ]
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "suffix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 12
+                    },
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "corner": {
+                      "enum": [
+                        "top-left",
+                        "top-right",
+                        "bottom-left",
+                        "bottom-right"
+                      ]
+                    },
+                    "pipScale": {
+                      "type": "number",
+                      "minimum": 0.24,
+                      "maximum": 0.63
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 12,
+                "minItems": 1
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "shots"
+            ],
+            "additionalProperties": false
+          },
+          "args": [
+            "from",
+            "to"
+          ],
+          "command": "broll-replace",
+          "run": "actions.mjs#brollReplace"
+        },
+        "broll-remove": {
+          "title": {
+            "en": "Remove B-roll in a range"
+          },
+          "description": "Remove only B-roll clips made by the kit that are entirely within the range. Leaves footage and sound in place.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "number",
+                "minimum": 0
+              },
+              "to": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "args": [
+            "from",
+            "to"
+          ],
+          "command": "broll-remove",
+          "run": "actions.mjs#brollRemove"
+        },
+        "spots": {
+          "title": {
+            "en": "Mark B-roll spots"
+          },
+          "description": "Find the places in the cut where B-roll would help (news, named products, numbers, comparisons, explanations) and mark each as a yellow band on the timeline's markers row, with the kind of visual and what to show. Makes no B-roll. Replaces the spots marked before; other markers stay. Read markers.json (.promptcut/markers.json, markers with `spot`) to see them.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "agent": {
+                "type": "boolean",
+                "description": "false: pick by rules only, without asking the local agent"
+              }
+            },
+            "additionalProperties": false
+          },
+          "command": "broll-spots",
+          "run": "actions.mjs#spots"
+        }
+      },
+      "audience": {
+        "en": "Talking-head video creators"
+      },
+      "details": {
+        "en": "Remove disfluencies and shorten pauses with local speech recognition.\nReapply cuts, mirror, look and captions independently."
+      },
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "tab": {
+        "icon": "sliders",
+        "title": {
+          "en": "Auto edit"
+        }
+      },
+      "footageStart": {
+        "recipes": "recipes",
+        "start": "projects/:id/start"
+      }
+    }
+  }
+}

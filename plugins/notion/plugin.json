@@ -1,0 +1,77 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "notion",
+  "description": "Scripts and shot lists from Notion: the agent reads your pages and writes back what it made.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "order": 22,
+      "icon": "plug",
+      "title": {
+        "en": "Notion"
+      },
+      "summary": {
+        "en": "Scripts and shot lists from Notion: the agent reads your pages and writes back what it made."
+      },
+      "details": {
+        "en": "When to use it: your script, brief or shot list is in Notion.\nHow: Connect and sign in once in your browser, then just ask in the chat, for example \"Make a one-minute video from the \"Launch script\" page in Notion\". The agent asks you before it changes anything in Notion."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Make a one-minute video from the \"Launch script\" page in Notion",
+            "does": "Reads the script on that page, breaks it into shots with voice-over and captions, and makes a one-minute first cut."
+          },
+          {
+            "say": "Write this film's shot list into the \"Projects\" database in Notion",
+            "does": "Writes each shot as a row of that database: length, picture and lines in their own columns."
+          },
+          {
+            "say": "Read the brand guide in Notion and set the captions and colours by it",
+            "does": "Reads the fonts, main colours and rules from the guide and restyles captions and colours."
+          }
+        ]
+      },
+      "showcase": {
+        "highlights": {
+          "en": [
+            {
+              "icon": "pen",
+              "title": "Start from a script",
+              "text": "Reads scripts and outlines in Notion and turns them into a film."
+            },
+            {
+              "icon": "list",
+              "title": "Shot lists back",
+              "text": "Writes the shots into your database for the team."
+            },
+            {
+              "icon": "palette",
+              "title": "Follow the brand guide",
+              "text": "Fonts, colours and wording as your guide says."
+            },
+            {
+              "icon": "search",
+              "title": "Find notes",
+              "text": "Searches your pages for interviews, briefs and feedback."
+            }
+          ]
+        }
+      },
+      "about": "reads and writes the person's Notion pages and databases (Notion's own MCP server)",
+      "category": "tool",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Anyone who plans videos in Notion"
+      },
+      "on": false
+    }
+  }
+}

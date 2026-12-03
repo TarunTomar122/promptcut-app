@@ -1,0 +1,466 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { checkJson } from 'promptcut/kernel/json-schema';
+import { HttpError, inside, library, readable, readJson } from 'promptcut/plugin-server';
+import { execFile } from 'node:child_process';
+import { createReadStream } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
+import { probeVideo } from './speech.mjs';
+import { findSpots } from './spots.mjs';
+import { bundledLook } from 'promptcut/kernel/server/library';
+import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
+import { mixSound, soundSetting, soundSignature } from './sound.mjs';
+import { readAutoCutState } from './state.mjs';
+import manifest from './plugin.json' with { type: 'json' };
+export { history } from './history.mjs';
+
+const actions = manifest.extensions['dev.promptcut'].actions;
+const selection = { clipId: actions.plan.input.properties.clipId, source: actions.plan.input.properties.source };
+const using = (properties) => ({ type: 'object', properties, additionalProperties: false });
+const writing = using({ ...selection, modules: actions.apply.input.properties.modules, verify: { type: 'boolean' }, replaceEdits: { type: 'boolean' } });
+
+const OWNER = 'data-promptcut-owner';
+/** The film's own video clips (not those Auto Cut made), to pick the one to cut. */
+async function projectVideos(root) {
+  const film = await library('film');
+  const current = await film.readProjectFilm(root);
+  const clips = (current.value?.tracks ?? []).flatMap((track) => track.clips)
+    .filter((clip) => film.kindOf(clip) === 'video' && !clip.attrs?.[OWNER]);
+  return { film, clips };
+}
+
+async function videoClips(root) {
+  const { clips } = await projectVideos(root);
+  return clips.map((clip) => ({ id: clip.id, src: clip.src, at: clip.at ?? 0 }));
+}
+
+/** Every word heard in the cut clip (its saved analysis), in the source's seconds: the Auto edit tab's transcript. Read only. */
+async function transcriptOf(root, { clipId, source } = {}) {
+  const { clips } = await projectVideos(root);
+  const matches = clips.filter((clip) => (!clipId || clip.id === clipId) && (!source || clip.src === source));
+  if (matches.length !== 1) throw new HttpError(matches.length ? 400 : 404, matches.length ? 'Choose the source video by clipId.' : 'No such video clip in the film.');
+  const saved = await readAutoCutState(root, matches[0]);
+  const ms = (v) => Math.round(Number(v) * 1000) / 1000;
+  const words = (Array.isArray(saved?.analysis?.words) ? saved.analysis.words : [])
+    .filter((w) => w && typeof w.text === 'string' && w.text.trim() && Number.isFinite(Number(w.start)) && Number.isFinite(Number(w.end)))
+    .map((w) => ({ text: w.text.trim(), start: ms(w.start), end: ms(w.end) }));
+  return { clipId: matches[0].id, words };
+}
+
+function validate(input, schema) {
+  const problems = checkJson(input, schema);
+  if (problems.length) throw new HttpError(400, problems.join('\n'));
+  return input;
+}
+
+/* a bundled look put in the project under a name of its bytes (looks/luts/promptcut-<slug>-<sha8>.cube): installed once,
+   never written over (a person's edited copy keeps its own name and contents) */
+async function installLook(root, slug) {
+  const look = /^[a-z0-9-]{1,40}$/.test(slug) ? bundledLook(slug) : null;
+  if (!look) throw new HttpError(404, `No bundled look called "${slug}".`);
+  const bytes = await readFile(look.path);
+  const path = `looks/luts/promptcut-${look.slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.cube`;
+  const file = inside(root, path);
+  const kept = await readFile(file).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
+  if (!kept) {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, bytes, { flag: 'wx' }).catch((error) => { if (error.code !== 'EEXIST') throw error; });
+  } else if (!kept.equals(bytes)) throw new HttpError(409, `${path} was changed in the project; rename it to keep your version.`);
+  return path;
+}
+
+/* a recipe's look names a bundled preset: installed, and the module given its file */
+async function withLookFile(root, modules) {
+  const look = modules?.look;
+  if (!look || typeof look !== 'object' || !('preset' in look)) return modules;
+  const { preset, ...rest } = look;
+  return { ...modules, look: { ...rest, path: rest.on === false && !preset ? rest.path ?? null : await installLook(root, String(preset)) } };
+}
+
+/*
+ * The looks shown on the person's own footage (the Auto edit tab's swatches): a frame of the clip being cut, through each
+ * bundled look, as small JPEGs; and on hover a few seconds of it as a small MP4. Made with ffmpeg once per frame and
+ * look, kept in the system's temporary folder by what they are made of.
+ */
+const run = promisify(execFile);
+export function makePreviewCache(dir, limit = 128) {
+  const entries = new Map(), removing = new Map();
+  let loaded, active = 0;
+  const waiting = [];
+  async function load() {
+    await mkdir(dir, { recursive: true });
+    const files = await readdir(dir, { withFileTypes: true });
+    const found = await Promise.all(files.filter((file) => file.isFile()).map(async ({ name }) => {
+      const info = await stat(join(dir, name)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+      return { name, touched: info?.mtimeMs ?? 0, size: info?.size ?? 0 };
+    }));
+    for (const { name, size } of found.sort((a, b) => a.touched - b.touched)) {
+      if (size > 0) entries.set(name, { users: 0, ready: Promise.resolve() });
+    }
+  }
+
+  async function render(name, make) {
+    if (active === 2) await new Promise((resume) => waiting.push(resume));
+    else active++;
+    try {
+      const work = await mkdtemp(join(dir, '.work-'));
+      try {
+        const part = join(work, name);
+        await make(part, work);
+        if (!(await stat(part)).size) throw new Error('The look preview did not contain a frame.');
+        await rename(part, join(dir, name));
+      } finally {
+        await rm(work, { recursive: true, force: true });
+      }
+    } finally {
+      const resume = waiting.shift();
+      if (resume) resume();
+      else active--;
+    }
+  }
+
+  // Keep files in use by a dependent encode or response until that consumer finishes.
+  return async (name, make, consume) => {
+    await (loaded ??= load());
+    while (removing.has(name)) await removing.get(name);
+    const entry = entries.get(name) ?? { users: 0, ready: render(name, make) };
+    entries.delete(name);
+    entries.set(name, entry);
+    entry.users++;
+    try {
+      await entry.ready.catch((error) => {
+        if (entries.get(name) === entry) entries.delete(name);
+        throw error;
+      });
+      return await consume(join(dir, name));
+    } finally {
+      entry.users--;
+      const evictions = [];
+      let idle = [...entries.values()].filter(({ users }) => users === 0).length;
+      for (const [stale, cached] of entries) {
+        if (idle <= limit) break;
+        if (cached.users) continue;
+        entries.delete(stale);
+        idle--;
+        const done = rm(join(dir, stale), { force: true }).finally(() => removing.delete(stale));
+        removing.set(stale, done);
+        evictions.push(done);
+      }
+      await Promise.all(evictions);
+    }
+  };
+}
+
+const made = makePreviewCache(join(tmpdir(), 'promptcut-look-previews-v2'));
+const lutOf = (id) => (LOOKS.includes(id) ? bundledLook(id)?.path ?? null : null);
+const lutFilter = 'lut3d=file=look.cube';
+const lutKeyOf = (bytes) => bytes ? createHash('sha256').update(bytes).digest('hex').slice(0, 12) : 'none';
+async function previewSource(root, clipId) {
+  const { film, clips } = await projectVideos(root);
+  const clip = clips.find((c) => c.id === clipId) ?? clips[0];
+  if (!clip) throw new HttpError(404, 'There is no video to show the looks on yet.');
+  const file = readable(root, clip.src);
+  const [media, info] = await Promise.all([probeVideo(file), stat(file)]);
+  const span = film.clipSpan(clip, media.duration, clip.id);
+  const from = Math.max(0, span.from), to = Math.min(span.to, media.duration);
+  if (to <= from) throw new HttpError(400, 'The source clip is empty.');
+  const key = createHash('sha256').update(JSON.stringify([file, info.size, info.ino, info.mtimeMs])).digest('hex').slice(0, 24);
+  return { file, from, to, key };
+}
+function atOf({ from, to }, t) {
+  const span = to - from;
+  const at = Number.isFinite(t) ? t : from + span * 0.3;
+  return Math.max(from, Math.min(at, to - Math.min(0.2, span / 2)));
+}
+async function encode(out, cwd, args, lut) {
+  if (lut) await writeFile(join(cwd, 'look.cube'), lut);
+  await run('ffmpeg', ['-v', 'error', ...args, '-y', out], { cwd });
+}
+async function lookStills(root, { clipId, t, mirror }) {
+  const source = await previewSource(root, clipId);
+  const at = atOf(source, t);
+  const frameKey = `${source.key}-${at}-${source.to}${mirror ? '-m' : ''}`;
+  return made(`frame-${frameKey}.png`, (out, cwd) => encode(out, cwd, [
+    '-ss', String(at), '-i', source.file, '-t', String(source.to - at), '-frames:v', '1', '-vf', `scale=480:-2${mirror ? ',hflip' : ''}`,
+  ]), async (frame) => {
+    const stills = {};
+    const still = async (id, path) => {
+      const lut = path ? await readFile(path) : null;
+      stills[id] = await made(`${id}-${lutKeyOf(lut)}-${frameKey}.jpg`, (out, cwd) => encode(out, cwd, [
+        '-i', frame, ...(lut ? ['-vf', lutFilter] : []), '-q:v', '4',
+      ], lut), async (out) => `data:image/jpeg;base64,${(await readFile(out)).toString('base64')}`);
+    };
+    const results = await Promise.allSettled([still('original', null), ...LOOKS.map((id) => {
+      const lut = lutOf(id);
+      return lut && still(id, lut);
+    })]);
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    return { at, stills, names: LOOK_NAMES, order: LOOKS };
+  });
+}
+async function lookClip(root, { clipId, t, look, mirror }, res) {
+  const source = await previewSource(root, clipId);
+  const path = look === 'original' ? null : lutOf(look);
+  if (look !== 'original' && !path) throw new HttpError(404, `No look called "${look}".`);
+  const lut = path ? await readFile(path) : null;
+  const at = atOf(source, t), duration = Math.min(3, source.to - at);
+  const filters = ['scale=480:-2', ...(mirror ? ['hflip'] : []), ...(lut ? [lutFilter] : []), 'format=yuv420p'].join(',');
+  const name = `${look}-${lutKeyOf(lut)}-${source.key}-${at}-${duration}${mirror ? '-m' : ''}.mp4`;
+  return made(name, (out, cwd) => encode(out, cwd, [
+    '-ss', String(at), '-i', source.file, '-t', String(duration), '-an', '-vf', filters,
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-movflags', '+faststart',
+  ], lut), async (out) => {
+    const { size } = await stat(out);
+    res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'cache-control': 'private, max-age=3600' });
+    await pipeline(createReadStream(out), res);
+  });
+}
+const previewInput = (url) => ({ clipId: url.searchParams.get('clipId') || undefined, t: url.searchParams.get('t')?.trim() ? Number(url.searchParams.get('t')) : NaN,
+  mirror: url.searchParams.get('mirror') === '1', look: url.searchParams.get('look') ?? '' });
+
+export default function routes(studio) {
+  const steps = new Map();
+  const mixedSignatures = new Map();
+  const rememberMix = (root, signature) => {
+    mixedSignatures.delete(root);
+    mixedSignatures.set(root, signature);
+    if (mixedSignatures.size > 64) mixedSignatures.delete(mixedSignatures.keys().next().value);
+  };
+  /* one run of Auto Cut per project at a time (a second is refused, not raced), and how the last one ended */
+  const running = new Map();
+  const lastRun = new Map();
+  const writes = new Map();
+  const serialize = (root, job) => {
+    const next = (writes.get(root) ?? Promise.resolve()).then(job);
+    const settled = next.catch(() => {});
+    writes.set(root, settled);
+    void settled.then(() => { if (writes.get(root) === settled) writes.delete(root); });
+    return next;
+  };
+  const rejectWhileRunning = (root, action) => {
+    if (running.has(root)) throw new HttpError(409, `Auto Cut is already working on this project. Wait for it to finish before ${action}.`);
+  };
+  const begin = (root, requestId, operation) => {
+    rejectWhileRunning(root, 'starting another edit');
+    running.set(root, { requestId, operation, startedAt: Date.now() });
+  };
+  const end = (root, requestId, operation, error) => {
+    if (running.get(root)?.requestId === requestId) running.delete(root);
+    const status = error ? 'failed' : 'done';
+    lastRun.set(root, { requestId, operation, status, ...(error ? { error: String(error.message ?? error) } : {}), at: Date.now() });
+    studio.emit(root, { type: 'run', requestId, operation, status, ...(error ? { error: String(error.message ?? error) } : {}) });
+  };
+  const runEdit = (root, requestId, operation, job) => {
+    begin(root, requestId, operation);
+    return serialize(root, async () => {
+      try {
+        const result = await job();
+        end(root, requestId, operation);
+        return result;
+      } catch (error) {
+        end(root, requestId, operation, error);
+        throw error;
+      }
+    });
+  };
+  const record = (root, { before, after }, label = 'Auto Cut') => {
+    const token = randomUUID();
+    steps.set(token, { root, before: { text: before.text, rev: before.rev }, after });
+    if (steps.size > 64) steps.delete(steps.keys().next().value);
+    studio.emit(root, { type: 'edit-step', token, label });
+  };
+  /* the cut's B-roll spots marked on the timeline (spots.mjs), the pages told to read the markers again */
+  const markSpots = async (root, progress = () => {}, options = {}) => {
+    progress({ step: 'spots', status: 'running' });
+    try {
+      const found = await findSpots(root, options);
+      progress({ step: 'spots', status: 'done' });
+      studio.emit(root, { type: 'markers' });
+      return found;
+    } catch (error) {
+      progress({ step: 'spots', status: 'error', message: error.message });
+      throw error;
+    }
+  };
+  /** Whether any clip of the film plays cleaned dialogue (the film plugin's voice edits). */
+  const voiceCleaned = async (root) => {
+    const { value } = await (await library('film')).readProjectFilm(root).catch(() => ({ value: null }));
+    return Boolean(value?.tracks.some((track) => track.clips.some((clip) => clip.attrs?.['data-voice-edits'])));
+  };
+  const handle = (name, schema, run) => async ({ req, res, params }) => {
+    const project = await studio.project(params.id);
+    const body = await readJson(req);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
+    const { requestId = randomUUID(), ...input } = body;
+    if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
+    const controller = new AbortController();
+    res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+    const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: name, ...event });
+    const perform = async () => {
+      controller.signal.throwIfAborted();
+      if (input.modules) input.modules = await withLookFile(project.path, input.modules);
+      validate(input, schema);
+      /* a film whose voice was cleaned keeps it clean: the cut's new clips are cleaned again */
+      const cleaned = name === 'apply' || name === 'modules' ? await voiceCleaned(project.path) : false;
+      const result = await run(project.path, input, { progress, signal: controller.signal, onHistory: (step) => record(project.path, step) });
+      if (cleaned && !(await voiceCleaned(project.path))) {
+        progress({ step: 'voice', status: 'running' });
+        await (await library('film')).cleanVoice(project.path, {}, controller.signal, (step) => record(project.path, step, 'Clean Voice')).then(
+          () => progress({ step: 'voice', status: 'done' }),
+          (error) => progress({ step: 'voice', status: 'error', message: error.message }));
+      }
+      return { requestId, ...result };
+    };
+    return name === 'apply' || name === 'modules' ? runEdit(project.path, requestId, name, perform) : perform();
+  };
+  return {
+    'GET /projects/:id/modules': async ({ params, url }) => {
+      const project = await studio.project(params.id);
+      const input = Object.fromEntries(url.searchParams);
+      validate(input, using(selection));
+      const run = { running: running.get(project.path) ?? null, lastRun: lastRun.get(project.path) ?? null };
+      try {
+        return { ...(await getModules(project.path, input)), ...run };
+      } catch (error) {
+        /* no clip to cut yet, or several to choose from: said as a state, with the clips to pick from */
+        if (!(error instanceof HttpError) || ![400, 404].includes(error.status ?? error.statusCode)) throw error;
+        const clips = await videoClips(project.path);
+        return { applied: false, modules: null, report: null, problem: clips.length > 1 ? 'ambiguous' : 'empty', message: error.message, clips, ...run };
+      }
+    },
+    /* the words of the cut clip, for the transcript in the Auto edit tab (read only) */
+    'GET /projects/:id/transcript': async ({ params, url }) => {
+      const project = await studio.project(params.id);
+      const input = Object.fromEntries(url.searchParams);
+      validate(input, using(selection));
+      return transcriptOf(project.path, input);
+    },
+    'GET /projects/:id/clips': async ({ params }) => ({ clips: await videoClips((await studio.project(params.id)).path) }),
+    'GET /recipes': async () => ({ recipes: RECIPES, looks: LOOKS, lookNames: LOOK_NAMES }),
+    /* a template's picture on the home page (templates/<name>.jpg beside this plugin) */
+    'GET /templates/:file': async ({ params, res }) => {
+      const name = String(params.file ?? '');
+      if (!/^[a-z0-9-]{1,40}\.jpg$/.test(name)) throw new HttpError(404, 'No such template picture.');
+      const file = new URL(`./templates/${name}`, import.meta.url);
+      const info = await stat(file).catch(() => null);
+      if (!info?.isFile()) throw new HttpError(404, 'No such template picture.');
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': info.size, 'cache-control': 'public, max-age=86400' });
+      await pipeline(createReadStream(file), res);
+    },
+    'GET /projects/:id/look-previews': async ({ params, url }) => lookStills((await studio.project(params.id)).path, previewInput(url)),
+    'GET /projects/:id/look-clip': async ({ params, url, res }) => lookClip((await studio.project(params.id)).path, previewInput(url), res),
+    /* the start of a project made from Promptcut's start (DropStart): the cut runs here, whatever page is open; the
+       Auto edit tab follows it by its request id (GET modules `running`, the `run` and `progress` events) */
+    'POST /projects/:id/start': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = await readJson(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
+      const { requestId = randomUUID(), recipe, ...rest } = body;
+      if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
+      const known = typeof recipe === 'string' && Object.hasOwn(RECIPES, recipe) ? RECIPES[recipe] : null;
+      const modules = rest.modules ?? (known ? structuredClone(known.modules) : undefined);
+      const placed = Promise.withResolvers();
+      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'apply', ...event });
+      void runEdit(project.path, requestId, 'apply', async () => {
+        const input = { ...rest, ...(modules ? { modules: await withLookFile(project.path, modules) } : {}) };
+        validate(input, writing);
+        /* the template's loudness first, so the editor opens hearing it (the preview and the export follow it) */
+        if (typeof known?.loudness === 'number') await (await library('film')).patchProjectSettings(project.path, { loudness: known.loudness }).catch(() => {});
+        /* the footage on the timeline before the cut starts, so the editor never opens on an empty film */
+        if (typeof input.source === 'string') await placeSource(project.path, input.source).catch(() => false);
+        placed.resolve({ requestId });
+        await applyModules(project.path, input, { progress, onHistory: (step) => record(project.path, step) });
+        /* the voice cleaned (a step of its own: the cut stands if it fails) */
+        if (known?.voice) {
+          progress({ step: 'voice', status: 'running' });
+          await (await library('film')).cleanVoice(project.path, {}, undefined, (step) => record(project.path, step, 'Clean Voice')).then(
+            () => progress({ step: 'voice', status: 'done' }),
+            (error) => progress({ step: 'voice', status: 'error', message: error.message }));
+        }
+        if (known?.spots) await markSpots(project.path, progress);
+      }).catch(placed.reject);
+      return placed.promise;
+    },
+    /* a look or mirror shown on a clip not cut yet (the cut keeps the clip as it was underneath) */
+    'POST /projects/:id/preview': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = await readJson(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
+      // A preview already queued finishes before the run reads the film. New previews receive a busy response.
+      rejectWhileRunning(project.path, 'previewing changes');
+      return serialize(project.path, async () => {
+        const { look, mirror, clipId } = body;
+        const modules = await withLookFile(project.path, { look: look && typeof look === 'object' ? look : { on: false } });
+        const strength = Math.max(0, Math.min(100, Math.round(Number(modules.look.strength ?? 100))));
+        return previewLayers(project.path, {
+          ...(typeof clipId === 'string' ? { clipId } : {}),
+          look: { on: Boolean(modules.look.on), path: modules.look.path ?? null, strength }, mirror: { on: Boolean(mirror?.on) },
+        }, { onHistory: (step) => record(project.path, step) });
+      });
+    },
+    /* B-roll spots found again for the film as it is now (the spots before are replaced, other markers kept) */
+    'POST /projects/:id/spots': async ({ params }) => {
+      const project = await studio.project(params.id);
+      rejectWhileRunning(project.path, 'finding B-roll spots');
+      return serialize(project.path, () => markSpots(project.path));
+    },
+    'POST /projects/:id/plan': handle('plan', actions.plan.input, inspectPlan),
+    'POST /projects/:id/verify': handle('verify', actions.verify.input, (root, input, opts) => inspectPlan(root, input, { ...opts, force: true })),
+    'POST /projects/:id/apply': handle('apply', writing, applyModules),
+    'PUT /projects/:id/modules': handle('modules', { ...writing, required: ['modules'] }, applyModules),
+    'POST /projects/:id/live-sound': async ({ params }) => {
+      const { path: root } = await studio.project(params.id);
+      return serialize(root, async () => {
+        const film = await library('film');
+        const before = await film.readProjectFilm(root);
+        const setting = soundSetting(before);
+        const signature = soundSignature(film, before.value, setting);
+        if (!setting?.on) {
+          rememberMix(root, signature);
+          return { changed: false };
+        }
+        if (mixedSignatures.get(root) === signature) return { changed: false };
+        const value = await mixSound(root, before.value, setting);
+        const change = value && await film.changeProjectFilm(root, (_, latest) => latest.rev === before.rev ? { value } : null);
+        if (change) {
+          rememberMix(root, soundSignature(film, change.value, setting));
+          record(root, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Balance Sound');
+        } else if (!value) rememberMix(root, signature);
+        return { changed: Boolean(change) };
+      });
+    },
+    'POST /projects/:id/history-step': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const { token, direction } = validate(await readJson(req), {
+        ...using({ token: { type: 'string' }, direction: { enum: ['undo', 'redo'] } }), required: ['token', 'direction'],
+      });
+      rejectWhileRunning(project.path, 'undoing or redoing an Auto Cut edit');
+      return serialize(project.path, async () => {
+        const step = steps.get(token);
+        if (!step || step.root !== project.path) throw new HttpError(404, 'This Auto Cut edit is no longer in the undo history.');
+        const [from, to] = direction === 'undo' ? [step.after, step.before] : [step.before, step.after];
+        const film = await library('film');
+        const revision = await film.restoreProjectFilmText(project.path, from.rev, to.text).catch((error) => {
+          if (error instanceof film.EditError) throw new HttpError(409, error.message);
+          throw error;
+        });
+        const { value } = film.readFilmFile(to.text);
+        rememberMix(project.path, soundSignature(film, value, soundSetting({ value, text: to.text })));
+        studio.emit(project.path, { type: 'edit-state' });
+        return { revision };
+      });
+    },
+    /* one of Promptcut's bundled looks, put in the project as the Look module reads it (looks/luts/<id>.cube, at full
+       strength: the module mixes its strength itself) */
+    'POST /projects/:id/look-preset': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = await readJson(req);
+      return { path: await installLook(project.path, typeof body?.id === 'string' ? body.id : '') };
+    },
+  };
+}

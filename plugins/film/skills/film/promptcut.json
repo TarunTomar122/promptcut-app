@@ -1,0 +1,13 @@
+{
+  "order": 1,
+  "icon": "scissors",
+  "title": {
+    "en": "Film"
+  },
+  "summary": {
+    "en": "How a film is made: the project, film.html, its pages and captions, and how to look at it."
+  },
+  "details": {
+    "en": "When it is used: before the agent makes a new film, changes one, or looks at its picture.\nWhat it teaches: how the project folder is laid out; how film.html cuts pages, video, pictures and sound together; how pages and captions are written; and checking the picture with promptcut look afterwards.\nWho needs it: the agent gets it while a plugin that changes the film is on (the edit, Screening, Motion); with only the canvas, it is not needed and not given."
+  }
+}
