@@ -332,9 +332,17 @@ function makeFilm({ film, current, newClip, original }, prepared, style, caption
     putSource(film, current, value, original, prepared.media);
   }
   stripAutoBroll(value, id);
+  /* the cut's sound already cleaned (the film's voice edits): a clip of the same piece keeps it, so a change that leaves
+     the cut as it is (the mirror, the look) doesn't clean the voice again */
+  const cleaned = new Map(value.tracks.filter((track) => track.attrs?.[OWNER] === id).flatMap((track) => track.clips)
+    .filter((clip) => clip.attrs?.['data-voice-edits']).map((clip) => [`${clip.id}|${JSON.stringify(clip.time)}`, clip.attrs['data-voice-edits']]));
   value.tracks = value.tracks.filter((track) => track.attrs?.[OWNER] !== id || track.attrs?.[BROLL_OWNER] === id);
   const track = value.tracks.find((track) => track.clips.some((clip) => clip.id === id));
   const clips = clipRows(film, original, prepared, style);
+  clips.audio = clips.audio.map((clip) => {
+    const voice = cleaned.get(`${clip.id}|${JSON.stringify(clip.time)}`);
+    return voice ? { ...clip, attrs: { ...clip.attrs, 'data-voice-edits': voice } } : clip;
+  });
   track.clips = track.clips.flatMap((clip) => clip.id === id ? clips.video : clip.attrs?.[OWNER] === id ? [] : [clip]);
   if (clips.audio.length) value.tracks.splice(value.tracks.indexOf(track) + 1, 0, {
     clips: clips.audio, attrs: { [OWNER]: id, title: 'Auto Cut audio' },
