@@ -1,0 +1,45 @@
+# How Promptcut is built
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `apps/desktop/` | The Electron app. `shell/` is the window (top bar, tabs, setup), `chat/` is the chat column, `src/` the main process. `scripts/start.mjs` builds both pages and runs **Promptcut Dev**. |
+| `packages/promptcut/` | The core: the `promptcut` command, the film format, the local server, and **Studio** (`studio/ui`, the editor's React app: projects home, library drawer, settings, first-run setup). |
+| `plugins/autocut/` | **Auto Cut / Auto edit** and the templates. See below. |
+| `plugins/cut/` | The editor workbench: `ProjectView.tsx` (layout), `Timeline.tsx`, `TimelineMarkers.tsx` (markers and B-roll spot bands), `FilmInspector.tsx` (inspector, Quick section, B-roll spot panel), `ViewerBar.tsx` (transport), `export/` (Export). |
+| `plugins/film/` | The film library: reading and writing `film.html`, markers, project settings (e.g. `loudness`), voice cleanup and the live sound mix. |
+| `packages/promptcut/library/` | Bundled music, sound effects, looks and the B-roll kit (tweet highlight, screenshot zoom, app icon pop, GIF reaction, meme cut, sticker title, stat, versus, list). |
+
+A project is a folder: `film.html` (the edit), `assets/`, `.promptcut/` (settings, markers, history) and `.autocut/`
+(Auto Cut's saved analysis).
+
+## Auto Cut (`plugins/autocut/`)
+
+| File | What it does |
+|---|---|
+| `server.mjs` | Routes. **Start** brings in footage, applies a template's modules, cleans the voice and marks B-roll spots. **Apply / modules** re-cut. **Transcript** returns the words for the transcript view. **Live sound** re-balances the mix. **Spots** re-finds B-roll spots. |
+| `edit.mjs` | The analysis (transcribe → retakes → plan → verify) and writing the cut into `film.html`. Clips of the cut keep their cleaned voice across module changes; hand edits are guarded (**Apply anyway**). |
+| `speech.mjs` | Local Whisper (`whisper-cli`). `recoverSkipped` re-transcribes stretches of sound the first pass has no words for, since Whisper drops a take said again word for word. |
+| `planner.mjs` | Cut placement: fillers, stutters, pauses by pace, retakes. `tidyCuts` trims dead air at both ends and folds slivers between cuts into one cut. |
+| `retakes.mjs` | Repeated takes and false starts, by the AI agent with rules as a fallback. |
+| `verify.mjs` | Re-transcribes every join to catch clipped words. |
+| `spots.mjs` | B-roll spots: the agent picks sections and plans visual beats; each becomes a yellow marker with its plan as the note. |
+| `agent.mjs` | Asks Claude Code (each signed-in account in turn), then Codex. |
+| `recipes.mjs` | Templates and recipes: Talking head explainer, plus their modules, loudness and voice settings. |
+| `sound.mjs` | The project's Sound setting (on unless turned off). |
+| `ui.js` | The Auto edit panel: summary card, step rows, review, transcript. |
+
+## Sound (`plugins/film/`)
+
+| File | What it does |
+|---|---|
+| `server/sound-actions.mjs` | Voice cleanup: high-pass, denoise, de-ess, compression, presence. |
+| `lib/sound-mix.mjs` | `planMix`: one voice level from the clips that carry the talking, music under speech with ramps in the gaps, effects under a ceiling. Hand-set and locked clips are left alone. |
+| `server/sound-mix.mjs` | Measures each clip as the film plays it and applies the plan. |
+| `server/sound-kind.mjs` | Recognises a dropped sound as an effect, music or a voice: its length, pauses, bass and song tags. |
+
+## Publishing
+
+The private repository `TarunTomar122/promptcut-app` gets one commit per local commit (same message), checked so the
+upstream project's name never appears outside `LICENSE`.

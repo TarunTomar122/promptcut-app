@@ -1,0 +1,130 @@
+# Promptcut user guide
+
+## First run
+
+A setup window walks through three steps:
+
+1. **Welcome:** what Promptcut does.
+2. **Set up:**
+   - The speech model (downloaded once, about 1.6 GB).
+   - FFmpeg, if your Mac doesn't have it.
+   - The **AI editor**: Promptcut looks for Claude Code or Codex. You can continue without one and connect it later in
+     Settings.
+3. **The basics:** four things worth knowing before your first edit.
+
+You can reopen setup any time from Settings › Setup, which is also where an optional GIPHY key for reaction GIFs goes.
+
+## Home
+
+- **Start:** drop a video on the New video card, or click **Choose files**.
+- **Templates:** a ready-made edit to start from. Click one, or drop footage on it.
+  - **Talking head explainer:** cuts retakes, cleans the voice, and marks B-roll spots for explanations and news.
+- **Recent:** your projects, newest first, each with its poster frame.
+
+The project opens straight into the editor while Auto Cut works. The panel on the left shows each step as it runs.
+
+## The editor
+
+```
+┌ Auto edit · Media · Music · Text ┬──────── preview ────────┬──── Chat ────┐
+│ the automatic steps              │  ◀◀  ▶  ▶▶   timecode   │ AI editor    │
+├──────────────────────────────────┴─────────────────────────┴──────────────┤
+│ B-roll spots · Captions · Video · Voice · Music        (timeline)         │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+### Auto edit (left)
+
+- The summary card at the top shows:
+  - How long the video was and is now (e.g. 1:15 → 1:10).
+  - How many cuts were made, and that they were checked for clipped words.
+  - How many B-roll spots are waiting.
+- Each step is a row with a switch. Click the row to open its settings.
+  - **Cuts:**
+    - Pace (Loose / Natural / Tight).
+    - Remove repeated takes (keeps your best take of each line).
+    - **Review N cuts:** a list of every cut, with Keep.
+    - **Read transcript:** the whole take.
+  - **Look:** the grade and its strength.
+  - **Captions:** the style.
+  - **Mirror:** flips the picture left to right.
+  - **Sound:**
+    - How far music sits under your voice.
+    - Voice cleanup and the -14 LUFS level are automatic.
+- **Recut** re-runs the steps after you change them. While a cut runs, the steps are locked so nothing half-applies.
+- If you changed the cut's clips by hand on the timeline, Auto edit asks before replacing your changes
+  (**Apply anyway**).
+
+### The transcript
+
+- Struck-through words were cut. Click one to put it back; click again to cut it again.
+- ⏸ chips are removed pauses. A **retake** marker shows a line you said again.
+- Click any other word to play from there. Click a paragraph's time to jump to it.
+- ⌘F searches. Enter goes to the next match, Esc clears.
+
+### B-roll spots
+
+- Yellow bands above the tracks are sections the AI thinks need visuals.
+- Click one to open its plan in the right column:
+  - Each beat: what to show, the sticker words, and what to search for or screenshot.
+  - **Play this part** to hear it.
+  - **Make this B-roll** sends it to the AI editor in the chat, which builds it from real screenshots, icons, images and
+    GIFs (about a minute).
+  - **Dismiss** removes the spot.
+
+### Timeline
+
+- Tracks are named: Captions, Video, Voice, Music, B-roll.
+- Red ticks are Auto Cut's joins. Hover for how much was removed; click to jump there.
+- The film fits the width when it opens; zoom with the slider or ⌘ + scroll.
+- Track buttons: lock, hide, mute, solo.
+
+### Inspector
+
+Select a clip and its settings show on the right.
+
+- **Quick:**
+  - Volume, when the clip carries its own sound.
+  - Speed (0.25×–4×).
+  - Zoom (punch-in).
+  - Fit / Fill.
+- **Position & size**, **Crop & fill**, **Fades**, and the Motion / Adjust / Effects / Audio tabs hold the rest.
+
+### Sound, as you edit
+
+- The mix balances itself a moment after each edit.
+- Drop a sound on the timeline and it's recognised by how it sounds:
+  - under 6 seconds: an effect
+  - plays on with a bass line, or tagged as a song: music
+  - pauses like talking: a voice
+
+  Each is set to the right level.
+- A volume you set by hand is never changed.
+
+### Chat
+
+The AI editor can change anything in the project. An empty chat suggests the usual next steps:
+- B-roll for the marked spots
+- music under your voice
+- a title, description and chapters
+- a vertical short
+
+Select a range on the timeline to ask about that moment.
+
+## Export
+
+1. Click **Export** at the top right.
+2. Pick where it's going: **Original** (your project's shape), **YouTube & X** (1920×1080), **Shorts / Reels**
+   (1080×1920), or **Custom**.
+3. Choose the range and quality. The **You'll get** box sums up size, frame rate, loudness and subtitles.
+4. Press **Export**.
+
+**Advanced** holds the codec, frame rate, resolution, loudness, subtitle files, covers and render speed. The left list
+has the other formats: an editing project, transparent assets, GIF, audio only, subtitles, images.
+
+## Settings
+
+- **General:** timeline scrolling, proxies for heavy footage, and preview smoothing.
+- **Agents:** the AI editors on this Mac.
+- **Setup:** the speech model, FFmpeg and the GIF key.
+- **Keyboard shortcuts.**

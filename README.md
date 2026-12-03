@@ -1,23 +1,100 @@
 # Promptcut
 
-Promptcut is a desktop video editor with an AI assistant.
-Use it to assemble footage, edit on a timeline, and export videos.
+Promptcut is a macOS video editor for talking-head creators. Drop in your raw recording and it comes back cut,
+cleaned, graded, captioned and mixed. It also marks where B-roll would help. Then you finish the edit by chatting
+with an AI editor, by working through the transcript, or on a normal timeline.
 
-## Run the desktop app
+Everything runs on your Mac: the speech recognition, the cuts and the render. The AI editor is the Claude Code or
+Codex you already have signed in.
 
-Use Node.js 22.18 or later, pnpm 9, and FFmpeg on your PATH.
+## What it does
+
+**Start a video**
+- Drop raw footage on the home page, or start from a template. **Talking head explainer** cuts retakes, cleans your
+  voice and marks B-roll spots.
+- A short first-run setup downloads the speech model, finds Claude Code or Codex on your Mac, and explains the basics.
+
+**Auto edit** (the left panel, a row per step you can turn on, off or tune)
+- **Cuts:**
+  - Removes ums, uhs, stutters and long silences.
+  - Picks your best take when you said a line more than once. Takes the speech model skips are transcribed on their
+    own, so they are caught too.
+  - Trims dead air at the start and end.
+- **Pace:** loose, natural or tight.
+- **Joins:** every one is re-checked for clipped words.
+- **Review cuts:** every cut in a list, each with **Keep** to put it back.
+- **Read transcript:** the whole take with the cuts struck through.
+  - Click a cut to restore it.
+  - Click a word to play from there.
+  - Search with ⌘F.
+- **Look:** a colour grade (e.g. Warm film) at the strength you choose.
+- **Captions:** burned-in subtitles in a quiet or bold style.
+- **Mirror:** flips a selfie-camera recording.
+- **Sound:**
+  - Your voice is cleaned (high-pass, denoise, de-ess, compression, presence) and leveled to -14 LUFS.
+  - Music sits under your speech and comes up in the gaps.
+  - It mixes live as you edit. A sound you drop on the timeline is recognised as an effect, music or a voice and
+    leveled for you. Volumes you set by hand are left alone.
+
+**B-roll spots**
+- The AI marks the sections that need visuals (explanations, news, numbers, products) as yellow bands above the tracks.
+- Click one to see its plan beat by beat: what to show, a screenshot to grab, a sticker word, a reaction GIF.
+- **Make this B-roll** asks the AI editor to build it in the chat, from real screenshots, app icons, images and GIFs.
+- B-roll is never made without you asking.
+
+**Edit by chatting**
+- Ask for anything in your own words: "add background music under my voice", "write a YouTube title, description
+  and chapters", "make a 60-second vertical short from the best part".
+- Select a range on the timeline to ask about that moment.
+
+**Timeline and inspector**
+- Tracks are named (Captions, Video, Voice, Music, B-roll).
+- Auto Cut's joins are marked in red. Hover one to see what was removed; click to jump there.
+- Previous / next cut buttons sit beside play.
+- The inspector's **Quick** section has volume, speed, zoom (punch-in) and fit / fill. Position, crop, motion and
+  effects are a click away.
+
+**Export**
+- Pick a destination (Original, YouTube & X, Shorts / Reels, Custom) and press Export.
+- Loudness follows the project's standard (-14 LUFS) unless you change it.
+- Codecs, frame rates, covers, subtitles files and other formats are under **Advanced**.
+
+## Requirements
+
+- macOS.
+- FFmpeg. The app downloads it if it's missing.
+- The speech model (Whisper Large v3 Turbo, about 1.6 GB), downloaded once in setup.
+- For the AI editor: Claude Code or Codex, signed in. If one Claude account hits its limit, the next one signed in on
+  your Mac is used, then Codex.
+
+## Run from source
+
+Use Node.js 22.18 or later and pnpm 9.
 
 ```sh
 pnpm install --frozen-lockfile
 cd apps/desktop && node scripts/start.mjs
 ```
 
-## Test
+This builds the window and the editor, then opens **Promptcut Dev**. It has its own name, data folder and port, so it
+never touches an installed Promptcut.
 
-From the repository root, install the headless Chromium test dependency and run the checks.
+## Test
 
 ```sh
 pnpm --filter promptcut exec playwright-core install chromium-headless-shell
 pnpm test
 pnpm typecheck
 ```
+
+The Auto Cut and sound checks alone: `node --test plugins/autocut/test/`.
+
+## More
+
+- [User guide](docs/USER_GUIDE.md): the app screen by screen.
+- [How it's built](docs/ARCHITECTURE.md): where each feature lives in the code.
+- [Making a plugin](plugins/README.md).
+
+## License
+
+MIT; see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

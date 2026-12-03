@@ -22,7 +22,7 @@ person, and is refused another project's tab.
 Run from source, the app is its own "Promptcut Dev": its own name, data folder, Studio home and port, so it never
 shares anything with an installed Promptcut. Its renamed copy of Electron lives in `.dev/` (git-ignored).
 
-Codex, Claude Code, the other agents, your own key, and Studio with your own media keys all work.
+Claude Code and Codex both work as the AI editor.
 
 ## Builds
 
