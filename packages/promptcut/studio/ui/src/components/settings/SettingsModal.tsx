@@ -6,6 +6,7 @@
  * foot of the nav, links to Promptcut's code and website.
  */
 import React from 'react';
+import { inPromptcutApp } from '@/lib/app-mode';
 import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft, CircleHelp } from 'lucide-react';
 import { phrasesUnder, useLanguage, useT } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
@@ -34,7 +35,8 @@ type OwnSection = Exclude<SettingsSection, 'setup'>;
    Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
    has run (a build split into several files) */
 const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
-  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), 'models'] },
+  /* Promptcut's app: no Services page (media models and their services are not part of it) */
+  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), ...(inPromptcutApp() ? [] : ['models' as const])] },
   { group: 'help', sections: ['developer'] },
 ];
 
