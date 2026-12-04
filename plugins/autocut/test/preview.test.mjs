@@ -180,7 +180,7 @@ test('Start reports its background operation and holds the write gate through co
   });
   assert.deepEqual(await call('POST', 'start', { source, requestId: 'start', modules: disabled }), { requestId: 'start' });
   const during = await call('GET', 'modules');
-  assert.deepEqual(during.running, { requestId: 'start', operation: 'apply', startedAt: during.running.startedAt });
+  assert.deepEqual(during.running, { requestId: 'start', operation: 'apply', startedAt: during.running.startedAt, steps: during.running.steps, length: null });
   assert.ok(Number.isFinite(during.running.startedAt));
   assert.equal((await film.readProjectFilm(root)).value.tracks[0].clips[0].src, source);
   await assert.rejects(call('POST', 'preview', { mirror: { on: true } }), { status: 409, message: /already working/ });
@@ -189,6 +189,8 @@ test('Start reports its background operation and holds the write gate through co
   const after = await call('GET', 'modules');
   assert.equal(after.running, null);
   assert.equal(after.lastRun.operation, 'apply');
+  /* nothing going on: nothing to stop */
+  assert.deepEqual(await call('POST', 'stop', {}), { stopped: false });
 });
 
 test('read-only plan and verify progress identifies its operation without opening an edit run', async (t) => {

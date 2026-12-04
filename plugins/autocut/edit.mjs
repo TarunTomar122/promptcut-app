@@ -1,5 +1,6 @@
 import { appEnv } from 'promptcut/kernel/brand-compat';
 import { realpath, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
 import { captionVtt, hash, lookStyle, readLook, writeProjectAsset } from './layers.mjs';
@@ -208,8 +209,15 @@ function mergeModules(current, patch) {
   return next;
 }
 
-async function stage(progress, step, perform) {
-  progress({ step, status: 'running' });
+/** Seconds as the person reads a length: 19:40, 1:02:05. */
+export const clock = (seconds) => {
+  const t = Math.max(0, Math.round(seconds));
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
+
+async function stage(progress, step, perform, said = {}) {
+  progress({ step, status: 'running', ...said });
   try {
     const value = await perform();
     progress({ step, status: 'done' });
@@ -247,15 +255,22 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
     const read = () => readSpeech(file, from, duration, tmp, signal);
     let speech;
     const words = analyzeAudio ? await stage(progress, 'transcribe', async () => {
+      progress({ step: 'transcribe', status: 'running', length: duration, fraction: 0, message: `Getting the sound of your ${clock(duration)} take` });
       speech = await read();
-      return recoverSkipped(speech.pcm, await transcribe(speech.pcm, tmp, signal), speech.quiet, tmp, signal);
+      progress({ step: 'transcribe', status: 'running', length: duration, fraction: 0, message: `0:00 of ${clock(duration)} heard` });
+      /* heard a piece at a time: the person sees how far it has got and what it heard last */
+      const heard = await transcribe(speech.pcm, tmp, signal, { quiet: speech.quiet, key: signature, keep: join(root, '.promptcut', 'cache', 'heard'),
+        onPiece: ({ heard: at, length, words: so }) => progress({ step: 'transcribe', status: 'running', length, fraction: Math.min(1, at / length),
+          message: `${clock(at)} of ${clock(length)} heard`, ...(so.length ? { said: so.slice(-8).map((w) => w.text).join(' ') } : {}) }) });
+      progress({ step: 'transcribe', status: 'running', length: duration, fraction: 1, message: 'Listening again where words were missed' });
+      return recoverSkipped(speech.pcm, heard, speech.quiet, tmp, signal);
     }) : cache?.words;
     let retakeRanges = cache?.retakeVersion === RETAKES_VERSION ? cache?.retakeRanges : undefined;
     if (canCut && retakesOn && !retakeRanges && !reuse && !(force && cachedPlan)) {
       ({ ranges: retakeRanges } = await stage(progress, 'retakes', async () => {
         speech ??= await read();
         return findRetakes(words, { quiet: speech.quiet, signal });
-      }));
+      }, { message: `Comparing ${words.length.toLocaleString('en')} words for takes you said twice` }));
     } else {
       progress({ step: 'retakes', status: 'skipped', reason: canCut && retakesOn ? 'cached' : 'disabled' });
     }
@@ -271,9 +286,10 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
         [speech, frames] = work;
         plan = force && cachedPlan ? cachedPlan.plan : planCuts(words, duration, { pace, quiet: speech.quiet, energy: verify || preview ? speech.energy : undefined, frames,
           retakeRanges: retakesOn ? retakeRanges : [] });
-      });
+      }, { message: `Choosing ${pace} cuts${retakeRanges?.length ? ` and keeping your best of ${retakeRanges.length} repeated takes` : ''}` });
       if (verify && plan.removed.length) {
-        const result = await stage(progress, 'verify', () => verifyPlan(plan, words, { ...speech, frames, fades: film.clipFade(original) ?? [0, 0] }, tmp, signal));
+        const result = await stage(progress, 'verify', () => verifyPlan(plan, words, { ...speech, frames, fades: film.clipFade(original) ?? [0, 0] }, tmp, signal),
+          { message: `Listening to each of ${plan.removed.length} cuts for clipped words` });
         ({ plan, verify: checked } = result);
       } else {
         progress({ step: 'verify', status: 'skipped', reason: verify ? 'no-cuts' : 'disabled' });
@@ -482,7 +498,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     captions = await stage(progress, 'captions', async () => {
       const text = captionVtt(prepared.analysis.words, prepared.plan, modules.captions.style, original.at ?? 0);
       return text ? writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text) : null;
-    });
+    }, { message: `Writing captions for ${prepared.analysis.words.length.toLocaleString('en')} words` });
   } else progress({ step: 'captions', status: 'skipped', reason: modules.captions.on ? 'no-speech' : 'disabled' });
   let value = makeFilm(selection, prepared, style, captions, modules.punch);
   const { analysis, report } = prepared;

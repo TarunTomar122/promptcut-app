@@ -1,6 +1,7 @@
 import { nativeWhisper } from 'promptcut/kernel/whisper-cli';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -106,7 +107,66 @@ function wav(pcm) {
   return Buffer.concat([header, data]);
 }
 
-export async function transcribe(pcm, tmp, signal, { preserveFillers = true } = {}) {
+/** The first piece heard, and then each, in seconds (about: each ends in the quiet nearest). */
+const FIRST_PIECE = 60;
+const PIECE = 150;
+
+/**
+ * Where a take is split to be heard in pieces: the first about a minute (its cut can show soon), the rest about
+ * PIECE seconds each, every split in the middle of the quiet stretch nearest its mark (never inside a word), else
+ * at the mark. A take not much longer than the first piece is one piece.
+ */
+export function pieceEdges(duration, quiet = [], { first = FIRST_PIECE, each = PIECE } = {}) {
+  const edges = [0];
+  let mark = first;
+  while (duration - mark > first / 2) {
+    const near = quiet.map(([a, b]) => (a + b) / 2).filter((t) => t > edges.at(-1) + 10 && Math.abs(t - mark) <= 20)
+      .sort((p, q) => Math.abs(p - mark) - Math.abs(q - mark))[0];
+    edges.push(round(near ?? mark));
+    mark = edges.at(-1) + each;
+  }
+  edges.push(round(duration));
+  return edges.slice(1).map((b, i) => [edges[i], b]);
+}
+
+/** The words heard in each piece already, by the take and the piece: a run stopped and begun again hears only the rest. */
+const heardPieces = new Map();
+
+/**
+ * The take's words, heard a piece at a time (`pieceEdges` over its `quiet`): `onPiece({ heard, length, words })` after
+ * each, with the seconds heard so far and every word so far. `key` names the take for `heardPieces` (and the files in
+ * `keep`, when given).
+ */
+export async function transcribe(pcm, tmp, signal, { preserveFillers = true, quiet = [], key = null, keep = null, onPiece = () => {} } = {}) {
+  const duration = pcm.length / SAMPLE_RATE;
+  const pieces = pieceEdges(duration, quiet);
+  const words = [];
+  for (const [a, b] of pieces) {
+    signal?.throwIfAborted();
+    const id = key ? `${key}:${a}:${b}` : null;
+    /* kept in memory, and in `keep` (a folder of the project) so a stopped edit picks up after a restart too */
+    const file = id && keep ? join(keep, `${createHash('sha1').update(id).digest('hex').slice(0, 20)}.json`) : null;
+    let got = id ? heardPieces.get(id) ?? (file ? await readFile(file, 'utf8').then((t) => JSON.parse(t).words, () => null) : null) : null;
+    if (!got) {
+      const part = pcm.subarray(Math.round(a * SAMPLE_RATE), Math.round(b * SAMPLE_RATE));
+      got = (await hear(part, tmp, signal, preserveFillers)).map((w) => ({ ...w, start: w.start + a, end: w.end + a }))
+        .filter((w) => w.start < b);
+      if (file) await mkdir(keep, { recursive: true }).then(() => writeFile(file, JSON.stringify({ id, words: got }))).catch(() => {});
+      if (id) {
+        heardPieces.set(id, got);
+        if (heardPieces.size > 400) heardPieces.delete(heardPieces.keys().next().value);
+      }
+    }
+    words.push(...got);
+    onPiece({ heard: round(b), length: round(duration), words });
+  }
+  return words.filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.start < duration)
+    .map((w) => ({ ...w, start: round(Math.max(0, w.start)), end: round(Math.min(duration, Math.max(w.start, w.end))) }))
+    .sort((a, b) => a.start - b.start);
+}
+
+/** One stretch of speech heard: its words, timed from its own start. */
+async function hear(pcm, tmp, signal, preserveFillers) {
   const duration = pcm.length / SAMPLE_RATE;
   const path = join(tmp, 'asr');
   const cli = await nativeWhisper();
@@ -139,9 +199,7 @@ export async function transcribe(pcm, tmp, signal, { preserveFillers = true } = 
     words = output.words.map(({ token, start, end }) => ({ text: token, start, end }));
   }
   if (words.length && !words.some((word) => word.end > word.start)) throw new Error('The local transcript has no word timings.');
-  return words.filter((w) => wordKey(w.text) && Number.isFinite(w.start) && Number.isFinite(w.end) && w.start < duration)
-    .map((w) => ({ ...w, start: round(Math.max(0, w.start)), end: round(Math.min(duration, Math.max(w.start, w.end))) }))
-    .sort((a, b) => a.start - b.start);
+  return words.filter((w) => wordKey(w.text) && Number.isFinite(w.start) && Number.isFinite(w.end) && w.start < duration);
 }
 
 /**

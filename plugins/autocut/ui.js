@@ -537,8 +537,15 @@ export default class PromptcutModules extends HTMLElement {
       const got = await this.api.get(`projects/${encodeURIComponent(this.projectId)}/modules${q}`);
       if (stale()) return;
       Object.assign(s, { loaded: true, error: null, problem: got.problem ?? null, clips: Array.isArray(got.clips) ? got.clips : s.clips });
-      if (got.running?.requestId) this.follow(got.running.requestId, num(got.running.startedAt, Date.now()), got.running.operation);
-      else if (s.busy) s.busy = false;
+      if (got.running?.requestId) {
+        this.follow(got.running.requestId, num(got.running.startedAt, Date.now()), got.running.operation);
+        /* opened mid-run: where it has got to */
+        if (got.running.steps && typeof got.running.steps === 'object') {
+          for (const [step, e] of Object.entries(got.running.steps)) s.steps[step] = { status: String(e?.status ?? ''), message: e?.message, reason: e?.reason };
+        }
+      } else if (s.busy) s.busy = false;
+      /* stopped by the person: picked up from here when they like */
+      s.stopped = got.lastRun?.status === 'stopped' && !got.running;
       /* a launch film cuts the talk first: one that failed later is said even with the cut applied */
       if (got.lastRun?.status === 'failed' && (!got.applied || got.lastRun.operation === 'launch') && (got.lastRun.requestId === s.requestId || !s.requestId)) {
         s.operation = got.lastRun.operation ?? s.operation;
@@ -787,7 +794,9 @@ export default class PromptcutModules extends HTMLElement {
     } else if (event.type === 'run') {
       this.state.busy = false;
       this.wordsStale = true;
-      if (event.status === 'failed') {
+      if (event.status === 'stopped') {
+        toast('Stopped. What was done is kept: pick it up here whenever you like.');
+      } else if (event.status === 'failed') {
         this.state.error = String(event.error ?? FAILED[this.state.operation] ?? 'The cut did not finish.');
         toast(`${reel ? 'Your reel was not made' : launch ? 'Your launch film was not made' : like ? 'Your video was not made' : 'The cut did not finish'}: ${this.state.error}`, { error: true });
       } else if (reel && event.status === 'done') toast('Your reel is made');
@@ -1335,7 +1344,8 @@ export default class PromptcutModules extends HTMLElement {
       /* the cut's clips changed by hand on the timeline: a choice, not a dead end */
       else if (s.error && !s.busy && /changed this cut on the timeline/i.test(s.error)) foot = `<span class="state err">You edited this cut on the timeline</span><button class="go" data-replace>Apply anyway</button>`;
       else if (s.error && !s.busy) foot = `<span class="state err">${esc(s.error)}</span><button class="quiet-btn" data-go>${svg('refresh', 14)} Try again</button>`;
-      else if (s.busy) foot = `<span class="state"><span class="spin"></span>${reelRun ? 'Making your reel…' : launchRun ? 'Making your launch film…' : likeRun ? 'Making your video…' : s.applied ? 'Updating…' : 'Cutting…'}</span>`;
+      else if (s.busy) foot = `<span class="state"><span class="spin"></span>${reelRun ? 'Making your reel…' : launchRun ? 'Making your launch film…' : likeRun ? 'Making your video…' : s.applied ? 'Updating…' : 'Cutting…'}</span><button class="quiet-btn" data-stop title="Stop the AI edit. What it finished is kept">Stop</button>`;
+      else if (s.stopped && !s.applied && !reelMade) foot = `<span class="state">Stopped</span><button class="go" data-go ${canRun ? '' : 'disabled'}>${svg('cuts', 15)} Pick up where it stopped</button>`;
       else if (reelMade) foot = `<span class="state ok">${svg('check', 14)} Reel made</span>${canRun ? `<button class="quiet-btn" data-go title="Cut ums and pauses from this clip">${svg('cuts', 14)} Cut this clip</button>` : ''}`;
       else if (!s.applied) foot = `<button class="go wide" data-go ${canRun ? '' : 'disabled'}>${svg('cuts', 15)} Cut my video</button>`;
       else if (s.edited) foot = '<span class="state"><span class="spin"></span>Applying…</span>';
@@ -1365,7 +1375,11 @@ export default class PromptcutModules extends HTMLElement {
     const s = this.state;
     const $$ = (q) => [...this.root.querySelectorAll(q)];
     const removed = () => (Array.isArray(s.report?.removed) ? s.report.removed : []);
-    $$('[data-go]').forEach((b) => b.addEventListener('click', () => void this.run(s.applied ? null : 'Cut done')));
+    $$('[data-go]').forEach((b) => b.addEventListener('click', () => { s.stopped = false; void this.run(s.applied ? null : 'Cut done'); }));
+    $$('[data-stop]').forEach((b) => b.addEventListener('click', () => {
+      b.disabled = true;
+      void this.api.post(`projects/${encodeURIComponent(this.projectId)}/stop`, {}).catch(() => { b.disabled = false; });
+    }));
     this.root.querySelector('[data-reel-again]')?.addEventListener('click', () => this.reelAgain());
     this.root.querySelector('[data-launch-again]')?.addEventListener('click', () => this.launchAgain());
     $$('[data-replace]').forEach((b) => b.addEventListener('click', () => { this.replaceEdits = true; s.error = null; void this.run(null); }));

@@ -240,21 +240,41 @@ export default function routes(studio) {
   const rejectWhileRunning = (root, action) => {
     if (running.has(root)) throw new HttpError(409, `Auto Cut is already working on this project. Wait for it to finish before ${action}.`);
   };
-  const begin = (root, requestId, operation) => {
+  /* a run going on: what it is, its stop (`controller`), and each step as last told (so a page opened mid-run, or
+     reopened, shows where it is: what it is on, the words it heard last, how far through) */
+  const begin = (root, requestId, operation, controller) => {
     rejectWhileRunning(root, 'starting another edit');
-    running.set(root, { requestId, operation, startedAt: Date.now() });
+    running.set(root, { requestId, operation, startedAt: Date.now(), controller, steps: {}, length: null, stopped: false });
+  };
+  /** A run as the page reads it (its stop left out). */
+  const shown = (run) => run && { requestId: run.requestId, operation: run.operation, startedAt: run.startedAt, steps: run.steps, length: run.length };
+  /** The progress events of one run: told to the pages and kept on the run. */
+  const tell = (root, requestId, operation) => (event) => {
+    const run = running.get(root);
+    if (run?.requestId === requestId && event.step) {
+      const was = run.steps[event.step];
+      const finished = ['done', 'skipped', 'error'].includes(event.status);
+      run.steps[event.step] = { ...was, ...event, at: was?.at ?? Date.now(), ...(finished ? { doneAt: Date.now() } : {}),
+        ...(event.fraction === 0 ? { fromAt: Date.now() } : {}) };
+      if (Number.isFinite(event.length)) run.length = event.length;
+    }
+    studio.emit(root, { type: 'progress', requestId, operation, ...event });
   };
   const end = (root, requestId, operation, error) => {
+    const stopped = running.get(root)?.requestId === requestId && running.get(root).stopped;
     if (running.get(root)?.requestId === requestId) running.delete(root);
-    const status = error ? 'failed' : 'done';
-    lastRun.set(root, { requestId, operation, status, ...(error ? { error: String(error.message ?? error) } : {}), at: Date.now() });
-    studio.emit(root, { type: 'run', requestId, operation, status, ...(error ? { error: String(error.message ?? error) } : {}) });
+    const status = stopped ? 'stopped' : error ? 'failed' : 'done';
+    const said = status === 'failed' ? { error: String(error.message ?? error) } : {};
+    lastRun.set(root, { requestId, operation, status, ...said, at: Date.now() });
+    studio.emit(root, { type: 'run', requestId, operation, status, ...said });
   };
-  const runEdit = (root, requestId, operation, job) => {
-    begin(root, requestId, operation);
+  /** One run at a time per project: `job(signal)`, stopped by the person (POST stop) or by `controller`'s owner. */
+  const runEdit = (root, requestId, operation, job, controller = new AbortController()) => {
+    begin(root, requestId, operation, controller);
     return serialize(root, async () => {
       try {
-        const result = await job();
+        controller.signal.throwIfAborted();
+        const result = await job(controller.signal);
         end(root, requestId, operation);
         return result;
       } catch (error) {
@@ -312,7 +332,7 @@ export default function routes(studio) {
     if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
     const controller = new AbortController();
     res.once('close', () => { if (!res.writableEnded) controller.abort(); });
-    const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: name, ...event });
+    const progress = tell(project.path, requestId, name);
     const perform = async () => {
       controller.signal.throwIfAborted();
       if (input.modules) input.modules = await withLookFile(project.path, input.modules);
@@ -329,14 +349,14 @@ export default function routes(studio) {
       if ((name === 'apply' || name === 'modules') && await arrangeOn(project.path)) await arrange(project.path, progress, controller.signal);
       return { requestId, ...result };
     };
-    return name === 'apply' || name === 'modules' ? runEdit(project.path, requestId, name, perform) : perform();
+    return name === 'apply' || name === 'modules' ? runEdit(project.path, requestId, name, perform, controller) : perform();
   };
   return {
     'GET /projects/:id/modules': async ({ params, url }) => {
       const project = await studio.project(params.id);
       const input = Object.fromEntries(url.searchParams);
       validate(input, using(selection));
-      const run = { running: running.get(project.path) ?? null, lastRun: lastRun.get(project.path) ?? null };
+      const run = { running: shown(running.get(project.path)) ?? null, lastRun: lastRun.get(project.path) ?? null };
       try {
         return { ...(await getModules(project.path, input)), ...run };
       } catch (error) {
@@ -378,8 +398,8 @@ export default function routes(studio) {
       const known = typeof recipe === 'string' && Object.hasOwn(RECIPES, recipe) ? RECIPES[recipe] : null;
       const modules = rest.modules ?? (known ? structuredClone(known.modules) : undefined);
       const placed = Promise.withResolvers();
-      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'apply', ...event });
-      void runEdit(project.path, requestId, 'apply', async () => {
+      const progress = tell(project.path, requestId, 'apply');
+      void runEdit(project.path, requestId, 'apply', async (signal) => {
         const input = { ...rest, ...(modules ? { modules: await withLookFile(project.path, modules) } : {}) };
         validate(input, writing);
         /* the template's loudness first, so the editor opens hearing it (the preview and the export follow it) */
@@ -387,16 +407,18 @@ export default function routes(studio) {
         /* the footage on the timeline before the cut starts, so the editor never opens on an empty film */
         if (typeof input.source === 'string') await placeSource(project.path, input.source).catch(() => false);
         placed.resolve({ requestId });
-        await applyModules(project.path, input, { progress, onHistory: (step) => record(project.path, step) });
+        await applyModules(project.path, input, { progress, signal, onHistory: (step) => record(project.path, step) });
         /* the voice cleaned (a step of its own: the cut stands if it fails) */
         if (known?.voice) {
           progress({ step: 'voice', status: 'running' });
-          await (await library('film')).cleanVoice(project.path, {}, undefined, (step) => record(project.path, step, 'Clean Voice')).then(
+          await (await library('film')).cleanVoice(project.path, {}, signal, (step) => record(project.path, step, 'Clean Voice')).then(
             () => progress({ step: 'voice', status: 'done' }),
             (error) => progress({ step: 'voice', status: 'error', message: error.message }));
         }
-        if (known?.spots) await markSpots(project.path, progress).catch(() => null);
-        if (input.modules?.arrange?.on) await arrange(project.path, progress);
+        signal.throwIfAborted();
+        if (known?.spots) await markSpots(project.path, progress, { signal }).catch(() => null);
+        signal.throwIfAborted();
+        if (input.modules?.arrange?.on) await arrange(project.path, progress, signal);
       }).catch(placed.reject);
       return placed.promise;
     },
@@ -430,8 +452,8 @@ export default function routes(studio) {
       const project = await studio.project(params.id);
       const body = (await readJson(req).catch(() => null)) ?? {};
       const requestId = typeof body.requestId === 'string' && body.requestId ? body.requestId.slice(0, 120) : randomUUID();
-      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'arrange', ...event });
-      return runEdit(project.path, requestId, 'arrange', async () => ({ requestId, ...(await arrange(project.path, progress, undefined, body.fresh === true)) }));
+      const progress = tell(project.path, requestId, 'arrange');
+      return runEdit(project.path, requestId, 'arrange', async (signal) => ({ requestId, ...(await arrange(project.path, progress, signal, body.fresh === true)) }));
     },
     /* Make it like this reel (reel/index.mjs): the project's clips cut into a vertical reel in the style of an
        inspiration reel (a link or a project file), to its song, with the brief. Answers when the reel is made; the
@@ -444,9 +466,9 @@ export default function routes(studio) {
       const { requestId = randomUUID(), ...input } = body;
       if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
       validate(input, REEL_INPUT);
-      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'reel', ...event });
-      return runEdit(project.path, requestId, 'reel', async () => {
-        const { result, change } = await makeReel(project.path, input, { progress });
+      const progress = tell(project.path, requestId, 'reel');
+      return runEdit(project.path, requestId, 'reel', async (signal) => {
+        const { result, change } = await makeReel(project.path, input, { progress, signal });
         if (change) record(project.path, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Make it like this reel');
         return { requestId, ...result };
       });
@@ -464,9 +486,9 @@ export default function routes(studio) {
       const { requestId = randomUUID(), ...input } = body;
       if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
       validate(input, LIKE_VIDEO_INPUT);
-      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'like-video', ...event });
-      return runEdit(project.path, requestId, 'like-video', async () => ({ requestId, ...(await makeLikeVideo(project.path, input, {
-        progress,
+      const progress = tell(project.path, requestId, 'like-video');
+      return runEdit(project.path, requestId, 'like-video', async (signal) => ({ requestId, ...(await makeLikeVideo(project.path, input, {
+        progress, signal,
         onHistory: (step) => record(project.path, step, 'Make it like this video'),
         onMarkers: () => studio.emit(project.path, { type: 'markers' }),
       })) }));
@@ -480,15 +502,25 @@ export default function routes(studio) {
       const { requestId = randomUUID(), ...input } = body;
       if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
       validate(input, LAUNCH_INPUT);
-      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'launch', ...event });
-      return runEdit(project.path, requestId, 'launch', async () => {
+      const progress = tell(project.path, requestId, 'launch');
+      return runEdit(project.path, requestId, 'launch', async (signal) => {
         const film = await library('film');
         const before = await film.readProjectFilm(project.path);
-        const result = await makeLaunchFilm(project.path, { ...input, progress });
+        const result = await makeLaunchFilm(project.path, { ...input, progress, signal });
         const after = await film.readProjectFilm(project.path);
         if (after.text !== before.text) record(project.path, { before, after: { text: after.text, rev: after.rev } }, 'Launch film');
         return { requestId, ...result };
       });
+    },
+    /* the run going on stopped by the person: what it finished is kept (a stopped edit is picked up again from Auto,
+       hearing only what it had not heard yet); answers whether there was one */
+    'POST /projects/:id/stop': async ({ params }) => {
+      const project = await studio.project(params.id);
+      const run = running.get(project.path);
+      if (!run) return { stopped: false };
+      run.stopped = true;
+      run.controller.abort(new Error('Stopped.'));
+      return { stopped: true, operation: run.operation };
     },
     'POST /projects/:id/plan': handle('plan', actions.plan.input, inspectPlan),
     'POST /projects/:id/verify': handle('verify', actions.verify.input, (root, input, opts) => inspectPlan(root, input, { ...opts, force: true })),
