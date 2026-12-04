@@ -25,7 +25,7 @@ import { applyModules, getModules, placeSource } from '../edit.mjs';
 import { sentencesOf } from '../sentences.mjs';
 import { withScratch } from '../speech.mjs';
 import { pictureSpans, wordsForRange } from '../broll-words.mjs';
-import { END_LENGTH, LAUNCH, layout, launchVtt, montageCuts, placeShots, withLaunch, wordCues, writeLaunchFiles } from './build.mjs';
+import { END_LENGTH, LAUNCH, layout, launchVtts, montageCuts, placeShots, withLaunch, wordCues, writeLaunchFiles } from './build.mjs';
 import { matchAnchor } from './match.mjs';
 import { fallbackPlan, parsePlan, planPrompt } from './plan.mjs';
 import { ffmpeg, grab, probe, sheet, writeJpeg } from './sheet.mjs';
@@ -276,10 +276,11 @@ export async function makeLaunchFilm(root, { signal, progress = () => {}, screen
       const montage = sections.filter((s) => s.show === 'montage' && archive.some((c) => c.at >= s.from && c.at < s.to));
       const logoSections = montage.filter((s) => s.anchor === 'logo').map((s) => ({ from: s.from, to: s.to }));
       const end = { start: Math.round(length * 1000) / 1000, end: Math.round((length + END_LENGTH) * 1000) / 1000, text: title, logo: Boolean(mark) };
-      const vtt = launchVtt({ cues: wordCues(plan, said, sections), stage, target: targets.horizon ?? {},
+      /* the words and the name on two caption tracks: one line at a time on each, the name's row over the words' */
+      const vtts = launchVtts({ cues: wordCues(plan, said, sections), stage, target: targets.horizon ?? {},
         marks: mark ? [] : logoSections.map((s) => ({ start: s.from, end: s.to, text: title })), end });
-      await writeLaunchFiles(root, vtt);
-      const value = withLaunch(base.value, { archive, screens: screenParts.map(({ section, ...part }) => part), montage, logo: mark, logoAt: logoSections, end, stage });
+      await writeLaunchFiles(root, vtts.words, vtts.name);
+      const value = withLaunch(base.value, { archive, screens: screenParts.map(({ section, ...part }) => part), montage, logo: mark, logoAt: logoSections, end, stage, named: Boolean(vtts.name) });
       const checked = film.readFilmFile(film.filmHtml(value, base.text));
       if (!checked.doc) throw new HttpError(422, checked.problems.join('\n'));
       await film.changeProjectFilm(root, () => ({ value: checked.value }));

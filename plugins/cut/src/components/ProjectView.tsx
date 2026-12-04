@@ -333,6 +333,17 @@ export function ProjectView({ projectId, onProject }: {
   personSteps.current = film.steps.done;
   filmRef.current = film.film;
   const { candidate, present } = film;
+  /* a film written from outside (an Auto run, the chat) being drawn before the timeline shows it: said in the
+     timeline's status place, and told to the Auto panel, which holds its "made" until the timeline has it */
+  const drawingOutside = Boolean(candidate?.before);
+  React.useEffect(() => {
+    const told = window as unknown as { promptcutFilmDrawing?: Record<string, boolean> };
+    (told.promptcutFilmDrawing ??= {})[projectId] = drawingOutside;
+    window.dispatchEvent(new CustomEvent('promptcut:film-drawing', { detail: { projectId, drawing: drawingOutside } }));
+    if (!drawingOutside) return undefined;
+    const work = startWork(projectId, 'Updating your timeline', 'Putting the new edit on your timeline');
+    return () => work.end();
+  }, [projectId, drawingOutside]);
   const value = film.film ?? candidate?.value ?? null;
   /* On open, use the first read for the transport and pane layout while the preview draws that revision. */
   const layoutFilm = value ?? (film.broken ? null : initial?.value);

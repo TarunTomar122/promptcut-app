@@ -70,7 +70,7 @@ const swatch = (spec, words = 'Aa') => {
   return `<span class="bswatch" style="background:${safe(spec.background)}"><i style="background:${fill};color:${ink === '' ? '#111' : ink};transform:rotate(${Number(spec.sticker?.tilt) || 0}deg);border-radius:${Number(spec.sticker?.radius) || 0}em">${esc(words)}</i></span>`;
 };
 
-const STEP_NAMES = { write: 'Putting it on your timeline', broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face' };
+const STEP_NAMES = { landing: 'Putting it on your timeline', write: 'Putting it on your timeline', broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face' };
 const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sound', 'Balancing the sound']];
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const mmss = (v) => { const s = Math.round(num(v, NaN)); return Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '–'; };
@@ -949,6 +949,9 @@ export default class PromptcutModules extends HTMLElement {
       this.state.steps[event.step] = { status: String(event.status ?? ''), message: event.message, reason: event.reason };
       this.draw();
     } else if (event.type === 'run') {
+      /* done: said as made once the timeline shows it (the editor draws the new film first), never before */
+      if (event.status === 'done' && !this.state.steps.landing) { this.landed(() => this.onEvent(event)); return; }
+      delete this.state.steps.landing;
       this.state.busy = false;
       this.wordsStale = true;
       if (event.status === 'stopped') {
@@ -962,6 +965,31 @@ export default class PromptcutModules extends HTMLElement {
       else if (like && event.status === 'done') toast('Your video is made');
       void this.load().then(() => this.flush());
     }
+  }
+
+  /* the run's film on the timeline: waits while the editor draws it (told by the editor: promptcut:film-drawing), a
+     moment for the editor to hear of the write, and never longer than 20 seconds; then `then` */
+  landed(then) {
+    const s = this.state, id = this.projectId;
+    s.steps.landing = { status: 'running' };
+    this.draw();
+    const drawing = () => Boolean(window.promptcutFilmDrawing?.[id]);
+    let seen = drawing(), finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(grace); clearTimeout(cap);
+      window.removeEventListener('promptcut:film-drawing', told);
+      if (this.isConnected) then(); else s.steps.landing = { status: 'done' };
+    };
+    const told = (e) => {
+      if (e.detail?.projectId !== id) return;
+      if (e.detail.drawing) seen = true;
+      else if (seen) finish();
+    };
+    window.addEventListener('promptcut:film-drawing', told);
+    const grace = setTimeout(() => { if (!seen && !drawing()) finish(); }, 1500);
+    const cap = setTimeout(finish, 20000);
   }
 
   async run(label, clipId = this.state.clipId) {

@@ -17,6 +17,9 @@ export const LUT = 'looks/luts/launch-archive.cube';
 export const GRAIN = 'looks/launch-grain.html';
 export const BLACK = 'looks/launch-black.html';
 export const WORDS = 'captions/launch-words.vtt';
+/** The name held in the middle and the end card: a caption track of their own, over the words (a caption track shows
+    one line at a time, so words under the name are a second track, drawn as a second row). */
+export const NAME = 'captions/launch-name.vtt';
 /** Seconds a shot lasts. The reference films flash a third of a second a shot over music alone; under a voice that is
     a strobe, so a shot holds for a phrase: about three seconds, never under two. */
 export const PACE = Object.freeze({ fast: 2.6, calm: 3.4 });
@@ -262,6 +265,14 @@ const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;
  * in the middle), the name held in the middle over the logo sections when there is no logo picture, and the end card.
  */
 export function launchVtt({ cues, stage, target = {}, marks = [], end = null }) {
+  return launchVtts({ cues, stage, target, marks, end, apart: false }).words;
+}
+
+/**
+ * The words and the name as two caption files, so no two lines of one track overlap: the words (each one until the
+ * next starts), and the name held in the middle with the end card (null: there is none).
+ */
+export function launchVtts({ cues, stage, target = {}, marks = [], end = null, apart = true }) {
   const unit = Math.min(stage.w, stage.h) / 1080;
   const px = (n) => `${Math.round(n * unit)}px`;
   const serif = '"Iowan Old Style", "Baskerville", "Palatino", "Times New Roman", Georgia, serif';
@@ -273,14 +284,24 @@ export function launchVtt({ cues, stage, target = {}, marks = [], end = null }) 
     `::cue(.end) { font-size: ${px(104)}; letter-spacing: -0.01em; animation: launch-in .6s ease-out both; }`,
     '@keyframes launch-in { from { opacity: 0; } to { opacity: 1; } }', ''];
   const y = Math.round(((target.y ?? 0.6) - 0.055) * 1000) / 10;
-  const all = [
+  const named = [
     ...marks.map((m) => ({ ...m, settings: 'line:50%,center position:50% align:center size:90%', body: `<c.mark>${escape(m.text)}</c>` })),
-    ...cues.map((c) => ({ ...c, settings: c.anchor === 'logo' ? 'line:61%,start position:50% align:center size:90%'
-      : `line:${y}%,end position:50% align:center size:90%`, body: `<c.w>${escape(c.text)}</c>` })),
     ...(end ? [{ start: end.start, end: end.end, settings: `line:${end.logo ? 62 : 50}%,center position:50% align:center size:90%`, body: `<c.end>${escape(end.text)}</c>` }] : []),
-  ].sort((a, b) => a.start - b.start);
-  all.forEach((c, i) => out.push(`c${i + 1}`, `${vttTime(c.start)} --> ${vttTime(c.end)} ${c.settings}`, c.body, ''));
-  return out.join('\n');
+  ];
+  const words = [...cues].sort((a, b) => a.start - b.start).map((c, i, list) => ({
+    ...c,
+    /* one word line at a time: each until the next one comes */
+    ...(apart && list[i + 1] && list[i + 1].start < c.end ? { end: list[i + 1].start } : {}),
+    settings: c.anchor === 'logo' ? 'line:61%,start position:50% align:center size:90%' : `line:${y}%,end position:50% align:center size:90%`,
+    body: `<c.w>${escape(c.text)}</c>`,
+  })).filter((c) => c.end - c.start >= 0.05);
+  const file = (list) => {
+    const lines = [...out];
+    [...list].sort((a, b) => a.start - b.start).forEach((c, i) => lines.push(`c${i + 1}`, `${vttTime(c.start)} --> ${vttTime(c.end)} ${c.settings}`, c.body, ''));
+    return lines.join('\n');
+  };
+  if (!apart) return { words: file([...words, ...named]), name: null };
+  return { words: file(words), name: named.length ? file(named) : null };
 }
 
 /** A clip's box as its style: where it sits on the stage, the picture filling it. */
@@ -291,7 +312,7 @@ const boxStyle = (box) => `left: ${box.left}px; top: ${box.top}px; width: ${box.
  * kept. `parts`: the archive clips (placeShots), the screen parts `{ at, length, file, from }`, the montage sections
  * (for the texture), the logo picture and where it shows, the end card's start.
  */
-export function withLaunch(value, { archive = [], screens = [], montage = [], logo = null, logoAt = [], end = null, stage }) {
+export function withLaunch(value, { archive = [], screens = [], montage = [], logo = null, logoAt = [], end = null, stage, named = false }) {
   const next = structuredClone(value);
   next.tracks = next.tracks.filter((t) => !t.attrs?.[LAUNCH]);
   const ids = new Set(next.tracks.flatMap((t) => t.clips.map((c) => c.id)));
@@ -310,6 +331,7 @@ export function withLaunch(value, { archive = [], screens = [], montage = [], lo
   cover.sort((a, b) => a.at - b.at);
   const grain = montage.map((m, i) => ({ src: GRAIN, id: idFor(`launch-texture-${i + 1}`), at: m.from, time: [0, round(m.to - m.from)], attrs: { title: 'Archive texture' } }));
   const tracks = [
+    ...(named ? [{ clips: [], captions: { src: NAME, kind: 'captions', label: 'Launch name' }, attrs: { [LAUNCH]: 'name', title: 'Name' } }] : []),
     { clips: [], captions: { src: WORDS, kind: 'captions', label: 'Launch words' }, attrs: { [LAUNCH]: 'words', title: 'Words' } },
   ];
   if (logo && (logoAt.length || end)) {
@@ -326,8 +348,8 @@ export function withLaunch(value, { archive = [], screens = [], montage = [], lo
 }
 
 /** The pages, the LUT and the words file the film names, written into the project. */
-export async function writeLaunchFiles(root, vtt) {
-  for (const [rel, text] of [[LUT, archiveCube()], [GRAIN, GRAIN_PAGE], [BLACK, BLACK_PAGE], [WORDS, vtt]]) {
+export async function writeLaunchFiles(root, vtt, nameVtt = null) {
+  for (const [rel, text] of [[LUT, archiveCube()], [GRAIN, GRAIN_PAGE], [BLACK, BLACK_PAGE], [WORDS, vtt], ...(nameVtt ? [[NAME, nameVtt]] : [])]) {
     await mkdir(dirname(join(root, rel)), { recursive: true });
     await writeFile(join(root, rel), text);
   }
