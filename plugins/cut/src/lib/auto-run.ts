@@ -18,7 +18,7 @@ const STEPS: Record<string, [id: string, label: string, seconds: number][]> = {
     ['spots', 'Finding spots for B-roll', 20], ['arrange', 'Placing your B-roll', 20]],
   reel: [['reference', 'Studying the reference reel', 25], ['clips', 'Looking at your clips', 25], ['plan', 'Planning the edit', 30], ['faces', 'Finding your face', 15], ['build', 'Building your reel', 5]],
   launch: [['cut', 'Cutting your talk', 60], ['voice', 'Cleaning your voice', 25], ['plan', 'Planning the film', 30], ['archive', 'Finding archive footage', 150],
-    ['screens', 'Cutting your screen recordings', 10], ['build', 'Building the film', 10]],
+    ['screens', 'Cutting your screen recordings', 10], ['build', 'Building the film', 10], ['music', 'Laying the music', 6]],
   'like-video': [['reference', 'Studying the video', 60], ['clips', 'Sorting your clips', 20], ['transcribe', 'Listening to your take', 40], ['plan', 'Planning cuts', 8],
     ['voice', 'Cleaning your voice', 25], ['spots', 'Marking spots for B-roll', 15], ['arrange', 'Placing your B-roll', 20], ['music', 'Laying your music', 5]],
 };

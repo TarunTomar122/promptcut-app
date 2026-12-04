@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { HttpError, library } from 'promptcut/plugin-server';
+import { bringIn, HttpError, library, savedLibrary } from 'promptcut/plugin-server';
 import { listAssetSources } from 'promptcut/kernel/server/asset-sources';
 import { askAgent } from '../agent.mjs';
 import { applyModules, getModules, placeSource } from '../edit.mjs';
@@ -29,6 +29,8 @@ import { END_LENGTH, LAUNCH, layout, launchVtt, montageCuts, placeShots, withLau
 import { matchAnchor } from './match.mjs';
 import { fallbackPlan, parsePlan, planPrompt } from './plan.mjs';
 import { ffmpeg, grab, probe, sheet, writeJpeg } from './sheet.mjs';
+import { launchMusicClips, libraryTracks, pickLaunchTrack } from './music.mjs';
+import { mixSound, soundSetting } from '../sound.mjs';
 
 const SAVED = '.autocut/launch.json';
 const MOST_SHOTS = 40;
@@ -284,6 +286,25 @@ export async function makeLaunchFilm(root, { signal, progress = () => {}, screen
       return { title, archive, screenParts };
     });
 
+    /* 6. the music: a track of the person's library made for launch films, under the whole film (a film that has
+       its music already keeps it) */
+    const music = await step(progress, 'music', async () => {
+      const latest = await film.readProjectFilm(root);
+      if (!latest.value || latest.value.tracks.some((t) => t.attrs?.[LAUNCH] === 'music')) return null;
+      const pick = pickLaunchTrack(await libraryTracks(join(savedLibrary(), 'Promptcut Packs')), result.title);
+      if (!pick) return null;
+      const [src] = await bringIn(root, 'assets/music', [pick.file], 'auto');
+      const facts = src ? await probe(join(root, src), { signal }).catch(() => null) : null;
+      const length = Math.max(0, ...latest.value.tracks.flatMap((t) => t.clips.map((c) => (c.at ?? 0) + ((c.time?.[1] ?? 0) - (c.time?.[0] ?? 0)) / (c.speed ?? 1))));
+      const clips = src && facts?.duration ? launchMusicClips(src, facts.duration, length) : [];
+      if (!clips.length) return null;
+      const value = structuredClone(latest.value);
+      value.tracks.push({ clips, attrs: { [LAUNCH]: 'music', title: 'Music', 'data-sound-role': 'music' } });
+      const mixed = (await mixSound(root, value, soundSetting(latest), signal).catch(() => null)) ?? value;
+      await film.changeProjectFilm(root, () => ({ value: mixed }));
+      return { title: pick.title, author: pick.author, credit: pick.credit, src };
+    }).catch((error) => { signal?.throwIfAborted(); progress({ step: 'music', status: 'error', message: error.message }); return null; });
+
     await mkdir(join(root, '.autocut'), { recursive: true });
     await writeFile(join(root, SAVED), JSON.stringify({ planKey, by, plan, poolKey, pools }, null, 2));
     const used = new Map();
@@ -294,6 +315,7 @@ export async function makeLaunchFilm(root, { signal, progress = () => {}, screen
     return {
       name: result.title, by, plan, sections: sections.map(({ from, to, show, anchor, pace, lines }) => ({ from, to, show, anchor, pace, lines })),
       shots: result.archive.length, screens: result.screenParts.length, credits: [...used.values()],
+      ...(music ? { music: { title: music.title, author: music.author, credit: music.credit } } : {}),
     };
   });
 }

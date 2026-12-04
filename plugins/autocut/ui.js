@@ -56,7 +56,7 @@ const REEL_STEPS = [['reference', 'Studying the reference reel'], ['clips', 'Loo
 const REEL_REQUEST = (projectId) => `promptcut.reel.${projectId}`;
 /* a launch film (the `launch` operation): its own steps, and the request the home page's dialog kept
    (LaunchStart.tsx launchRequestKey) to start it again */
-const LAUNCH_STEPS = [['cut', 'Cutting your talk'], ['voice', 'Cleaning your voice'], ['plan', 'Planning the film'], ['archive', 'Finding archive footage'], ['screens', 'Cutting your screen recordings'], ['build', 'Building the film']];
+const LAUNCH_STEPS = [['cut', 'Cutting your talk'], ['voice', 'Cleaning your voice'], ['plan', 'Planning the film'], ['archive', 'Finding archive footage'], ['screens', 'Cutting your screen recordings'], ['build', 'Building the film'], ['music', 'Laying the music']];
 const LAUNCH_REQUEST = (projectId) => `promptcut.launch.${projectId}`;
 /* what a run that did not end well is called, by its operation */
 const FAILED = { reel: 'The reel was not made.', launch: 'The launch film was not made.', 'like-video': 'The video was not made.' };
