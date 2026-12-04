@@ -62,6 +62,8 @@ const LAUNCH_REQUEST = (projectId) => `promptcut.launch.${projectId}`;
 const FAILED = { reel: 'The reel was not made.', launch: 'The launch film was not made.', 'like-video': 'The video was not made.' };
 /* a video made like a YouTube video (the `like-video` operation): its own steps, Auto Cut's among them */
 const LIKE_STEPS = [['reference', 'Studying the video'], ['clips', 'Sorting your clips'], ['transcribe', 'Listening to your take'], ['plan', 'Planning cuts'], ['voice', 'Cleaning your voice'], ['arrange', 'Placing your B-roll'], ['music', 'Laying your music']];
+/** Every step's name as the person reads it, by id, for a step told running that a list does not hold. */
+const STEP_NAMES = { broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face' };
 const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sound', 'Balancing the sound']];
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const mmss = (v) => { const s = Math.round(num(v, NaN)); return Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '–'; };
@@ -1050,7 +1052,13 @@ export default class PromptcutModules extends HTMLElement {
       const steps = s.operation === 'reel' ? REEL_STEPS : s.operation === 'like-video' ? LIKE_STEPS : s.operation === 'launch' ? LAUNCH_STEPS : [...STEPS, ...(s.steps.voice ? [['voice', 'Cleaning up your voice']] : []), ...(s.steps.spots ? [['spots', 'Finding spots for B-roll']] : []), ...(s.steps.arrange ? [['arrange', 'Placing your B-roll']] : [])];
       /* a launch film's step that was not needed (the voice clean already) is passed once a later one starts */
       const done = steps.filter(([id], i) => ['done', 'completed', 'skipped'].includes(s.steps[id]?.status) || (launch && steps.slice(i + 1).some(([later]) => s.steps[later]))).length;
-      const now = steps.find(([id]) => ['running', 'started', 'progress'].includes(s.steps[id]?.status)) ?? steps.find(([id], i) => !s.steps[id] && (!launch || i >= done)) ?? [null, 'Finishing'];
+      /* what it is on: the step it last said it is running (any step, listed or not); nothing told yet, getting started;
+         between steps, the next one not begun. Never a guess at the first step while another is going on */
+      const live = Object.entries(s.steps).filter(([, e]) => ['running', 'started', 'progress'].includes(e?.status)).at(-1);
+      const lastSeen = steps.reduce((at, [id], i) => (s.steps[id] ? i : at), -1);
+      const now = live ? [live[0], STEP_NAMES[live[0]] ?? steps.find(([id]) => id === live[0])?.[1] ?? 'Working']
+        : !Object.keys(s.steps).length ? [null, 'Getting started']
+          : steps.find(([id], i) => !s.steps[id] && i > lastSeen && (!launch || i >= done)) ?? [null, 'Finishing'];
       const msg = now ? s.steps[now[0]]?.message : null;
       return `<div class="stat"><div class="progress">
         <div class="now"><span class="spin"></span>${esc(now?.[1] ?? 'Finishing')}…<span class="clock" data-clock>${esc(mmss((Date.now() - (s.startedAt ?? Date.now())) / 1000))}</span></div>

@@ -59,6 +59,8 @@ export type AutoRun = {
   /** Under a second in: nothing shown yet (a caption or mirror change is done by then), the timeline held all the same. */
   quiet?: boolean;
 };
+/** Steps a run takes only sometimes (a voice cleaned before, B-roll asked for): counted once they begin. */
+const SOMETIMES: Record<string, Set<string>> = { apply: new Set(['voice', 'spots', 'arrange']), modules: new Set(['voice', 'spots', 'arrange']) };
 /** How long a run goes before it is shown. */
 const SHOW_AFTER_MS = 900;
 /** The steps that only look, search or plan, by run: the person keeps editing through them. */
@@ -106,7 +108,7 @@ export function runLeft(seen: Seen, now: number): { seconds: number; progress: n
       }
       return;
     }
-    if (i > lastStarted) { left += seconds; total += seconds; }
+    if (i > lastStarted && !SOMETIMES[seen.operation]?.has(id)) { left += seconds; total += seconds; }
   });
   const pace = expectedDone > 3 ? Math.min(3, Math.max(0.4, actualDone / expectedDone)) : 1;
   /* what is left of a step that says its own pace is not scaled again */
@@ -212,7 +214,8 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
   const blocking = !BACKGROUND[seen.operation]?.has(now);
   const left = runLeft(seen, Date.now());
   const own = running && state?.message ? state.message : null;
-  const long = seen.length != null && seen.length >= 300;
+  /* why it takes the time it does: only while it is hearing the take (not a change that reuses what it heard) */
+  const long = seen.length != null && seen.length >= 300 && Boolean(seen.steps.get('transcribe')) && seen.steps.get('transcribe')?.status !== 'skipped';
   /* seen from its start (not a page opened mid-run) and under a second in */
   const quiet = Date.now() - seenAt.current < SHOW_AFTER_MS && Date.now() - seen.startedAt < SHOW_AFTER_MS + 2000;
   return {

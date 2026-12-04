@@ -253,7 +253,8 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
   const cachedPlan = cache?.plans?.[planKey];
   const reuse = canCut && cachedPlan && !force
     && (cachedPlan.verified || (!verify && cachedPlan.preview === Boolean(preview)));
-  if (!analyzeAudio) progress({ step: 'transcribe', status: 'skipped', reason: needsWords ? 'cached' : 'disabled' });
+  /* the take's length told either way: the time left follows it */
+  if (!analyzeAudio) progress({ step: 'transcribe', status: 'skipped', reason: needsWords ? 'cached' : 'disabled', length: duration });
   return withScratch(async (tmp) => {
     const read = () => readSpeech(file, from, duration, tmp, signal);
     let speech;
