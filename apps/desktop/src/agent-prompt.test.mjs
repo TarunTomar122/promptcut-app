@@ -6,7 +6,7 @@ const count = (text, part) => text.split(part).length - 1;
 
 test("the app's own agent's prompt is Promptcut's system prompt for an agent in the app: where it is and how it talks; how any work is done is in the skills", () => {
   const prompt = ownAgentPrompt();
-  assert.ok(prompt.split(/\s+/).length < 330, 'a few lines');
+  assert.ok(prompt.split(/\s+/).length < 800, 'a few lines');
   for (const word of ['## film.html', 'window.film', '`edit`', 'promptcut look', 'promptcut render', 'promptcut get']) assert.ok(!prompt.includes(word), `nothing of one kind of work: ${word}`);
   assert.ok(!prompt.includes(INSTRUCTIONS), 'not the words for another agent');
   assert.equal(count(prompt, 'numbered links after their message'), 1, 'how Studio is pointed at, once: the system prompt says it');

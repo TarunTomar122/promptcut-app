@@ -283,7 +283,8 @@
           "default": true,
           "args": [
             "target"
-          ]
+          ],
+          "whole": true
         },
         "modules": {
           "title": {
@@ -468,7 +469,8 @@
             },
             "additionalProperties": false
           },
-          "run": "actions.mjs#modules"
+          "run": "actions.mjs#modules",
+          "whole": true
         },
         "verify": {
           "title": {
@@ -1070,7 +1072,8 @@
             "additionalProperties": false
           },
           "command": "reel",
-          "run": "actions.mjs#reel"
+          "run": "actions.mjs#reel",
+          "whole": true
         },
         "like-video": {
           "title": {
@@ -1105,7 +1108,8 @@
             "reference"
           ],
           "command": "like-video",
-          "run": "actions.mjs#likeVideo"
+          "run": "actions.mjs#likeVideo",
+          "whole": true
         },
         "launch": {
           "title": {
@@ -1150,7 +1154,8 @@
             "additionalProperties": false
           },
           "command": "launch-film",
-          "run": "actions.mjs#launch"
+          "run": "actions.mjs#launch",
+          "whole": true
         }
       },
       "audience": {

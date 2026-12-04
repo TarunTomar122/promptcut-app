@@ -11,7 +11,7 @@ import { pluginsDir } from './plugins-dir.mjs';
 test('the system prompt is a few lines: where the agent is, that skills say how, and in the app how to be with the person', () => {
   for (const where of ['terminal', 'app']) {
     const prompt = systemPrompt(where);
-    assert.ok(prompt.split(/\s+/).length < (where === 'app' ? 270 : 170), `${where}: ${prompt.split(/\s+/).length} words`);
+    assert.ok(prompt.split(/\s+/).length < (where === 'app' ? 800 : 400), `${where}: ${prompt.split(/\s+/).length} words`);
     /* an agent in a terminal is someone's own: how it talks with them is not Promptcut's to say */
     assert.equal(prompt.split('Reply in the language').length - 1, where === 'app' ? 1 : 0);
     assert.match(prompt, /`promptcut skill <name>` prints one\./);

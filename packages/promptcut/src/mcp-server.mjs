@@ -59,10 +59,11 @@ export async function answerMcp(message, { cwd, home, run, say, apart = false })
       });
     }
     case 'ping': return reply({});
-    case 'tools/list': return reply({ tools: (await actionTable({ home, project })).map(toolOf) });
+    /* an agent's tools edit the film; none makes it over whole (`whole`): that is a person's button */
+    case 'tools/list': return reply({ tools: (await actionTable({ home, project })).filter((a) => !a.whole).map(toolOf) });
     case 'tools/call': {
       const name = params?.name;
-      const action = (await actionTable({ home, project })).find((a) => toolName(a) === name);
+      const action = (await actionTable({ home, project })).find((a) => toolName(a) === name && !a.whole);
       if (!action) return fail(-32602, `There is no tool ${String(name)}: a plugin that has it is off, or it is not one.`);
       const { _confirmed, ...input } = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
       try {

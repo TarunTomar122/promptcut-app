@@ -17,6 +17,7 @@
  *     }
  *   }
  *
+ * - `whole: true`: it makes or remakes the whole film in one go; agents are not given it as a tool.
  * - `effects`: what asking for it does. `read`, nothing; `write`, it changes the project (the version history takes it
  *   back); `spend`, it costs money; `send`, it sends something out of the computer. One that spends or sends is asked
  *   of the person first: its caller says it was (`confirmed`), else it is refused; an agent's host asks before a tool
@@ -53,7 +54,7 @@ export const KERNEL_WORDS = Object.freeze(['open', 'skills', 'skill', 'publish',
  * @typedef {{
  *   id: string, plugin: string, name: string, title: Record<string, string>, description: string,
  *   effects: 'read' | 'write' | 'spend' | 'send', input: Record<string, any>, args: string[],
- *   run: { file: string, export: string }, command?: string, default?: true, folder: string, own: boolean,
+ *   run: { file: string, export: string }, command?: string, default?: true, whole?: true, folder: string, own: boolean,
  * }} Action
  *   `id`: `<plugin>.<name>`; `folder`: its plugin's; `own`: one of Promptcut's own plugins' (run in this process)
  * @typedef {{ ok: boolean, lines: string[], data?: unknown, usage?: boolean }} Answer
@@ -82,6 +83,9 @@ export function actionsOf(raw, plugin, folder, { own = false } = {}) {
     const action = { id: `${plugin}.${name}`, plugin, name, title, description, effects: a.effects, input, args, run: { file: join(folder, file), export: exported }, folder, own };
     if (typeof a.command === 'string' && isName(a.command) && !KERNEL_WORDS.includes(a.command)) action.command = a.command;
     if (a.default === true) action.default = true;
+    /* one that makes or remakes the whole film in one go (a cut, a reel, a film made like another): a shortcut for a
+       person's button or a command, never an agent's tool (an agent edits the film itself, keeping what is there) */
+    if (a.whole === true) action.whole = true;
     return [action];
   });
 }

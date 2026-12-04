@@ -21,27 +21,28 @@ From a terminal, `promptcut autocut <project-or-media> --pace natural --captions
 ## Reels made like another
 
 A project made with "Make it like this reel" has `.promptcut/reel.json`: the reference it copies, its style, the plan
-(each shot's clip, part, label, and whether the creator's face is in it) and the notes it was revised with. Its clips
-and labels are made together, on the reference's cuts and the song's beat, so never edit them by hand:
+(each shot's clip, part, label, and whether the creator's face is in it) and the notes it was revised with. The reel
+on the timeline is the person's film like any other: change it yourself, directly in the film, keeping everything the
+note doesn't touch.
 
-- **Any note on the reel** goes to the planner whole, in the person's own words: several changes in one note are
-  fine. `promptcut reel --revise "<their note>"`. Examples: "I don't like the egg video, use one of my three new clips",
-  "give the last part at Unite Students more time", "the title should say …", "swap the bus for the castle". It keeps
-  the song, the cuts and everything the note doesn't touch, looks at the clips itself (new ones in the project
-  included), and answers what it changed, the clips left out and why, and `notes` on anything it couldn't do.
+- **A note on the reel** ("swap the eggs for my new breakfast clip", "hold the last shot longer", "move the labels in",
+  "drop the food shot"): make it in the film: swap a clip's source and part, trim or hold a shot, move or reword a
+  label, take a shot out and close the gap on the beat. Look at the clips yourself (frames) to pick the right part.
 - **Flip their face** (a selfie-camera mirror): `promptcut reel --mirror true` flips only the shots with their face in
-  them; `--mirror false` undoes it. The Auto edit panel's Mirror switch does the same on a reel.
-- **A new reel**: `promptcut reel --reference <link or file> [--length 30] [--brief "…"] --replace true`.
-- New clips the person mentions are brought into the project first (`assets/`), then the note is sent.
+  them, in the film as it is; `--mirror false` undoes it. The Auto panel's Mirror switch does the same.
+- `promptcut reel --revise "<note>"` plans the whole reel again around a note: only when the person asks for a new
+  version or a different structure. `promptcut reel --reference <link or file> [--length 30] [--brief "…"] --replace true`
+  makes a new reel, only when asked for one.
+- New clips the person mentions are brought into the project first (`assets/`).
 
-When it answers, look at the result before you reply (`promptcut look` or frames of a render) and tell the person in a
-line or two what changed and anything it couldn't do. If they then say something is still off, send that as the next
-note: each revision builds on the last.
+Look at the result before you reply (frames of it, or a short render) and tell the person in a line or two what
+changed and anything you couldn't do.
 
 ## Long-form videos made like another
 
-When the person gives a YouTube video (or a video file) and asks for their talking head edited like it, run
-`promptcut like-video <link or file> [--replace true] [--mirror true]`. It takes minutes; say so first. It:
+Only for a raw take with nothing edited yet, or when the person asks for this tool by name or to start over: for a
+film that already has an edit, study the reference yourself and change their edit directly, keeping what they made.
+`promptcut like-video <link or file> [--replace true] [--mirror true]` takes minutes. It:
 
 - sorts the project's files: the talking head (someone talking to the camera for most of a clip, by its sound and by
   the AI editor's eye; several takes go in the order they were recorded), B-roll (no sustained talking, pictures) and
