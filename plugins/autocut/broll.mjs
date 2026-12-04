@@ -8,7 +8,7 @@ import { readAssetSource, restrictions } from 'promptcut/kernel/server/asset-sou
 import { isAnimatedStill } from 'promptcut/kernel/still-media';
 import { checkArgs, runGet } from 'promptcut/kernel/server/get';
 import { takeSaved } from 'promptcut/kernel/server/saved';
-import { DEFAULT_BROLL_STYLE, readBrollStyle, refreshKits, withBrollStyle } from './broll-style.mjs';
+import { DEFAULT_BROLL_STYLE, STYLED_TEMPLATES, readBrollStyle, refreshKits, withBrollStyle } from './broll-style.mjs';
 import { hash } from './layers.mjs';
 import { round } from './planner.mjs';
 import { publishBrollAssets, SOURCE_SUFFIX } from './broll-assets.mjs';
@@ -269,7 +269,7 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
     used.add(id);
     clips.push({ ...entry, id, at: shot.start, time: [0, shot.length], size: { ...stage },
       box: boxFor(stage, shot), attrs: { ...entry.attrs, [KEYS]: keys.join(' '), title: shot.label || template },
-      overrides: withBrollStyle(overridesFor(template, shot, entry.src, records), style) });
+      overrides: STYLED_TEMPLATES.includes(template) ? withBrollStyle(overridesFor(template, shot, entry.src, records), style) : overridesFor(template, shot, entry.src, records) });
     assets.push(...records.map(({ path, source }) => ({ path, source })));
     for (const { source } of records) {
       if (source?.warning) warnings.push(source.warning);

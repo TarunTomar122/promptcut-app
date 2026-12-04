@@ -14,7 +14,7 @@ import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
 import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
-import { BROLL_STYLES, isBrollStyle, readBrollStyle, refreshKits, withBrollStyle, writeBrollStyle } from './broll-style.mjs';
+import { BROLL_STYLES, isBrollStyle, readBrollStyle, refreshKits, styledClip, withBrollStyle, withBrollStyleMeta } from './broll-style.mjs';
 import { stepOnto } from './step-onto.mjs';
 import { arrangeBroll, arrangeStatus } from './arrange.mjs';
 import { installLook, withLookFile } from './looks.mjs';
@@ -493,11 +493,12 @@ export default function routes(studio) {
     /* a template's picture on the home page (templates/<name>.jpg beside this plugin) */
     'GET /templates/:file': async ({ params, res }) => {
       const name = String(params.file ?? '');
-      if (!/^[a-z0-9-]{1,40}\.jpg$/.test(name)) throw new HttpError(404, 'No such template picture.');
+      if (!/^[a-z0-9-]{1,40}\.(jpg|mp4)$/.test(name)) throw new HttpError(404, 'No such template picture.');
       const file = new URL(`./templates/${name}`, import.meta.url);
       const info = await stat(file).catch(() => null);
       if (!info?.isFile()) throw new HttpError(404, 'No such template picture.');
-      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': info.size, 'cache-control': 'public, max-age=86400' });
+      /* a picture, or a short loop (a B-roll style's sample, shown bigger on hover) */
+      res.writeHead(200, { 'content-type': name.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg', 'content-length': info.size, 'cache-control': 'public, max-age=86400' });
       await pipeline(createReadStream(file), res);
     },
     'GET /projects/:id/look-previews': async ({ params, url }) => lookStills((await studio.project(params.id)).path, previewInput(url)),
@@ -570,23 +571,27 @@ export default function routes(studio) {
       const { path: root } = await studio.project(params.id);
       const { style } = validate(await readJson(req), { ...using({ style: { type: 'string' } }), required: ['style'] });
       if (!isBrollStyle(style)) throw new HttpError(400, `Pick one of ${BROLL_STYLES.map((s) => s.id).join(', ')}.`);
+      rejectWhileRunning(root, 'changing the B-roll style');
       return serialize(root, async () => {
-        await writeBrollStyle(root, style);
-        await refreshKits(root);
+        /* the pick and the shots restyled are one write of the film (the pick kept in it): one step to undo, and a
+           write that fails says so, nothing half done */
+        const { kept } = await refreshKits(root);
         const film = await library('film');
+        let restyled = 0, skipped = 0;
         const change = await film.changeProjectFilm(root, (value) => {
-          let touched = false;
           for (const track of value.tracks) track.clips = track.clips.map((clip) => {
             if (!String(clip.src ?? '').startsWith('saved/promptcut/broll-')) return clip;
+            if (!styledClip(clip)) { skipped++; return clip; }
             const overrides = withBrollStyle(clip.overrides, style);
             if (JSON.stringify(overrides) === JSON.stringify(clip.overrides ?? [])) return clip;
-            touched = true;
+            restyled++;
             return { ...clip, overrides };
           });
-          return touched ? { value } : null;
-        }).catch(() => null);
-        if (change) record(root, { before: change.current, after: { text: change.text, rev: change.rev } }, 'B-roll style');
-        return { style, restyled: Boolean(change) };
+          return { value };
+        }, { format: (text) => withBrollStyleMeta(film, text, style) });
+        if (change && change.text !== change.current?.text) record(root, { before: change.current, after: { text: change.text, rev: change.rev } }, 'B-roll style');
+        studio.emit(root, { type: 'edit-state' });
+        return { style, restyled, skipped, kept };
       });
     },
     'POST /projects/:id/arrange': async ({ req, params }) => {

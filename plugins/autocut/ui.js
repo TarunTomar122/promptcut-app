@@ -324,6 +324,13 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .bstyle span { font-size: 12px; font-weight: 600; line-height: 1.2; }
 .bstyle[aria-pressed="true"] span { color: var(--accent); }
 .bstyle:disabled { cursor: progress; opacity: .7; }
+/* the style under the pointer, bigger and playing: its sample, beside the panel */
+.bpreview { position: fixed; z-index: 50; width: 420px; padding: 10px; border-radius: 12px; background: var(--bg-raised, var(--bg)); border: 1px solid var(--border);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 35%); pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
+.bpreview[data-on] { opacity: 1; transform: none; }
+.bpreview video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background: #000; object-fit: cover; }
+.bpreview b { display: block; margin: 10px 2px 2px; font-size: 13.5px; }
+.bpreview small { display: block; margin: 0 2px 2px; color: var(--text-2); font-size: 12px; }
 
 /* the review: opened in place of the steps, back to them at the top */
 .review { padding: 0 0 8px; }
@@ -647,11 +654,42 @@ export default class PromptcutModules extends HTMLElement {
     const a = this.state.arrange;
     const styles = Array.isArray(this.state.brollStyles) ? this.state.brollStyles : [];
     const picked = this.state.brollStyle ?? 'punchy';
-    const tiles = styles.map((s) => `<button type="button" class="bstyle" data-broll-style="${esc(s.id)}" aria-pressed="${s.id === picked}" title="${esc(s.about ?? '')}" ${this.state.brollStyleBusy ? 'disabled' : ''}>
+    const tiles = styles.map((s) => `<button type="button" class="bstyle" data-broll-style="${esc(s.id)}" aria-pressed="${s.id === picked}" aria-label="${esc(`${s.name}: ${s.about ?? ''}`)}" ${this.state.brollStyleBusy ? 'disabled' : ''}>
         <img src="/api/plugins/${ID}/templates/broll-style-${esc(s.id)}.jpg" alt="" draggable="false"><span>${esc(s.name)}</span></button>`).join('');
     return `${tiles ? `<div class="label">Style</div><div class="bstyles" role="group" aria-label="B-roll style">${tiles}</div>` : ''}
       <p class="hint">Put your own clips in Media: each one goes where it shows what you're saying. Delete any you don't want.</p>
       <button class="quiet-btn needs-on" data-arrange ${a?.clips ? '' : 'disabled'}>${svg('refresh', 14)} Arrange again</button>`;
+  }
+
+  /* the style under the pointer (or the keyboard), bigger and playing its sample, beside the panel; none: hidden */
+  showStyle(tile) {
+    let pop = this.root.querySelector('.bpreview');
+    if (!tile) {
+      if (pop) { pop.toggleAttribute('data-on', false); pop.querySelector('video')?.pause(); }
+      return;
+    }
+    const style = this.state.brollStyles?.find((s) => s.id === tile.dataset.brollStyle);
+    if (!style) return;
+    if (!pop) {
+      pop = document.createElement('div');
+      pop.className = 'bpreview';
+      pop.setAttribute('aria-hidden', 'true');
+      pop.innerHTML = '<video muted loop playsinline preload="auto"></video><b></b><small></small>';
+      this.root.appendChild(pop);
+    }
+    const video = pop.querySelector('video');
+    const src = `/api/plugins/${ID}/templates/broll-style-${style.id}.mp4`;
+    if (video.getAttribute('src') !== src) { video.setAttribute('src', src); video.currentTime = 0; }
+    void video.play().catch(() => {});
+    pop.querySelector('b').textContent = style.name;
+    pop.querySelector('small').textContent = style.about ?? '';
+    const r = tile.getBoundingClientRect();
+    const panel = this.getBoundingClientRect();
+    const left = Math.min(window.innerWidth - 432, Math.max(panel.right + 12, 12));
+    const top = Math.max(12, Math.min(window.innerHeight - 300, r.top - 60));
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+    pop.toggleAttribute('data-on', true);
   }
 
   async loadBrollStyle() {
@@ -1501,7 +1539,13 @@ export default class PromptcutModules extends HTMLElement {
     }
     $$('[data-spot]').forEach((b) => b.addEventListener('click', () => this.seek(Number(b.dataset.spot))));
     this.root.querySelector('[data-arrange]')?.addEventListener('click', () => void this.arrangeNow(true));
-    $$('[data-broll-style]').forEach((b) => b.addEventListener('click', () => void this.pickBrollStyle(b.dataset.brollStyle)));
+    $$('[data-broll-style]').forEach((b) => {
+      b.addEventListener('click', () => void this.pickBrollStyle(b.dataset.brollStyle));
+      b.addEventListener('pointerenter', () => this.showStyle(b));
+      b.addEventListener('pointerleave', () => this.showStyle(null));
+      b.addEventListener('focus', () => this.showStyle(b));
+      b.addEventListener('blur', () => this.showStyle(null));
+    });
     $$('[data-sw]').forEach((b) => b.addEventListener('click', () => this.change(b.dataset.sw, { on: b.getAttribute('aria-checked') !== 'true' })));
     $$('[data-pace]').forEach((b) => b.addEventListener('click', () => { if (s.draft?.cuts?.pace !== b.dataset.pace || !s.draft?.cuts?.on) this.change('cuts', { pace: b.dataset.pace, on: true }); }));
     this.root.querySelector('[data-retakes]')?.addEventListener('change', (e) => this.change('cuts', { retakes: e.target.checked }));
