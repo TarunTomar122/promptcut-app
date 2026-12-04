@@ -52,6 +52,8 @@ async function runTurn(root, turn, work, { agent = 'claude' } = {}) {
     };
     walk('');
     if (existsSync(join(root, '.promptcut', 'canvas.json'))) out.set('.promptcut/canvas.json', { size: 0, mtimeMs: 0, text: readFileSync(join(root, '.promptcut', 'canvas.json'), 'utf8') });
+    const boards = join(root, '.promptcut', 'canvases');
+    for (const name of existsSync(boards) ? readdirSync(boards) : []) out.set(`.promptcut/canvases/${name}`, { size: 0, mtimeMs: 0, text: readFileSync(join(boards, name), 'utf8') });
     return out;
   };
   const seen = read();
@@ -121,6 +123,40 @@ test('undoing keeps what changed since: the person\'s edits of the film and of a
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), film(clip('title', 0, ' style="opacity: 0.5"')), 'the turn\'s clip gone, the person\'s look kept');
   assert.equal(readFileSync(join(root, 'title.html'), 'utf8'), 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8, the person\'s\n');
   assert.equal(readFileSync(join(root, 'notes.md'), 'utf8'), 'the agent\'s notes, and the person\'s', 'a file it made, changed since: left');
+});
+
+test('a file the turn made that the person used since stays when it is undone; one nothing uses goes', async () => {
+  const root = project();
+  const video = (id, src, at = 0) => `  <video id="${id}" src="${src}" at="${at}"></video>`;
+  await runTurn(root, 'local:t10', async () => {
+    writeFileSync(join(root, 'media', 'broll.mp4'), FOOTAGE.subarray(0, 9000));
+    writeFileSync(join(root, 'media', 'unused.mp4'), FOOTAGE.subarray(0, 8000));
+    writeFileSync(join(root, 'film.html'), film(clip('title'), video('b1', 'media/broll.mp4', 3)));
+  });
+  /* the person, by hand: the agent's B-roll in a shot of their own */
+  writeFileSync(join(root, 'film.html'), film(clip('title'), video('b1', 'media/broll.mp4', 3), video('mine', 'media/broll.mp4', 8)));
+  const done = await undoTurn(root, 'local:t10');
+  assert.deepEqual(done, { restored: 2, missed: [], kept: ['media/broll.mp4'], state: [] });
+  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), film(clip('title'), video('mine', 'media/broll.mp4', 8)), 'the turn\'s clip gone, the person\'s kept');
+  assert.ok(existsSync(join(root, 'media', 'broll.mp4')), 'the person\'s shot still has its file');
+  assert.ok(!existsSync(join(root, 'media', 'unused.mp4')), 'what nothing uses goes to the trash');
+});
+
+test('a board the turn made goes with what only it showed; a picture a board of the person\'s shows stays', async () => {
+  const root = project();
+  writeFileSync(join(root, '.promptcut', 'canvas.json'), '{"nodes":[],"edges":[]}');
+  await runTurn(root, 'local:t11', async () => {
+    mkdirSync(join(root, '.promptcut', 'canvases'));
+    writeFileSync(join(root, '.promptcut', 'canvases', 'b2.json'), '{"nodes":[{"id":"a","src":"media/made.png"}],"edges":[]}');
+    writeFileSync(join(root, 'media', 'made.png'), 'a picture');
+    writeFileSync(join(root, 'media', 'kept.png'), 'another');
+  });
+  /* the person puts the other picture on their own board */
+  writeFileSync(join(root, '.promptcut', 'canvas.json'), '{"nodes":[{"id":"p","src":"media/kept.png"}],"edges":[]}');
+  const done = await undoTurn(root, 'local:t11');
+  assert.deepEqual(done, { restored: 2, missed: [], kept: ['media/kept.png'], state: ['.promptcut/canvases/b2.json'] });
+  assert.ok(!existsSync(join(root, '.promptcut', 'canvases', 'b2.json')) && !existsSync(join(root, 'media', 'made.png')));
+  assert.ok(existsSync(join(root, 'media', 'kept.png')));
 });
 
 test('a turn picked up again keeps its files as it first found them; one back as it was is no change', async () => {

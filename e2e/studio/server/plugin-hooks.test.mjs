@@ -31,7 +31,7 @@ function project() {
 }
 
 test('as Promptcut comes, the film library and the canvas bring their history; the film is kept whole and merged by its clips', async () => {
-  assert.deepEqual((await historyHooks()).map((h) => h.id).sort(), ['canvas', 'film']);
+  assert.deepEqual((await historyHooks()).map((h) => h.id).sort(), ['autocut', 'canvas', 'film']);
   const root = project();
   assert.ok((await versionFiles(root)).has('assets/shot.mp4'), 'the footage the film uses');
   assert.deepEqual(Object.keys((await status(root)).changes.summary).sort(), ['other', 'scenes', 'sounds', 'stage'], 'told as the film');

@@ -173,14 +173,14 @@ export interface MediaPoolProps {
    * (the rest of its links are written again by Studio). Empty: nothing to say.
    */
   onMoveCheck?: (from: string, to: string) => Promise<{ file: string; unseen: string[] }[]>;
-  /** Delete a file or folder (project-relative). Its clips were already taken off (`onDropClips`). */
+  /** Delete a file or folder (project-relative), to the trash. Its clips come off once it went (`onDropClips`). */
   onDelete: (path: string) => Promise<MediaResult>;
   /** A video's sound made a file of its own beside it (it shows up in the listing like any new file). */
   onExtractAudio?: (path: string) => Promise<MediaResult>;
   /** A picture of the project made its cover in the projects list. */
   /** Make a folder (project-relative path, its name already made safe). */
   onNewFolder: (path: string) => Promise<MediaResult>;
-  /** Before deleting files, take their clips off the timeline. A string is the reason it could not. */
+  /** Files just gone to the trash: their clips taken off the timeline. A string is the reason it could not. */
   onDropClips?: (paths: readonly string[]) => Promise<string | null>;
   /**
    * Show a file or folder in Finder (project-relative; `original`: where a linked one is kept). Missing: the menu has
@@ -699,22 +699,27 @@ export function MediaPool({
   ];
 
   const remove = async (targets: readonly { path: string; folder: boolean }[]) => {
-    const gone = targets.flatMap((target) => (target.folder
+    /* each one's files, read before they go */
+    const filesIn = (target: { path: string; folder: boolean }) => (target.folder
       ? (media?.files ?? []).filter((f) => f.path.startsWith(`${target.path}/`)).map((f) => f.path)
-      : [target.path]));
-    const dropped = await onDropClips?.(gone);
-    if (dropped) { setNotice(dropped); return; }
+      : [target.path]);
+    const gone = targets.flatMap(filesIn);
+    /* to the trash first, and only what went takes its clips off the timeline: one the trash refused keeps its clips */
+    const went: string[] = [];
     let failed = false;
     let kept: RecycleRefusal | null = null;
     for (const target of targets) {
       // eslint-disable-next-line no-await-in-loop
       const result = await onDelete(target.path);
-      if (typeof result === 'object') kept ??= result;
-      else if (result !== 'ok') failed = true;
+      if (result === 'ok') went.push(...filesIn(target));
+      else if (typeof result === 'object') kept ??= result;
+      else failed = true;
     }
+    const dropped = went.length ? await onDropClips?.(went) : null;
     /* Windows: the Recycle Bin would not take it, so it stays, and the person hears why */
     if (kept) setNotice(recycleRefusalWords(t, kept));
     else if (failed) setNotice(t('assets.deleteFailed'));
+    else if (dropped) setNotice(dropped);
     if (selectedPath && gone.includes(selectedPath)) showFile(null);
     setPicked((cur) => cur.filter((key) => !targets.some((target) => target.path === key)));
   };

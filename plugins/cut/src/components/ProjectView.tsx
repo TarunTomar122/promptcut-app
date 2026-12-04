@@ -2525,11 +2525,33 @@ export function ProjectView({ projectId, onProject }: {
     const error = await editBlocks([{ loc: block.loc, prop: 'src', value: path }]);
     if (error) toast.show(error);
   }, [editBlocks, toast]);
-  /* a media file going to the trash takes its clips off the timeline first, in one step a person can undo */
+  /* media files gone to the trash take their clips off the timeline, in one step a person can undo. Studio cannot take
+     a file back from the system's trash: undone, the clips come back, and a file still not there is named, to be put
+     back from the trash or relinked (its clips show missing till then) */
   const dropClipsForAssets = React.useCallback((paths: readonly string[]): Promise<string | null> => {
     const doomed = blocksRef.current.filter((b) => !!b.src && paths.some((p) => srcHitsAsset(b.src!, p)));
-    return doomed.length ? removeBlocks(doomed) : Promise.resolve(null);
-  }, [removeBlocks]);
+    const ops: Op[] = doomed.flatMap((b) => (b.clipId ? [{ op: 'remove' as const, clip: b.clipId }] : []));
+    if (!ops.length) return Promise.resolve(null);
+    const gone = doomed.flatMap((b) => (b.clipId ? [b.clipId] : []));
+    const label = gone.length <= 2 ? clipStep('plugin.cut.history.stepRemoved', gone) : 'plugin.cut.history.stepRemove';
+    const files = [...paths];
+    const outside: OutsideStep = {
+      undo: async () => {
+        const listed = await fetch(`${projectApi}/files`).then((r) => (r.ok ? r.json() : null), () => null) as { files?: { path: string }[]; pages?: { path: string }[] } | null;
+        const there = new Set([...listed?.files ?? [], ...listed?.pages ?? []].map((f) => f.path));
+        const missing = listed ? files.filter((p) => !there.has(p)) : [];
+        if (missing.length) {
+          toast.show(t('plugin.cut.exportCenter.missingMedia').replace('{n}', String(missing.length))
+            .replace('{files}', missing.slice(0, 3).map((f) => f.split('/').pop()).join(', ') + (missing.length > 3 ? ', …' : '')));
+        }
+        return null;
+      },
+      /* made again: the clips off once more; the files stay where they are now */
+      redo: async () => null,
+    };
+    /* a caption's cue is taken off by its file (edit's cue path), which an outside step would skip */
+    return edit(ops, label, false, doomed.some((b) => b.cue) ? undefined : outside);
+  }, [edit, projectApi, toast, t]);
   /* markers, solo, track heights, loudness, freeze frame, replace (use-editor-tools); a replacement from this computer
      is picked and brought in as the media pane's Import does (pickReplacement, below) */
   const pickReplacementRef = React.useRef<(family: ReplaceFamily) => Promise<string | null>>(async () => null);

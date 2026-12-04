@@ -15,7 +15,8 @@
  * removed: a file as the turn left it is named by its content, not kept, as nothing ever writes it back.
  *
  * Undoing a turn (undoTurn) takes back what it changed, and only that. A file as the turn left it is written as the
- * turn found it (one the turn made goes to the trash). One changed since (the person's edits in Studio, a later
+ * turn found it (one the turn made goes to the trash, unless the film or a board uses it once the rest is undone: the
+ * person put it in a clip of their own since; it is named in `kept` then). One changed since (the person's edits in Studio, a later
  * turn's) keeps those changes: it is merged three ways by the plugin that opens it, in its own terms (plugin-hooks.mjs
  * `merge`: the film library's film.html by its clips, the canvas's boards by their nodes), else by its lines
  * (text-merge.mjs), the turn's changes taken out, and where both changed one thing, what is there now stands; the file
@@ -26,13 +27,13 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { namesPath, projectState } from '../../src/project-folder.mjs';
+import { filesOf, namedIn, namesPath, projectState } from '../../src/project-folder.mjs';
 import { replaceFile, tempPath, writeAtomic } from './atomic.mjs';
 import { cloneFile } from './clone.mjs';
 import { isMediaFile } from './folder-files.mjs';
 import { git, queued, ready, toTrash } from './history.mjs';
 import { HistoryError, mediaPath, pointerText, readBlobs, readVersion, sameAs, writeFiles, writeTree } from './history-store.mjs';
-import { historyHooks } from './plugin-hooks.mjs';
+import { historyHooks, playedByPlugins } from './plugin-hooks.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { mergeLines } from './text-merge.mjs';
 
@@ -252,7 +253,8 @@ export async function turnsKept(root) {
  * Undo a turn: what it changed taken back, what changed since kept (see above). `replacing`: called with the files
  * about to be written, before any is (Studio then takes a film.html it writes as its own, person-edits.mjs). It says
  * `state` when it put back plugins' state (a board): pages showing it read it again. → how many files came back,
- * those that could not (`missed`), and those that keep changes made since (`kept`). A turn not kept, or undone
+ * those that could not (`missed`), and those that keep changes made since (`kept`: a file the turn made that the film
+ * or a board uses now too). A turn not kept, or undone
  * already, is 'gone'.
  * @param {string} root @param {string} turn @param {{ replacing?: (paths: string[]) => void }} [o]
  * @returns {Promise<{ restored: number, missed: string[], kept: string[], state: string[] }>}
@@ -271,6 +273,9 @@ export function undoTurn(root, turn, { replacing } = {}) {
     const missed = [], kept = [];
     /** @type {import('./history.mjs').Kept[]} */
     const refused = [];
+    /** files the turn made, as it left them: to the trash once the rest is undone, unless something still uses them */
+    /** @type {string[]} */
+    let made = [];
     for (const file of meta.files) {
       const { path } = file;
       const was = before.get(path), left = after.get(path);
@@ -281,12 +286,7 @@ export function undoTurn(root, turn, { replacing } = {}) {
       const untouched = left ? there && await sameAs(repo, path, left) : !there;
       if (untouched) {
         if (file.lost) { missed.push(path); continue; }
-        if (!was) {
-          const before = refused.length;
-          await toTrash(root, path, refused);
-          if (refused.length > before) missed.push(path); else restored += 1;
-          continue;
-        }
+        if (!was) { made.push(path); continue; }
         const { missing } = await writeFiles(repo, new Map([[path, was]]));
         if (missing.length) missed.push(path); else restored += 1;
         continue;
@@ -309,11 +309,36 @@ export function undoTurn(root, turn, { replacing } = {}) {
       }
       kept.push(path);
     }
+    /* what the turn made goes, but what the film or a board uses now stays; again once some went, as one that went
+       (a board the turn made) may have been all that used another */
+    while (made.length) {
+      const used = await usedNow(root);
+      const going = made.filter((path) => !used.has(path));
+      if (!going.length) break;
+      for (const path of going) {
+        const before = refused.length;
+        await toTrash(root, path, refused);
+        if (refused.length > before) missed.push(path); else restored += 1;
+      }
+      made = made.filter((path) => used.has(path));
+    }
+    kept.push(...made);
     /* undone: a commit on top saying so, the same files */
     const undone = (await git(root, ['commit-tree', `${commit}^{tree}`, '-p', commit, '-m', `undone ${turn}`])).trim();
     await git(root, ['update-ref', refOf(turn), undone, commit]);
     return { restored, missed, kept, state: meta.files.filter((f) => isState(f.path)).map((f) => f.path) };
   });
+}
+
+/**
+ * The files of the folder at `root` the film and the boards use now: each clip's file (plugin-hooks.mjs `played`), and
+ * the files a board names (project-folder.mjs namedIn).
+ * @param {string} root @returns {Promise<Set<string>>}
+ */
+async function usedNow(root) {
+  const used = new Set((await playedByPlugins(root)).map((use) => use.path));
+  for (const path of (await namedIn(root, filesOf(root, STATE).map((f) => f.name))).keys()) used.add(path);
+  return used;
 }
 
 /**
