@@ -291,7 +291,7 @@ export async function makeLaunchFilm(root, { signal, progress = () => {}, screen
     const music = await step(progress, 'music', async () => {
       const latest = await film.readProjectFilm(root);
       if (!latest.value || latest.value.tracks.some((t) => t.attrs?.[LAUNCH] === 'music')) return null;
-      const pick = pickLaunchTrack(await libraryTracks(join(savedLibrary(), 'Promptcut Packs')), result.title);
+      const pick = pickLaunchTrack(await libraryTracks(join(await savedLibrary(), 'Promptcut Packs')), result.title);
       if (!pick) return null;
       const [src] = await bringIn(root, 'assets/music', [pick.file], 'auto');
       const facts = src ? await probe(join(root, src), { signal }).catch(() => null) : null;
