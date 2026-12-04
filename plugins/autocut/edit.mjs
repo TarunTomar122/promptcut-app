@@ -391,15 +391,33 @@ function makeFilm({ film, current, newClip, original }, prepared, style, caption
     putSource(film, current, value, original, prepared.media);
   }
   stripAutoBroll(value, id);
-  /* the cut's sound already cleaned (the film's voice edits): a clip of the same piece keeps it, so a change that leaves
-     the cut as it is (the mirror, the look) doesn't clean the voice again */
-  const cleaned = new Map(value.tracks.filter((track) => track.attrs?.[OWNER] === id).flatMap((track) => track.clips)
-    .filter((clip) => clip.attrs?.['data-voice-edits']).map((clip) => [`${clip.id}|${JSON.stringify(clip.time)}`, clip.attrs['data-voice-edits']]));
+  /* the cut's sound already cleaned (the film's voice edits, kept by the source's own time): each new clip takes the
+     cleaned pieces of the source it plays, whatever cut it came from (a new pace keeps what was cleaned; only what no
+     clip played before is cleaned again, cleanVoiceGaps) */
+  const pieces = new Map();
+  for (const clip of value.tracks.filter((track) => track.attrs?.[OWNER] === id).flatMap((track) => track.clips)) {
+    let edit = null;
+    try { edit = clip.attrs?.['data-voice-edits'] ? JSON.parse(clip.attrs['data-voice-edits']) : null; } catch { /* unreadable: none */ }
+    if (!edit?.regions?.length) continue;
+    const key = JSON.stringify([edit.source, edit.stream ?? 1, edit.identity]);
+    const got = pieces.get(key) ?? { ...edit, regions: [] };
+    for (const r of edit.regions) if (!got.regions.some((x) => x.src === r.src && x.from === r.from)) got.regions.push(r);
+    pieces.set(key, got);
+  }
+  const cleanedFor = (clip) => {
+    for (const edit of pieces.values()) {
+      if (edit.source !== clip.src || (edit.stream ?? 1) !== (clip.stream ?? 1)) continue;
+      const [a, b] = clip.time ?? [];
+      const regions = edit.regions.filter((r) => r.to > a && r.from < b).sort((x, y) => x.from - y.from);
+      if (regions.length) return JSON.stringify({ source: edit.source, stream: edit.stream ?? 1, identity: edit.identity, regions });
+    }
+    return null;
+  };
   value.tracks = value.tracks.filter((track) => track.attrs?.[OWNER] !== id || track.attrs?.[BROLL_OWNER] === id);
   const track = value.tracks.find((track) => track.clips.some((clip) => clip.id === id));
   const clips = clipRows(film, original, prepared, style, punch?.on ? { scale: punch.scale ?? 112, stage: value.stage } : null);
   clips.audio = clips.audio.map((clip) => {
-    const voice = cleaned.get(`${clip.id}|${JSON.stringify(clip.time)}`);
+    const voice = cleanedFor(clip);
     return voice ? { ...clip, attrs: { ...clip.attrs, 'data-voice-edits': voice } } : clip;
   });
   track.clips = track.clips.flatMap((clip) => clip.id === id ? clips.video : clip.attrs?.[OWNER] === id ? [] : [clip]);

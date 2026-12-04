@@ -422,6 +422,18 @@ export default function routes(studio) {
     const { value } = await (await library('film')).readProjectFilm(root).catch(() => ({ value: null }));
     return Boolean(value?.tracks.some((track) => track.clips.some((clip) => clip.attrs?.['data-voice-edits'])));
   };
+  /** The cut's sounding clips whose source no cleaned piece covers yet (a new pace plays some the old one did not). */
+  const voiceGaps = async (root) => {
+    const { value } = await (await library('film')).readProjectFilm(root).catch(() => ({ value: null }));
+    const owned = value?.tracks.filter((track) => track.attrs?.[OWNER] && !track.captions).flatMap((track) => track.clips) ?? [];
+    return owned.filter((clip) => clip.sound === true && clip.volume !== 0 && !clip.disabled && Array.isArray(clip.time)).filter((clip) => {
+      let regions = [];
+      try { regions = JSON.parse(clip.attrs?.['data-voice-edits'] ?? 'null')?.regions ?? []; } catch { regions = []; }
+      let at = clip.time[0];
+      for (const r of [...regions].sort((x, y) => x.from - y.from)) { if (r.from > at + 0.02) break; at = Math.max(at, r.to); }
+      return at < clip.time[1] - 0.02;
+    }).map((clip) => clip.id);
+  };
   const handle = (name, schema, run) => async ({ req, res, params }) => {
     const project = await studio.project(params.id);
     const body = await readJson(req);
@@ -441,9 +453,10 @@ export default function routes(studio) {
       /* the look, the mirror or the captions put on the film as it is: nothing else runs after (no voice cleaned again,
          no B-roll placed again) */
       if (result?.restyled) return { requestId, ...result };
-      if (cleaned && !(await voiceCleaned(project.path))) {
-        progress({ step: 'voice', status: 'running' });
-        await (await library('film')).cleanVoice(project.path, {}, controller.signal, (step) => record(project.path, step, 'Clean Voice')).then(
+      const gaps = cleaned ? await voiceGaps(project.path) : [];
+      if (gaps.length) {
+        progress({ step: 'voice', status: 'running', message: `Cleaning ${gaps.length === 1 ? 'the one clip' : `the ${gaps.length} clips`} not cleaned yet` });
+        await (await library('film')).cleanVoice(project.path, { clips: gaps }, controller.signal, (step) => record(project.path, step, 'Clean Voice')).then(
           () => progress({ step: 'voice', status: 'done' }),
           (error) => progress({ step: 'voice', status: 'error', message: error.message }));
       }

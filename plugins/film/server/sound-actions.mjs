@@ -215,6 +215,7 @@ function put(tracks, role, clip, occupied, duration) {
 
 function choose(state, input, role, allowed = () => true) {
   const chosen = state.rows.filter((r) => allowed(r) && (!role || r.role === role) && (!input.clip || r.clip.id === input.clip)
+    && (!Array.isArray(input.clips) || input.clips.includes(r.clip.id))
     && (input.track == null || r.index + 1 === input.track) && overlaps(r, state.from, state.to));
   if (chosen.some((r) => r.track.locked)) throw new Error('The selected sound is on a locked track.');
   if (!chosen.length) throw new Error('The range has no matching sound. Run sound-inspect for clip IDs and track numbers.');
@@ -397,7 +398,7 @@ export async function sweepVoiceProxies(root, now = Date.now()) {
 export async function voice(root, input, signal, onHistory) {
   const state = await load(root, input);
   const { from, to } = state;
-  const rows = choose(state, input, input.clip || input.track != null ? null : DIALOGUE)
+  const rows = choose(state, input, input.clip || input.clips || input.track != null ? null : DIALOGUE)
     .filter((row) => row.facts?.audio && (input.restore || row.volume > 0));
   if (!rows.length) throw new Error('No audible dialogue in this range.');
   const result = await inScratch(state, async (_dir, publish) => {
