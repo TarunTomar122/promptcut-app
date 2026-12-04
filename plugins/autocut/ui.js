@@ -610,7 +610,13 @@ export default class PromptcutModules extends HTMLElement {
       if (!this.isConnected || gen !== this.loadGen) return;
       const changed = JSON.stringify(got) !== JSON.stringify(s.arrange);
       s.arrange = got;
-      if (s.draft?.arrange?.on && s.applied && !s.busy && !got.current && got.clips > 0 && !this.arranging) void this.arrangeNow();
+      /* placed by itself once for each new set of clips: one that failed or was stopped is not tried again and again
+         (Arrange again does it by hand) */
+      const key = JSON.stringify([got.clips, got.items?.map?.((it) => it.path), got.skipped?.map?.((it) => it.path)]);
+      if (s.draft?.arrange?.on && s.applied && !s.busy && !got.current && got.clips > 0 && !this.arranging && this.arrangeTried !== key) {
+        this.arrangeTried = key;
+        void this.arrangeNow();
+      }
       else if (changed) this.draw();
     } catch { /* not read: nothing said */ }
   }

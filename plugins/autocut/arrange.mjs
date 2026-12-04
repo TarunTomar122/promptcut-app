@@ -171,19 +171,31 @@ export function placeOnFilm(placements, sentences, duration) {
 export function withArrangement(value, placed) {
   const next = structuredClone(value);
   let track = next.tracks.find((t) => t.attrs?.[ARRANGE_TRACK]);
-  /* this tool's clips left as they were placed go; one moved or trimmed by the person stays, theirs */
+  /* this tool's clips left exactly as they were placed go; one the person touched in any way (moved, trimmed, cropped,
+     graded, its sound changed) stays, theirs, and its file is not placed a second time */
+  const theirs = new Set();
   for (const t of next.tracks) {
     t.clips = t.clips.flatMap((clip) => {
       const mark = clip.attrs?.[ARRANGED];
       if (!mark) return [clip];
       let was = null;
       try { was = JSON.parse(mark); } catch { /* unreadable: theirs */ }
-      const same = was && Math.abs((clip.at ?? 0) - was.at) < 0.002 && JSON.stringify(clip.time) === JSON.stringify(was.time);
+      /* the sound balance's own level and dip are not the person's touch */
+      const { [ARRANGED]: _, title: _why, 'data-sound-role': _role, 'data-sound-mix': mixed, 'data-audio-gain': gain, ...rest } = clip.attrs;
+      const { id: _id, attrs: _attrs, src: _src, at, time, style, ...more } = clip;
+      if (mixed) delete more.volume;
+      let lanes = {};
+      try { lanes = gain ? JSON.parse(gain) : {}; } catch { lanes = { unreadable: true }; }
+      if (Object.keys(lanes).some((lane) => lane !== 'auto-duck')) rest['data-audio-gain'] = gain;
+      const same = was && Math.abs((at ?? 0) - was.at) < 0.002 && JSON.stringify(time) === JSON.stringify(was.time)
+        && (style ?? '') === 'object-fit: cover' && !Object.keys(more).length && !Object.keys(rest).length;
       if (same) return [];
-      const { [ARRANGED]: _, ...attrs } = clip.attrs;
+      theirs.add(clip.src);
+      const { [ARRANGED]: _gone, ...attrs } = clip.attrs;
       return [{ ...clip, attrs }];
     });
   }
+  placed = placed.filter((p) => !theirs.has(p.path));
   if (!track && placed.length) {
     track = { clips: [], attrs: { [ARRANGE_TRACK]: '1', title: 'Your B-roll' } };
     const main = next.tracks.findIndex((t) => t.clips.some((c) => /\.(?:mp4|mov|m4v|webm|mkv)(?:#|$)/i.test(String(c.src ?? '')) && !c.sound));
