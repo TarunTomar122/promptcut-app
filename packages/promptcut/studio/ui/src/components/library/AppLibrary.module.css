@@ -1,0 +1,129 @@
+/* The Library page of Promptcut's app (AppLibrary): the music and the archive footage, as the home page's cards are
+   drawn (DropStart.module.css): pictures first, rounded 16 px, soft shadows, quiet words. */
+.scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; container-type: inline-size; }
+.page { padding: 28px var(--page-x, 40px) 64px; }
+
+.head { display: flex; align-items: center; gap: 16px; margin: 4px 0 22px; }
+.title { margin: 0; flex: 1; min-width: 0; font-size: 28px; font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; color: var(--text); }
+.search { flex: 0 1 300px; min-width: 0; }
+.search :global(.side-page-search) { width: 100%; height: 36px; border-radius: 10px; }
+
+/* the two places: a pill each, the one shown lit */
+.tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 28px; border-radius: 14px; background: color-mix(in srgb, var(--text) 5%, transparent); max-width: 100%; }
+.tab {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px 0 14px; border-radius: 10px; min-width: 0;
+  font-size: 13.5px; font-weight: 550; color: var(--text-muted); white-space: nowrap; transition: background .15s, color .15s, box-shadow .15s;
+}
+.tab:hover { color: var(--text); }
+.tab[aria-selected='true'] { color: var(--text); background: var(--bg-raised, #26272c); box-shadow: 0 0 0 1px rgb(255 255 255 / 6%), 0 6px 16px -8px rgb(0 0 0 / 55%); }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.count { font-size: 12px; font-weight: 500; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+@container (max-width: 520px) { .tab { padding: 0 12px; } .count { display: none; } }
+
+/* the moods: chips that show one mood, or all */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 30px; }
+.chip {
+  height: 32px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent); transition: background .15s, color .15s;
+}
+.chip:hover { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.chip[aria-pressed='true'] { background: var(--text); color: var(--bg-panel); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.section { margin-bottom: 40px; }
+.sectionHead { display: flex; align-items: baseline; gap: 10px; margin: 0 0 14px; min-width: 0; }
+.sectionTitle { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); }
+.sectionNote { flex: none; font-size: 12.5px; color: var(--text-muted); }
+
+/* ── music: a card a piece, two or three a row ── */
+.tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 10px; }
+.track {
+  position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-width: 0;
+  padding: 10px 14px 10px 10px; border-radius: 14px; overflow: hidden; cursor: default; user-select: none;
+  background: color-mix(in srgb, var(--text) 3.5%, transparent); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 4%); transition: background .15s, box-shadow .15s;
+}
+.track:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.track[data-on] { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.cover { position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 11px; overflow: hidden; color: #fff; box-shadow: 0 6px 14px -8px rgb(0 0 0 / 70%); }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.coverMark { opacity: .85; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 35%)); transition: opacity .15s; }
+.coverPlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 38%); opacity: 0; transition: opacity .15s; }
+.coverPlay > span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px; background: rgb(0 0 0 / 55%); }
+.track:hover .coverPlay, .track[data-on] .coverPlay, .cover:focus-visible .coverPlay { opacity: 1; }
+.track:hover .coverMark, .track[data-on] .coverMark { opacity: 0; }
+.cover:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trackText { display: grid; gap: 3px; min-width: 0; }
+.trackTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: var(--text); }
+.track[data-on] .trackTitle { color: var(--accent); }
+.trackSub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
+.trackEnd { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 30px; min-height: 30px; }
+.length { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 32px; text-align: right; }
+/* how lively: three bars, as many lit */
+.energy { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.energy > i { width: 3px; border-radius: 1px; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.energy > i:nth-child(1) { height: 5px; } .energy > i:nth-child(2) { height: 8px; } .energy > i:nth-child(3) { height: 12px; }
+.energy > i[data-lit] { background: color-mix(in srgb, var(--text) 62%, transparent); }
+@container (max-width: 420px) { .energy { display: none; } }
+/* how far it has played, along the card's foot; pressed anywhere along it to go there */
+.played { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: pointer; }
+.played > span { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
+
+/* "Add to film": shown under the pointer, kept once pressed */
+.add {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; white-space: nowrap;
+  font-size: 12px; font-weight: 600; background: var(--text); color: var(--bg-panel); transition: opacity .15s, transform .15s;
+}
+.add:hover:not(:disabled) { transform: translateY(-1px); }
+.add:disabled { cursor: default; }
+.add[data-state='added'] { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
+.add[data-state='failed'] { background: color-mix(in srgb, var(--err, #e5484d) 22%, transparent); color: var(--text); }
+.add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* a piece of music's: a round "+" over its liveliness and length, under the pointer (kept once pressed) */
+.trackAdd { position: absolute; right: 0; top: 50%; transform: translateY(-50%); visibility: hidden; }
+.track:hover .trackAdd, .track:focus-within .trackAdd, .trackEnd[data-kept] .trackAdd { visibility: visible; }
+.track:hover .trackEnd:has(.trackAdd button) > :not(.trackAdd), .track:focus-within .trackEnd:has(.trackAdd button) > :not(.trackAdd), .trackEnd[data-kept] > :not(.trackAdd) { visibility: hidden; }
+.addRound {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px; background: var(--text); color: var(--bg-panel);
+  box-shadow: 0 6px 14px -6px rgb(0 0 0 / 60%); transition: transform .15s;
+}
+.addRound:hover:not(:disabled) { transform: scale(1.08); }
+.addRound:disabled { cursor: default; }
+.addRound[data-state='added'] { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); box-shadow: none; }
+.addRound[data-state='failed'] { background: color-mix(in srgb, var(--err, #e5484d) 30%, transparent); color: var(--text); }
+.addRound:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── archive footage: a film a section, its shots as pictures ── */
+.filmHead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 0 0 14px; min-width: 0; }
+.filmText { display: grid; gap: 6px; min-width: 0; }
+.filmMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; color: var(--text-muted); }
+.licence { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 550; color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); white-space: nowrap; }
+.source { display: inline-flex; flex: none; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text-muted); white-space: nowrap; transition: color .15s; }
+.source:hover { color: var(--text); }
+@container (max-width: 560px) { .source span { display: none; } }
+
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 16px; }
+.shot {
+  position: relative; display: block; width: 100%; min-width: 0; padding: 0; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 16px; cursor: pointer;
+  background: color-mix(in srgb, var(--text) 5%, var(--bg-raised, #1c1d21));
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 18px 36px -22px rgb(0 0 0 / 70%); transition: box-shadow .15s;
+}
+.shot:hover { box-shadow: 0 0 0 1px rgb(255 255 255 / 22%), 0 18px 36px -22px rgb(0 0 0 / 70%); }
+.shot:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+.shot img, .shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .8s cubic-bezier(.2, .7, .2, 1); }
+.shot:hover img, .shot:hover video { transform: scale(1.04); }
+.shot::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 55%, rgb(9 10 13 / 55%) 100%); }
+.shotTime {
+  position: absolute; left: 10px; bottom: 9px; z-index: 1; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #fff;
+  font-variant-numeric: tabular-nums; background: rgb(18 19 23 / 46%); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.shotAdd { position: absolute; top: 10px; right: 10px; z-index: 1; visibility: hidden; opacity: 0; transform: translateY(-4px); transition: opacity .15s, transform .15s, visibility .15s; }
+.shotAdd .add { background: #fff; color: #111; box-shadow: 0 8px 20px -8px rgb(0 0 0 / 55%); }
+.shotAdd .add[data-state='added'] { background: rgb(18 19 23 / 60%); color: #fff; backdrop-filter: blur(10px); }
+.shot:hover .shotAdd, .shot:focus-within .shotAdd, .shotAdd[data-kept] { visibility: visible; opacity: 1; transform: none; }
+
+/* nothing yet: what fills it */
+.empty { display: grid; justify-items: center; gap: 10px; padding: 72px 24px; border-radius: 18px; text-align: center; border: 1px dashed color-mix(in srgb, var(--text) 16%, transparent); }
+.emptyMark { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; color: var(--text-muted); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.emptyTitle { margin: 4px 0 0; font-size: 15px; font-weight: 650; color: var(--text); }
+.emptyNote { margin: 0; max-width: 46ch; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.quiet { margin: 0; padding: 40px 0; font-size: 13px; color: var(--text-muted); }

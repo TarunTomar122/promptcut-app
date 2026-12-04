@@ -44,6 +44,8 @@ import { byPromptcut, makerName, nameOf, toggleFavorite, useLibraryFavorites, us
 import { CATEGORIES, LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
 import { openInAssets } from './library/LibraryKind';
 import { PluginsPane } from './library/PluginsPane';
+import { AppLibrary } from './library/AppLibrary';
+import { inPromptcutApp } from '@/lib/app-mode';
 import { useLibraryArrangement } from './library/arrangement';
 import { arrangedCategories, FIRST_CATEGORY } from '@/lib/library-categories';
 import { api } from '@/api';
@@ -132,7 +134,13 @@ const extOf = (name: string) => (name.includes('.') ? name.split('.').pop()!.toU
 const NO_FILES: MediaListing = { dir: 'assets', files: [], dirs: [], pages: [] };
 const refused = async (): Promise<MediaResult> => 'failed';
 
+/** The Library page: in Promptcut's app only the music and the archive footage (library/AppLibrary); in the Studio in a
+    browser, the whole asset manager. */
 export function LibraryPage({ projectId }: { projectId: string | null }) {
+  return inPromptcutApp() ? <AppLibrary projectId={projectId} /> : <AssetManager projectId={projectId} />;
+}
+
+function AssetManager({ projectId }: { projectId: string | null }) {
   const t = useT();
   /* the Community's part is drawn afresh for another account in use */
   const account = useCurrentAccount();

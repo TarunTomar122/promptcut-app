@@ -16,7 +16,8 @@
  *                   each of its files was made (readMediaMade, media-made.mjs)
  *   the person's    sharedHome: Studio's folder of what is the person's in every project (templates, characters);
  *                   exportsRoot, where exports go when none is picked; reveal(file), a file shown in the system's file
- *                   manager
+ *                   manager; savedLibrary(), the folder of Saved, the person's own library for every project (made
+ *                   when it is not there yet)
  *   the library     libraryIndex (the Library's items: the editor's own and the Community's), resolveLibraryId (an
  *                   item by its place or its name in the Community), refreshCommunity (the Community's catalog read again)
  *   answering       HttpError, json, readJson (http.mjs)
@@ -44,6 +45,7 @@ export { frame, probe } from './derived.mjs';
 export { readMade as readMediaMade } from './media-made.mjs';
 export { exportsRoot, sharedHome } from '../../src/locations.mjs';
 export { reveal } from './reveal.mjs';
+export { libraryRoot as savedLibrary } from './saved.mjs';
 export { HttpError, json, readJson } from './http.mjs';
 export { libraryIndex, refreshCommunity, resolveLibraryId } from './library.mjs';
 export { writeProjectFacts } from './project-facts.mjs';

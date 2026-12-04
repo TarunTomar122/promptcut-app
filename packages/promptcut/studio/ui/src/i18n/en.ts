@@ -17,6 +17,17 @@ export const en = {
     desktopGet: "Get the full desktop app",
   },
   /* the projects the app window has open (ProjectSwitcher), a new tab's launcher, and the examples (ExamplesGallery) */
+  /* the Library page in Promptcut's app (components/library/AppLibrary): the music and the archive footage, nothing else */
+  appLibrary: {
+    title: "Library", music: "Music", archive: "Archive footage", search: "Search", searchMusic: "Search music", searchArchive: "Search films",
+    all: "All", essentials: "Essentials", tracks: "{n} tracks", oneTrack: "1 track", shots: "{n} shots", oneShot: "1 shot",
+    energy_1: "Calm", energy_2: "Steady", energy_3: "Upbeat", play: "Play", pause: "Pause",
+    add: "Add to film", adding: "Adding…", added: "Added", addFailed: "Couldn’t add it",
+    onArchive: "Internet Archive", reveal: "Show in Finder", nothingFound: "Nothing matches “{q}”.",
+    noMusic: "No music yet", noMusicNote: "Music packs you add show up here, grouped by mood.",
+    noArchive: "No archive footage yet", noArchiveNote: "Archive footage appears here after you make a Launch film. Every shot it uses from the Internet Archive is kept here, with its film and licence.",
+    loading: "Loading…",
+  },
   workspaceTabs: {
     new: "New tab", search: "Search plugins and resources", noMatches: "No matches", assets: "Assets",
     projectsNote: "Open and manage your film projects",

@@ -11,12 +11,16 @@
  * needed) only when a file answers that it needs a sign-in, and never written anywhere.
  *
  * Polite: a few requests at a time, a User-Agent that says what is asking, every download cached.
+ *
+ * Every shot cut is also kept in the person's Saved library, `Archive footage/<film>/<shot>.mp4` with its `.source.json`
+ * (keepFootage), so the Library shows all the archive footage of every film in one place.
  */
-import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { constants, createWriteStream } from 'node:fs';
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { savedLibrary } from 'promptcut/plugin-server';
 import { ffmpeg } from './sheet.mjs';
 
 export const ARCHIVE = 'https://archive.org';
@@ -269,6 +273,47 @@ export async function cutShot(root, item, { from, length, query, signal } = {}) 
     }
     await writeFile(out, await readFile(cache));
   }
-  await writeFile(`${out}.source.json`, `${JSON.stringify(sourceRecord(item, { from, length, query }), null, 2)}\n`);
+  const record = `${JSON.stringify(sourceRecord(item, { from, length, query }), null, 2)}\n`;
+  await writeFile(`${out}.source.json`, record);
+  /* kept in the library too; the film is made whether or not it could be */
+  await keepFootage(out, record, footagePlace(item, name)).catch(() => {});
   return rel;
+}
+
+/** The folder of Saved the archive shots are kept in, one folder a film. */
+export const ARCHIVE_FOOTAGE = 'Archive footage';
+
+/**
+ * Where a shot is kept in Saved: `Archive footage/<the film's title (its year)>/<shot>`, the title made safe for a
+ * folder's name (its identifier when it has none).
+ */
+export function footagePlace(item, name) {
+  const title = String(item.title ?? '').normalize('NFC').replace(/[\/\\:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^\.+/, '').slice(0, 80).trim();
+  const film = title || String(item.identifier ?? 'Film').replace(/[^\w.-]+/g, '_');
+  const year = item.year && !film.includes(String(item.year)) ? ` (${item.year})` : '';
+  return [ARCHIVE_FOOTAGE, `${film}${year}`, name];
+}
+
+/**
+ * A shot (`file`, its credits `record`) kept in Saved at `place` (footagePlace): cloned where the disk allows it (APFS),
+ * else copied; nothing is done when it is there already. `library`: Saved's folder (made when it is not there).
+ */
+export async function keepFootage(file, record, place, { library = savedLibrary } = {}) {
+  const to = join(await library(), ...place);
+  const size = (await stat(file)).size;
+  if ((await stat(to).catch(() => null))?.size !== size) {
+    await mkdir(dirname(to), { recursive: true });
+    /* a hidden name while it is written: the library lists no half-copied shot */
+    const part = join(dirname(to), `.${place.at(-1)}.part-${process.pid}`);
+    try {
+      /* FICLONE: a clone of the same blocks on APFS (no room taken), a plain copy where the disk cannot clone */
+      await copyFile(file, part, constants.COPYFILE_FICLONE);
+      await rename(part, to);
+    } finally {
+      await rm(part, { force: true });
+    }
+  }
+  await writeFile(`${to}.source.json`, record);
+  return to;
 }
