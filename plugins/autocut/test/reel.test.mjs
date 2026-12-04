@@ -346,3 +346,10 @@ test('the mirror asks once a clip which ones have the creator\'s face', async ()
   /* no answer and nothing known: null */
   assert.equal(await faceClips(cs, [], null, { ask: async () => ({ value: null, why: 'none' }) }), null);
 });
+
+test('an ending that repeats the title is dropped and the labels run to the last shot', async () => {
+  const { sameWords } = await import('../reel/build.mjs');
+  assert.equal(sameWords('look after yourself this winter', 'winter self care looking after yourself this winter'), true);
+  assert.equal(sameWords('your deadlines matter, but so does your wellbeing', 'Looking after myself this winter uni student'), false);
+  assert.equal(sameWords('', 'anything'), false);
+});

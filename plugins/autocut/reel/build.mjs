@@ -107,6 +107,15 @@ export function vttTime(s) {
 const escapeCue = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** A line short enough for an end card: its first sentence when it runs past `most` characters. */
+/** Whether `text`'s words are (nearly) all among `other`'s: an ending that only says the title again. */
+export function sameWords(text, other) {
+  const words = (t) => String(t ?? '').toLowerCase().match(/[a-z0-9']+/g) ?? [];
+  /* a word matches one that begins the same (look, looking) */
+  const stem = (w) => w.slice(0, 4);
+  const mine = words(text), theirs = new Set(words(other).map(stem));
+  return mine.length > 0 && mine.filter((w) => theirs.has(stem(w))).length / mine.length >= 0.8;
+}
+
 export function shortLine(text, most = 56) {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (t.length <= most) return t;
@@ -253,7 +262,8 @@ export function buildReel({ plan, recipe, timing, flash, clips, song, lut, refCu
     labels.push({ a: s.at, b: s.end, left, right, clipId: s.clip.id });
   }
   /* the ending over the last beats, alone: the labels stop for it, and it sits clear of where they were */
-  const ending = shortLine(plan.ending);
+  /* an ending that only says the title again is dropped: it would take the last shots' labels for nothing */
+  const ending = sameWords(plan.ending, `${plan.title ?? ''} ${plan.subtitle ?? ''}`) ? '' : shortLine(plan.ending);
   const endAt = ending ? r3(Math.max(titleEnd, total - 4 * period)) : total;
   for (const l of labels) {
     const a = Math.max(l.a, plan.title ? titleEnd : 0), b = Math.min(l.b, endAt);
