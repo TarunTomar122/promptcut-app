@@ -88,9 +88,14 @@ export async function captionTrackRoutes(req, res, root, rest, url, { translate 
     return true;
   }
   if (rest === 'caption-tracks/file' && req.method === 'PUT') {
-    const { src, text } = /** @type {{ src?: unknown, text?: unknown }} */ (await readJson(req));
+    const { src, text, expect } = /** @type {{ src?: unknown, text?: unknown, expect?: unknown }} */ (await readJson(req));
     if (typeof text !== 'string') throw new HttpError(400, 'which text? { src, text }');
     const file = captionFile(root, src);
+    /* an undo or redo: only onto the file as the step left it (null: none there) */
+    if (expect !== undefined) {
+      const now = await readFile(file, 'utf8').catch(() => null);
+      if (now !== expect && now !== text) throw new HttpError(409, 'These captions were changed since (by the chat, another window or the speech sync), so this step was left as it is.');
+    }
     await mkdir(dirname(file), { recursive: true });
     await writeAtomic(file, text);
     json(res, 200, { ok: true });
@@ -244,8 +249,21 @@ export async function syncSpeechCaptions(root, { name, label }) {
        all (a cut took out a caption's words with its sound) */
     const words = (/** @type {import('../lib/captions.mjs').Vtt} */ v) => v.cues.map((c) => cuePlain(c.text)).join('\n');
     if (!untouchedSpeech(was) && words(was) !== words(said)) return {};
-    const styles = was.styles.map((b) => b.replace(/::cue\(#[^)]*\)\s*\{[^}]*\}\s*/g, '')).filter((b) => b.replace(/^STYLE\s*/, '').trim());
-    const next = writeVtt({ ...was, notes: said.notes, styles, cues: said.cues.map((c) => ({ ...c, settings: was.cues[0]?.settings ?? c.settings })) });
+    /* a cue saying the same words as one before keeps that one's id (its own look, `::cue(#id)`) and its place on the
+       picture; a cue the person styled or placed is not made plain again by a cut */
+    const before = new Map();
+    for (const c of was.cues) { const key = cuePlain(c.text).trim().toLowerCase(); if (!before.has(key)) before.set(key, c); }
+    const ids = new Set();
+    const cues = said.cues.map((c) => {
+      const old = before.get(cuePlain(c.text).trim().toLowerCase());
+      const id = old?.id && !ids.has(old.id) ? old.id : c.id;
+      if (id) ids.add(id);
+      return { ...c, ...(id ? { id } : {}), settings: old?.settings ?? was.cues[0]?.settings ?? c.settings };
+    });
+    const kept = (/** @type {string} */ id) => ids.has(id);
+    const styles = was.styles.map((b) => b.replace(/::cue\(#([^)]*)\)\s*\{[^}]*\}\s*/g, (rule, id) => (kept(id.replace(/\\(.)/g, '$1')) ? rule : '')))
+      .filter((b) => b.replace(/^STYLE\s*/, '').trim());
+    const next = writeVtt({ ...was, notes: said.notes, styles, cues });
     if (next === writeVtt(was)) return {};
     await writeAtomic(captionFile(root, speech.src), next);
     studioWrote(root, `file\0${speech.src}`, `Studio wrote ${speech.src} again to match what is said in the film now.`);

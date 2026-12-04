@@ -56,8 +56,12 @@ export function refreshCaptionTracks(projectId: string): void {
   }
 }
 
-async function put(projectId: string, src: string, text: string): Promise<string | null> {
-  const res = await fetch(`${base(projectId)}/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text }) }).catch(() => null);
+/**
+ * The file written. `expect`: what it must hold now (an undo or redo): one changed since (by the chat, the speech
+ * sync, another window) is left as it is and the step says why, never someone else's change written over.
+ */
+async function put(projectId: string, src: string, text: string, expect?: string | null): Promise<string | null> {
+  const res = await fetch(`${base(projectId)}/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text, ...(expect !== undefined ? { expect } : {}) }) }).catch(() => null);
   if (!res?.ok) return ((await res?.json().catch(() => ({})))?.error as string | undefined) ?? 'could not write the captions';
   const entry = entries.get(keyOf(projectId, src));
   if (entry) { entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null; }
@@ -74,8 +78,8 @@ export async function writeCaptionTrack(projectId: string, src: string, next: Vt
   const why = await put(projectId, src, text);
   if (!why) {
     record?.(label, {
-      undo: () => put(projectId, src, before ?? 'WEBVTT\n'),
-      redo: () => put(projectId, src, text),
+      undo: () => put(projectId, src, before ?? 'WEBVTT\n', text),
+      redo: () => put(projectId, src, text, before),
     });
   }
   return why;
@@ -90,15 +94,15 @@ export async function writeCaptionTracksWith(projectId: string, files: readonly 
   const changes = files.map(({ src, next }) => ({ src, before: entries.get(keyOf(projectId, src))?.text ?? null, after: writeVtt(next) }))
     .filter((f) => f.after !== f.before);
   if (!changes.length) return null;
-  const all = async (side: 'before' | 'after') => {
+  const all = async (side: 'before' | 'after', checked = true) => {
     for (const f of changes) {
-      const why = await put(projectId, f.src, f[side] ?? 'WEBVTT\n');
+      const why = await put(projectId, f.src, f[side] ?? 'WEBVTT\n', checked ? f[side === 'before' ? 'after' : 'before'] : undefined);
       if (why) return why;
     }
     return null;
   };
-  const why = await all('after');
-  if (why) { await all('before'); return why; }
+  const why = await all('after', false);
+  if (why) { await all('before', false); return why; }
   return { undo: () => all('before'), redo: () => all('after') };
 }
 
