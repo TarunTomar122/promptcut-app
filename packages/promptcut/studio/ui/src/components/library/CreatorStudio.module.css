@@ -189,7 +189,7 @@ button.metric:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .timelineBody { min-width: 0; flex: 1; }
 .timelineHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; color: var(--text-muted); font-size: 13.5px; }
 .timelineHead b { color: var(--text); font-size: 14px; font-weight: 700; }
-.timelineHead i { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, #2fbf71 16%, transparent); color: #2fbf71; font-size: 11.5px; font-style: normal; font-weight: 600; }
+.timelineHead i { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); font-size: 11.5px; font-style: normal; font-weight: 600; }
 .timelineHead time { margin-left: auto; color: var(--text-faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .timelineNote { margin: 6px 0 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text-muted); font-size: 13px; line-height: 1.55; }
 

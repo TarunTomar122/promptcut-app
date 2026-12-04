@@ -705,7 +705,7 @@ export function MakeNodeView({ id, data, selected }: NodeProps<MakeNode>) {
             <Making since={run.started} typical={typical} onStop={() => board.stop(id)} />
           ) : failed && !file ? (
             /* it failed: said on the card itself (the whole reason in its composer) */
-            <div title={failed} className="absolute inset-x-3 bottom-3 flex items-start gap-2 rounded-[10px] border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] leading-snug text-red-300 backdrop-blur-sm">
+            <div title={failed} className="absolute inset-x-3 bottom-3 flex items-start gap-2 rounded-[10px] border border-[color-mix(in_srgb,var(--err)_35%,transparent)] bg-[var(--cv-card)] px-3 py-2 text-[12px] leading-snug text-[var(--err)]">
               <CircleAlert size={14} className="mt-px shrink-0" />
               <span className="min-w-0"><span className="font-medium">{t('plugin.canvas.canvas.make.failedTitle')}</span><span className="line-clamp-2 text-red-300/80">{failed}</span></span>
             </div>

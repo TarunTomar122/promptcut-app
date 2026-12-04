@@ -207,7 +207,7 @@ export function RangePicker({ projectId, totalMs, fps, stage, boundaries, value,
               setEdge(edge, at);
               seek(at);
             }}
-          ><span className="h-4 w-px bg-white/80" /></button>;
+          ><span className="h-4 w-px bg-[var(--on-accent)] opacity-80" /></button>;
         })}
       </div>
   ) : null;

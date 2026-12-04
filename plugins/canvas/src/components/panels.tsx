@@ -1271,7 +1271,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
           {every.length ? (
             <Popover open={open === 'model'} onOpenChange={(v) => setOpen(v ? 'model' : null)} placement="top"
               trigger={(
-                <button type="button" data-model-tag={data.make} className={`${PICK} ${choices.length ? '' : 'text-amber-500 hover:text-amber-400'}`} onClick={() => setOpen(open === 'model' ? null : 'model')}>
+                <button type="button" data-model-tag={data.make} className={`${PICK} ${choices.length ? '' : 'text-[var(--warn)] hover:opacity-80'}`} onClick={() => setOpen(open === 'model' ? null : 'model')}>
                   {/* the mark of the service that runs it: the node's own pick, else the default's */}
                   {picked ?? fallback ? <ProviderMark id={data.via ?? fallback!.via} size={16} /> : <Sparkles size={15} />}
                   <span className="max-w-[200px] truncate">{(picked ?? fallback)?.name ?? t('plugin.canvas.canvas.panel.connect')}</span>

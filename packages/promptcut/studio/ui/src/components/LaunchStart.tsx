@@ -215,7 +215,7 @@ function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: () => vo
   const canDrop = (e: React.DragEvent) => !busy && e.dataTransfer.types.includes('Files');
   return (
     <dialog
-      ref={dialog} data-theme="dark" className={reel.dialog} aria-labelledby={titleId} data-launch-dialog=""
+      ref={dialog} className={reel.dialog} aria-labelledby={titleId} data-launch-dialog=""
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); } }}
     >

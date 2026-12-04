@@ -7,8 +7,8 @@
   background: var(--bg-raised); border: 1px solid var(--border); transition: border-color .15s, background .15s;
 }
 .startCard[data-over] { border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--bg-raised)); }
-@container (max-width: 760px) { .startCard { grid-template-columns: 1fr; padding: 22px; gap: 18px; } .startArt { min-height: 180px; } }
 .startArt { position: relative; display: block; min-width: 0; align-self: stretch; min-height: 244px; border-radius: 12px; overflow: hidden; }
+@container (max-width: 760px) { .startCard { grid-template-columns: 1fr; padding: 22px; gap: 18px; } .startArt { min-height: 180px; } }
 /* the abstract picture (FlowArt): fields of light under flowing ribbons, a fine grain over them */
 .flow { position: absolute; inset: 0; background: color-mix(in srgb, var(--text) 4%, var(--bg-raised)); }
 .glow { position: absolute; border-radius: 50%; filter: blur(44px); opacity: .55; animation: drift 18s ease-in-out infinite alternate; }

@@ -1,14 +1,14 @@
-/* "Make it like that" (ReelStart): the home page's card is a start card (DropStart.module.css) with a link field of its
-   own (.cardLink, below); its dialog is a fixed window as first run's is: the clips in a pane at its left, the reel or
-   video (and for a reel, the brief and length) at its right, the buttons in a bar at its foot */
+/* "Make it like that" (ReelStart, a template card) and the Launch film's dialog: a fixed window as first run's is, in the
+   app's theme (light or dark): the clips in a pane at its left, the reel or video (and for a reel, the brief and length)
+   at its right, the buttons in a bar at its foot */
 
 /* the dialog */
 .dialog {
   position: fixed; inset: 0; margin: auto; width: min(900px, calc(100vw - 40px)); height: min(580px, calc(100vh - 40px));
-  padding: 0; border: 1px solid rgb(255 255 255 / 9%); border-radius: 14px; background: #1a1b1e; color: var(--text);
-  box-shadow: 0 40px 120px rgb(0 0 0 / 60%), 0 0 0 1px rgb(0 0 0 / 40%); font-size: 14px; overflow: hidden;
+  padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-raised); color: var(--text);
+  box-shadow: 0 40px 120px rgb(0 0 0 / 35%), 0 0 0 1px rgb(0 0 0 / 12%); font-size: 14px; overflow: hidden;
 }
-.dialog::backdrop { background: rgb(0 0 0 / 70%); backdrop-filter: blur(6px); }
+.dialog::backdrop { background: rgb(0 0 0 / 45%); backdrop-filter: blur(6px); }
 .dialog h1:focus { outline: none; }
 .dialog button { font: inherit; }
 .dialog button:focus-visible, .dialog select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -18,15 +18,15 @@
 /* the clips' pane */
 .clips {
   display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 22px 18px 16px;
-  background: #141517; border-right: 1px solid rgb(255 255 255 / 6%); transition: background .15s, box-shadow .15s;
+  background: color-mix(in srgb, var(--text) 3%, var(--bg-raised)); border-right: 1px solid color-mix(in srgb, var(--text) 6%, transparent); transition: background .15s, box-shadow .15s;
 }
-.clips[data-over] { background: color-mix(in srgb, var(--accent) 10%, #141517); box-shadow: inset 0 0 0 2px var(--accent); }
+.clips[data-over] { background: color-mix(in srgb, var(--accent) 10%, color-mix(in srgb, var(--text) 3%, var(--bg-raised))); box-shadow: inset 0 0 0 2px var(--accent); }
 .clipsHead { display: grid; gap: 2px; padding: 0 2px; }
 .clipsHead strong { font-size: 13px; font-weight: 600; }
 .clipsHead span { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .zone {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px; text-align: center;
-  border-radius: 10px; border: 1px dashed rgb(255 255 255 / 16%); background: rgb(255 255 255 / 2%);
+  border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--text) 16%, transparent); background: color-mix(in srgb, var(--text) 2%, transparent);
 }
 .zone strong { font-size: 14px; font-weight: 600; }
 .zone > span:not(.zoneIcon) { font-size: 12.5px; color: var(--text-muted); }
@@ -37,7 +37,7 @@
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 6px; align-content: start;
 }
 .tiles::-webkit-scrollbar { display: none; }
-.tile { position: relative; aspect-ratio: 1; border-radius: 7px; overflow: hidden; background: #22252b; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%); }
+.tile { position: relative; aspect-ratio: 1; border-radius: 7px; overflow: hidden; background: color-mix(in srgb, var(--text) 8%, var(--bg-raised)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent); }
 .tile video, .tile img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 .tileTime {
   position: absolute; left: 4px; bottom: 4px; padding: 0 4px; border-radius: 4px; font-size: 12px; line-height: 16px; font-weight: 600;
@@ -48,7 +48,7 @@
   color: #fff; background: rgb(0 0 0 / 62%); opacity: 0; transition: opacity .12s;
 }
 .tile:hover .tileOff, .tileOff:focus-visible { opacity: 1; }
-.tileMore { display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--text-muted); background: rgb(255 255 255 / 4%); }
+.tileMore { display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--text-muted); background: color-mix(in srgb, var(--text) 4%, transparent); }
 .clipsFoot { display: flex; gap: 4px; }
 .skipNote { margin: 0; padding: 0 2px; font-size: 12px; color: var(--text-muted); }
 
@@ -57,7 +57,7 @@
 .body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 30px 36px 18px; display: flex; flex-direction: column; }
 .body::-webkit-scrollbar { display: none; }
 .close { position: absolute; z-index: 2; top: 14px; right: 14px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--text-muted); }
-.close:not(:disabled):hover { color: var(--text); background: rgb(255 255 255 / 7%); }
+.close:not(:disabled):hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .kicker { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--accent); }
 .title { margin: 6px 40px 0 0; font-size: 22px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; color: var(--text); }
 .lede { margin: 6px 0 0; max-width: 52ch; font-size: 13.5px; line-height: 1.5; color: var(--text-muted); }
@@ -71,7 +71,7 @@
 .linkRow[data-over] { box-shadow: 0 0 0 2px var(--accent); }
 .input {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 8px;
-  border: 1px solid rgb(255 255 255 / 10%); background: rgb(0 0 0 / 25%); color: var(--text-muted); transition: border-color .12s;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); background: color-mix(in srgb, var(--text) 4%, var(--bg-raised)); color: var(--text-muted); transition: border-color .12s;
 }
 .input:focus-within { border-color: var(--accent); }
 .input[data-bad] { border-color: var(--err); }
@@ -79,56 +79,45 @@
 .input input::placeholder, .textarea::placeholder { color: var(--text-muted); opacity: .8; }
 .or { font-size: 12px; color: var(--text-muted); }
 .textarea {
-  width: 100%; min-height: 76px; resize: none; padding: 9px 11px; border-radius: 8px; border: 1px solid rgb(255 255 255 / 10%);
-  background: rgb(0 0 0 / 25%); color: var(--text); font: inherit; font-size: 13px; line-height: 1.5; outline: none;
+  width: 100%; min-height: 76px; resize: none; padding: 9px 11px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, var(--bg-raised)); color: var(--text); font: inherit; font-size: 13px; line-height: 1.5; outline: none;
 }
 .textarea:focus { border-color: var(--accent); }
 .briefRow { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .chip {
   display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 4px 0 11px; border-radius: 8px;
-  background: rgb(255 255 255 / 5%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%); color: var(--text-muted);
+  background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-muted);
 }
 .briefRow .chip { height: 32px; }
 .chipName { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); }
 .chipMeta { font-size: 12px; font-variant-numeric: tabular-nums; }
 .chip button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); }
-.chip button:not(:disabled):hover { color: var(--text); background: rgb(255 255 255 / 8%); }
+.chip button:not(:disabled):hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .length { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
 .length select {
-  height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid rgb(255 255 255 / 10%); background: rgb(0 0 0 / 25%);
+  height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); background: color-mix(in srgb, var(--text) 4%, var(--bg-raised));
   color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
 }
 
 /* buttons */
-.secondary { flex: none; height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; background: rgb(255 255 255 / 8%); color: var(--text); }
-.secondary:not(:disabled):hover { background: rgb(255 255 255 / 12%); }
+.secondary { flex: none; height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.secondary:not(:disabled):hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .quiet { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
-.quiet:not(:disabled):hover { color: var(--text); background: rgb(255 255 255 / 7%); }
+.quiet:not(:disabled):hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .primary { height: 34px; padding: 0 18px; border-radius: 8px; font-size: 13px; font-weight: 600; background: var(--accent); color: var(--on-accent, #fff); }
 .primary:not(:disabled):hover { filter: brightness(1.1); }
 
 /* the bar at the foot */
-.actions { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 20px 14px 36px; border-top: 1px solid rgb(255 255 255 / 6%); background: #17181b; }
+.actions { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 20px 14px 36px; border-top: 1px solid color-mix(in srgb, var(--text) 6%, transparent); background: color-mix(in srgb, var(--text) 2%, var(--bg-raised)); }
 .actions .secondary { height: 34px; }
 .footNote, .footError { margin-right: auto; min-width: 0; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-muted); }
 .footError { color: var(--err); }
 .spin { flex: none; animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 720px) { .frame { grid-template-columns: 1fr; grid-template-rows: 220px minmax(0, 1fr); } .clips { border-right: 0; border-bottom: 1px solid rgb(255 255 255 / 6%); } }
+@media (max-width: 720px) { .frame { grid-template-columns: 1fr; grid-template-rows: 220px minmax(0, 1fr); } .clips { border-right: 0; border-bottom: 1px solid color-mix(in srgb, var(--text) 6%, transparent); } }
 
 /* a sound among the clips: a note and its name */
 .tileSound { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 8px;
-  background: color-mix(in srgb, var(--accent) 16%, #1a1c21); color: color-mix(in srgb, var(--accent) 70%, #fff); }
-.tileSound small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: rgb(255 255 255 / 70%); }
-
-/* the link field on the home page's "Make it like that" card: glass, with its button inside */
-.cardLink {
-  display: flex; align-items: center; gap: 10px; width: 100%; max-width: 520px; margin-top: 10px; padding: 5px 5px 5px 14px; border-radius: 13px;
-  background: rgb(255 255 255 / 12%); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%); color: rgb(255 255 255 / 70%);
-}
-.cardLink:focus-within { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 40%), 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
-.cardLink input { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; background: none; color: #fff; font-size: 13.5px; }
-.cardLink input::placeholder { color: rgb(255 255 255 / 55%); }
-.cardLink button { flex: none; }
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-raised)); color: color-mix(in srgb, var(--accent) 70%, var(--text)); }
+.tileSound small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--text-muted); }

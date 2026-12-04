@@ -86,7 +86,7 @@ export function CutoutSetup({ onReady, onClose, onSettings }: {
             </div>
           ) : null}
           {model?.failed || local.problem ? (
-            <p className="mt-3 text-[12px] leading-relaxed text-red-400">{t('plugin.canvas.canvas.cutout.failed').replace('{error}', model?.error ?? local.problem ?? '')}</p>
+            <p className="mt-3 text-[12px] leading-relaxed text-[var(--err)]">{t('plugin.canvas.canvas.cutout.failed').replace('{error}', model?.error ?? local.problem ?? '')}</p>
           ) : null}
         </div>
         <div className="flex items-center justify-end gap-2 border-t !border-[var(--cv-float-line)] px-5 py-3.5">

@@ -26,8 +26,8 @@
 .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
 .kicker { display: flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
 .kicker b { color: var(--accent); font-weight: 600; }
-.kicker[data-type='making-of'] b { color: #c9a0ff; }
-.kicker[data-type='lessons'] b { color: #7fd49a; }
+.kicker[data-type='making-of'] b { color: var(--accent); }
+.kicker[data-type='lessons'] b { color: var(--ok); }
 .kicker[data-type='review'] b { color: #f5c04a; }
 .kicker span + span::before, .kicker b + span::before { content: '·'; margin-right: 6px; }
 .meta { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-faint); font-size: 12.5px; }

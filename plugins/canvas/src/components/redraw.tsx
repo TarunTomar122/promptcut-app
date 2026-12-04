@@ -516,7 +516,7 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
 
         {/* what it should become, in one place under the picture: pictures to take from, the words, the model, send */}
         <div onPointerDown={(event) => event.stopPropagation()} className="absolute inset-x-0 bottom-4 flex cursor-default flex-col items-center px-4">
-          {warn ? <div className="cv-fade mb-2 rounded-full bg-amber-500/15 px-3 py-1 text-[12px] text-amber-300">{warn}</div> : null}
+          {warn ? <div className="cv-fade mb-2 rounded-full bg-[color-mix(in_srgb,var(--warn)_15%,transparent)] px-3 py-1 text-[12px] text-[var(--warn)]">{warn}</div> : null}
           <div className={`w-[min(720px,100%)] rounded-[20px] px-3 pb-2.5 pt-2.5 transition focus-within:!border-[var(--cv-ring)] ${float}`}>
             {/* pictures to take from, as a node's composer shows what goes in: tiles, and a + to bring one */}
             {onAddRef || pictures?.length ? (

@@ -157,7 +157,7 @@ export function VideoEffectsSection({
           <p
             role="status"
             data-vision-status={status.phase}
-            className={`text-[12px] leading-relaxed ${status.phase === 'error' ? 'text-[var(--danger)]' : 'text-[var(--text-muted)]'}`}
+            className={`text-[12px] leading-relaxed ${status.phase === 'error' ? 'text-[var(--err)]' : 'text-[var(--text-muted)]'}`}
           >
             {t(`plugin.cut.videoEffects.${status.phase}`)}
           </p>

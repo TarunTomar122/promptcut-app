@@ -5391,7 +5391,7 @@ export function ProjectView({ projectId, onProject }: {
   {preparingHere && !coverLiveOn ? (
                             <div data-preview-preparing="" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
                               <div role="status" className="flex max-w-[min(26rem,85%)] flex-col items-center gap-1.5 rounded-lg bg-black/70 px-4 py-3 text-center text-white">
-                                <span className={`break-words text-[13px] ${preparingHere.state === 'failed' ? 'text-white/85' : 'text-sweep relative'}`}>
+                                <span className={`break-words text-[13px] ${preparingHere.state === 'failed' ? 'text-white/85' : 'text-sweep on-dark relative'}`}>
                                   {preparingHere.state === 'failed' ? t('plugin.cut.project.previewPrepareFailed').replace('{reason}', preparingHere.reason ?? '')
                                     : preparingHere.state === 'making' ? t('plugin.cut.project.previewPreparing').replace('{p}', String(Math.round((preparingHere.ratio ?? 0) * 100)))
                                       : t('plugin.cut.project.previewPreparingWait')}

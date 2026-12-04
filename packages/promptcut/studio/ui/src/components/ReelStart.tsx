@@ -297,7 +297,7 @@ function ReelDialog({ initial, initialLink = '', onClose }: { initial: File[]; i
   const more = clips.length - tiles.length;
   return (
     <dialog
-      ref={dialog} data-theme="dark" className={styles.dialog} aria-labelledby={titleId} data-reel-dialog=""
+      ref={dialog} className={styles.dialog} aria-labelledby={titleId} data-reel-dialog=""
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); } }}
     >

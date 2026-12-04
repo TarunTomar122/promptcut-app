@@ -17,7 +17,7 @@ export function PreviewRenderControls({ control, clipId }: { control: PreviewRen
     </span> : null}
     {busy ? <Tooltip label={t('plugin.cut.videoEffects.cancelPreview')}><button type="button" aria-label={t('plugin.cut.videoEffects.cancelPreview')} onClick={control.cancel} className="rounded p-1 hover:bg-[var(--bg-hover)]"><X size={12} /></button></Tooltip> : null}
     <Tooltip label={t('plugin.cut.videoEffects.clearPreview')}><button type="button" aria-label={t('plugin.cut.videoEffects.clearPreview')} onClick={control.clear} className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"><Trash2 size={12} /></button></Tooltip>
-    {control.error ? <p role="alert" className="w-full break-words text-[var(--danger)]">{control.error}</p> : null}
+    {control.error ? <p role="alert" className="w-full break-words text-[var(--err)]">{control.error}</p> : null}
     {busy ? <progress className="h-1 w-full accent-[var(--accent)]" aria-label={t('plugin.cut.videoEffects.renderPreview')} value={control.progress} max={1} /> : null}
   </div>;
 }

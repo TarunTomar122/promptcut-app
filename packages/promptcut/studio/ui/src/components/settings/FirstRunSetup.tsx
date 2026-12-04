@@ -56,7 +56,7 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
 
   const next = step === 0 ? () => setStep(1) : step === 1 ? () => setStep(2) : () => void finish();
   return (
-    <dialog ref={dialog} data-theme="dark" className={styles.dialog} aria-labelledby={titleId}
+    <dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
       <div className={styles.frame}>
         <aside className={styles.rail}>

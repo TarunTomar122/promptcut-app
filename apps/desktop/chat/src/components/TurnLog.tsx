@@ -215,11 +215,11 @@ function TurnLogViewer({ project, turnId, live, onClose }: { project: string; tu
 type Item = Record<string, any>;
 
 const ROLE_COLOR: Record<string, string> = {
-  system: 'text-[#b07a1f]',
-  user: 'text-[#3f8fd0]',
-  assistant: 'text-[#4aa36c]',
-  toolResult: 'text-[#a26bd6]',
-  context: 'text-[#c0603a]',
+  system: 'text-[var(--warn)]',
+  user: 'text-[var(--accent)]',
+  assistant: 'text-[var(--ok)]',
+  toolResult: 'text-[var(--text-muted)]',
+  context: 'text-[var(--err)]',
 };
 
 const block = 'whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.55] text-[var(--text)]';

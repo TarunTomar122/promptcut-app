@@ -297,7 +297,7 @@ export function ExpandEditor({ src, models, model: firstModel, onClose, onMake }
         <button type="button" aria-pressed={snap} onClick={() => setSnap((v) => !v)} className={toggle(snap)}><Grid3x3 size={14} />{t('plugin.canvas.canvas.expand.snap')}</button>
         <button type="button" onClick={() => setBox(held({ ...b, x: -(b.w - iw) / 2, y: -(b.h - ih) / 2 }))}
           className="flex h-8 items-center rounded-[9px] px-2.5 text-[12.5px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('plugin.canvas.canvas.expand.center')}</button>
-        <span className={`ml-auto truncate text-[11.5px] ${picked?.mask ? 'text-[var(--cv-ink-3)]' : 'text-amber-400'}`}>{picked?.mask ? t('plugin.canvas.canvas.expand.made').replace('{ratio}', made).replace('{size}', `${W} × ${H}`) : t(picked ? 'plugin.canvas.canvas.expand.cannotPicked' : 'plugin.canvas.canvas.redraw.noModel')}</span>
+        <span className={`ml-auto truncate text-[11.5px] ${picked?.mask ? 'text-[var(--cv-ink-3)]' : 'text-[var(--warn)]'}`}>{picked?.mask ? t('plugin.canvas.canvas.expand.made').replace('{ratio}', made).replace('{size}', `${W} × ${H}`) : t(picked ? 'plugin.canvas.canvas.expand.cannotPicked' : 'plugin.canvas.canvas.redraw.noModel')}</span>
       </div>
       <div className="px-4 pb-4 pt-2.5">
         <div className="flex items-end gap-3 rounded-[20px] border-[0.5px] !border-[var(--cv-float-line)] bg-[var(--cv-float)] py-3 pl-4 pr-3 shadow-[var(--cv-float-shadow)] transition focus-within:!border-[var(--cv-ring)]">

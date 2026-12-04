@@ -188,17 +188,17 @@ function NavButton({ label, disabled, onClick, children }: { label: string; disa
 function KeyDiamond({ filled }: { filled: boolean }) {
   return (
     <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M6 1 11 6 6 11 1 6Z" fill={filled ? 'var(--tl-accent)' : 'none'} stroke={filled ? 'var(--tl-accent)' : 'currentColor'} strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M6 1 11 6 6 11 1 6Z" fill={filled ? 'var(--accent)' : 'none'} stroke={filled ? 'var(--accent)' : 'currentColor'} strokeWidth="1.4" strokeLinejoin="round" />
     </svg>
   );
 }
 
 /** A property's stopwatch: lit while it moves, and then edged (never told by its color alone). */
 export function Stopwatch({ on, label, disabled, onClick }: { on: boolean; label: string; disabled?: boolean; onClick: () => void }) {
-  const color = on ? 'var(--tl-accent)' : 'var(--text-faint)';
+  const color = on ? 'var(--accent)' : 'var(--text-faint)';
   return (
     <button type="button" aria-label={label} title={label} aria-pressed={on} disabled={disabled} onClick={onClick}
-      className={`grid h-[18px] w-[18px] place-items-center rounded-[4px] hover:bg-[var(--fill-tsp)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${on ? 'bg-[var(--fill-tsp)] ring-1 ring-inset ring-[var(--tl-accent)]' : ''}`}>
+      className={`grid h-[18px] w-[18px] place-items-center rounded-[4px] hover:bg-[var(--fill-tsp)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${on ? 'bg-[var(--fill-tsp)] ring-1 ring-inset ring-[var(--accent)]' : ''}`}>
       <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke={color} strokeWidth="1.4" strokeLinecap="round">
         <circle cx="7" cy="8" r="5" />
         <path d="M7 8V5.4M5.6 1.6h2.8M11 3.6l.9-.9" />
