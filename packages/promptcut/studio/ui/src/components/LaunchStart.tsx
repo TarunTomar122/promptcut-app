@@ -16,6 +16,7 @@ import { bringIn, isPicture, isVideo, lengthOf, mmss, QUICK_ANSWER_MS } from './
 import cards from './DropStart.module.css';
 import reel from './ReelStart.module.css';
 import styles from './LaunchStart.module.css';
+import { pictureOfTwo } from './DropStart';
 
 const PLUGIN = 'autocut';
 /* what the launch route takes (server.mjs LAUNCH_INPUT) */
@@ -34,6 +35,7 @@ export function LaunchStart() {
   const [open, setOpen] = React.useState(false);
   const [dropped, setDropped] = React.useState<File[]>([]);
   const [over, setOver] = React.useState(false);
+  const [art] = React.useState(pictureOfTwo);
   if (!on) return null;
   return (
     <>
@@ -45,7 +47,7 @@ export function LaunchStart() {
         onDrop={(e) => { e.preventDefault(); setOver(false); setDropped([...e.dataTransfer.files]); setOpen(true); }}
       >
         <span className={cards.templateArt} aria-hidden>
-          <img src={`/api/plugins/${PLUGIN}/templates/launch-poster.jpg?v=2`} alt="" draggable={false} />
+          <img src={`/api/plugins/${PLUGIN}/templates/launch-poster-${art}.jpg`} alt="" draggable={false} />
           <span className={cards.templateUse}>Use template</span>
           <span className={cards.templateText}>
             <span className={cards.templateName}>Launch film</span>

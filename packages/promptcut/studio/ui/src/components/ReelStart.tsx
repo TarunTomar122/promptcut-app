@@ -14,6 +14,7 @@ import { openProject } from '@/lib/navigate';
 import { usePlugins } from '@/lib/plugins';
 import { showModulesNext } from './library/LibraryDrawer';
 import styles from './ReelStart.module.css';
+import { pictureOfTwo } from './DropStart';
 import start from './DropStart.module.css';
 
 const PLUGIN = 'autocut';
@@ -105,6 +106,7 @@ export function ReelStart() {
   const [open, setOpen] = React.useState(false);
   const [dropped, setDropped] = React.useState<File[]>([]);
   const [over, setOver] = React.useState(false);
+  const [art] = React.useState(pictureOfTwo);
   if (!on) return null;
   /* a template card like the others: its picture, its name; the link and the clips are asked for in its dialog */
   return (
@@ -117,7 +119,7 @@ export function ReelStart() {
         onDrop={(e) => { e.preventDefault(); setOver(false); setDropped([...e.dataTransfer.files]); setOpen(true); }}
       >
         <span className={start.templateArt} aria-hidden>
-          <img src={`/api/plugins/${PLUGIN}/templates/start-like.jpg?v=2`} alt="" draggable={false} />
+          <img src={`/api/plugins/${PLUGIN}/templates/start-like-${art}.jpg`} alt="" draggable={false} />
           <span className={start.templateUse}>Use template</span>
           <span className={start.templateText}>
             <span className={start.templateName}>Make it like that</span>

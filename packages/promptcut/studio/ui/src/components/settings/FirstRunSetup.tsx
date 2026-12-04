@@ -38,7 +38,9 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
   const heading = React.useRef<HTMLHeadingElement>(null);
   const titleId = React.useId();
   const starter = usePlugins().find((p) => p.on && p.footageStart);
-  const poster = starter ? `/api/plugins/${encodeURIComponent(starter.id)}/templates/explainer-poster.jpg` : null;
+  /* the welcome's picture: one of two, a different one now and then */
+  const [art] = React.useState(() => 1 + Math.floor(Math.random() * 2));
+  const poster = starter ? `/api/plugins/${encodeURIComponent(starter.id)}/templates/welcome-${art}.jpg` : null;
 
   React.useLayoutEffect(() => {
     const element = dialog.current!;

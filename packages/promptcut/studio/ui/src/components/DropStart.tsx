@@ -102,6 +102,8 @@ function useFootageStart() {
 export function DropStart() {
   const { starter, start, busy, error, note } = useFootageStart();
   const [over, setOver] = React.useState(false);
+  /* one of its two pictures, a different one now and then */
+  const [art] = React.useState(pictureOfTwo);
   const input = React.useRef<HTMLInputElement>(null);
   return (
     <div
@@ -113,7 +115,7 @@ export function DropStart() {
     >
       {/* the start's picture (the starting plugin's start-art.jpg); the abstract one without it */}
       <span className={styles.startArt} aria-hidden>
-        {starter ? <img className={styles.startImg} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/start-art.jpg?v=2`} alt="" draggable={false} /> : <FlowArt />}
+        {starter ? <img className={styles.startImg} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/start-art-${art}.jpg`} alt="" draggable={false} /> : <FlowArt />}
       </span>
       <span className={styles.startBody}>
         <span className={styles.startKicker}>{busy ? 'Starting' : 'New video'}</span>
@@ -167,6 +169,9 @@ function FlowArt() {
     </span>
   );
 }
+
+/** Which of a slot's two pictures to show this time (each page opening may differ). */
+export const pictureOfTwo = () => 1 + Math.floor(Math.random() * 2);
 
 type Template = Recipe & { template?: boolean; poster?: string };
 
