@@ -1,38 +1,6 @@
-/* the home page's "Make it like a reel you love" (ReelStart): a slim card across the start row under New video, and its
-   dialog — a fixed window as first run's is: the clips in a pane at its left, the reel, brief and length at its right,
-   the buttons in a bar at its foot */
-
-.card {
-  grid-column: 1 / -1; margin-top: -14px; position: relative; display: flex; align-items: center; gap: 22px; min-height: 104px;
-  padding: 14px 22px 14px 16px; border: 0; border-radius: 12px; text-align: left; color: inherit; cursor: pointer;
-  background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--frame-line, var(--border)); transition: box-shadow .15s, background .15s;
-}
-.card:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
-.card[data-over] { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-raised)); }
-.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cardArt {
-  flex: none; display: flex; align-items: center; gap: 10px; height: 76px; padding: 0 16px; border-radius: 9px;
-  background: radial-gradient(90% 80% at 50% 30%, #2c313b 0%, #16181d 75%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%);
-}
-/* a phone's reel: its shots, one above the next */
-.phone {
-  display: flex; flex-direction: column; gap: 2px; width: 34px; height: 60px; padding: 4px; border-radius: 6px;
-  background: #101114; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
-}
-.phone i { display: block; border-radius: 2px; background: color-mix(in srgb, #e8c547 55%, transparent); }
-.phoneYours i { background: color-mix(in srgb, var(--accent) 75%, #1b6ef3); }
-.arrow { position: relative; width: 18px; height: 2px; border-radius: 2px; background: rgb(255 255 255 / 40%); }
-.arrow::after { content: ''; position: absolute; right: -1px; top: -3px; width: 6px; height: 6px; border: solid rgb(255 255 255 / 40%); border-width: 2px 2px 0 0; transform: rotate(45deg); }
-.cardBody { flex: 1; min-width: 0; display: grid; gap: 4px; }
-.cardKicker { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
-.cardTitle { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; color: var(--text); }
-.cardNote { font-size: 13px; line-height: 1.45; color: var(--text-muted); }
-.cardGo {
-  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px;
-  font-size: 13px; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-.card:hover .cardGo { background: color-mix(in srgb, var(--text) 12%, transparent); }
-@container (max-width: 560px) { .cardArt, .cardGo { display: none; } }
+/* "Make it like that" (ReelStart): the home page's card is a start card (DropStart.module.css) with a link field of its
+   own (.cardLink, below); its dialog is a fixed window as first run's is: the clips in a pane at its left, the reel or
+   video (and for a reel, the brief and length) at its right, the buttons in a bar at its foot */
 
 /* the dialog */
 .dialog {
@@ -148,3 +116,19 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 720px) { .frame { grid-template-columns: 1fr; grid-template-rows: 220px minmax(0, 1fr); } .clips { border-right: 0; border-bottom: 1px solid rgb(255 255 255 / 6%); } }
+
+/* a sound among the clips: a note and its name */
+.tileSound { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 8px;
+  background: color-mix(in srgb, var(--accent) 16%, #1a1c21); color: color-mix(in srgb, var(--accent) 70%, #fff); }
+.tileSound small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: rgb(255 255 255 / 70%); }
+
+/* the link field on the home page's "Make it like that" card: glass, with its button inside */
+.cardLink {
+  display: flex; align-items: center; gap: 10px; width: 100%; max-width: 520px; margin-top: 10px; padding: 5px 5px 5px 14px; border-radius: 13px;
+  background: rgb(255 255 255 / 12%); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%); color: rgb(255 255 255 / 70%);
+}
+.cardLink:focus-within { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 40%), 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+.cardLink input { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; background: none; color: #fff; font-size: 13.5px; }
+.cardLink input::placeholder { color: rgb(255 255 255 / 55%); }
+.cardLink button { flex: none; }

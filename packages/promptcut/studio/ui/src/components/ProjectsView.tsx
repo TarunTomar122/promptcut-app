@@ -2,6 +2,7 @@
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import { DropStart, TemplateCards } from './DropStart';
 import { ReelStart } from './ReelStart';
+import startStyles from './DropStart.module.css';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -793,19 +794,19 @@ export function ProjectsView({
           >
             {/* The top-level project actions stay above the list and its filter. */}
             {/* Promptcut: drop footage, pick a recipe, and the editor opens already cutting it */}
-            {/* Promptcut's home: one row to start from (a new video, then a reel made like one the person loves, then the
-                templates, the same height in the projects' grid), then the projects, the latest first */}
+            {/* Promptcut's home: a greeting, two big photo cards to start from (a new video; made like a reel or a YouTube
+                video the person loves), the templates as picture cards, then the projects, the latest first */}
             {inPage && !folderId && !query ? <>
               <section className={styles.homeSection} aria-label="Start">
-                <h2 className={styles.homeTitle}>Start</h2>
-                <div className={styles.homeRow}><DropStart /><ReelStart /></div>
+                <h1 className={styles.homeHello}>What are we making today?</h1>
+                <div className={startStyles.startRow}><DropStart /><ReelStart /></div>
               </section>
               <section className={styles.homeSection} aria-label="Templates" data-templates="">
-                <h2 className={styles.homeTitle}>Templates</h2>
-                <div className={styles.homeRow}><TemplateCards /></div>
+                <div className={styles.homeHead}><h2 className={styles.homeTitle}>Templates</h2><span className={styles.homeAside}>More coming soon</span></div>
+                <div className={startStyles.templateRow}><TemplateCards /></div>
               </section>
               <h2 className={`${styles.homeTitle} ${styles.recentTitle}`}>Recent</h2>
-            </> : !folderId && !query ? <div className={styles.homeSection}><div className={styles.homeRow}><DropStart /></div></div> : null}
+            </> : !folderId && !query ? <div className={styles.homeSection}><div className={startStyles.startRow}><DropStart /></div></div> : null}
             {!inPage && !folderId ? (
               <div className={styles.starts}>
                 <button type="button" className={`${styles.startCard} ${styles.startNew}`} disabled={creating} data-start="new" onClick={() => onNewProject(null)}>

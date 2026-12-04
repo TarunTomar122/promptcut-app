@@ -59,7 +59,9 @@ const REEL_REQUEST = (projectId) => `promptcut.reel.${projectId}`;
 const LAUNCH_STEPS = [['cut', 'Cutting your talk'], ['voice', 'Cleaning your voice'], ['plan', 'Planning the film'], ['archive', 'Finding archive footage'], ['screens', 'Cutting your screen recordings'], ['build', 'Building the film']];
 const LAUNCH_REQUEST = (projectId) => `promptcut.launch.${projectId}`;
 /* what a run that did not end well is called, by its operation */
-const FAILED = { reel: 'The reel was not made.', launch: 'The launch film was not made.' };
+const FAILED = { reel: 'The reel was not made.', launch: 'The launch film was not made.', 'like-video': 'The video was not made.' };
+/* a video made like a YouTube video (the `like-video` operation): its own steps, Auto Cut's among them */
+const LIKE_STEPS = [['reference', 'Studying the video'], ['clips', 'Sorting your clips'], ['transcribe', 'Listening to your take'], ['plan', 'Planning cuts'], ['voice', 'Cleaning your voice'], ['arrange', 'Placing your B-roll'], ['music', 'Laying your music']];
 const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sound', 'Balancing the sound']];
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const mmss = (v) => { const s = Math.round(num(v, NaN)); return Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '–'; };
@@ -771,14 +773,14 @@ export default class PromptcutModules extends HTMLElement {
     /* undone or redone in the timeline: the film's modules are what it has now */
     if (event.type === 'edit-state') { this.state.edited = false; void this.load(); return; }
     if (event.type === 'run' && !this.state.busy && event.status === 'started') return;
-    if (event.operation && !['apply', 'modules', 'arrange', 'reel', 'launch'].includes(event.operation)) return;
+    if (event.operation && !['apply', 'modules', 'arrange', 'reel', 'launch', 'like-video'].includes(event.operation)) return;
     if (event.requestId !== this.state.requestId) {
       /* a run this tab did not start (Promptcut's start, a reel made from the home page): followed from its first step */
       if (event.type === 'progress' && !this.state.busy && typeof event.requestId === 'string') this.follow(event.requestId, undefined, event.operation);
       else return;
     }
     if (typeof event.operation === 'string') this.state.operation = event.operation;
-    const reel = this.state.operation === 'reel', launch = this.state.operation === 'launch';
+    const reel = this.state.operation === 'reel', launch = this.state.operation === 'launch', like = this.state.operation === 'like-video';
     if (event.type === 'progress' && typeof event.step === 'string') {
       this.state.steps[event.step] = { status: String(event.status ?? ''), message: event.message, reason: event.reason };
       this.draw();
@@ -787,9 +789,10 @@ export default class PromptcutModules extends HTMLElement {
       this.wordsStale = true;
       if (event.status === 'failed') {
         this.state.error = String(event.error ?? FAILED[this.state.operation] ?? 'The cut did not finish.');
-        toast(`${reel ? 'Your reel was not made' : launch ? 'Your launch film was not made' : 'The cut did not finish'}: ${this.state.error}`, { error: true });
+        toast(`${reel ? 'Your reel was not made' : launch ? 'Your launch film was not made' : like ? 'Your video was not made' : 'The cut did not finish'}: ${this.state.error}`, { error: true });
       } else if (reel && event.status === 'done') toast('Your reel is made');
       else if (launch && event.status === 'done') toast('Your launch film is made');
+      else if (like && event.status === 'done') toast('Your video is made');
       void this.load().then(() => this.flush());
     }
   }
@@ -1033,8 +1036,9 @@ export default class PromptcutModules extends HTMLElement {
   headHtml() {
     const s = this.state, r = s.applied ? s.report : null;
     if (s.busy) {
-      const launch = s.operation === 'launch';
-      const steps = s.operation === 'reel' ? REEL_STEPS : launch ? LAUNCH_STEPS : [...STEPS, ...(s.steps.voice ? [['voice', 'Cleaning up your voice']] : []), ...(s.steps.spots ? [['spots', 'Finding spots for B-roll']] : []), ...(s.steps.arrange ? [['arrange', 'Placing your B-roll']] : [])];
+      /* a run whose steps may be passed over (a launch film, a video made like another): passed once a later one starts */
+      const launch = s.operation === 'launch' || s.operation === 'like-video';
+      const steps = s.operation === 'reel' ? REEL_STEPS : s.operation === 'like-video' ? LIKE_STEPS : s.operation === 'launch' ? LAUNCH_STEPS : [...STEPS, ...(s.steps.voice ? [['voice', 'Cleaning up your voice']] : []), ...(s.steps.spots ? [['spots', 'Finding spots for B-roll']] : []), ...(s.steps.arrange ? [['arrange', 'Placing your B-roll']] : [])];
       /* a launch film's step that was not needed (the voice clean already) is passed once a later one starts */
       const done = steps.filter(([id], i) => ['done', 'completed', 'skipped'].includes(s.steps[id]?.status) || (launch && steps.slice(i + 1).some(([later]) => s.steps[later]))).length;
       const now = steps.find(([id]) => ['running', 'started', 'progress'].includes(s.steps[id]?.status)) ?? steps.find(([id], i) => !s.steps[id] && (!launch || i >= done)) ?? [null, 'Finishing'];
@@ -1277,6 +1281,7 @@ export default class PromptcutModules extends HTMLElement {
     const reelMade = Boolean(s.reel) && !s.applied;
     const reelRun = s.busy && s.operation === 'reel';
     const launchRun = s.busy && s.operation === 'launch';
+    const likeRun = s.busy && s.operation === 'like-video';
     let body;
     if (!s.loaded || !m) body = '<div class="empty"><span class="spin" style="display:inline-block"></span></div>';
     else if (empty) body = '<div class="empty"><b>No footage yet</b>Drop a clip on the timeline.</div>';
@@ -1312,7 +1317,7 @@ export default class PromptcutModules extends HTMLElement {
         </div>
         <div class="body">${inner}</div>
       </section>`).join('');
-      const pick = s.clips.length > 1 && !reelRun && !launchRun && !reelFailed ? `<label class="pick clip-pick"><span>Clip</span><select data-clip aria-label="Clip to cut"><option value="">Choose…</option>${s.clips.map((c) => `<option value="${esc(c.id)}" ${c.id === s.clipId ? 'selected' : ''}>${esc(String(c.src ?? c.id).split('/').pop())}</option>`).join('')}</select>${svg('chev', 12)}</label>` : '';
+      const pick = s.clips.length > 1 && !reelRun && !launchRun && !likeRun && !reelFailed ? `<label class="pick clip-pick"><span>Clip</span><select data-clip aria-label="Clip to cut"><option value="">Choose…</option>${s.clips.map((c) => `<option value="${esc(c.id)}" ${c.id === s.clipId ? 'selected' : ''}>${esc(String(c.src ?? c.id).split('/').pop())}</option>`).join('')}</select>${svg('chev', 12)}</label>` : '';
       /* the review opens in place of the steps, while there is a cut to review */
       const reviewing = s.review && !unpicked && this.allCuts(r).length > 0;
       if (!reviewing) s.review = false;
@@ -1321,7 +1326,7 @@ export default class PromptcutModules extends HTMLElement {
       /* a reel not made on an empty timeline: only what went wrong, nothing to cut yet */
       const steps = reelFailed && s.problem === 'empty' ? '' : reading ? this.transcriptHtml(r) : reviewing ? this.reviewHtml(r) : `<div class="steps${s.busy ? ' locked' : ''}" ${s.busy ? 'inert' : ''}>${mods}</div>`;
       const pickNote = !unpicked ? '' : reelMade ? '<p class="locked-note">To cut one clip on its own, pick it above.</p>' : '<div class="empty"><b>Pick a clip above</b></div>';
-      body = `${this.headHtml()}${pick}${pickNote}${s.busy ? `<p class="locked-note">${reelRun ? 'Available when your reel is made' : launchRun ? 'Available when your launch film is made' : 'Available when the cut finishes'}</p>` : ''}${steps}`;
+      body = `${this.headHtml()}${pick}${pickNote}${s.busy ? `<p class="locked-note">${reelRun ? 'Available when your reel is made' : launchRun ? 'Available when your launch film is made' : likeRun ? 'Available when your video is made' : 'Available when the cut finishes'}</p>` : ''}${steps}`;
     }
     const canRun = Boolean(m) && !s.busy && !empty && !unpicked;
     let foot = '';
@@ -1330,7 +1335,7 @@ export default class PromptcutModules extends HTMLElement {
       /* the cut's clips changed by hand on the timeline: a choice, not a dead end */
       else if (s.error && !s.busy && /changed this cut on the timeline/i.test(s.error)) foot = `<span class="state err">You edited this cut on the timeline</span><button class="go" data-replace>Apply anyway</button>`;
       else if (s.error && !s.busy) foot = `<span class="state err">${esc(s.error)}</span><button class="quiet-btn" data-go>${svg('refresh', 14)} Try again</button>`;
-      else if (s.busy) foot = `<span class="state"><span class="spin"></span>${reelRun ? 'Making your reel…' : launchRun ? 'Making your launch film…' : s.applied ? 'Updating…' : 'Cutting…'}</span>`;
+      else if (s.busy) foot = `<span class="state"><span class="spin"></span>${reelRun ? 'Making your reel…' : launchRun ? 'Making your launch film…' : likeRun ? 'Making your video…' : s.applied ? 'Updating…' : 'Cutting…'}</span>`;
       else if (reelMade) foot = `<span class="state ok">${svg('check', 14)} Reel made</span>${canRun ? `<button class="quiet-btn" data-go title="Cut ums and pauses from this clip">${svg('cuts', 14)} Cut this clip</button>` : ''}`;
       else if (!s.applied) foot = `<button class="go wide" data-go ${canRun ? '' : 'disabled'}>${svg('cuts', 15)} Cut my video</button>`;
       else if (s.edited) foot = '<span class="state"><span class="spin"></span>Applying…</span>';

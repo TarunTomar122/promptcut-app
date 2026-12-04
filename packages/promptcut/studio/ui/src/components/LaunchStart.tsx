@@ -46,10 +46,12 @@ export function LaunchStart() {
       >
         <span className={cards.templateArt} aria-hidden>
           <img src={`/api/plugins/${PLUGIN}/templates/launch-film.jpg`} alt="" draggable={false} />
-          <span className={cards.templateUse}>Use template · add your talk</span>
+          <span className={cards.templateUse}>Use template</span>
+          <span className={cards.templateText}>
+            <span className={cards.templateName}>Launch film</span>
+            <span className={cards.templateAbout}>Archive film · your screens · your product</span>
+          </span>
         </span>
-        <span className={cards.templateName}>Launch film</span>
-        <span className={cards.templateAbout}>Archive film · your screens · your product</span>
       </button>
       {open ? <LaunchDialog initial={dropped} onClose={() => setOpen(false)} /> : null}
     </>
@@ -215,6 +217,7 @@ function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: () => vo
     <dialog
       ref={dialog} data-theme="dark" className={reel.dialog} aria-labelledby={titleId} data-launch-dialog=""
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
+      onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); } }}
     >
       <div className={reel.frame}>
         {/* the talk: the pane at the left, the whole of it takes a drop */}

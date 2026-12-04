@@ -16,9 +16,13 @@ You can reopen setup any time from Settings › Setup, which is also where an op
 
 ## Home
 
-- **Start:** drop a video on the New video card, or click **Choose files**.
+- **New video:** drop a video on the card, or click **Choose files**.
+- **Make it like that:** paste a link to a reel (Instagram, TikTok) or a YouTube video on the card, then add your clips
+  in the window that opens. A reel makes a reel in its style; a YouTube video cuts your talk at its pace, with its
+  captions, zooms, look and music, and places your B-roll.
 - **Templates:** a ready-made edit to start from. Click one, or drop footage on it.
   - **Talking head explainer:** cuts retakes, cleans the voice, and marks B-roll spots for explanations and news.
+  - **Launch film:** your talk with archive montages, your screen recordings and your product's name at the end.
 - **Recent:** your projects, newest first, each with its poster frame.
 
 The project opens straight into the editor while Auto Cut works. The panel on the left shows each step as it runs.
@@ -37,11 +41,11 @@ with the Auto edit modules, cleans your voice, places your B-roll where it fits 
 when you gave few clips, and plays your song under your voice when the video has music. Everything can be changed
 afterwards in the Auto edit tab.
 
-## Make it like this reel
+## Make it like that
 
-For a vertical reel in the style of one you love.
+For a reel or a video in the style of one you love.
 
-1. On the home page, open **Make it like this reel**.
+1. On the home page, paste the link on the **Make it like that** card (or just press **Start**).
 2. Drop your clips (videos and pictures).
 3. Paste the reel's link (Instagram, TikTok, YouTube) or give its video file.
 4. Optionally add a brief (words, or a .pptx, .pdf, .txt or .md file) and a length.

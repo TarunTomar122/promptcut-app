@@ -6,7 +6,7 @@
  */
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import * as React from 'react';
-import { Upload } from 'lucide-react';
+import { AudioLines, Captions, Loader2, Scissors, Upload } from 'lucide-react';
 import { api, call } from '@/api';
 import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
@@ -94,36 +94,34 @@ function useFootageStart() {
 }
 
 export function DropStart() {
-  const { start, busy, error, note } = useFootageStart();
+  const { starter, start, busy, error, note } = useFootageStart();
   const [over, setOver] = React.useState(false);
   const input = React.useRef<HTMLInputElement>(null);
   return (
     <div
-      className={styles.hero} aria-label="New video" data-drop-start="" role="group"
+      className={styles.startCard} aria-label="New video" data-drop-start="" role="group"
       data-over={over || undefined} data-busy={busy ? '' : undefined}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
       onDrop={(e) => { e.preventDefault(); setOver(false); void start([...e.dataTransfer.files]); }}
     >
-      {/* a little edit, drawn: the picture, the cut's clips, the B-roll spots in yellow */}
-      <span className={styles.heroArt} aria-hidden>
-        <span className={styles.heroTrack}>
-          <i style={{ width: '22%' }} /><i style={{ width: '14%' }} /><i style={{ width: '30%' }} /><i style={{ width: '18%' }} />
-        </span>
-        <span className={`${styles.heroTrack} ${styles.heroSpots}`}><i style={{ marginLeft: '24%', width: '12%' }} /><i style={{ marginLeft: '20%', width: '16%' }} /></span>
-        <span className={styles.heroWave} />
-        <span className={styles.heroHead} />
+      {starter ? <img className={styles.startPhoto} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/home-new-video.jpg`} alt="" draggable={false} /> : null}
+      {/* what the edit does, floating over the picture */}
+      <span className={styles.floats} aria-hidden>
+        <span className={styles.float}><Scissors size={13} /> Ums and retakes cut</span>
+        <span className={styles.float}><AudioLines size={13} /> Voice cleaned</span>
+        <span className={styles.float}><Captions size={13} /> Captions</span>
       </span>
-      <span className={styles.heroBody}>
-        <span className={styles.heroKicker}>{busy ? 'Starting' : 'New video'}</span>
-        <strong className={styles.heroTitle}>{busy ?? 'Drop your raw footage'}</strong>
-        <span className={styles.heroNote}>{busy ? 'One moment' : 'Ums, silences and retakes cut. Voice cleaned, graded and captioned, on this Mac.'}</span>
+      <span className={styles.startBody}>
+        <span className={styles.startKicker}>{busy ? 'Starting' : 'New video'}</span>
+        <strong className={styles.startTitle}>{busy ?? 'Drop your raw footage'}</strong>
+        <span className={styles.startNote}>{busy ? 'One moment' : 'Cut, cleaned, graded and captioned, right on this Mac.'}</span>
         {!busy ? (
-          <span className={styles.heroActions}>
-            <button type="button" className={styles.choose} onClick={() => input.current?.click()}><Upload size={14} aria-hidden /> Choose files</button>
-            <span className={styles.heroHint}>or drag a video here</span>
+          <span className={styles.startActions}>
+            <button type="button" className={styles.startPrimary} onClick={() => input.current?.click()}><Upload size={15} aria-hidden /> Choose files</button>
+            <span className={styles.startHint}>or drag a video here</span>
           </span>
-        ) : null}
+        ) : <span className={styles.startActions}><Loader2 size={16} className={styles.spin} aria-hidden /></span>}
         {error ? <span className={styles.error} role="alert">{error}</span> : note ? <span className={styles.note}>{note}</span> : null}
       </span>
       <input ref={input} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void start(f); }} />
@@ -156,7 +154,7 @@ export function TemplateCards() {
     return () => { live = false; };
   }, [at]);
   if (templates === null) return null;
-  if (!templates.length) return launch ? <><LaunchStart /><TemplatesSoon /></> : <div className={styles.templateEmpty}>No templates yet</div>;
+  if (!templates.length) return launch ? <LaunchStart /> : <div className={styles.templateEmpty}>No templates yet</div>;
   return (
     <>
       {templates.map(([id, r]) => (
@@ -175,24 +173,16 @@ export function TemplateCards() {
               <span className={styles.templateBand} style={{ left: '72%', width: '20%' }} />
               <span className={styles.templateSticker}>{r.name}</span>
             </>}
-            {r.poster && starter ? <span className={styles.templateUse}>Use template · choose footage</span> : null}
+            {r.poster && starter ? <span className={styles.templateUse}>Use template</span> : null}
+            <span className={styles.templateText}>
+              <span className={styles.templateName}>{busy && picked === id ? busy : r.name}</span>
+              {r.about ? <span className={styles.templateAbout}>{error && picked === id ? error : r.about}</span> : null}
+            </span>
           </span>
-          <span className={styles.templateName}>{busy && picked === id ? busy : r.name}</span>
-          {r.about ? <span className={styles.templateAbout}>{error && picked === id ? error : r.about}</span> : null}
         </button>
       ))}
       <LaunchStart />
-      <TemplatesSoon />
       <input ref={input} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length && picked) void start(f, picked); }} />
     </>
-  );
-}
-
-/* more to come: a quiet card in the row, so a few templates don't look like all there is */
-function TemplatesSoon() {
-  return (
-    <div className={styles.templateSoon} aria-label="More templates coming soon">
-      <span className={styles.templateSoonArt}><span>More templates<br />coming soon</span></span>
-    </div>
   );
 }

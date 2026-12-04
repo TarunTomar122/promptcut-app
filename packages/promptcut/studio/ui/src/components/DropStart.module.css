@@ -1,67 +1,86 @@
-/* the home page's New video (DropStart): a wide card in the start row, beside the templates and as tall as they are.
-   Its picture is a little edit drawn in the app's own colours; the whole card takes a dropped video. */
-.hero {
-  grid-column: 1 / -1; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 280px;
-  overflow: hidden; border-radius: 12px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--bg-raised)) 0%, var(--bg-raised) 58%);
-  box-shadow: inset 0 0 0 1px var(--frame-line, var(--border)); transition: box-shadow .15s, background .15s;
+/* the home page's start cards (New video here, Make it like that in ReelStart): a photo under a soft dark fade, what the
+   edit does floating over it as glass chips, the words and the action at the bottom. The whole card takes a drop. */
+.startRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+@container (max-width: 760px) { .startRow { grid-template-columns: 1fr; } }
+.startCard {
+  position: relative; isolation: isolate; display: flex; flex-direction: column; justify-content: flex-end; min-height: 360px; min-width: 0;
+  overflow: hidden; border-radius: 18px; text-align: left; color: #fff;
+  background: radial-gradient(120% 90% at 20% 0%, color-mix(in srgb, var(--accent) 22%, #1b1d22) 0%, #121317 70%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 24px 48px -24px rgb(0 0 0 / 70%); transition: box-shadow .2s;
 }
-.hero[data-over] { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--bg-raised)); }
-.heroArt {
-  position: relative; margin: 16px 0 16px 16px; border-radius: 9px; overflow: hidden;
-  background: radial-gradient(90% 80% at 50% 30%, #2c313b 0%, #16181d 75%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%);
+@container (max-width: 1000px) { .floats { display: none; } }
+.startCard[data-over] { box-shadow: 0 0 0 2px var(--accent), 0 24px 48px -24px rgb(0 0 0 / 70%); }
+.startPhoto { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; transition: transform .8s cubic-bezier(.2, .7, .2, 1); }
+.startCard:hover .startPhoto, .startCard[data-over] .startPhoto { transform: scale(1.035); }
+.startCard::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(180deg, rgb(9 10 13 / 0%) 22%, rgb(9 10 13 / 45%) 50%, rgb(9 10 13 / 88%) 78%, rgb(9 10 13 / 96%) 100%);
 }
-.heroHead { position: absolute; left: 50%; top: 16%; width: 30%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50% 50% 46% 46%;
-  background: linear-gradient(180deg, #3b414d, #2a2e36); box-shadow: 0 46px 0 18px #2a2e36; }
-.heroWave { position: absolute; left: 8%; right: 8%; bottom: 33%; height: 12%; opacity: .55;
-  background: repeating-linear-gradient(90deg, var(--accent) 0 2px, transparent 2px 5px);
-  mask: linear-gradient(180deg, transparent 0, #000 30%, #000 70%, transparent 100%), radial-gradient(60% 100% at 50% 50%, #000 40%, transparent 100%); mask-composite: intersect; }
-.heroTrack { position: absolute; left: 6%; right: 6%; bottom: 9%; height: 9%; display: flex; gap: 3px; z-index: 1; }
-.heroTrack i { display: block; height: 100%; border-radius: 3px; background: color-mix(in srgb, var(--accent) 70%, #1b6ef3); }
-.heroSpots { bottom: 21%; height: 6%; gap: 0; }
-.heroSpots i { background: color-mix(in srgb, #e8c547 45%, transparent); box-shadow: inset 0 0 0 1px #e8c547; }
-.heroBody { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-width: 0; padding: 28px 40px; }
-.heroKicker { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
-.heroTitle { font-size: 24px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; color: var(--text); }
-.heroNote { font-size: 14px; line-height: 1.5; color: var(--text-muted); max-width: 44ch; }
-.heroActions { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
-.heroHint { font-size: 12px; color: var(--text-faint); }
-.choose { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-radius: 8px; background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; font-size: 13px; }
-.choose:hover { filter: brightness(1.08); }
-.choose:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@container (max-width: 560px) { .hero { grid-column: 1 / -1; grid-template-columns: 1fr; } .heroArt { display: none; } }
+.floats { position: absolute; top: 18px; right: 18px; display: grid; justify-items: end; gap: 8px; }
+.floatsLeft { right: auto; left: 18px; justify-items: start; }
+.float {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 550;
+  color: #fff; background: rgb(18 19 23 / 46%); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%), 0 8px 20px -8px rgb(0 0 0 / 50%);
+}
+.float svg { color: color-mix(in srgb, var(--accent) 70%, #fff); }
+.startBody { display: grid; justify-items: start; gap: 8px; padding: 26px 28px 26px; }
+.startKicker {
+  padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  color: #fff; background: rgb(255 255 255 / 14%); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.startTitle { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; }
+.startNote { font-size: 14px; line-height: 1.5; color: rgb(255 255 255 / 74%); max-width: 46ch; }
+.startActions { display: flex; align-items: center; gap: 14px; margin-top: 10px; flex-wrap: wrap; min-height: 38px; }
+.startPrimary {
+  display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 10px; border: 0;
+  background: #fff; color: #111; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: transform .12s, box-shadow .12s;
+  box-shadow: 0 8px 22px -8px rgb(0 0 0 / 60%);
+}
+.startPrimary:hover { transform: translateY(-1px); }
+.startPrimary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.startPrimary:disabled { opacity: .5; cursor: default; transform: none; }
+.startHint { font-size: 12.5px; color: rgb(255 255 255 / 60%); }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.startCard .error { color: #ff9a9a; }
+.startCard .note { color: rgb(255 255 255 / 70%); }
 .error { margin: 0; color: var(--err); font-size: 12.5px; }
 .note { margin: 0; color: var(--text-muted); font-size: 12.5px; }
 
-/* the home page's Templates (TemplateCards): a card each, its picture a little edit with B-roll spots marked */
-.template { display: grid; gap: 4px; text-align: left; min-width: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+/* the home page's Templates (TemplateCards, LaunchStart): a picture each, its name and what it does over a soft fade at
+   its foot; "Use template" shows on hover */
+.templateRow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+@container (max-width: 900px) { .templateRow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 520px) { .templateRow { grid-template-columns: 1fr; } }
+.template { display: block; min-width: 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: left; }
 .template:disabled { cursor: progress; }
 .templateArt {
-  position: relative; display: block; aspect-ratio: 16 / 9; margin-bottom: 6px; overflow: hidden; border-radius: 10px;
-  background: radial-gradient(120% 90% at 30% 20%, #2b2f38 0%, #17191e 70%);
-  box-shadow: inset 0 0 0 1px var(--frame-line, var(--border)); transition: box-shadow .12s;
+  position: relative; isolation: isolate; display: flex; flex-direction: column; overflow: hidden; border-radius: 16px;
+  background: color-mix(in srgb, var(--text) 4%, var(--bg-raised, #1c1d21));
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 7%), 0 18px 36px -22px rgb(0 0 0 / 70%); transition: box-shadow .15s;
 }
-.template:hover .templateArt, .template[data-over] .templateArt { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent); }
+/* the picture: its own words stay clear of the card's (a poster may carry captions of its own) */
+.templateArt::before { content: ''; display: block; aspect-ratio: 16 / 9; }
+.template:hover .templateArt, .template[data-over] .templateArt { box-shadow: 0 0 0 1px rgb(255 255 255 / 22%), 0 18px 36px -22px rgb(0 0 0 / 70%); }
+.template[data-over] .templateArt { box-shadow: 0 0 0 2px var(--accent); }
 .template:focus-visible { outline: none; }
-.template:focus-visible .templateArt { box-shadow: inset 0 0 0 2px var(--accent); }
-.templateBand { position: absolute; bottom: 14%; height: 9%; border-radius: 3px; background: color-mix(in srgb, #e8c547 38%, transparent); box-shadow: inset 0 0 0 1px #e8c547; }
+.template:focus-visible .templateArt { box-shadow: 0 0 0 2px var(--accent); }
+.templateArt img { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 16 / 9; height: auto; object-fit: cover; transition: transform .8s cubic-bezier(.2, .7, .2, 1); }
+.template:hover .templateArt img { transform: scale(1.04); }
+.templateText { position: relative; z-index: 1; display: grid; gap: 3px; padding: 14px 16px 16px; border-top: 1px solid rgb(255 255 255 / 6%); }
+.templateName { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); }
+.templateAbout { font-size: 12.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.templateBand { position: absolute; top: 44%; height: 9%; border-radius: 3px; background: color-mix(in srgb, #e8c547 38%, transparent); box-shadow: inset 0 0 0 1px #e8c547; }
 .templateSticker {
   position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%) rotate(-3deg); padding: 6px 12px; border-radius: 6px;
   background: #ffd23f; color: #111; font-weight: 800; font-size: clamp(13px, 1.4vw, 18px); letter-spacing: -0.01em; white-space: nowrap;
   box-shadow: 3px 3px 0 #111;
 }
-.templateName { padding-inline: 2px; font-size: 13px; line-height: 20px; color: var(--text); }
-.templateAbout { padding-inline: 2px; font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.templateEmpty { aspect-ratio: 16 / 9; display: grid; place-items: center; border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent); color: var(--text-faint); font-size: 12.5px; }
-.templateArt img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.templateEmpty { aspect-ratio: 16 / 9; display: grid; place-items: center; border-radius: 16px; border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent); color: var(--text-faint); font-size: 12.5px; }
 .templateUse {
-  position: absolute; left: 10px; bottom: 10px; z-index: 1; padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
-  background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px rgb(0 0 0 / 35%);
-  opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s;
+  position: absolute; top: 14px; right: 14px; z-index: 1; padding: 7px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  background: #fff; color: #111; box-shadow: 0 8px 20px -8px rgb(0 0 0 / 55%);
+  opacity: 0; transform: translateY(-4px); transition: opacity .15s, transform .15s;
 }
 .template:hover .templateUse, .template:focus-visible .templateUse, .template[data-over] .templateUse { opacity: 1; transform: none; }
-.templateSoon { display: grid; align-content: start; min-width: 0; }
-.templateSoonArt {
-  aspect-ratio: 16 / 9; display: grid; place-items: center; border-radius: 10px; text-align: center;
-  border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent); background: color-mix(in srgb, var(--text) 2%, transparent);
-  color: var(--text-muted); font-size: 13px; line-height: 1.45;
-}
