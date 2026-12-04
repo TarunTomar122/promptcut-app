@@ -1,6 +1,7 @@
 /** Project browser: sidebar folders, history, path, and direct file selection. */
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import { DropStart, TemplateCards } from './DropStart';
+import { ReelStart } from './ReelStart';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -792,12 +793,12 @@ export function ProjectsView({
           >
             {/* The top-level project actions stay above the list and its filter. */}
             {/* Promptcut: drop footage, pick a recipe, and the editor opens already cutting it */}
-            {/* Promptcut's home: one row to start from (a new video, then the templates, the same height in the
-                projects' grid), then the projects, the latest first */}
+            {/* Promptcut's home: one row to start from (a new video, then a reel made like one the person loves, then the
+                templates, the same height in the projects' grid), then the projects, the latest first */}
             {inPage && !folderId && !query ? <>
               <section className={styles.homeSection} aria-label="Start">
                 <h2 className={styles.homeTitle}>Start</h2>
-                <div className={styles.homeRow}><DropStart /></div>
+                <div className={styles.homeRow}><DropStart /><ReelStart /></div>
               </section>
               <section className={styles.homeSection} aria-label="Templates" data-templates="">
                 <h2 className={styles.homeTitle}>Templates</h2>

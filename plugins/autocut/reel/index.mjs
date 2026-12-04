@@ -1,0 +1,175 @@
+/**
+ * "Make it like this reel": the creator's clips cut into a finished vertical reel in the style of an inspiration reel,
+ * to its song. Four steps, each told as it starts and ends: `reference` (fetch and study the reel, keep its song, ask
+ * the agent for its style), `clips` (study the project's clips), `plan` (the agent plans the edit from the style, the
+ * clips and the brief; rules when no agent answers) and `build` (film.html, its captions and its look). What was made,
+ * and from what, is kept in `.promptcut/reel.json`.
+ */
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { HttpError } from 'promptcut/plugin-server';
+import { bundledLook } from 'promptcut/kernel/server/library';
+import { gradedCopies, gradeRange } from 'promptcut/kernel/seekable';
+import { askAgent } from '../agent.mjs';
+import { readBrief } from './brief.mjs';
+import { buildReel, reelTiming, writeLook, writeReel } from './build.mjs';
+import { studyClips } from './clips.mjs';
+import { makePlan } from './plan.mjs';
+import { faceClips } from './faces.mjs';
+import { analyseReference, askRecipe, CACHE, describeReference, getReference, keepSong } from './reference.mjs';
+
+export const SAVED = '.promptcut/reel.json';
+export const REEL_INPUT = Object.freeze({
+  type: 'object',
+  properties: {
+    reference: { type: 'string', minLength: 1, maxLength: 4096 },
+    brief: { type: 'string', maxLength: 20000 },
+    briefFile: { type: 'string', minLength: 1, maxLength: 4096 },
+    length: { type: 'number', minimum: 5, maximum: 180 },
+    replace: { type: 'boolean' },
+    revise: { type: 'string', minLength: 1, maxLength: 4000 },
+    mirror: { type: 'boolean' },
+  },
+  additionalProperties: false,
+});
+
+/** A length the brief asks for ("45–60 seconds", "a 30 s reel"): the shorter end, in seconds; else null. */
+export function lengthFromBrief(brief) {
+  for (const m of String(brief ?? '').matchAll(/(\d{1,3})(?:\s*(?:–|-|to)\s*(\d{1,3}))?\s*(?:s\b|secs?\b|seconds?\b)/gi)) {
+    const a = Number(m[1]);
+    if (a >= 8 && a <= 180) return a;
+  }
+  return null;
+}
+
+const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'reel';
+
+/**
+ * The last version's plan with its clips named as they are now (a clip's id is its place among the project's clips,
+ * which a clip added since moves): shots whose clip is gone are left out.
+ */
+export function lastPlan(saved, idOf) {
+  const plan = saved.plan;
+  if (!plan?.shots) return null;
+  const oldPath = new Map((saved.clips ?? []).map((c) => [c.id, c.path]));
+  const now = (id, path) => idOf.get(path ?? oldPath.get(id));
+  const shots = plan.shots.map((x) => ({ ...x, clip: now(x.clip, x.path) })).filter((x) => x.clip);
+  return { ...plan, shots, flashes: (plan.flashes ?? []).map((id) => now(id)).filter(Boolean), skip: plan.skip ?? [], problems: [] };
+}
+
+/** The last reel made in the project, as kept, or `{ none: true }`. */
+export async function readReel(root) {
+  try { return JSON.parse(await readFile(join(root, SAVED), 'utf8')); } catch { return { none: true }; }
+}
+
+/**
+ * Make the reel (see the top of this file). `progress` is told `{ step, status, message? }`. Returns the result for the
+ * route and the film's change for the history. `ask`: the agent (askAgent's shape), for tests.
+ */
+export async function makeReel(root, asked, { progress = () => {}, signal, ask = askAgent, warm = true } = {}) {
+  /* a revision (a note on the last version, or the mirror switched): the reel as it was asked for, its style kept */
+  const changing = asked.revise != null || asked.mirror != null;
+  const saved = changing ? await readReel(root) : null;
+  if (changing && saved.none) throw new HttpError(409, 'There is no reel in this project to change yet: make one first.');
+  if (!changing && !asked.reference) throw new HttpError(400, 'Give the inspiration reel: a link or a file of the project.');
+  const input = changing ? { ...saved.input, ...(asked.length ? { length: asked.length } : {}), replace: true } : asked;
+  const mirror = asked.mirror ?? saved?.input?.mirror ?? false;
+  const brief = await readBrief(root, input);
+  const step = async (name, job) => {
+    progress({ step: name, status: 'running' });
+    try {
+      const out = await job();
+      progress({ step: name, status: 'done', ...(out?.message ? { message: out.message } : {}) });
+      return out;
+    } catch (error) {
+      progress({ step: name, status: 'error', message: String(error.message ?? error).slice(0, 300) });
+      throw error;
+    }
+  };
+  const pictures = join(root, CACHE, 'pictures');
+  await mkdir(pictures, { recursive: true });
+
+  const ref = await step('reference', async () => {
+    const got = await getReference(root, input.reference, { signal });
+    const analysis = await analyseReference(got.file, pictures, { signal });
+    if (analysis.sound.kind === 'silent') throw new HttpError(422, 'The reference has no sound to cut to.');
+    const song = saved?.reference?.song ?? await keepSong(root, got.file, `reel-music-${slug(got.id)}`, { signal });
+    const recipe = saved?.recipe ? { recipe: saved.recipe, by: saved.result?.recipeBy ?? 'kept' } : await askRecipe(analysis, got, { signal, ask });
+    const speech = analysis.sound.kind === 'speech';
+    return { got, analysis, song, ...recipe, message: `${analysis.stats.cuts} cuts, ${analysis.sound.bpm ?? '?'} BPM${speech ? ', sounds like speech' : ''}; style by ${recipe.by}` };
+  });
+
+  const studied = await step('clips', async () => {
+    const out = await studyClips(root, { exclude: [ref.got.path, ref.song], dir: pictures, signal,
+      onClip: (n, of) => progress({ step: 'clips', status: 'running', message: `${n} of ${of}` }) });
+    if (out.clips.length < 3) throw new HttpError(409, 'Bring at least three of your clips into the project first.');
+    return { ...out, message: `${out.clips.length} clips` };
+  });
+
+  const length = input.length ?? lengthFromBrief(brief) ?? Math.round(ref.analysis.duration);
+  /* the reference's song plays from its start, so a music reel's own cuts are the new reel's (speech: the beat grid) */
+  const timing = reelTiming({ grid: ref.analysis.grid, flash: ref.analysis.flash, length, songDuration: ref.analysis.duration,
+    cuts: ref.analysis.sound.kind === 'music' ? ref.analysis.cuts : null });
+  const idOf = new Map(studied.clips.map((c) => [c.path, c.id]));
+  const previous = saved && !saved.none ? lastPlan(saved, idOf) : null;
+  const planned = await step('plan', async () => {
+    /* the mirror alone switched: the same plan, its face shots flipped or not */
+    if (asked.revise == null && previous) return { plan: previous, by: saved.result?.by ?? 'kept', message: mirror ? 'your face flipped' : 'not flipped' };
+    const made = await makePlan({ recipe: ref.recipe, reference: describeReference(ref.analysis, ref.got), clips: studied.clips,
+      sheets: studied.sheets, brief, timing, ...(previous ? { previous, note: asked.revise } : {}) }, { signal, ask });
+    return { ...made, message: `${made.plan.shots.length} shots by ${made.by}` };
+  });
+  /* the clips the mirror flips: those with the creator's face in them (asked once a clip, kept) */
+  const faces = mirror ? await step('faces', async () => {
+    const found = await faceClips(studied.clips, studied.sheets, saved?.faces, { signal, ask });
+    if (!found) throw new HttpError(503, "The AI editor didn't answer, so nothing was flipped.");
+    return { ...found, message: `${found.face.length} with your face` };
+  }) : saved?.faces ?? null;
+  const flip = new Set(mirror ? studied.clips.filter((c) => faces.face.includes(c.path)).map((c) => c.id) : []);
+
+  const built = await step('build', async () => {
+    const look = bundledLook('warm-film');
+    const warmth = ref.recipe.warmth ? Math.max(30, Math.min(70, ref.recipe.warmth)) : 0;
+    const lut = look ? await writeLook(root, look.path, 'warm', warmth) : null;
+    const reel = buildReel({ plan: planned.plan, recipe: ref.recipe, timing, flash: ref.analysis.flash,
+      clips: new Map(studied.clips.map((c) => [c.id, c])), song: ref.song, lut, refCuts: ref.analysis.cuts, flip });
+    const change = await writeReel(root, reel, { replace: input.replace === true });
+    /* the shots' graded copies begun now, two at a time in the background: the preview plays them and the export
+       reads them, and of a phone's 4K footage they take minutes to make */
+    if (lut && warm) {
+      const stills = new Set(studied.clips.filter((c) => c.kind === 'still').map((c) => c.path));
+      const grades = reel.value.tracks[1].clips.filter((c) => !stills.has(c.src))
+        .map((c) => ({ file: join(root, c.src), luts: [join(root, lut)], range: gradeRange(c.time) }));
+      void gradedCopies(grades, root).catch(() => {});
+    }
+    return { reel, change, lut, message: `${reel.length} s, ${reel.shots} shots` };
+  });
+
+  const result = {
+    length: built.reel.length, shots: built.reel.shots,
+    skipped: planned.plan.skip.map(({ path, why }) => ({ path, why })),
+    by: planned.by,
+    ...(planned.plan.problems?.length ? { notes: planned.plan.problems } : {}),
+    ...(Math.abs(built.reel.length - length) > Math.max(3, length * 0.15)
+      ? { lengthNote: built.reel.length < length ? `The reference's song runs out at ${Math.round(built.reel.length)} s.` : `The reference's shots end the reel at ${Math.round(built.reel.length)} s.` } : {}),
+    ...(asked.revise ? { revised: true } : {}), mirror,
+  };
+  const kept = {
+    at: new Date().toISOString(),
+    input: { reference: input.reference, ...(input.briefFile ? { briefFile: input.briefFile } : {}), ...(input.brief ? { brief: input.brief } : {}), length, mirror },
+    revisions: [...(saved?.revisions ?? []), ...(asked.revise ? [{ at: new Date().toISOString(), note: asked.revise }] : [])],
+    result: { ...result, flashes: built.reel.flashes, brandShare: built.reel.brandShare, recipeBy: ref.by,
+      ...(planned.why ? { planWhy: planned.why } : {}), ...(ref.why ? { recipeWhy: ref.why } : {}) },
+    reference: { url: ref.got.url, path: ref.got.path, title: ref.got.title, uploader: ref.got.uploader ?? '', duration: ref.analysis.duration,
+      size: [ref.analysis.w, ref.analysis.h], cuts: ref.analysis.cuts, stats: ref.analysis.stats, sound: ref.analysis.sound,
+      bursts: ref.analysis.bursts, flash: ref.analysis.flash, song: ref.song },
+    recipe: ref.recipe,
+    timing,
+    plan: { ...planned.plan, placed: built.reel.placed },
+    look: built.lut,
+    ...(faces ? { faces: { seen: faces.seen, face: faces.face } } : {}),
+    clips: studied.clips.map(({ id, path, duration, shape, created, clock, light, warmth, colour }) => ({ id, path, duration, shape, created, clock, light, warmth, colour })),
+  };
+  await writeFile(join(root, SAVED), JSON.stringify(kept, null, 1));
+  return { result, change: built.change };
+}
