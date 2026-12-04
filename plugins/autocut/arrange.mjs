@@ -203,10 +203,10 @@ export function stretches(placed, duration) {
     const p = out[i], next = out[i + 1];
     const end = p.at + p.length;
     const target = next && next.at - end < JOIN ? next.at - p.at : Math.max(p.length, ALONE);
-    const length = Math.min(reach(p, target), (next ? next.at : duration) - p.at, duration - p.at);
+    /* the moment picked stays where it is: a video plays on into what follows it in its file, no further */
+    const room = p.still ? target : (p.duration > 0 ? p.duration - p.from : p.length);
+    const length = Math.min(reach(p, target), room, (next ? next.at : duration) - p.at, duration - p.at);
     if (length <= p.length) continue;
-    /* a video that runs out before the stretch ends plays from earlier in its file */
-    if (!p.still && p.duration > 0 && p.from + length > p.duration) p.from = round(Math.max(0, p.duration - length));
     p.length = round(length);
   }
   return out;
