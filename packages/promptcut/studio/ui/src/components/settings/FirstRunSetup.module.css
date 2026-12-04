@@ -45,14 +45,14 @@
 .close { position: absolute; z-index: 2; top: 14px; right: 14px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
   color: #fff; background: rgb(0 0 0 / 45%); backdrop-filter: blur(8px); }
 .close:hover { background: rgb(0 0 0 / 65%); }
-.hero { flex: none; height: 188px; margin: -14px -16px 22px; position: relative; border-radius: 10px; overflow: hidden; background: #22252b; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%); }
+.hero { flex: none; height: 150px; margin: -14px -16px 18px; position: relative; border-radius: 10px; overflow: hidden; background: #22252b; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%); }
 .hero img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%; display: block; }
 .kicker { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--accent); }
 .title { margin: 6px 40px 0 0; font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.022em; color: var(--text); }
 .lede { margin: 8px 0 0; max-width: 52ch; font-size: 13.5px; line-height: 1.55; color: var(--text-muted); }
 
-.features { margin: 22px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.features li { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 10px; background: rgb(255 255 255 / 3.5%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 5%); }
+.features { margin: 16px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.features li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: rgb(255 255 255 / 3.5%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 5%); }
 .features svg { flex: none; margin-top: 1px; color: var(--accent); }
 .features span { display: grid; gap: 2px; min-width: 0; }
 .features strong { font-size: 13px; font-weight: 600; }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Bot, Loader2, Check, Clapperboard, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
+import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
 import { usePlugins } from '@/lib/plugins';
 import { call } from '@/api';
 import { useHostAgents } from '@/lib/host-agents';
@@ -10,8 +10,8 @@ import styles from './FirstRunSetup.module.css';
 type Speech = { name: string; bytes: number; ready: boolean; received?: number; installed?: boolean; error?: string };
 type Onboarding = NonNullable<StudioHost['onboarding']>;
 const TIPS = [
-  [FolderOpen, 'Start a video', 'Drop footage on the home page, or pick a template.'],
-  [MousePointer2, 'Ask about a moment', 'Drag across the timeline to select a range, then ask the chat.'],
+  [FolderOpen, 'Start a video', 'Drop footage on the home page, pick a template, or paste a reel or YouTube video to make yours like it.'],
+  [MousePointer2, 'Tell the chat what to change', 'Write all your notes in one message: drop a shot, use your new clips, flip your face. Drag across the timeline to ask about a moment.'],
   [Film, 'Add your B-roll', 'Put your own clips in Media and they’re placed where they fit. Yellow bands mark spots that still need visuals.'],
   [Layers3, 'Tune the edit', 'Modules on the left turn cuts, look, captions and sound on or off.'],
 ] as const;
@@ -19,6 +19,7 @@ const FEATURES = [
   [Scissors, 'Cuts', 'Ums, silences and retakes'],
   [AudioLines, 'Sound', 'Clean voice, music mixed'],
   [Sparkle, 'B-roll', 'Your clips placed, spots marked'],
+  [Copy, 'Make it like that', 'A reel or YouTube video’s style'],
 ] as const;
 const STEPS = [
   ['Welcome', 'What Promptcut does'],
@@ -77,7 +78,7 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
               <div className={styles.hero} aria-hidden>{poster ? <img src={poster} alt="" draggable={false} /> : null}</div>
               <span className={styles.kicker}>Welcome</span>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>Edit talking-head videos, the fast way</h1>
-              <p className={styles.lede}>Drop your raw footage. Promptcut cuts it, cleans the sound and marks where B-roll fits. Then you edit by chatting.</p>
+              <p className={styles.lede}>Drop your raw footage, or copy the style of a reel or YouTube video you love. Promptcut cuts it, cleans the sound and places your B-roll. Then you edit by chatting.</p>
               <ul className={styles.features}>
                 {FEATURES.map(([Icon, name, note]) => <li key={name}><Icon size={16} aria-hidden /><span><strong>{name}</strong><small>{note}</small></span></li>)}
               </ul>
