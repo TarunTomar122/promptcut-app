@@ -519,14 +519,17 @@ export default function routes(studio) {
     'GET /projects/:id/clips': async ({ params }) => ({ clips: await videoClips((await studio.project(params.id)).path) }),
     'GET /recipes': async () => ({ recipes: RECIPES, looks: LOOKS, lookNames: LOOK_NAMES }),
     /* a template's picture on the home page (templates/<name>.jpg beside this plugin) */
-    'GET /templates/:file': async ({ params, res }) => {
+    'GET /templates/:file': async ({ req, params, res }) => {
       const name = String(params.file ?? '');
       if (!/^[a-z0-9-]{1,40}\.(jpg|mp4)$/.test(name)) throw new HttpError(404, 'No such template picture.');
       const file = new URL(`./templates/${name}`, import.meta.url);
       const info = await stat(file).catch(() => null);
       if (!info?.isFile()) throw new HttpError(404, 'No such template picture.');
       /* a picture, or a short loop (a B-roll style's sample, shown bigger on hover) */
-      res.writeHead(200, { 'content-type': name.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg', 'content-length': info.size, 'cache-control': 'public, max-age=86400' });
+      /* asked again each time (a picture changed shows at once), sent again only when it did change */
+      const stamp = new Date(Math.floor(info.mtimeMs / 1000) * 1000).toUTCString();
+      if (req.headers['if-modified-since'] === stamp) { res.writeHead(304, { 'last-modified': stamp, 'cache-control': 'no-cache' }); res.end(); return; }
+      res.writeHead(200, { 'content-type': name.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg', 'content-length': info.size, 'cache-control': 'no-cache', 'last-modified': stamp });
       await pipeline(createReadStream(file), res);
     },
     'GET /projects/:id/look-previews': async ({ params, url }) => lookStills((await studio.project(params.id)).path, previewInput(url)),

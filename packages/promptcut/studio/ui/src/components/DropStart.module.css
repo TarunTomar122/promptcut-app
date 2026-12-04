@@ -3,12 +3,14 @@
 .startRow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .startCard {
   position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; gap: 40px;
-  min-height: 300px; padding: 28px 40px 28px 28px; border-radius: 16px; text-align: left; color: var(--text);
+  min-height: 300px; padding: 0 40px 0 0; border-radius: 16px; overflow: hidden; text-align: left; color: var(--text);
   background: var(--bg-raised); border: 1px solid var(--border); transition: border-color .15s, background .15s;
 }
 .startCard[data-over] { border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--bg-raised)); }
-.startArt { position: relative; display: block; min-width: 0; align-self: stretch; min-height: 244px; border-radius: 12px; overflow: hidden; }
-@container (max-width: 760px) { .startCard { grid-template-columns: 1fr; padding: 22px; gap: 18px; } .startArt { min-height: 180px; } }
+.startArt { position: relative; display: block; min-width: 0; align-self: stretch; min-height: 300px; overflow: hidden; }
+@container (max-width: 760px) { .startCard { grid-template-columns: 1fr; padding: 0; gap: 18px; } .startArt { min-height: 200px; } .startBody { padding: 0 22px 22px; } }
+.startImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .8s cubic-bezier(.2, .7, .2, 1); }
+.startCard:hover .startImg, .startCard[data-over] .startImg { transform: scale(1.03); }
 /* the abstract picture (FlowArt): fields of light under flowing ribbons, a fine grain over them */
 .flow { position: absolute; inset: 0; background: color-mix(in srgb, var(--text) 4%, var(--bg-raised)); }
 .glow { position: absolute; border-radius: 50%; filter: blur(44px); opacity: .55; animation: drift 18s ease-in-out infinite alternate; }

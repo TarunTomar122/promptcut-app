@@ -100,7 +100,7 @@ function useFootageStart() {
  * whole card takes a drop.
  */
 export function DropStart() {
-  const { start, busy, error, note } = useFootageStart();
+  const { starter, start, busy, error, note } = useFootageStart();
   const [over, setOver] = React.useState(false);
   const input = React.useRef<HTMLInputElement>(null);
   return (
@@ -111,7 +111,10 @@ export function DropStart() {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
       onDrop={(e) => { e.preventDefault(); setOver(false); void start([...e.dataTransfer.files]); }}
     >
-      <span className={styles.startArt} aria-hidden><FlowArt /></span>
+      {/* the start's picture (the starting plugin's start-art.jpg); the abstract one without it */}
+      <span className={styles.startArt} aria-hidden>
+        {starter ? <img className={styles.startImg} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/start-art.jpg`} alt="" draggable={false} /> : <FlowArt />}
+      </span>
       <span className={styles.startBody}>
         <span className={styles.startKicker}>{busy ? 'Starting' : 'New video'}</span>
         <strong className={styles.startTitle}>{busy ?? 'Drop your raw footage'}</strong>
