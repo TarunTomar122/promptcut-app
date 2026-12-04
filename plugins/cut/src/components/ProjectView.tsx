@@ -4991,12 +4991,15 @@ export function ProjectView({ projectId, onProject }: {
     void studioHost.capture({ x: r.left, y: r.top, width: r.width, height: r.height }).then(go, () => go(null));
   }, [pause, coverList, projectId, coverFrameAt]);
   /* the design closed: the player back where it was, and the moments it took from it drawn again sharp, the covers read
-     once that is done */
+     once that is done. The server swaps only the quick pictures still on each cover, so a cover changed meanwhile (opened
+     again, a title typed) keeps its change; open again by then, the covers are read when it closes */
+  const coverOpenNow = React.useRef(coverOpen);
+  coverOpenNow.current = coverOpen;
   const closeCover = React.useCallback((done?: { sharpen: string[] }) => {
     setCoverLive(null);
     skimPreview(null);
     setCoverOpen(false);
-    if (done?.sharpen.length) void coversApi.sharpen(projectId, done.sharpen).then(() => readCovers(), () => {});
+    if (done?.sharpen.length) void coversApi.sharpen(projectId, done.sharpen).then(() => { if (!coverOpenNow.current) readCovers(); }, () => {});
   }, [skimPreview, projectId, readCovers]);
   const coverTile = React.useMemo(() => ({
     thumb: mainCoverInfo ? coverThumb(projectId, mainCoverInfo, 200) : null,

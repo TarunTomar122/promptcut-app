@@ -479,7 +479,9 @@ async function stillClip(abs, at, stage, still) {
 /**
  * The covers' quick pictures (QUICK_FRAME) drawn again from the film at their cover's own size, filling it as a
  * moment's picture does (frameClip), each cover's film.html written with them: what a design set leaves sharp. Covers
- * with none are left as they are. Returns the folders changed.
+ * with none are left as they are. Drawing takes a while and the cover can change meanwhile (a title typed), so the
+ * cover is read again before it is written: only the quick pictures it still shows are swapped, the rest kept as it is
+ * now. Returns the folders changed.
  * @param {string} root @param {unknown} folders
  */
 export async function sharpenCovers(root, folders) {
@@ -488,17 +490,33 @@ export async function sharpenCovers(root, folders) {
   for (const folder of Array.isArray(folders) ? folders : []) {
     const { rel, abs } = coverFolder(root, folder);
     const file = join(abs, FILM_FILE);
+    const read = async () => /** @type {FilmValue | undefined} */ (readFilmFile(await readFile(file, 'utf8').catch(() => '')).value);
     // eslint-disable-next-line no-await-in-loop
-    const { value } = readFilmFile(await readFile(file, 'utf8').catch(() => ''));
-    if (!value) continue;
-    const film = /** @type {FilmValue} */ (value);
-    let any = false;
+    const film = await read();
+    if (!film) continue;
+    const stage = film.stage ?? { w: 1920, h: 1080 };
+    /* each quick picture drawn sharp once, by its name */
+    /** @type {Map<string, Clip>} */
+    const sharp = new Map();
     for (const track of film.tracks) {
-      for (const [i, clip] of track.clips.entries()) {
+      for (const clip of track.clips) {
         const ms = QUICK_FRAME.exec(clip.src)?.[1];
-        if (ms == null) continue;
+        if (ms == null || sharp.has(clip.src)) continue;
         // eslint-disable-next-line no-await-in-loop
-        const fresh = await frameClip(root, abs, Number(ms) / 1000, film.stage ?? { w: 1920, h: 1080 });
+        sharp.set(clip.src, await frameClip(root, abs, Number(ms) / 1000, stage));
+      }
+    }
+    if (!sharp.size) continue;
+    /* the cover as it is now: a quick picture no longer on it, or a cover of another shape, takes nothing */
+    // eslint-disable-next-line no-await-in-loop
+    const now = await read();
+    const nowStage = now?.stage ?? { w: 1920, h: 1080 };
+    if (!now || nowStage.w !== stage.w || nowStage.h !== stage.h) continue;
+    let any = false;
+    for (const track of now.tracks) {
+      for (const [i, clip] of track.clips.entries()) {
+        const fresh = sharp.get(clip.src);
+        if (!fresh) continue;
         track.clips[i] = { ...clip, src: fresh.src, box: fresh.box };
         any = true;
       }
@@ -507,7 +525,7 @@ export async function sharpenCovers(root, folders) {
     /* written whole, then put in its place: the cover never reads half-written */
     const part = join(abs, `.${FILM_FILE}.part`);
     // eslint-disable-next-line no-await-in-loop
-    await writeFile(part, filmHtml(film));
+    await writeFile(part, filmHtml(now));
     // eslint-disable-next-line no-await-in-loop
     await rename(part, file);
     changed.push(rel);

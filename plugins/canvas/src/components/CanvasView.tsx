@@ -91,6 +91,47 @@ const ACCEPT = { image: 'image/*', video: 'video/*', audio: 'audio/*', media: 'i
 const NO_EDGES: Edge[] = [];
 const unselectEdges = (list: Edge[]) => (list.some((e) => e.selected) ? list.map((e) => (e.selected ? { ...e, selected: false } : e)) : list);
 
+/**
+ * A board read again (`read`) with the person's changes not yet written put back on it: each node and wire by its id.
+ * A field the person changed since `base` (the board as last written or read) is theirs, the rest as read. What the
+ * person added stays, what they removed stays gone, and what the agent added or removed is kept.
+ */
+function withPending(base: CanvasDoc, mine: CanvasDoc, read: CanvasDoc): CanvasDoc {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const merge = <T extends { id: string }>(was: readonly T[], ours: readonly T[], theirs: readonly T[]): T[] => {
+    const before = new Map(was.map((x) => [x.id, x]));
+    const kept = new Map(ours.map((x) => [x.id, x]));
+    const out: T[] = [];
+    for (const item of theirs) {
+      const old = before.get(item.id), now = kept.get(item.id);
+      /* removed by the person: stays gone */
+      if (!now) { if (!old) out.push(item); continue; }
+      if (!old) { out.push(now); continue; }
+      /* the fields the person changed are theirs */
+      const next: Record<string, unknown> = { ...item };
+      for (const key of new Set([...Object.keys(old), ...Object.keys(now)])) {
+        const was = (old as Record<string, unknown>)[key], is = (now as Record<string, unknown>)[key];
+        if (same(was, is)) continue;
+        if (is === undefined) delete next[key]; else next[key] = is;
+      }
+      out.push(next as T);
+    }
+    /* added by the person */
+    const there = new Set(theirs.map((x) => x.id));
+    for (const item of ours) if (!before.has(item.id) && !there.has(item.id)) out.push(item);
+    return out;
+  };
+  const nodes = merge(base.nodes, mine.nodes, read.nodes);
+  /* a node of the person's whose group the agent removed: the group comes back with it */
+  for (let ids = new Set(nodes.map((n) => n.id)), i = 0; i < nodes.length; i++) {
+    const parent = nodes[i].parent;
+    const group = parent && !ids.has(parent) ? mine.nodes.find((n) => n.id === parent) : undefined;
+    if (group) { nodes.push(group); ids = new Set([...ids, group.id]); }
+  }
+  const ids = new Set(nodes.map((n) => n.id));
+  return { nodes, edges: merge(base.edges, mine.edges, read.edges).filter((e) => ids.has(e.from) && ids.has(e.to)) };
+}
+
 /** what was copied last, on any board of this page: pasted with new ids, a step further each time */
 let clipboard: { doc: CanvasDoc; pasted: number } | null = null;
 
@@ -175,6 +216,8 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   boardRef.current = boardId;
   const switchingBoards = React.useRef(false);
   const saved = React.useRef('');
+  /* the board as last written or read, what the person's changes not yet written are changes from */
+  const savedDoc = React.useRef<CanvasDoc>({ nodes: [], edges: [] });
   const rootRef = React.useRef<HTMLDivElement>(null);
   const lastViewSize = React.useRef<{ board: string; width: number; height: number } | null>(null);
   /* A dock can shrink or move the canvas. Keep the same world point in its center, without refitting or touching nodes. */
@@ -252,12 +295,24 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     if (id === boardRef.current || switchingBoards.current) return;
     switchingBoards.current = true;
     const doc = docNow();
-    if (ready && canvasKey(doc) !== saved.current) await canvasApi.putCanvas(projectId, doc, boardRef.current).catch(() => {});
+    /* not written: this board stays, so the change is not lost */
+    if (ready && canvasKey(doc) !== saved.current) {
+      try {
+        await canvasApi.putCanvas(projectId, doc, boardRef.current);
+        saved.current = canvasKey(doc);
+        savedDoc.current = doc;
+      } catch (e) {
+        switchingBoards.current = false;
+        onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e)));
+        return false;
+      }
+    }
     setReady(false);
     setEditing(null);
     setBoardId(id);
     keepLastBoard(projectId, id);
     switchingBoards.current = false;
+    return true;
   };
   const addBoard = async (from?: string) => {
     try {
@@ -312,6 +367,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       if (!live) return;
       const doc = readCanvasDoc(raw);
       saved.current = canvasKey(doc);
+      savedDoc.current = doc;
       history.current = emptyHistory();
       show(doc);
       setReady(true);
@@ -321,7 +377,10 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
         setNodes((list) => {
           const fitted = fitGroups(list);
           /* Fitting the display is not a document edit. Keep it as the comparison baseline until the person changes something. */
-          if (editVersion.current === version) saved.current = canvasKey(fromFlow(fitted,now.current.edges));
+          if (editVersion.current === version) {
+            savedDoc.current = fromFlow(fitted,now.current.edges);
+            saved.current = canvasKey(savedDoc.current);
+          }
           return fitted;
         });
         /* An empty board has nothing to fit. Populated boards wait for the actual measured fit, not a timer. */
@@ -356,11 +415,19 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       history.current = emptyHistory();
       void loadBoards();
     }
-    void canvasApi.canvas(projectId, boardRef.current).then((raw) => {
-      const doc = readCanvasDoc(raw);
-      const key = canvasKey(doc);
+    const board = boardRef.current;
+    void canvasApi.canvas(projectId, board).then((raw) => {
+      /* another board shown since: not this one's */
+      if (boardRef.current !== board) return;
+      const read = readCanvasDoc(raw);
+      const key = canvasKey(read);
+      const mine = docNow();
+      /* changes of the person's still waiting to be written are kept on what the agent wrote, and written after */
+      const pending = !reset && canvasKey(mine) !== saved.current;
+      const doc = pending ? withPending(savedDoc.current, mine, read) : read;
       saved.current = key;
-      if (key === canvasKey(docNow())) return;
+      savedDoc.current = read;
+      if (canvasKey(doc) === canvasKey(mine)) return;
       if (!reset) willChange();
       const before = new Set(now.current.nodes.map((n) => n.id));
       show(doc, selectedIds());
@@ -386,7 +453,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const key = canvasKey(doc);
     if (key === saved.current) return undefined;
     const write = setTimeout(() => {
-      void canvasApi.putCanvas(projectId, doc, boardId).then(() => { saved.current = key; },
+      void canvasApi.putCanvas(projectId, doc, boardId).then(() => { saved.current = key; savedDoc.current = doc; },
         (e: unknown) => onError(t('plugin.canvas.canvas.saveFailed').replace('{error}', e instanceof Error ? e.message : String(e))));
     }, SAVE_AFTER_MS);
     return () => clearTimeout(write);

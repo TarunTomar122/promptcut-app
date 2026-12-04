@@ -238,3 +238,30 @@ test('a moment as the editor\'s own player showed it: there at once as a quick p
   assert.deepEqual(frameOf()?.box, { x: -185, y: 0, w: 640, h: 360 });
   assert.deepEqual(await sharpenCovers(root, [folder]), [], 'nothing left to draw again');
 });
+
+test('a cover changed while its quick picture is drawn sharp keeps the change: only that picture is swapped, or none once it is gone', ffmpeg, async () => {
+  const root = project();
+  const grab = join(root, 'grab.jpg');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x120', '-frames:v', '1', grab]);
+  const still = `data:image/jpeg;base64,${readFileSync(grab).toString('base64')}`;
+  const file = (/** @type {string} */ folder) => join(root, folder, 'film.html');
+  const docOf = (/** @type {string} */ folder) => /** @type {NonNullable<ReturnType<typeof readFilmFile>['doc']>} */ (readFilmFile(readFileSync(file(folder), 'utf8')).doc);
+  /* the cover changed once the drawing has begun (it reads the cover first, then takes a while to draw) */
+  const meanwhile = async (/** @type {string} */ folder, /** @type {(doc: ReturnType<typeof docOf>) => void} */ change) => {
+    const sharpening = sharpenCovers(root, [folder]);
+    await new Promise((r) => setTimeout(r, 50));
+    const doc = docOf(folder);
+    change(doc);
+    writeFileSync(file(folder), filmHtml(doc));
+    return sharpening;
+  };
+  /* a title typed meanwhile: kept, and the picture made sharp under it */
+  const titled = await makeCover(root, { name: 'titled', stage: { w: 270, h: 360 }, at: 1.5, still });
+  assert.deepEqual(await meanwhile(titled, (doc) => { doc.tracks.push({ clips: [{ id: 'title', src: 'title.html', time: [0, 1] }] }); }), [titled]);
+  assert.equal(docOf(titled).tracks[0].clips[0].src, 'frame-1500.jpg');
+  assert.equal(docOf(titled).tracks.at(-1)?.clips[0].id, 'title', 'the newer title is still there');
+  /* the picture changed meanwhile: what was drawn is not used */
+  const changed = await makeCover(root, { name: 'changed', stage: { w: 270, h: 360 }, at: 1.5, still });
+  assert.deepEqual(await meanwhile(changed, (doc) => { doc.tracks[0].clips[0].src = 'other.jpg'; }), []);
+  assert.equal(docOf(changed).tracks[0].clips[0].src, 'other.jpg');
+});
