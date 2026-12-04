@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
+import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Music2, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
 import { usePlugins } from '@/lib/plugins';
 import { call } from '@/api';
 import { useHostAgents } from '@/lib/host-agents';
@@ -198,9 +198,51 @@ function Requirements({ host, onAgents, onReady, gifs }: {
           </div>
           {readyAgents.length ? <Ready /> : checking ? <Loader2 size={16} className={styles.spin} aria-label="Checking" /> : <button onClick={onAgents}>Connect</button>}
         </div>
+        <LibraryDownload />
         {gifs ? <ReactionGifs /> : null}
       </div>
     </>
+  );
+}
+
+type LibraryState = { bytes: number; ready: boolean; received?: number; error?: string; packs: { name: string; kind: string; files: number; installed: boolean }[] };
+
+/**
+ * Promptcut's music and archive footage (server/library-setup.mjs): downloaded once into the person's Library, the
+ * packs they have already left as they are. Optional: setup goes on without it.
+ */
+function LibraryDownload() {
+  const [state, setState] = React.useState<LibraryState | null>(null);
+  const [problem, setProblem] = React.useState(false);
+  const [sending, setSending] = React.useState(false);
+  const read = React.useCallback(async (method: 'GET' | 'POST' = 'GET') => {
+    try { setState(await call<LibraryState>('library-setup', { method, cache: 'no-store' })); setProblem(false); } catch { setProblem(true); }
+  }, []);
+  const downloading = state?.received !== undefined;
+  React.useEffect(() => {
+    void read();
+    if (!downloading) return undefined;
+    const timer = window.setInterval(() => void read(), 1000);
+    return () => window.clearInterval(timer);
+  }, [downloading, read]);
+  const tracks = state?.packs.filter((p) => p.kind === 'music').reduce((n, p) => n + p.files, 0) ?? 0;
+  const shots = state?.packs.filter((p) => p.kind === 'footage').reduce((n, p) => n + p.files, 0) ?? 0;
+  const what = `${tracks} tracks, ${shots} archive shots`;
+  return (
+    <div className={styles.row}>
+      <Music2 size={18} aria-hidden />
+      <div className={styles.detail}>
+        <strong>Music & footage</strong>
+        <span role="status">
+          {problem ? 'Couldn’t reach Promptcut’s library.' : !state ? 'Checking…' : state.error && !downloading ? state.error
+            : downloading ? `${sizeText(state.received ?? 0)} of ${sizeText(state.bytes)}`
+              : state.ready ? `${what} in your Library` : `${what} · ${sizeText(state.bytes)} · optional`}
+        </span>
+        {downloading && state ? <progress aria-label="Music and footage download" value={state.received} max={state.bytes} /> : null}
+      </div>
+      {problem ? <button onClick={() => void read()}>Retry</button> : state?.ready ? <Ready /> : state && !downloading
+        ? <button disabled={sending} onClick={() => { setSending(true); void read('POST').finally(() => setSending(false)); }}>{sending ? 'Starting…' : state.error ? 'Retry' : 'Download'}</button> : null}
+    </div>
   );
 }
 

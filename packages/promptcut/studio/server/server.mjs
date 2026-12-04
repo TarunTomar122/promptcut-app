@@ -89,6 +89,7 @@ import { freshProviders, listProviders, providersRoute, servicesReady } from './
 import { voicesRoute } from './voices.mjs';
 import { localModelsRoute } from './local-models.mjs';
 import { speechSetupRoute } from './speech-setup.mjs';
+import { librarySetupRoute } from './library-setup.mjs';
 import { agentWriteRoute } from './agent-write.mjs';
 import { clipToolsRoute } from './clip-tools.mjs';
 import { createAsks, getRoute, subtitleTranscriber, subtitleTranslator } from './get.mjs';
@@ -146,7 +147,7 @@ export function desktopInstaller(os, arch, base = DESKTOP_FILES) {
 export function personsSay(parts, method) {
   if (method === 'GET' || method === 'HEAD') return false;
   const [head] = parts;
-  if (head === 'providers' || head === 'local-models' || head === 'speech-setup' || head === 'prefs' || head === 'voices') return true;
+  if (head === 'providers' || head === 'local-models' || head === 'speech-setup' || head === 'library-setup' || head === 'prefs' || head === 'voices') return true;
   if (head === 'locations') return method === 'PUT';
   if (head === 'plugins') return parts.length === 2;
   if (head === 'skills') return !(parts.length === 2 && parts[1] === 'catalog');
@@ -565,6 +566,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'voices') return voicesRoute(req, res, parts.slice(1));
     /* the models that run on this computer (Settings → Services → Local services; local-models.mjs) */
     if (parts[0] === 'speech-setup') return speechSetupRoute(req, res, parts.slice(1));
+    /* Promptcut's music and archive footage, downloaded once into Saved (library-setup.mjs) */
+    if (parts[0] === 'library-setup') return librarySetupRoute(req, res, parts.slice(1));
     if (parts[0] === 'local-models') return localModelsRoute(req, res, parts.slice(1));
     /* what the person changed in a project while an agent worked, kept over its writes: the note for the agent named
        `agent`, which its `promptcut` command prints, answered at once ({ id, line }, line null when nothing); it counts
