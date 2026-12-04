@@ -9,6 +9,7 @@ import { wordsForRange } from './broll-words.mjs';
 import { findSpots } from './spots.mjs';
 import { makeReel } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
+import { makeLikeVideo } from './like-video/index.mjs';
 
 const answer = (data) => ({ ok: true, data, lines: [JSON.stringify(data)] });
 const progressTo = (say) => ({ step, status, reason, message }) => say(`autocut ${step}: ${status}${reason || message ? ` (${reason ?? message})` : ''}`);
@@ -77,3 +78,6 @@ export const reel = (input, context) => action(async () => (await makeReel(conte
   { progress: progressTo(context.say), warm: false })).result);
 
 export const launch = (input, context) => action(() => makeLaunchFilm(context.project ?? context.cwd, { ...input, progress: progressTo(context.say) }));
+
+/* an edit like a long-form video: the project's clips sorted (talking head, B-roll, music) and cut in its style */
+export const likeVideo = (input, context) => action(() => makeLikeVideo(context.project ?? context.cwd, input, { progress: progressTo(context.say) }));

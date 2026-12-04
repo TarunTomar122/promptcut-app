@@ -1,0 +1,33 @@
+/**
+ * Promptcut's bundled looks put in a project: a look named by its preset (a recipe's `look.preset`) installed as a file
+ * of the project, under a name of its bytes (looks/luts/promptcut-<slug>-<sha8>.cube): installed once, never written
+ * over (a person's edited copy keeps its own name and contents).
+ */
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { HttpError, inside } from 'promptcut/plugin-server';
+import { bundledLook } from 'promptcut/kernel/server/library';
+
+/** The project path of the bundled look `slug`, put in the project if it is not there yet. */
+export async function installLook(root, slug) {
+  const look = /^[a-z0-9-]{1,40}$/.test(slug) ? bundledLook(slug) : null;
+  if (!look) throw new HttpError(404, `No bundled look called "${slug}".`);
+  const bytes = await readFile(look.path);
+  const path = `looks/luts/promptcut-${look.slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.cube`;
+  const file = inside(root, path);
+  const kept = await readFile(file).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
+  if (!kept) {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, bytes, { flag: 'wx' }).catch((error) => { if (error.code !== 'EEXIST') throw error; });
+  } else if (!kept.equals(bytes)) throw new HttpError(409, `${path} was changed in the project; rename it to keep your version.`);
+  return path;
+}
+
+/** Modules whose look names a bundled preset: the preset installed, and the module given its file. */
+export async function withLookFile(root, modules) {
+  const look = modules?.look;
+  if (!look || typeof look !== 'object' || !('preset' in look)) return modules;
+  const { preset, ...rest } = look;
+  return { ...modules, look: { ...rest, path: rest.on === false && !preset ? rest.path ?? null : await installLook(root, String(preset)) } };
+}

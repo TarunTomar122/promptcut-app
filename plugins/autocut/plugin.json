@@ -218,6 +218,21 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "punch": {
+                    "type": "object",
+                    "description": "Punch-ins: every other part of the cut framed closer (scale %, about the face), so jump cuts change the framing.",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "scale": {
+                        "type": "integer",
+                        "minimum": 101,
+                        "maximum": 130
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -425,6 +440,21 @@
                           ]
                         },
                         "uniqueItems": true
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "punch": {
+                    "type": "object",
+                    "description": "Punch-ins: every other part of the cut framed closer (scale %, about the face), so jump cuts change the framing.",
+                    "properties": {
+                      "on": {
+                        "type": "boolean"
+                      },
+                      "scale": {
+                        "type": "integer",
+                        "minimum": 101,
+                        "maximum": 130
                       }
                     },
                     "additionalProperties": false
@@ -1041,6 +1071,41 @@
           },
           "command": "reel",
           "run": "actions.mjs#reel"
+        },
+        "like-video": {
+          "title": {
+            "en": "Edit a talking head like a YouTube video"
+          },
+          "description": "Edit the project's clips in the style of a long-form YouTube video (a link or a project file): finds which clips are the talking head (several takes go in recording order), which are B-roll and which is music, and why; studies the reference (how tightly it is cut, how much of it is B-roll, its captions, music under the voice, punch-ins, its look) and edits to match with Auto Cut's modules: the cut, captions, look, punch-ins, clean voice, your B-roll arranged where it fits, the music under the voice. Takes minutes. Replaces the film only with `replace`. Returns the clips' roles, the reference's style and the modules used; kept in .promptcut/like-video.json.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "reference": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "the video to edit like: a link, or a video file of the project"
+              },
+              "replace": {
+                "type": "boolean",
+                "description": "start the film again over an edit it already has"
+              },
+              "mirror": {
+                "type": "boolean",
+                "description": "flip the talking head (a selfie camera's picture back the right way round)"
+              }
+            },
+            "required": [
+              "reference"
+            ],
+            "additionalProperties": false
+          },
+          "args": [
+            "reference"
+          ],
+          "command": "like-video",
+          "run": "actions.mjs#likeVideo"
         },
         "launch": {
           "title": {

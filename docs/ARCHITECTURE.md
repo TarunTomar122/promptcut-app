@@ -43,6 +43,20 @@ A project is a folder: `film.html` (the edit), `assets/`, `.promptcut/` (setting
 | `build.mjs` | `film.html` and the WebVTT labels. Times come from the reference's own cuts (`slotsFromCuts`) or the beat grid (`reelTiming`). |
 | `brief.mjs` | Reads a brief from a .pptx, .pdf, .txt or .md file. |
 
+## Make it like this video (`plugins/autocut/like-video/`)
+
+A long-form talking head edited like a YouTube video, with Auto Cut's own modules so it stays changeable.
+
+| File | What it does |
+|---|---|
+| `index.mjs` | The run: reference → clips → edit (as Start: place, modules, clean voice) → spots → arrange → music, kept in `.promptcut/like-video.json`. Several takes are joined in recording order (`assets/like-video/`). |
+| `reference.mjs` | Downloads a light copy (480p; a video over 20 minutes only its first 10) and studies it: scene cuts, frame sheets the agent reads (face, B-roll or title card per frame; captions; punch-ins; grade), the picture's light and warmth. Rules when no agent answers. |
+| `audio.mjs` | Plain-JS sound: the pauses left between phrases (the pace) and whether music plays under the voice, and how far under. |
+| `clips.mjs` | What each file is: the talking head (talking in most of it, and the agent sees someone talking to the camera), B-roll, music (the film's `hearRole`), each with why. |
+| `plan.mjs` | The recipe as modules (pace, captions, look and strength, music level, punch-ins, arrange), when to mark spots, the music clips. |
+
+`edit.mjs`'s `punch` module frames every other part of a cut 112 % closer (its box made larger about a point above the middle) once a framing has held 3 s.
+
 ## Sound (`plugins/film/`)
 
 | File | What it does |

@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { checkJson } from 'promptcut/kernel/json-schema';
-import { HttpError, inside, library, readable, readJson } from 'promptcut/plugin-server';
+import { HttpError, library, readable, readJson } from 'promptcut/plugin-server';
 import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
@@ -15,9 +15,11 @@ import { bundledLook } from 'promptcut/kernel/server/library';
 import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
 import { mixSound, soundSetting, soundSignature } from './sound.mjs';
 import { arrangeBroll, arrangeStatus } from './arrange.mjs';
+import { installLook, withLookFile } from './looks.mjs';
 import { cuttableVideos, readAutoCutState } from './state.mjs';
 import { makeReel, readReel, REEL_INPUT } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
+import { LIKE_VIDEO_INPUT, makeLikeVideo, readLikeVideo } from './like-video/index.mjs';
 
 const LAUNCH_INPUT = Object.freeze({
   type: 'object',
@@ -72,30 +74,6 @@ function validate(input, schema) {
   const problems = checkJson(input, schema);
   if (problems.length) throw new HttpError(400, problems.join('\n'));
   return input;
-}
-
-/* a bundled look put in the project under a name of its bytes (looks/luts/promptcut-<slug>-<sha8>.cube): installed once,
-   never written over (a person's edited copy keeps its own name and contents) */
-async function installLook(root, slug) {
-  const look = /^[a-z0-9-]{1,40}$/.test(slug) ? bundledLook(slug) : null;
-  if (!look) throw new HttpError(404, `No bundled look called "${slug}".`);
-  const bytes = await readFile(look.path);
-  const path = `looks/luts/promptcut-${look.slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.cube`;
-  const file = inside(root, path);
-  const kept = await readFile(file).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
-  if (!kept) {
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, bytes, { flag: 'wx' }).catch((error) => { if (error.code !== 'EEXIST') throw error; });
-  } else if (!kept.equals(bytes)) throw new HttpError(409, `${path} was changed in the project; rename it to keep your version.`);
-  return path;
-}
-
-/* a recipe's look names a bundled preset: installed, and the module given its file */
-async function withLookFile(root, modules) {
-  const look = modules?.look;
-  if (!look || typeof look !== 'object' || !('preset' in look)) return modules;
-  const { preset, ...rest } = look;
-  return { ...modules, look: { ...rest, path: rest.on === false && !preset ? rest.path ?? null : await installLook(root, String(preset)) } };
 }
 
 /*
@@ -472,6 +450,26 @@ export default function routes(studio) {
         if (change) record(project.path, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Make it like this reel');
         return { requestId, ...result };
       });
+    },
+    /* Make it like this video (like-video/index.mjs): a long-form talking-head edit in the style of a YouTube video (a
+       link or a project file), from the project's clips: which is the talking head, which B-roll, which music, each
+       said with why; then Auto Cut's modules as the video's style maps to them, the voice cleaned, the B-roll arranged
+       and the music laid under the voice. Answers when it is made; the steps (reference, clips, edit with Auto Cut's own
+       steps inside, voice, spots, arrange, music) are told as `progress` events meanwhile. The last one made: GET. */
+    'GET /projects/:id/like-video': async ({ params }) => readLikeVideo((await studio.project(params.id)).path),
+    'POST /projects/:id/like-video': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = await readJson(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
+      const { requestId = randomUUID(), ...input } = body;
+      if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
+      validate(input, LIKE_VIDEO_INPUT);
+      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'like-video', ...event });
+      return runEdit(project.path, requestId, 'like-video', async () => ({ requestId, ...(await makeLikeVideo(project.path, input, {
+        progress,
+        onHistory: (step) => record(project.path, step, 'Make it like this video'),
+        onMarkers: () => studio.emit(project.path, { type: 'markers' }),
+      })) }));
     },
     /* The Launch film (launch/index.mjs): the talking head cut, with archive montages, the person's screen recordings
        and their face on the key lines, ending on the product's name. Steps: cut, voice, plan, archive, screens, build. */

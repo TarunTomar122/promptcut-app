@@ -32,6 +32,7 @@ export const DEFAULT_MODULES = {
   captions: { on: true, style: 'quiet' },
   broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] },
   arrange: { on: false },
+  punch: { on: false, scale: 112 },
 };
 
 const noVerification = () => ({ checked: 0, fixed: 0, restored: 0, remaining_issues: [] });
@@ -299,10 +300,39 @@ export async function inspectPlan(root, input, options = {}) {
     kept: plan.kept, timebase: 'relative-to-source-trim' };
 }
 
-function clipRows(film, original, { plan, from, media }, style) {
+/**
+ * Punch-ins: which kept parts of a cut are framed closer (true) and which as shot (false). The framing changes at a
+ * cut once it has held `hold` seconds, so a jump cut lands on a new framing and a run of quick cuts does not flicker.
+ */
+export function punchFraming(kept, { hold = 3 } = {}) {
+  let close = false, held = 0;
+  return kept.map(({ start, end }, i) => {
+    if (i && held >= hold) { close = !close; held = 0; }
+    held += end - start;
+    return close;
+  });
+}
+
+const BOX = new Set(['left', 'top', 'width', 'height']);
+
+/**
+ * A clip's style framed `scale` % closer on a `stage`: its box made larger about a point a little above the middle
+ * (where a face to camera is), so the picture is cropped by the stage. Null when the clip has a box of its own.
+ */
+export function punchStyle(film, style, scale, stage) {
+  const declarations = film.declarations(style ?? '');
+  if (declarations.some(([key]) => BOX.has(key)) || !(scale > 100) || !stage?.w || !stage?.h) return null;
+  const k = scale / 100, w = Math.round(stage.w * k), h = Math.round(stage.h * k);
+  const left = Math.round(-(w - stage.w) / 2), top = Math.round(-(h - stage.h) * 0.4);
+  return styleText([...declarations, ['left', `${left}px`], ['top', `${top}px`], ['width', `${w}px`], ['height', `${h}px`]]);
+}
+
+function clipRows(film, original, { plan, from, media }, style, punch = null) {
   const { kept, duration_before: duration, removed } = plan;
   const base = { ...original, ...(style ? { style } : {}) };
   if (!removed.length) return { video: [base], audio: [] };
+  const close = punch ? punchStyle(film, style, punch.scale, punch.stage) : null;
+  const framing = close ? punchFraming(kept) : [];
   const video = [], audio = [];
   const audible = media.audio && original.volume !== 0;
   const originalFade = film.clipFade(original) ?? [0, 0];
@@ -312,7 +342,7 @@ function clipRows(film, original, { plan, from, media }, style) {
     const time = [round(from + start), round(from + end)];
     const outer = [start === 0 ? originalFade[0] : 0, end === duration ? originalFade[1] : 0];
     const overrides = outer.some(Boolean) ? [{ fade: fitFades(outer, end - start) }] : undefined;
-    video.push({ ...base, id, at: round(at), time, overrides, ...(audible ? { volume: 0 } : {}),
+    video.push({ ...base, ...(framing[i] ? { style: close } : {}), id, at: round(at), time, overrides, ...(audible ? { volume: 0 } : {}),
       attrs: { ...original.attrs, ...(i ? { [OWNER]: original.id } : {}) } });
     if (audible) {
       const fade = joinFades({ start, end }, duration, originalFade);
@@ -328,7 +358,7 @@ function clipRows(film, original, { plan, from, media }, style) {
   return { video, audio };
 }
 
-function makeFilm({ film, current, newClip, original }, prepared, style, captions) {
+function makeFilm({ film, current, newClip, original }, prepared, style, captions, punch) {
   const id = original.id;
   const value = structuredClone(current.value ?? film.EMPTY_FILM);
   if (newClip) {
@@ -341,7 +371,7 @@ function makeFilm({ film, current, newClip, original }, prepared, style, caption
     .filter((clip) => clip.attrs?.['data-voice-edits']).map((clip) => [`${clip.id}|${JSON.stringify(clip.time)}`, clip.attrs['data-voice-edits']]));
   value.tracks = value.tracks.filter((track) => track.attrs?.[OWNER] !== id || track.attrs?.[BROLL_OWNER] === id);
   const track = value.tracks.find((track) => track.clips.some((clip) => clip.id === id));
-  const clips = clipRows(film, original, prepared, style);
+  const clips = clipRows(film, original, prepared, style, punch?.on ? { scale: punch.scale ?? 112, stage: value.stage } : null);
   clips.audio = clips.audio.map((clip) => {
     const voice = cleaned.get(`${clip.id}|${JSON.stringify(clip.time)}`);
     return voice ? { ...clip, attrs: { ...clip.attrs, 'data-voice-edits': voice } } : clip;
@@ -454,7 +484,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
       return text ? writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text) : null;
     });
   } else progress({ step: 'captions', status: 'skipped', reason: modules.captions.on ? 'no-speech' : 'disabled' });
-  let value = makeFilm(selection, prepared, style, captions);
+  let value = makeFilm(selection, prepared, style, captions, modules.punch);
   const { analysis, report } = prepared;
   let broll = [], pending = [];
   const previousBroll = current.value?.tracks.find((track) => track.attrs?.[BROLL_OWNER] === anchor.id);

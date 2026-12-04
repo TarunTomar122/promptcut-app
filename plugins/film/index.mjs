@@ -33,3 +33,9 @@ export { readMarkers, writeMarkers } from './markers.mjs';
 export const balanceSound = async (/** @type {string} */ root, /** @type {import('./server/ops.mjs').FilmValue} */ value,
   /** @type {{ loudness?: number, music?: string }} */ options, /** @type {AbortSignal} */ signal) =>
   (await import('./server/sound-mix.mjs')).balanceSound(root, value, options, signal);
+
+/**
+ * What an audio file is, heard rather than read from its name (server/sound-kind): an effect, music or a voice.
+ * @param {string} file @param {unknown} [version] changes when the file does
+ */
+export const hearRole = async (file, version) => (await import('./server/sound-kind.mjs')).hearRole(file, version);

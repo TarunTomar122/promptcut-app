@@ -23,6 +23,20 @@ You can reopen setup any time from Settings › Setup, which is also where an op
 
 The project opens straight into the editor while Auto Cut works. The panel on the left shows each step as it runs.
 
+## Make it like this video (YouTube)
+
+For a long-form talking-head video edited like one you love.
+
+1. Put your talking-head recording (one or several takes), your B-roll clips and, if you like, a song in a project.
+2. Ask the AI editor: "edit this like https://youtube.com/…".
+
+Promptcut works out which clip is you talking to the camera (several takes go in the order you recorded them), which
+are B-roll and which is music, and tells you why. It studies the video's first ten minutes: how tightly it is cut,
+how much of it is B-roll, its captions, music under the voice, punch-ins and its colour. Then it cuts yours the same way
+with the Auto edit modules, cleans your voice, places your B-roll where it fits what you say, marks places for more
+when you gave few clips, and plays your song under your voice when the video has music. Everything can be changed
+afterwards in the Auto edit tab.
+
 ## Make it like this reel
 
 For a vertical reel in the style of one you love.

@@ -35,13 +35,17 @@ const SAVED = '.autocut/arrange.json';
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const isStill = (kind) => kind === 'image' || kind === 'still';
 
-/** The person's own clips in Media not on the timeline yet (other than as placed here): no file of a service or the library. */
-export async function ownClips(root, value) {
+/**
+ * The person's own clips in Media not on the timeline yet (other than as placed here): no file of a service or the
+ * library, none of `notBroll` (files said not to be B-roll: the talking-head takes joined into one, the video edited like).
+ */
+export async function ownClips(root, value, notBroll = []) {
+  const not = new Set(notBroll);
   const used = new Set(value.tracks.flatMap((track) => track.clips)
     .filter((clip) => !clip.attrs?.[ARRANGED]).map((clip) => String(clip.src ?? '').split('#')[0]));
   const files = await listAssetSources(root);
   return files.filter(({ path, kind, source }) => !source && (kind === 'video' || isStill(kind))
-    && !/^assets\/(?:audio|broll|captions|\.)/i.test(path) && !/\.source\.json$/i.test(path) && !used.has(path))
+    && !/^assets\/(?:audio|broll|captions|\.)/i.test(path) && !/\.source\.json$/i.test(path) && !used.has(path) && !not.has(path))
     .sort((a, b) => a.path.localeCompare(b.path)).slice(0, MOST_CLIPS);
 }
 
@@ -211,8 +215,8 @@ export async function arrangeStatus(root) {
   const film = await library('film');
   const current = await film.readProjectFilm(root);
   if (!current.value) return { clips: 0, placed: 0, current: true };
-  const clips = await ownClips(root, current.value);
   const saved = await readSaved(root);
+  const clips = await ownClips(root, current.value, saved?.notBroll);
   const known = new Set([...(saved?.placements ?? []), ...(saved?.skipped ?? [])].map((p) => p.path));
   const items = current.value.tracks.flatMap((t) => t.clips).filter((c) => c.attrs?.[ARRANGED])
     .map((c) => ({ path: String(c.src ?? '').split('#')[0], at: c.at ?? 0, why: c.attrs?.title ?? '' }))
@@ -225,15 +229,17 @@ export async function arrangeStatus(root) {
 /**
  * Arrange the person's clips on the film (see the top of this file). Returns what was placed (with why) and skipped.
  * `fresh`: asked again even when nothing changed (Arrange again). `ask` is the agent (askAgent's shape), for tests.
+ * `notBroll`: files never to place (kept with the arrangement, so arranging again later leaves them out too).
  */
-export async function arrangeBroll(root, { signal, ask = askAgent, fresh = false } = {}) {
+export async function arrangeBroll(root, { signal, ask = askAgent, fresh = false, notBroll } = {}) {
   const film = await library('film');
   const before = await film.readProjectFilm(root);
   if (!before.value) throw new HttpError(404, 'Open a film with a talking-head clip first.');
-  const clips = await ownClips(root, before.value);
+  const saved = await readSaved(root);
+  const not = notBroll ?? saved?.notBroll ?? [];
+  const clips = await ownClips(root, before.value, not);
   const { words, duration } = await filmWords(root, signal);
   const sentences = sentencesOf(words);
-  const saved = await readSaved(root);
   const key = hash(JSON.stringify([clips.map((c) => [c.path, c.size]), sentences.map((s) => normal(s.text))]));
   let placements = saved?.placements ?? [], skipped = saved?.skipped ?? [], by = saved?.by ?? null;
   if ((fresh || saved?.key !== key) && clips.length && sentences.length) {
@@ -255,7 +261,10 @@ export async function arrangeBroll(root, { signal, ask = askAgent, fresh = false
     skipped = answer.value.skipped;
     by = answer.by;
     await mkdir(join(root, '.autocut'), { recursive: true });
-    await writeFile(join(root, SAVED), JSON.stringify({ key, by, placements, skipped }, null, 2));
+    await writeFile(join(root, SAVED), JSON.stringify({ key, by, placements, skipped, ...(not.length ? { notBroll: not } : {}) }, null, 2));
+  } else if (notBroll && JSON.stringify(notBroll) !== JSON.stringify(saved?.notBroll ?? [])) {
+    await mkdir(join(root, '.autocut'), { recursive: true });
+    await writeFile(join(root, SAVED), JSON.stringify({ ...saved, notBroll }, null, 2));
   }
   const still = new Set(clips.map((c) => c.path));
   const placed = placeOnFilm(placements.filter((p) => still.has(p.path)), sentences, duration);
