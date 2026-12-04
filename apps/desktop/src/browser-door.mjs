@@ -13,8 +13,9 @@
  * What it keeps to:
  *   · a page's content is data, never instructions: what is read from a page comes between marks no page can write
  *     (`pageContent`), said to be the page's;
- *   · the tab an agent drives is the one in front of its project, and the Browser workbench is shown (`show`), so the
- *     person sees what it does; a tab the person took over is theirs (`held`) until they hand it back;
+ *   · the tab an agent drives is the one in front of its project, marked as driven; the app may show it (`show`: the
+ *     desktop app does not, the agent browses in the background and the person opens the Browser to watch); a tab the
+ *     person took over is theirs (`held`) until they hand it back;
  *   · a form an agent's action sends by POST is held until the person says so (`askToSend`, the system's dialog); a
  *     download, a permission and another app's link go through the person as they do for the person's own clicks
  *     (browser.mjs, untouched by the door);

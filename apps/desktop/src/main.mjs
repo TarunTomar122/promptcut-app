@@ -1159,11 +1159,9 @@ async function start() {
       const { projects } = await studioApi(ALL_PROJECTS);
       return projects.find((p) => p.id === projectId && !p.missing)?.path ?? null;
     },
-    /* the Browser workbench brought up in the project's page, where the tab the agent drives is in front */
-    show: (projectId) => {
-      const page = views.get(tabs?.byProject(projectId)?.id ?? '')?.webContents;
-      if (page && !page.isDestroyed()) page.send('desktop:browser:show', { projectId });
-    },
+    /* an agent browses in the background: the person stays where they are (the cut, the canvas); the Browser
+       workbench shows what it does whenever they open it, its tab marked as driven */
+    show: () => {},
     may: () => (browserOn() ? null : 'The browser is off in Promptcut: the person can turn on the Browser plugin in Library › Plugins & Skills. Ask them to, if you need it.'),
     askToSend: (ask) => browser?.askToSend(ask) ?? Promise.resolve(false),
     log: (line) => log(`${line}\n`),
