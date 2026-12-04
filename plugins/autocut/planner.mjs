@@ -76,7 +76,20 @@ export function measureSpeech(pcm) {
     if (open !== null && i - open >= 3) quiet.push([open / 100, i / 100]);
     open = null;
   }
-  return { quiet, energy: levels };
+  /* hush: well under the voice (8 dB), a room's own noise included: where no word is said, a long stretch of it is a
+     pause even when a fan or a breath keeps it from being quiet */
+  const hush = [];
+  open = null;
+  for (let i = 0; i <= levels.length; i++) {
+    if (levels[i] <= voice - 8) { open ??= i; continue; }
+    if (open !== null && i - open >= 3) {
+      const last = hush.at(-1);
+      if (last && open / 100 - last[1] < 0.15) last[1] = i / 100;
+      else hush.push([open / 100, i / 100]);
+    }
+    open = null;
+  }
+  return { quiet, hush, energy: levels };
 }
 
 /** First index at or after t, on a sorted array of numbers. */
@@ -170,7 +183,7 @@ function placeWordCut(words, i, j, duration, { quiet, energy, frames }, reasons,
   }
 }
 
-export function planCuts(words, duration, { pace = 'natural', quiet, energy, frames, retakeRanges = [] } = {}) {
+export function planCuts(words, duration, { pace = 'natural', quiet, hush, energy, frames, retakeRanges = [] } = {}) {
   const preset = PACES[pace];
   const bounds = { quiet, energy, frames };
   const marked = wordCuts(words);
@@ -202,7 +215,12 @@ export function planCuts(words, duration, { pace = 'natural', quiet, energy, fra
   for (let i = 1; i < words.length; i++) {
     const prev = words[i - 1], next = words[i];
     if (next.start - prev.end < preset.minPause - 0.16) continue;
-    const windows = quiet ?? [[prev.end, next.start]];
+    /* a long stretch with no words (the speaker thinking, the room's own noise over it) is a pause whatever the quiet
+       map says of it: the words were listened for again there and none were found */
+    const span = next.start - prev.end;
+    const cover = (list) => (list ?? []).reduce((sum, [x, y]) => sum + Math.max(0, Math.min(y, next.start) - Math.max(x, prev.end)), 0);
+    const hushed = span > 1.5 && quiet && cover(quiet) < span * 0.5 && cover(hush) >= span * 0.6;
+    const windows = hushed ? [[prev.end, next.start]] : quiet ?? [[prev.end, next.start]];
     for (const window of windows) {
       const a = Math.max(window[0], prev.end - 0.08);
       const b = Math.min(window[1], next.start + 0.08);

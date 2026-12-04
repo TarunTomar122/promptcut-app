@@ -7,10 +7,13 @@ import { captionVtt, hash, lookStyle, readLook, restyleVtt, writeProjectAsset } 
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
 import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
 import { verifyPlan } from './verify.mjs';
-import { findRetakes } from './retakes.mjs';
+import { findRetakes, restartRanges } from './retakes.mjs';
 
 /* what the repeated-take pass finds: a new pass (2: false starts inside lines) is run again on a cut made before it */
 const RETAKES_VERSION = 2;
+/* the planner's own version: a plan made before restarts were found by timing, or before long wordless stretches were
+   always cut, is made again (the words and the agent's retakes are kept) */
+const PLAN_VERSION = 2;
 export const EDITED = 'You changed this cut on the timeline. Applying will replace those changes.';
 import { cuttableVideos, OWNER, STATE, STORE, readAutoCutState } from './state.mjs';
 import { stepOnto } from './step-onto.mjs';
@@ -250,7 +253,7 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
   const analyzeAudio = needsWords && !cache?.words;
   const retakesOn = modules.cuts.retakes !== false;
   // A legacy plan has no repeated-take decisions, or older ones. Its transcript is still reusable.
-  const planKey = retakesOn ? `${pace}:retakes${RETAKES_VERSION}` : pace;
+  const planKey = `${retakesOn ? `${pace}:retakes${RETAKES_VERSION}` : pace}:plan${PLAN_VERSION}`;
   const cachedPlan = cache?.plans?.[planKey];
   const reuse = canCut && cachedPlan && !force
     && (cachedPlan.verified || (!verify && cachedPlan.preview === Boolean(preview)));
@@ -294,8 +297,8 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
       await stage(progress, 'plan', async () => {
         const work = await Promise.all([speech ?? read(), frameTimes(file, from, duration, media.start, signal)]);
         [speech, frames] = work;
-        plan = force && cachedPlan ? cachedPlan.plan : planCuts(words, duration, { pace, quiet: speech.quiet, energy: verify || preview ? speech.energy : undefined, frames,
-          retakeRanges: retakesOn ? retakeRanges : [] });
+        plan = force && cachedPlan ? cachedPlan.plan : planCuts(words, duration, { pace, quiet: speech.quiet, hush: speech.hush, energy: verify || preview ? speech.energy : undefined, frames,
+          retakeRanges: retakesOn ? [...retakeRanges, ...restartRanges(words)] : [] });
       }, { message: `Choosing ${pace} cuts${retakeRanges?.length ? ` and keeping your best of ${retakeRanges.length} repeated takes` : ''}` });
       if (verify && plan.removed.length) {
         const result = await stage(progress, 'verify', () => verifyPlan(plan, words, { ...speech, frames, fades: film.clipFade(original) ?? [0, 0] }, tmp, signal),
@@ -517,8 +520,10 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   }
   if (captionsChanged && modules.captions.on && !captions) {
     const retakesOn = modules.cuts.retakes !== false;
-    const planKey = retakesOn ? `${modules.cuts.pace}:retakes${RETAKES_VERSION}` : modules.cuts.pace;
-    const plan = modules.cuts.on ? saved.analysis?.plans?.[planKey]?.plan : null;
+    const planKey = `${retakesOn ? `${modules.cuts.pace}:retakes${RETAKES_VERSION}` : modules.cuts.pace}:plan${PLAN_VERSION}`;
+    /* the plan the cut was made with: this version's, else one made before it at this pace */
+    const plans = saved.analysis?.plans ?? {};
+    const plan = modules.cuts.on ? (plans[planKey] ?? Object.entries(plans).find(([key]) => key.split(':')[0] === modules.cuts.pace)?.[1])?.plan : null;
     const words = saved.analysis?.words;
     if (!words?.length || (modules.cuts.on && !plan)) return null;
     progress({ step: 'captions', status: 'running', message: 'Restyling your captions' });

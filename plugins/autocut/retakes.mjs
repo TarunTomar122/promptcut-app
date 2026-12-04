@@ -161,6 +161,45 @@ export async function findFalseStarts(sentences, { unreliable = new Set(), signa
   return ranges;
 }
 
+/**
+ * Restarts the agent may miss, found by the words and their timing alone: a run of four or more words said again a
+ * moment later, after the speaker stopped to start over. The earlier attempt (from its first repeated word to just
+ * before the second) is the range to cut. Told apart from deliberate repetition ("It could ask the gripper to rotate.
+ * It could ask the gripper to open") by how it is said: a restart comes after a pause (half a second or more: the
+ * speaker stopping), or its first attempt stumbles (a word said twice); and a first attempt that was a whole sentence
+ * counts only when the second says most of it again (a reworded take), after a real pause.
+ * @param {{ text: string, start: number, end: number }[]} words @returns {[number, number][]} inclusive word ranges
+ */
+export function restartRanges(words, { reach = 30, run = 4, within = 20 } = {}) {
+  const keys = words.map((w) => (isFiller(w.text) ? '' : wordKey(w.text)));
+  const ends = (w) => /[.!?]["')\]]*$/.test(w.text);
+  const ranges = [];
+  for (let j = 1; j < words.length; j++) {
+    if (!keys[j] || ranges.at(-1)?.[1] >= j) continue;
+    const gap = words[j].start - words[j - 1].end;
+    for (let s = Math.max(ranges.at(-1)?.[1] + 1 || 0, j - reach); s < j; s++) {
+      if (keys[s] !== keys[j]) continue;
+      let k = 0;
+      while (s + k < j && j + k < words.length && keys[s + k] && keys[s + k] === keys[j + k]) k++;
+      if (k < run || words[j].start - words[s].start > within) continue;
+      const first = words.slice(s, j);
+      const said = keys.slice(s, j).filter(Boolean);
+      const stumbles = said.some((key, n) => n > 0 && key === said[n - 1]);
+      const whole = ends(words[j - 1]);
+      /* the first sentence of the earlier attempt, said again (most of it) in the second */
+      const cut = first.findIndex(ends);
+      const sentence = keys.slice(s, s + (cut < 0 ? first.length : cut + 1)).filter(Boolean);
+      const again = keys.slice(j, j + sentence.length + 4).filter(Boolean);
+      const shared = overlap(sentence, again);
+      const restart = stumbles || (!whole && gap >= 0.45) || (whole && gap >= 0.6 && (k / said.length >= 0.75 || shared / sentence.length >= 0.85));
+      if (!restart) continue;
+      ranges.push([s, j - 1]);
+      break;
+    }
+  }
+  return ranges;
+}
+
 /** Resolve overlap from the agent windows before converting sentences to inclusive word ranges. */
 export async function findRetakes(words, { quiet = [], signal, ask = askAgent, falseStarts: withFalseStarts = true } = {}) {
   const sentences = sentencesOf(words);
