@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ARRANGE_TRACK, ARRANGED, arrangePrompt, parseArrangement, placeOnFilm, withArrangement } from '../arrange.mjs';
+import { ARRANGE_TRACK, ARRANGED, arrangePrompt, parseArrangement, placeOnFilm, stretches, withArrangement } from '../arrange.mjs';
 import { sentencesOf } from '../sentences.mjs';
+
+const round = (n) => Math.round(n * 1000) / 1000;
 
 /* a talk in film seconds: three sentences, a word every 0.4 s */
 const words = ['Today I built a robot.', 'So this is the foot.', 'I had issues with 3D printing it.']
@@ -45,8 +47,12 @@ test('placements land just before their word, within the clip and the film, neve
   assert.equal(foot.length, 4);
   /* the robot still: not before 1.5 s */
   assert.equal(placed.find((p) => p.path === 'assets/robot.jpg').at, 1.5);
-  /* the printer still (from "So", 6.85 s) overlaps the foot clip on the same line: the earlier one is kept */
-  assert.deepEqual(placed.filter((p) => p.path === 'assets/printer.jpg' || p.path === 'assets/foot.mp4').map((p) => p.path), ['assets/printer.jpg']);
+  /* the printer still (from "So", 6.85 s) and the foot clip on the same line: one after the other, the foot starting as
+     the printer ends (moved a little), never on top of it */
+  const [printer, after] = placed.filter((p) => p.path === 'assets/printer.jpg' || p.path === 'assets/foot.mp4');
+  assert.equal(printer.path, 'assets/printer.jpg');
+  assert.equal(after.path, 'assets/foot.mp4');
+  assert.equal(after.at, round(printer.at + printer.length));
   /* a line the cut removed: its clip not placed */
   assert.ok(!placed.some((p) => p.path === 'assets/gone.jpg'));
 });
@@ -72,4 +78,18 @@ test('the B-roll track sits above the talking head; placed again it replaces its
   assert.ok(clips[0].attrs[ARRANGED]);
   /* nothing to place and nothing of the person's: no B-roll track */
   assert.equal(withArrangement(first, []).tracks.length, 2);
+});
+
+test('B-roll comes in stretches: clips close together play back to back, a clip alone is held long enough to see', () => {
+  const placed = stretches([
+    { path: 'a.mp4', still: false, duration: 30, at: 10, from: 2, length: 3 },
+    { path: 'b.mp4', still: false, duration: 6, at: 16, from: 4, length: 2 },
+    { path: 'c.jpg', still: true, duration: 0, at: 40, from: 0, length: 2.5 },
+  ], 60);
+  /* a plays until b starts (no talking head between them), b runs out of its own clip: it plays from earlier in it */
+  assert.equal(placed[0].length, 6);
+  assert.equal(placed[1].at + placed[1].length <= 22.001, true);
+  assert.ok(placed[1].from + placed[1].length <= 6.001);
+  /* c, alone: held for 4 s */
+  assert.equal(placed[2].length, 4);
 });

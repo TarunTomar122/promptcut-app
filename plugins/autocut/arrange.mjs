@@ -103,7 +103,9 @@ export function arrangePrompt(sentences, spots, sheets) {
     '  used at most once.',
     '- "word" is one word of that line the clip starts on: the word that names what the clip shows.',
     '- "from" is the second of the video clip to start at (its most interesting, steady part; frames above help),',
-    '  "length" 2 to 6 seconds (a still: 3). Not in the first 2 seconds of the video. Placements do not overlap.',
+    '  "length" 3 to 8 seconds (a still: 3). Not in the first 2 seconds of the video. Placements do not overlap.',
+  '- Group clips about the same part of the talk close together: they play as one stretch of B-roll, back to back,',
+  '  rather than one clip, the talking head, one clip, by turns.',
     '- "why" is one short sentence for the creator, e.g. "shows the 3D-printed foot you mention".',
     '',
     'Answer with a JSON array only, no other text:',
@@ -158,13 +160,56 @@ export function placeOnFilm(placements, sentences, duration) {
     out.push({ ...p, at, from: round(from), length });
   }
   out.sort((a, b) => a.at - b.at);
+  /* one after another: a clip whose moment comes while the last still plays starts as it ends (moved at most a few
+     seconds), else it is left out */
   const kept = [];
   for (const p of out) {
     const last = kept.at(-1);
-    if (last && p.at < last.at + last.length + GAP) continue;
+    const free = last ? last.at + last.length : 0;
+    if (last && p.at < free + GAP) {
+      if (free - p.at > SHIFT || free + 1 > duration) continue;
+      const room = p.still ? Infinity : p.duration - p.from;
+      const length = round(Math.min(p.length, room, duration - free));
+      if (length < 1.5) continue;
+      kept.push({ ...p, at: round(free), length });
+      continue;
+    }
     kept.push(p);
   }
-  return kept;
+  return stretches(kept, duration);
+}
+
+/** How far a clip may be moved to follow the one before it. */
+const SHIFT = 4;
+/** Clips this close are joined into one stretch of B-roll (no flash of the talking head between them). */
+const JOIN = 8;
+/** The least a clip alone plays: long enough to be seen. */
+const ALONE = 4;
+
+/**
+ * B-roll in stretches, as an editor cuts it: clips near one another joined back to back (each plays on until the next
+ * starts, its part of the clip moved earlier when the clip runs out), a clip alone held a little longer, never past
+ * the film's end. The person sees a run of B-roll, then the talking head, then the next run, not the two by turns.
+ */
+export function stretches(placed, duration) {
+  const out = placed.map((p) => ({ ...p }));
+  /* the most a clip can play from where it may start: a still as long as asked for, a video as its file allows */
+  const reach = (p, want) => {
+    if (p.still) return want;
+    const total = p.duration > 0 ? p.duration : p.from + p.length;
+    return Math.min(want, total);
+  };
+  for (let i = 0; i < out.length; i++) {
+    const p = out[i], next = out[i + 1];
+    const end = p.at + p.length;
+    const target = next && next.at - end < JOIN ? next.at - p.at : Math.max(p.length, ALONE);
+    const length = Math.min(reach(p, target), (next ? next.at : duration) - p.at, duration - p.at);
+    if (length <= p.length) continue;
+    /* a video that runs out before the stretch ends plays from earlier in its file */
+    if (!p.still && p.duration > 0 && p.from + length > p.duration) p.from = round(Math.max(0, p.duration - length));
+    p.length = round(length);
+  }
+  return out;
 }
 
 /** The film with the placements on its B-roll track (made above the talking head when there is none). */
