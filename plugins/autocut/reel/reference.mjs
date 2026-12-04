@@ -12,9 +12,10 @@ import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { HttpError, readable } from 'promptcut/plugin-server';
+import { ensureYtDlp, freshYtDlp } from 'promptcut/kernel/yt-dlp';
 import { askAgent } from '../agent.mjs';
 import { beatTimes, burstsOf, estimateTempo, fitBeatGrid, flashCuts, sharpOnsets, shotStats, soundKind, spectralFlux } from './dsp.mjs';
-import { ffmpegBytes, ffmpegRun, findTool, label, mediaFacts, paste, picture, readPcm, shrink, writeJpeg } from './media.mjs';
+import { ffmpegBytes, ffmpegRun, label, mediaFacts, paste, picture, readPcm, shrink, writeJpeg } from './media.mjs';
 
 const exec = promisify(execFile);
 const SR = 22050;
@@ -46,14 +47,16 @@ export async function getReference(root, reference, { signal } = {}) {
   const have = async () => (await readdir(dir).catch(() => [])).find((name) => /^ref\.(mp4|mkv|webm|mov)$/.test(name));
   let name = await have();
   if (!name) {
-    const ytdlp = await findTool('yt-dlp');
-    if (!ytdlp) throw new HttpError(424, 'Downloading a reel needs yt-dlp (brew install yt-dlp), or bring the reel into the project and give its file.');
+    /* the downloader: found, or Promptcut's own fetched on first need */
+    const ytdlp = await ensureYtDlp().catch((error) => { throw new HttpError(424, `${error.message} Try again, or bring the reel into the project and give its file.`); });
     const part = join(dir, 'part');
     await rm(part, { recursive: true, force: true });
     await mkdir(part, { recursive: true });
+    const fetchReel = () => exec(ytdlp, ['--no-playlist', '--no-progress', '-f', 'bv*[height<=2560]+ba/b', '--merge-output-format', 'mp4', '--write-info-json',
+      '-o', join(part, 'ref.%(ext)s'), ref], { signal, timeout: 300_000, maxBuffer: 8 << 20 });
     try {
-      await exec(ytdlp, ['--no-playlist', '--no-progress', '-f', 'bv*[height<=2560]+ba/b', '--merge-output-format', 'mp4', '--write-info-json',
-        '-o', join(part, 'ref.%(ext)s'), ref], { signal, timeout: 300_000, maxBuffer: 8 << 20 });
+      /* sites change: a download that fails is tried once more with the downloader brought up to date */
+      await fetchReel().catch(async (error) => { if (!signal?.aborted && await freshYtDlp()) return fetchReel(); throw error; });
     } catch (error) {
       if (signal?.aborted) throw error;
       const said = String(String(error.stderr ?? error.message).trim().split('\n').filter((l) => /ERROR/.test(l)).at(-1) ?? error.message);

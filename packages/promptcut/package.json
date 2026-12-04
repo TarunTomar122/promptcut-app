@@ -91,7 +91,8 @@
     "./kernel/server/providers/promptcut": "./studio/server/providers/promptcut.mjs",
     "./testing/fake-community": "./studio/fake-community.mjs",
     "./testing/show-workbench": "./studio/show-workbench.mjs",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./kernel/yt-dlp": "./src/yt-dlp.mjs"
   },
   "files": [
     "README.md",

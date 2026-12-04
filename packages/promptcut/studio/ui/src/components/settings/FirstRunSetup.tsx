@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Music2, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
+import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Link2, Music2, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
 import { usePlugins } from '@/lib/plugins';
 import { call } from '@/api';
 import { useHostAgents } from '@/lib/host-agents';
@@ -198,10 +198,46 @@ function Requirements({ host, onAgents, onReady, gifs }: {
           </div>
           {readyAgents.length ? <Ready /> : checking ? <Loader2 size={16} className={styles.spin} aria-label="Checking" /> : <button onClick={onAgents}>Connect</button>}
         </div>
+        <LinkDownloader />
         <LibraryDownload />
         {gifs ? <ReactionGifs /> : null}
       </div>
     </>
+  );
+}
+
+type LinkState = { ready: boolean; own?: boolean; received?: number; bytes?: number; error?: string };
+
+/**
+ * The link downloader (yt-dlp, src/yt-dlp.mjs), which fetches a reel or a video the person gives by its link: fetched
+ * once here, or on its first use; it keeps itself up to date. Optional: a link works without setup too.
+ */
+function LinkDownloader() {
+  const [state, setState] = React.useState<LinkState | null>(null);
+  const [problem, setProblem] = React.useState(false);
+  const read = React.useCallback(async (method: 'GET' | 'POST' = 'GET') => {
+    try { setState(await call<LinkState>('ytdlp-setup', { method, cache: 'no-store' })); setProblem(false); } catch { setProblem(true); }
+  }, []);
+  const downloading = state?.received !== undefined;
+  React.useEffect(() => {
+    void read();
+    if (!downloading) return undefined;
+    const timer = window.setInterval(() => void read(), 800);
+    return () => window.clearInterval(timer);
+  }, [downloading, read]);
+  return (
+    <div className={styles.row}>
+      <Link2 size={18} aria-hidden />
+      <div className={styles.detail}>
+        <strong>Link downloader</strong>
+        <span role="status">
+          {problem ? 'Couldn’t check the link downloader.' : !state ? 'Checking…' : downloading ? `Downloading${state.bytes ? ` · ${sizeText(state.received ?? 0)} of ${sizeText(state.bytes)}` : '…'}`
+            : state.ready ? 'For reels and videos you give by their link' : state.error ?? 'For reels and videos you give by their link'}
+        </span>
+        {downloading && state?.bytes ? <progress aria-label="Link downloader download" value={state.received} max={state.bytes} /> : null}
+      </div>
+      {problem ? <button onClick={() => void read()}>Retry</button> : state?.ready ? <Ready /> : state && !downloading ? <button onClick={() => void read('POST')}>{state.error ? 'Retry' : 'Download'}</button> : null}
+    </div>
   );
 }
 

@@ -15,7 +15,8 @@ import { basename, extname, join } from 'node:path';
 import { HttpError, readable } from 'promptcut/plugin-server';
 import { askAgent } from '../agent.mjs';
 import { measure } from '../reel/clips.mjs';
-import { ffmpegBytes, findTool, mediaFacts, readPcm, shrink, writeJpeg } from '../reel/media.mjs';
+import { ffmpegBytes, mediaFacts, readPcm, shrink, writeJpeg } from '../reel/media.mjs';
+import { ensureYtDlp, freshYtDlp } from 'promptcut/kernel/yt-dlp';
 import { isLink, sceneCuts, sheetOf } from '../reel/reference.mjs';
 import { soundFacts, SR } from './audio.mjs';
 
@@ -91,12 +92,12 @@ export async function fetchVideo(root, reference, { signal } = {}) {
   const have = async () => (await readdir(dir).catch(() => [])).find((name) => /^ref\.(mp4|mkv|webm|mov)$/.test(name));
   let name = await have();
   if (!name) {
-    const ytdlp = await findTool('yt-dlp');
-    if (!ytdlp) throw new HttpError(424, 'Downloading a video needs yt-dlp (brew install yt-dlp), or bring the video into the project and give its file.');
+    /* the downloader: found, or Promptcut's own fetched on first need */
+    const ytdlp = await ensureYtDlp().catch((error) => { throw new HttpError(424, `${error.message} Try again, or bring the video into the project and give its file.`); });
     const part = join(dir, 'part');
     await rm(part, { recursive: true, force: true });
     await mkdir(part, { recursive: true });
-    try {
+    const fetchVideo = async () => {
       /* what the site says of it first (its length): a long video is fetched in part, through ffmpeg, which the site
          serves slowly; a shorter one whole, by yt-dlp's own downloader */
       const info = JSON.parse(await runTool(ytdlp, ['--no-playlist', '--skip-download', '--dump-single-json', '--', ref], { signal, timeout: 120_000 }));
@@ -105,6 +106,10 @@ export async function fetchVideo(root, reference, { signal } = {}) {
       /* a light copy is enough to learn the edit from: 480p at most */
       await runTool(ytdlp, ['--no-playlist', '--no-progress', '-f', 'bv*[height<=480]+ba/b[height<=480]/wv*+ba/w', '--merge-output-format', 'mp4',
         ...(long ? ['--download-sections', `*0-${STUDIED}`] : []), '-o', join(part, 'ref.%(ext)s'), '--', ref], { signal, timeout: 900_000 });
+    };
+    try {
+      /* sites change: a download that fails is tried once more with the downloader brought up to date */
+      await fetchVideo().catch(async (error) => { if (!signal?.aborted && !error.timedOut && await freshYtDlp()) return fetchVideo(); throw error; });
     } catch (error) {
       if (signal?.aborted) throw error;
       if (error.timedOut) throw new HttpError(504, 'Downloading the video took too long. Try again, or save the video and give its file instead.');
