@@ -8,7 +8,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, Inbox, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
+import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, Inbox, ListPlus, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@promptcut/shared';
 import { useT, useUiLocale } from '@/i18n';
 import { ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
@@ -26,6 +26,8 @@ import { CardActions, CardButton, ComposerCard } from '@/components/ComposerCard
 import { AgentPermissionCard } from '@/components/AgentPermissionCard';
 import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
 import { Tooltip } from '@/components/Tooltip';
+import { QueuedMessages, type QueuedBubble } from '@/components/QueuedMessages';
+import { createMessageQueue, useQueuedMessages, useQueuePaused, useQueueVersion } from '@/lib/message-queue';
 import { StickToBottomContext, useStickToBottom, useTailSpacer } from '@/components/useStickToBottom';
 import { PromptEditor, PromptPill, PromptPillHoverContext, PromptPillRevealContext, activatedSkillIds, fileReferenceId, fileReferencePath, promptReferenceToken, resolvePromptReferences, skillReferenceId, skillReferencePackage, splitPromptReferenceText, type MentionProvider, type PromptEditorHandle, type PromptEditorState, type PromptPillHover, type PromptReference } from '@/components/prompt-editor';
 import { filesFromTransfer, transferHasFiles } from '@/lib/composer-attachments';
@@ -109,6 +111,19 @@ interface ChatMessage {
 
 /** A stop during preparation leaves the original message ready to send when the task is continued. */
 type ChatTurn = Turn & { unsent?: ChatMessage; modelConnection?: ModelConnectionFailure };
+
+/**
+ * A message written while the agent was at work in its conversation, waiting for the turn to end (lib/message-queue):
+ * what it will send, the files it took from the composer, and the composer as it was, to put back if it is edited.
+ */
+interface QueuedMessage {
+  id: string;
+  message: ChatMessage;
+  files: DesktopAttachment[];
+  draft: { text: string; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] };
+}
+/* outside the chat's components: kept as conversations and projects are switched (for this launch) */
+const messageQueue = createMessageQueue<QueuedMessage>();
 
 const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
 const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
@@ -270,6 +285,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   /** This turn is over: the Mac keeps it, the conversation shows it as it ended. */
   function settleLocalTurn(meta: LocalAgentTurnMeta, turn: LocalAgentTurn, patch: Partial<ChatTurn & TurnBalance>): ChatTurn {
     const id = meta.turnId;
+    /* it failed: what waits in its conversation does not follow it on its own (Send now carries on) */
+    if (patch.status === 'error') messageQueue.pause(meta.projectId, meta.sessionId);
     finishRunningLocalTurn(id);
     /* the model that answered, for an agent whose session names none (GitHub Copilot's): its footer says it */
     if (turn.model) patch = { ...patch, localAgent: { id: meta.agent, model: turn.model } };
@@ -1126,9 +1143,69 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     setSkillRefs([]);
     const otherDraftFiles = new Set([...drafts.current.values()].flatMap((draft) => draft.references.map((pill) => pill.id)));
     const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
+    /* the agent still at work in this conversation (or messages already waiting there): it waits its turn, above the
+       composer, and goes once the turn ends; the files and references go with it */
+    if (busyHere()) {
+      messageQueue.add(projectKey, sessionId, {
+        id: message.id, message, files,
+        draft: { text: followUp, studio: studioRefs, files: fileRefs, skills: skillRefs },
+      });
+      return;
+    }
     void sendMessage(message, files);
   }
   submitRef.current = submitFollowUp;
+
+  /** Whether a message written now in the conversation shown waits: a turn of it runs, is about to be taken up again,
+      or messages written before already wait. Read live: Enter twice in a row sees the turn the first one opened. */
+  function busyHere(): boolean {
+    return runningLocalTurns(projectKey).some((entry) => entry.sessionId === sessionId)
+      || Boolean(asset && resumeRequests.current.has(asset.id))
+      || messageQueue.list(projectKey, sessionId).length > 0;
+  }
+
+  /* the queued messages go, one at a time, once no turn of this project runs (it ended: done, stopped or failed): the
+     conversation shown first, then the one queued in first. A turn opening registers at once, so the next waits. */
+  const queueVersion = useQueueVersion(messageQueue);
+  const runningNow = useRunningLocalTurns();
+  React.useEffect(() => {
+    if (!chatRestored || !online) return;
+    if (runningLocalTurns(projectKey).length || resumeRequests.current.size) return;
+    const next = messageQueue.next(projectKey, shownSession.current);
+    if (!next || !messageQueue.take(projectKey, next.session, next.item.id)) return;
+    void sendMessage({ ...next.item.message, id: makeLocalAgentTurnId() }, next.item.files);
+    // sendMessage reads this render's state, as the composer's send does
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queueVersion, runningNow, chatRestored, online, projectKey]);
+
+  /* the conversation shown's queued messages, and what each can do */
+  const queued = useQueuedMessages(messageQueue, projectKey, sessionId);
+  const queuePaused = useQueuePaused(messageQueue, projectKey, sessionId);
+  const queuedBubbles = React.useMemo((): QueuedBubble[] => queued.map(({ id, message, files }) => {
+    const pictures = new Map(files.flatMap((f): Array<[string, string]> => (f.thumb ? [[f.id, f.thumb]] : [])));
+    return { id, display: message.display ?? null, text: message.instruction, ...(pictures.size ? { pictures } : {}) };
+  }), [queued]);
+  /* Send now: ahead of the others, the turn running stopped for it (openTurn stops it as any send does) */
+  const sendQueuedNow = (id: string) => {
+    if (!chatRestored || !navigator.onLine) return;
+    messageQueue.resume(projectKey, sessionId);
+    const item = messageQueue.take(projectKey, sessionId, id);
+    if (item) void sendMessage({ ...item.message, id: makeLocalAgentTurnId() }, item.files);
+  };
+  /* Edit: back in the composer, its files and pills too, after what is written there already */
+  const editQueued = (id: string) => {
+    const item = messageQueue.take(projectKey, sessionId, id);
+    if (!item) return;
+    const written = latestDraft.current.trim() ? latestDraft.current.replace(/\s+$/, '') : '';
+    const text = written ? `${written}\n${item.draft.text}` : item.draft.text;
+    composerFiles.restore(item.files);
+    setStudioRefs((map) => new Map([...map, ...item.draft.studio]));
+    setFileRefs((list) => [...list, ...item.draft.files.filter((pill) => !list.some((p) => p.id === pill.id))]);
+    setSkillRefs((list) => [...list, ...item.draft.skills.filter((pill) => !list.some((p) => p.id === pill.id))]);
+    /* written once the pills are the composer's, so each token finds its pill */
+    requestAnimationFrame(() => { composerRef.current?.setText(text); composerRef.current?.focus(); });
+  };
+  const removeQueued = (id: string) => { messageQueue.take(projectKey, sessionId, id); };
 
 
   const allRunning = useRunningLocalTurns();
@@ -1143,7 +1220,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     && !followUpFilled);
   const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
-  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : 'project.sendFollowUp');
+  /* the agent at work in this conversation: what is sent waits for its turn to end (the stop stays beside the send) */
+  const queueing = active || resumeWaiting || running.has(sessionId);
+  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : queueing ? 'composer.queueMessage' : 'project.sendFollowUp');
   const canSend = followUpFilled && chatRestored && online;
   const continueTask = () => {
     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
@@ -1239,6 +1318,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     if (running.has(id)) return false;
     const deleting = app.chat.deleteSession(projectKey, id);
     drafts.current.delete(id);
+    messageQueue.clear(projectKey, id);
     dropChatTurns(projectKey, id);
     setSessions((list) => { const out = list.filter((s) => s.id !== id); saveSessions(projectKey, out); return out; });
     if (shownSession.current === id) createSession();
@@ -1394,7 +1474,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               onTransferReferences={onTransferReferences}
               revealLabel={t('library.revealReference')}
               removeLabel={t('library.removeReference')}
-              placeholder={t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
+              placeholder={t(queueing ? 'project.composerPlaceholderBusy' : blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
               minHeight={22}
               maxHeight={158}
               contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
@@ -1405,6 +1485,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
             />
           </div>
+          {/* something written while the turn runs: the button queues it, and the stop is still here, before it */}
+          {(active || resumeWaiting) && !stopping && asset ? (
+            <Tooltip label={t('composer.stopTask')} shortcut="Esc">
+              <button
+                type="button"
+                onClick={() => stopTurn(asset.id)}
+                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                aria-label={t('composer.stopTask')}
+              >
+                <Square size={11} fill="currentColor" />
+              </button>
+            </Tooltip>
+          ) : null}
           <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'}>
             <button
               type="button"
@@ -1414,7 +1507,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
               aria-label={sendLabel}
             >
-              {stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : <CornerDownLeft size={14} />}
+              {stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : queueing ? <ListPlus size={14} /> : <CornerDownLeft size={14} />}
             </button>
           </Tooltip>
         </div>
@@ -1622,6 +1715,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                     <Notice onClose={() => setContextNoticeOff(sessionId)}
                       actions={<CardButton weight="secondary" onClick={onNewSession}>{t('composer.contextFullNew')}</CardButton>}>{t('composer.contextFull')}</Notice>
                   ) : null}
+                  {/* what was written while the agent worked, waiting for its turn to end */}
+                  <QueuedMessages items={queuedBubbles} paused={queuePaused} canSendNow={chatRestored && online}
+                    onSendNow={sendQueuedNow} onEdit={editQueued} onRemove={removeQueued} />
                   {editComposerCard}
                 </div>
               </div>

@@ -143,7 +143,18 @@ export function useDesktopAttachments(project: string) {
     return taken;
   }, []);
 
-  return { files, add, addPaths, take };
+  /**
+   * Files taken for a message that did not go (a queued one put back to be changed): in the composer again, an image
+   * shown from its file once more (its address went as it was taken).
+   */
+  const restore = React.useCallback((items: readonly DesktopAttachment[]) => {
+    if (!items.length) return;
+    const back = items.map((f) => ({ ...f, previewUrl: f.file && !f.folder ? URL.createObjectURL(f.file) : undefined }));
+    current.current = [...current.current, ...back];
+    setFiles(current.current);
+  }, []);
+
+  return { files, add, addPaths, take, restore };
 }
 
 /** What still keeps the message from going: a file still on its way, or one that could not be attached. */
