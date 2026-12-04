@@ -31,6 +31,18 @@ A project is a folder: `film.html` (the edit), `assets/`, `.promptcut/` (setting
 | `sound.mjs` | The project's Sound setting (on unless turned off). |
 | `ui.js` | The Auto edit panel: summary card, step rows, review, transcript. |
 
+## Make it like this reel (`plugins/autocut/reel/`)
+
+| File | What it does |
+|---|---|
+| `index.mjs` | The run: reference → clips → plan → build, kept in `.promptcut/reel.json`. After the build, the shots' graded copies are made in the background so the preview and export don't wait for them. |
+| `reference.mjs` | Downloads the reference (yt-dlp) and finds its cuts (ffmpeg scene detection), cold open and sound. It keeps its song and asks the agent for the style recipe: the title (size, place, how many shots it stays), the labels (sides or stacked, 12/24-hour clock), warmth and ending. |
+| `dsp.mjs` | Plain-JS sound analysis: tempo and beat grid, sharp clicks and bursts of them, shot statistics. |
+| `clips.mjs` | Each clip's recording time, light and warmth, and the frame sheets the agent looks at. |
+| `plan.mjs` | The agent's plan, strictly checked. On a music reel, one shot per reference shot (`parseSlotPlan`, `fitSlots`); otherwise whole beats (`fitBudget`, `balanceBrand`). Rules when no agent answers. |
+| `build.mjs` | `film.html` and the WebVTT labels. Times come from the reference's own cuts (`slotsFromCuts`) or the beat grid (`reelTiming`). |
+| `brief.mjs` | Reads a brief from a .pptx, .pdf, .txt or .md file. |
+
 ## Sound (`plugins/film/`)
 
 | File | What it does |

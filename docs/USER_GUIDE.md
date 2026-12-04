@@ -23,6 +23,32 @@ You can reopen setup any time from Settings › Setup, which is also where an op
 
 The project opens straight into the editor while Auto Cut works. The panel on the left shows each step as it runs.
 
+## Make it like this reel
+
+For a vertical reel in the style of one you love.
+
+1. On the home page, open **Make it like this reel**.
+2. Drop your clips (videos and pictures).
+3. Paste the reel's link (Instagram, TikTok, YouTube) or give its video file.
+4. Optionally add a brief (words, or a .pptx, .pdf, .txt or .md file) and a length.
+5. Press **Make my reel**.
+
+Promptcut studies the reel:
+- where it cuts, and any burst of very fast cuts at the start
+- its song and beat
+- its title: size, place, font
+- its labels: a time and an activity, side by side or stacked, 12- or 24-hour clock
+- how warm its grade is
+
+Then it builds yours:
+- It uses the same song, and on a music reel it cuts where the reference cuts.
+- Your clips run in the order of the day you filmed them.
+- Each shot is labelled with the time you recorded it and what you're doing.
+- Clips that would clash are left out (a sunny sky among grey ones, a stranger's face close up), each with the reason.
+
+The Auto edit panel follows the steps (reference, clips, plan, build); then everything can be edited like any project.
+When the brief asks for a share of the reel on a brand, the brand's shots get the longer holds.
+
 ## The editor
 
 ```

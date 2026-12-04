@@ -46,6 +46,10 @@ Codex you already have signed in.
 - Each placement says why it's there; clips that fit nowhere are listed with the reason. Delete any you don't want.
   A clip you move by hand stays where you put it.
 
+**Make it like this reel**
+- Give your clips and a link to a reel you love. Promptcut studies its cuts, song, title and labels and makes yours the
+  same way: your clips in the order of your day, cut where it cuts, labelled with the time and what you're doing.
+
 **B-roll spots**
 - The AI marks the sections that need visuals (explanations, news, numbers, products) as yellow bands above the tracks.
 - Click one to see its plan beat by beat: what to show, a screenshot to grab, a sticker word, a reaction GIF.
