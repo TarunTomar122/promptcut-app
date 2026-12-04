@@ -10,7 +10,7 @@ export const RECIPES = Object.freeze({
      (high-pass, denoise, de-ess, compression, presence EQ) */
   explainer: {
     name: 'Talking head explainer',
-    poster: 'talking-head.jpg',
+    poster: 'explainer-poster.jpg',
     about: 'Retakes cut · clean voice · B-roll spots',
     template: true,
     spots: true,

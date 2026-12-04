@@ -38,7 +38,7 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
   const heading = React.useRef<HTMLHeadingElement>(null);
   const titleId = React.useId();
   const starter = usePlugins().find((p) => p.on && p.footageStart);
-  const poster = starter ? `/api/plugins/${encodeURIComponent(starter.id)}/templates/talking-head.jpg` : null;
+  const poster = starter ? `/api/plugins/${encodeURIComponent(starter.id)}/templates/explainer-poster.jpg` : null;
 
   React.useLayoutEffect(() => {
     const element = dialog.current!;

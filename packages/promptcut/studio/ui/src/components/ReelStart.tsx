@@ -116,7 +116,7 @@ export function ReelStart() {
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
         onDrop={(e) => { e.preventDefault(); setOver(false); setDropped([...e.dataTransfer.files]); setOpen(true); }}
       >
-        <img className={start.startPhoto} src={`/api/plugins/${PLUGIN}/templates/home-make-like.jpg`} alt="" draggable={false} />
+        <img className={start.startPhoto} src={`/api/plugins/${PLUGIN}/templates/start-like.jpg`} alt="" draggable={false} />
         <span className={`${start.floats} ${start.floatsLeft}`} aria-hidden>
           <span className={start.float}><Instagram size={13} /> Reels</span>
           <span className={start.float}><Youtube size={13} /> YouTube videos</span>

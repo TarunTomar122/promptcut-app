@@ -12,9 +12,8 @@ Studio's editor (`studio/ui/dist`) bundles:
 
 The CLI depends on **playwright-core** (Apache License 2.0), which downloads a headless Chromium on first use.
 
-The Talking head explainer template's poster (`plugins/autocut/templates/talking-head.jpg`) uses the photo "Male
-Professional" by Kristin Hardwick, from StockSnap, dedicated to the public domain (CC0 1.0).
-
-The home page's start cards use two photos from StockSnap, dedicated to the public domain (CC0 1.0):
-`plugins/autocut/templates/home-new-video.jpg` ("Recording Studio", stocksnap.io/photo/recording-studio-YA3HZPUFYL) and
-`plugins/autocut/templates/home-make-like.jpg` ("Browsing Smartphone", stocksnap.io/photo/browsing-smartphone-NPZ8V3BNYB).
+The home page's pictures are photos from Unsplash, used under the Unsplash License (free for commercial use):
+- `plugins/autocut/templates/explainer-poster.jpg` (Talking head explainer): unsplash.com/photos/B8FYNyMRpX0
+- `plugins/autocut/templates/launch-poster.jpg` (Launch film, graded with film grain): unsplash.com/photos/LabLZOb4iTw
+- `plugins/autocut/templates/start-video.jpg` (New video): unsplash.com/photos/R5O3KIf0kgI
+- `plugins/autocut/templates/start-like.jpg` (Make it like that): unsplash.com/photos/wX19IfJwbag

@@ -105,7 +105,7 @@ export function DropStart() {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
       onDrop={(e) => { e.preventDefault(); setOver(false); void start([...e.dataTransfer.files]); }}
     >
-      {starter ? <img className={styles.startPhoto} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/home-new-video.jpg`} alt="" draggable={false} /> : null}
+      {starter ? <img className={styles.startPhoto} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/start-video.jpg`} alt="" draggable={false} /> : null}
       {/* what the edit does, floating over the picture */}
       <span className={styles.floats} aria-hidden>
         <span className={styles.float}><Scissors size={13} /> Ums and retakes cut</span>
