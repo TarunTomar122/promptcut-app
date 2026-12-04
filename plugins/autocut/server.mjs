@@ -13,7 +13,7 @@ import { probeVideo } from './speech.mjs';
 import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
 import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
-import { mixSound, soundSetting, soundSignature } from './sound.mjs';
+import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
 import { arrangeBroll, arrangeStatus } from './arrange.mjs';
 import { installLook, withLookFile } from './looks.mjs';
 import { cuttableVideos, readAutoCutState } from './state.mjs';
@@ -220,11 +220,33 @@ const previewInput = (url) => ({ clipId: url.searchParams.get('clipId') || undef
 
 export default function routes(studio) {
   const steps = new Map();
+  /* the sound as last balanced, per project (a hash of what is heard): kept in the project too, so a change that leaves
+     the sound as it is (a look, the mirror, a caption, a B-roll picture) never balances it again, nor does opening the
+     app again */
   const mixedSignatures = new Map();
+  const mixedFile = (root) => join(root, '.promptcut', 'cache', 'sound-mixed.json');
+  /* the signature's own version: one read the old way is never compared (it is checked quietly, as never balanced) */
+  const MIX_VERSION = 2;
+  const digest = (signature) => createHash('sha1').update(`${MIX_VERSION}\0${signature}`).digest('hex');
   const rememberMix = (root, signature) => {
+    const sum = digest(signature);
     mixedSignatures.delete(root);
-    mixedSignatures.set(root, signature);
+    mixedSignatures.set(root, sum);
     if (mixedSignatures.size > 64) mixedSignatures.delete(mixedSignatures.keys().next().value);
+    void mkdir(join(root, '.promptcut', 'cache'), { recursive: true })
+      .then(() => writeFile(mixedFile(root), JSON.stringify({ version: MIX_VERSION, signature: sum }))).catch(() => {});
+  };
+  /** 'same' as last balanced, 'changed' since, or 'unknown' (never balanced here yet). */
+  const mixedAlready = async (root, signature) => {
+    if (!mixedSignatures.has(root)) {
+      const kept = await readFile(mixedFile(root), 'utf8').then((text) => {
+        const got = JSON.parse(text);
+        return got?.version === MIX_VERSION ? got.signature : null;
+      }, () => null);
+      if (typeof kept === 'string') mixedSignatures.set(root, kept);
+    }
+    if (!mixedSignatures.has(root)) return 'unknown';
+    return mixedSignatures.get(root) === digest(signature) ? 'same' : 'changed';
   };
   /* one run of Auto Cut per project at a time (a second is refused, not raced), and how the last one ended */
   const running = new Map();
@@ -237,6 +259,20 @@ export default function routes(studio) {
     void settled.then(() => { if (writes.get(root) === settled) writes.delete(root); });
     return next;
   };
+  /* one sound balance at a time per project (one asked meanwhile runs after it, on the film as it is then), stopped
+     when an Auto edit begins */
+  const sounds = new Map();
+  const balancing = (root, job) => {
+    const was = sounds.get(root);
+    const controllers = new Set(was?.controllers ?? []);
+    const controller = new AbortController();
+    controllers.add(controller);
+    const done = (was?.done ?? Promise.resolve()).catch(() => {}).then(() => job(controller.signal));
+    const entry = { done, controllers };
+    sounds.set(root, entry);
+    void done.catch(() => {}).then(() => { controllers.delete(controller); if (sounds.get(root) === entry) sounds.delete(root); });
+    return done;
+  };
   const rejectWhileRunning = (root, action) => {
     if (running.has(root)) throw new HttpError(409, `Auto Cut is already working on this project. Wait for it to finish before ${action}.`);
   };
@@ -244,6 +280,7 @@ export default function routes(studio) {
      reopened, shows where it is: what it is on, the words it heard last, how far through) */
   const begin = (root, requestId, operation, controller) => {
     rejectWhileRunning(root, 'starting another edit');
+    for (const controller of sounds.get(root)?.controllers ?? []) controller.abort(new Error('An Auto edit began.'));
     running.set(root, { requestId, operation, startedAt: Date.now(), controller, steps: {}, length: null, stopped: false });
   };
   /** A run as the page reads it (its stop left out). */
@@ -260,13 +297,68 @@ export default function routes(studio) {
     }
     studio.emit(root, { type: 'progress', requestId, operation, ...event });
   };
-  const end = (root, requestId, operation, error) => {
+  const end = (root, requestId, operation, error, result) => {
     const stopped = running.get(root)?.requestId === requestId && running.get(root).stopped;
     if (running.get(root)?.requestId === requestId) running.delete(root);
     const status = stopped ? 'stopped' : error ? 'failed' : 'done';
-    const said = status === 'failed' ? { error: String(error.message ?? error) } : {};
+    /* a run that went on by itself says what it did (`said` on its result: B-roll placed) */
+    const said = status === 'failed' ? { error: String(error.message ?? error) } : typeof result?.said === 'string' ? { said: result.said } : {};
     lastRun.set(root, { requestId, operation, status, ...said, at: Date.now() });
     studio.emit(root, { type: 'run', requestId, operation, status, ...said });
+  };
+  /**
+   * The sound balanced after a change (live-sound, and after each Auto run): heard and measured outside the project's
+   * queue, written in it if the film is still as it was. `quiet`: said only if it sets a level (after an Auto run: a
+   * look change never reads as sound work).
+   */
+  const liveSound = (root, { quiet = false } = {}) => {
+    if (running.has(root)) return Promise.resolve({ changed: false });
+    return balancing(root, async (signal) => {
+      const film = await library('film');
+      const before = await film.readProjectFilm(root);
+      /* no film, or one that cannot be read right now (being written): nothing to balance */
+      if (!before.value) return { changed: false };
+      const setting = soundSetting(before);
+      const signature = soundSignature(film, before.value, setting);
+      if (!setting?.on) {
+        rememberMix(root, signature);
+        return { changed: false };
+      }
+      const known = await mixedAlready(root, signature);
+      if (known === 'same') return { changed: false };
+      /* said on the timeline's toolbar as it goes (the timeline free) and what it set once done, never a level
+         that changes by itself with nothing said */
+      const requestId = `sound-${randomUUID()}`;
+      /* never balanced here yet (a project from before, the first change after an update): checked quietly, whatever
+         the change was (a look, a caption), and said only if it set a level */
+      const told = !(quiet || known === 'unknown');
+      /* nothing said once it is stopped (an Auto run began: its card is not to be replaced by this) */
+      const say = !told ? () => {} : (event) => { if (!signal.aborted) studio.emit(root, { type: 'progress', requestId, operation: 'sound', step: 'mix', ...event }); };
+      say({ status: 'running' });
+      let changes = [];
+      try {
+        const value = await mixSound(root, before.value, setting, signal, {
+          onStep: (message) => say({ status: 'running', message }), onChanges: (got) => { changes = got; },
+        });
+        signal.throwIfAborted();
+        const change = value && await serialize(root, () => film.changeProjectFilm(root, (_, latest) => latest.rev === before.rev && !signal.aborted ? { value } : null));
+        if (change) {
+          rememberMix(root, soundSignature(film, change.value, setting));
+          record(root, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Balance sound');
+        } else if (!value) rememberMix(root, signature);
+        studio.emit(root, { type: 'run', requestId, operation: 'sound', status: 'done', ...(change ? { said: saidMix(changes) } : {}) });
+        return { changed: Boolean(change) };
+      } catch (error) {
+        /* stopped for an Auto edit: it balances the sound itself */
+        const stopped = signal.aborted;
+        /* said only for a balance that was said to be going; one that fails is not tried again on every edit (the
+           next change of what is heard tries it) */
+        if (told) studio.emit(root, { type: 'run', requestId, operation: 'sound', status: stopped ? 'done' : 'failed', ...(stopped ? {} : { error: String(error.message ?? error) }) });
+        if (stopped) return { changed: false };
+        rememberMix(root, signature);
+        return { changed: false };
+      }
+    });
   };
   /** One run at a time per project: `job(signal)`, stopped by the person (POST stop) or by `controller`'s owner. */
   const runEdit = (root, requestId, operation, job, controller = new AbortController()) => {
@@ -275,11 +367,16 @@ export default function routes(studio) {
       try {
         controller.signal.throwIfAborted();
         const result = await job(controller.signal);
-        end(root, requestId, operation);
+        end(root, requestId, operation, undefined, result);
         return result;
       } catch (error) {
         end(root, requestId, operation, error);
         throw error;
+      } finally {
+        /* the sound checked once it is over, done, stopped or failed (from what is measured already: quick), quietly: a
+           balance it stopped, or a sound dropped just before it, is not left undone, and a look change never reads as
+           sound work */
+        void liveSound(root, { quiet: true }).catch(() => {});
       }
     });
   };
@@ -340,6 +437,9 @@ export default function routes(studio) {
       /* a film whose voice was cleaned keeps it clean: the cut's new clips are cleaned again */
       const cleaned = name === 'apply' || name === 'modules' ? await voiceCleaned(project.path) : false;
       const result = await run(project.path, input, { progress, signal: controller.signal, onHistory: (step) => record(project.path, step) });
+      /* the look, the mirror or the captions put on the film as it is: nothing else runs after (no voice cleaned again,
+         no B-roll placed again) */
+      if (result?.restyled) return { requestId, ...result };
       if (cleaned && !(await voiceCleaned(project.path))) {
         progress({ step: 'voice', status: 'running' });
         await (await library('film')).cleanVoice(project.path, {}, controller.signal, (step) => record(project.path, step, 'Clean Voice')).then(
@@ -453,7 +553,11 @@ export default function routes(studio) {
       const body = (await readJson(req).catch(() => null)) ?? {};
       const requestId = typeof body.requestId === 'string' && body.requestId ? body.requestId.slice(0, 120) : randomUUID();
       const progress = tell(project.path, requestId, 'arrange');
-      return runEdit(project.path, requestId, 'arrange', async (signal) => ({ requestId, ...(await arrange(project.path, progress, signal, body.fresh === true)) }));
+      return runEdit(project.path, requestId, 'arrange', async (signal) => {
+        const done = await arrange(project.path, progress, signal, body.fresh === true);
+        const placed = done?.placed?.length ?? 0;
+        return { requestId, ...done, said: done && placed ? `${placed} ${placed === 1 ? 'clip' : 'clips'} placed as B-roll` : undefined };
+      });
     },
     /* Make it like this reel (reel/index.mjs): the project's clips cut into a vertical reel in the style of an
        inspiration reel (a link or a project file), to its song, with the brief. Answers when the reel is made; the
@@ -526,27 +630,9 @@ export default function routes(studio) {
     'POST /projects/:id/verify': handle('verify', actions.verify.input, (root, input, opts) => inspectPlan(root, input, { ...opts, force: true })),
     'POST /projects/:id/apply': handle('apply', writing, applyModules),
     'PUT /projects/:id/modules': handle('modules', { ...writing, required: ['modules'] }, applyModules),
-    'POST /projects/:id/live-sound': async ({ params }) => {
-      const { path: root } = await studio.project(params.id);
-      return serialize(root, async () => {
-        const film = await library('film');
-        const before = await film.readProjectFilm(root);
-        const setting = soundSetting(before);
-        const signature = soundSignature(film, before.value, setting);
-        if (!setting?.on) {
-          rememberMix(root, signature);
-          return { changed: false };
-        }
-        if (mixedSignatures.get(root) === signature) return { changed: false };
-        const value = await mixSound(root, before.value, setting);
-        const change = value && await film.changeProjectFilm(root, (_, latest) => latest.rev === before.rev ? { value } : null);
-        if (change) {
-          rememberMix(root, soundSignature(film, change.value, setting));
-          record(root, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Balance Sound');
-        } else if (!value) rememberMix(root, signature);
-        return { changed: Boolean(change) };
-      });
-    },
+    /* the sound balanced after an edit: heard and measured outside the project's queue (an Auto edit asked meanwhile
+       never waits on it: it stops it, and balances the sound itself), written in it if the film is still as it was */
+    'POST /projects/:id/live-sound': async ({ params }) => liveSound((await studio.project(params.id)).path),
     'POST /projects/:id/history-step': async ({ req, params }) => {
       const project = await studio.project(params.id);
       const { token, direction } = validate(await readJson(req), {

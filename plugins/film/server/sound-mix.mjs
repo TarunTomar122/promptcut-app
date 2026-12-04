@@ -1,4 +1,5 @@
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fingerprint, held } from 'promptcut/kernel/media-fingerprint';
@@ -13,6 +14,33 @@ import { hearRole } from './sound-kind.mjs';
 import { projectSoundRoles } from './sound-library.mjs';
 
 const measured = new Map();
+/* what each clip measured and what each dropped file was heard to be, kept in the project (`.promptcut/cache`), so a
+   film is not measured clip by clip again each time the app opens */
+const kept = new Map();
+const keptFile = (root) => join(root, '.promptcut', 'cache', 'sound-measure.json');
+const keyOf = (key) => createHash('sha1').update(key).digest('hex');
+function keptFor(root) {
+  if (!kept.has(root)) {
+    kept.set(root, readFile(keptFile(root), 'utf8').then((text) => {
+      const got = JSON.parse(text);
+      return got?.version === 1 ? { levels: got.levels ?? {}, roles: got.roles ?? {}, dirty: false } : null;
+    }).catch(() => null).then((got) => got ?? { levels: {}, roles: {}, dirty: false }));
+    if (kept.size > 32) kept.delete(kept.keys().next().value);
+  }
+  return kept.get(root);
+}
+async function keep(root) {
+  const store = await keptFor(root);
+  if (!store.dirty) return;
+  store.dirty = false;
+  /* the newest 4000 levels kept */
+  const levels = Object.entries(store.levels);
+  if (levels.length > 4000) store.levels = Object.fromEntries(levels.slice(-4000));
+  const file = keptFile(root), part = `${file}.${process.pid}.part`;
+  await mkdir(join(root, '.promptcut', 'cache'), { recursive: true });
+  await writeFile(part, JSON.stringify({ version: 1, levels: store.levels, roles: store.roles }));
+  await rename(part, file);
+}
 const href = (src) => '/' + srcHref(src).replace(/^\//, '');
 
 function speechIn(log, lufs, length) {
@@ -58,8 +86,18 @@ async function measure(inputs, length, voice) {
   return { ...levels, ...(voice ? { speech: speechIn(log, levels.lufs, length) } : {}) };
 }
 
-/** Plan against the actual trims and dialogue patches the film plays. Returns null for a no-op. */
+/** A clip's file name, as the person knows it. */
+const nameOf = (clip) => { try { return decodeURIComponent(String(clip.src ?? '').split(/[\\/]/).pop() || 'a clip'); } catch { return 'a clip'; } };
+
+/**
+ * Plan against the actual trims and dialogue patches the film plays. Returns null for a no-op.
+ * `options.onStep(message)` says what it is on when that takes a moment (hearing what a dropped file is, measuring a
+ * clip not measured before); `options.onChanges(changes)` gets each clip it set: its name, what it is (voice, music, an
+ * effect), its volume before and after, and whether it now dips under the voice.
+ */
 export async function balanceSound(root, value, options, signal) {
+  const onStep = typeof options?.onStep === 'function' ? options.onStep : () => {};
+  const store = await keptFor(root);
   const files = new Map();
   function media(src) {
     if (!files.has(src)) files.set(src, (async () => {
@@ -79,11 +117,24 @@ export async function balanceSound(root, value, options, signal) {
     return role === undefined || role === 'voice' || role === 'dialogue' || !fixed && ['music', 'sfx'].includes(role) ? [{ clip, role, fixed }] : [];
   }));
   const identities = new Map();
+  /* the clips nothing named, by what they were heard to be */
+  const heard = new Map();
+  let fresh = 0;
   async function row({ clip, role, fixed }) {
     const source = await media(clip.src);
     if (!source) return null;
     /* dropped on the timeline with nothing to say what it is: an effect, music or a voice, by how it sounds */
-    role ??= await hearRole(source.file, source.version).catch(() => 'voice');
+    if (role === undefined) {
+      const known = keyOf(JSON.stringify([source.file, source.version]));
+      role = store.roles[known];
+      if (!role) {
+        onStep(`Listening to ${nameOf(clip)}`);
+        role = await hearRole(source.file, source.version).catch(() => null);
+        if (role) { store.roles[known] = role; store.dirty = true; }
+        role ??= 'voice';
+      }
+      heard.set(clip.id, role);
+    }
     const voice = role === 'voice' || role === 'dialogue';
     if (fixed && !voice) return null;
     const facts = await mediaFacts(source.file);
@@ -108,8 +159,13 @@ export async function balanceSound(root, value, options, signal) {
     if (!inputs.length) return null;
     const versions = await Promise.all(sounds.map(({ src }) => media(src)));
     const key = JSON.stringify([inputs, versions, voice]);
+    const disk = keyOf(key);
+    if (!measured.has(key) && store.levels[disk]) measured.set(key, Promise.resolve(store.levels[disk]));
     if (!measured.has(key)) {
+      fresh++;
+      onStep(sources.length <= 3 ? `Checking ${nameOf(clip)}` : `${Math.min(sources.length, rows.length + fresh)} of ${sources.length} clips`);
       const task = measure(inputs, span.length, voice);
+      void task.then((levels) => { store.levels[disk] = levels; store.dirty = true; }, () => {});
       measured.set(key, task);
       void task.catch(() => measured.delete(key));
       if (measured.size > 4096) measured.delete(measured.keys().next().value);
@@ -125,14 +181,22 @@ export async function balanceSound(root, value, options, signal) {
       else if (item.status === 'rejected') throw item.reason;
     }
   }
+  if (fresh || store.dirty) await keep(root).catch(() => {});
   signal?.throwIfAborted();
   const plan = planMix(rows, options);
-  let changed = false;
+  const roles = new Map(rows.map((row) => [row.id, row.role]));
+  const changes = [];
   const tracks = value.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => {
     const level = plan.get(clip.id);
-    const next = level ? applyMixGain(clip, level) : clip;
-    changed ||= next !== clip;
+    const set = level ? applyMixGain(clip, level) : clip;
+    /* music or an effect it heard and set a level for is marked as that (`data-sound-role`, as a role picked by hand
+       is), so the timeline names its track Music, not a second Voice; an undo of the balance takes the mark back too */
+    const as = set !== clip && clip.id != null ? heard.get(clip.id) ?? roles.get(clip.id) : undefined;
+    const marked = clip.attrs?.['data-sound-role'] || track.attrs?.['data-sound-role'];
+    const next = !marked && (as === 'music' || as === 'sfx') ? { ...set, attrs: { ...set.attrs, 'data-sound-role': as } } : set;
+    if (next !== clip) changes.push({ id: clip.id, name: nameOf(clip), role: roles.get(clip.id) ?? 'voice', from: clip.volume ?? 1, to: next.volume ?? 1, ducked: Boolean(level?.duck) });
     return next;
   }) }));
-  return changed ? { ...value, tracks } : null;
+  if (changes.length) options?.onChanges?.(changes);
+  return changes.length ? { ...value, tracks } : null;
 }

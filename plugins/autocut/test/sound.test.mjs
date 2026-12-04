@@ -113,7 +113,7 @@ test('real dialogue, music and SFX balance in the saved film and deliver a 40-se
   assert.ok(before.value, before.problems.join('\n'));
   assert.deepEqual(await call('live-sound'), { changed: true });
   const saved = await film.readProjectFilm(root);
-  const token = events.find(({ label }) => label === 'Balance Sound').token;
+  const token = events.find(({ label }) => label === 'Balance sound').token;
   assert.deepEqual(await call('live-sound'), { changed: false });
   assert.equal((await call('history-step', { token, direction: 'undo' })).revision, before.rev);
   assert.deepEqual(await call('live-sound'), { changed: false });

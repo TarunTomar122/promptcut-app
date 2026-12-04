@@ -79,6 +79,11 @@ export function filmShape(
      waveform, on a track of sounds when that is all its track holds. film.html is left as it is: it plays as it should
      (the film waits on no picture from it), and the file may yet be replaced by one with a picture */
   const heard = (clip: FilmClip): FilmClip => (clip.sound !== true && filmSrcKind(clip.src) === 'video' && media.get(clip.src)?.soundOnly ? { ...clip, sound: true } : clip);
+  /* a sound's role as set on it or its track (`data-sound-role`: picked by hand, or what the sound balance heard) */
+  const roleSet = (of: Record<string, unknown>): 'voice' | 'music' | 'sfx' | undefined => {
+    const role = (of.attrs as Record<string, unknown> | undefined)?.['data-sound-role'];
+    return role === 'music' || role === 'sfx' ? role : role === 'voice' || role === 'dialogue' ? 'voice' : undefined;
+  };
   const trackKindOf = (track: FilmTrack) => filmTrackKind({ clips: track.clips.map(heard) });
 
   doc.tracks.forEach((track: FilmTrack, ti: number) => {
@@ -142,7 +147,7 @@ export function filmShape(
         const of = media.get(clip.src)?.sounds;
         sounds.push({
           ...shared,
-          kind: filmAudioRoleOf(clip.src),
+          kind: roleSet(raw) ?? roleSet(track as unknown as Record<string, unknown>) ?? filmAudioRoleOf(clip.src),
           src: clip.src,
           ...(stream || (of && of > 1) ? { stream: stream ?? 1, ...(of && of > 1 ? { streams: of } : {}) } : {}),
           anchor,
