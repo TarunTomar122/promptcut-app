@@ -12,6 +12,7 @@ import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { usePlugins } from '@/lib/plugins';
 import { showModulesNext } from './library/LibraryDrawer';
+import { LaunchStart } from './LaunchStart';
 import styles from './DropStart.module.css';
 
 type Recipe = { name: string; about?: string; modules?: unknown };
@@ -134,7 +135,8 @@ type Template = Recipe & { template?: boolean; poster?: string };
 
 /**
  * The home page's Templates: the starting plugin's recipes marked as templates, a card each. A click picks the footage
- * (a video dropped on a card works too) and starts a project with that template.
+ * (a video dropped on a card works too) and starts a project with that template. The Launch film (LaunchStart) is a card
+ * of its own after them: not a recipe of modules, it asks for more than footage in a dialog and runs a route of its own.
  */
 export function TemplateCards() {
   const { starter, route, start, busy, error } = useFootageStart();
@@ -143,6 +145,8 @@ export function TemplateCards() {
   const [picked, setPicked] = React.useState<string | null>(null);
   const [over, setOver] = React.useState<string | null>(null);
   const input = React.useRef<HTMLInputElement>(null);
+  /* the Launch film's card shows with Auto Cut on */
+  const launch = usePlugins().some((p) => p.on && p.id === 'autocut');
   React.useEffect(() => {
     if (!at) { setTemplates([]); return undefined; }
     let live = true;
@@ -152,7 +156,7 @@ export function TemplateCards() {
     return () => { live = false; };
   }, [at]);
   if (templates === null) return null;
-  if (!templates.length) return <div className={styles.templateEmpty}>No templates yet</div>;
+  if (!templates.length) return launch ? <><LaunchStart /><TemplatesSoon /></> : <div className={styles.templateEmpty}>No templates yet</div>;
   return (
     <>
       {templates.map(([id, r]) => (
@@ -177,11 +181,18 @@ export function TemplateCards() {
           {r.about ? <span className={styles.templateAbout}>{error && picked === id ? error : r.about}</span> : null}
         </button>
       ))}
-      {/* more to come: a quiet card in the row, so one template doesn't look like all there is */}
-      <div className={styles.templateSoon} aria-label="More templates coming soon">
-        <span className={styles.templateSoonArt}><span>More templates<br />coming soon</span></span>
-      </div>
+      <LaunchStart />
+      <TemplatesSoon />
       <input ref={input} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length && picked) void start(f, picked); }} />
     </>
+  );
+}
+
+/* more to come: a quiet card in the row, so a few templates don't look like all there is */
+function TemplatesSoon() {
+  return (
+    <div className={styles.templateSoon} aria-label="More templates coming soon">
+      <span className={styles.templateSoonArt}><span>More templates<br />coming soon</span></span>
+    </div>
   );
 }
