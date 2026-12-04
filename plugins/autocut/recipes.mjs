@@ -11,9 +11,8 @@ export const RECIPES = Object.freeze({
   explainer: {
     name: 'Talking head explainer',
     poster: 'explainer-poster.jpg',
-    about: 'Retakes cut · clean voice · B-roll spots',
+    about: 'Retakes cut · clean voice · your B-roll placed',
     template: true,
-    spots: true,
     loudness: -14,
     voice: true,
     modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'warm-film', strength: 80 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['web', 'generated'] }, arrange: { on: true } },

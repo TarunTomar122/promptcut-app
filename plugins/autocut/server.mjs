@@ -3,9 +3,9 @@ import { checkJson } from 'promptcut/kernel/json-schema';
 import { HttpError, library, readable, readJson } from 'promptcut/plugin-server';
 import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
@@ -14,7 +14,12 @@ import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
 import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
-import { BROLL_STYLES, isBrollStyle, readBrollStyle, refreshKits, styledClip, withBrollStyle, withBrollStyleMeta } from './broll-style.mjs';
+import { customPrompt, customSpec, isBrollStyle, readBrollStyle, readCustomStyle, refreshKits, styledClip, stylesOf, withBrollStyle, withBrollStyleMeta, writeCustomStyle } from './broll-style.mjs';
+import { getReference } from './reel/reference.mjs';
+import { askAgent } from './agent.mjs';
+
+/** ffmpeg, its answer awaited. */
+const runFfmpeg = (args) => promisify(execFile)('ffmpeg', args, { windowsHide: true, timeout: 60_000 });
 import { stepOnto } from './step-onto.mjs';
 import { arrangeBroll, arrangeStatus } from './arrange.mjs';
 import { installLook, withLookFile } from './looks.mjs';
@@ -362,6 +367,29 @@ export default function routes(studio) {
       }
     });
   };
+  /**
+   * The project's B-roll style picked: its templates' stylesheets brought up to date (never one the person changed),
+   * the pick and every shot made restyled in one write of the film (one step to undo; a write that fails says so).
+   */
+  const applyBrollStyle = async (root, style) => {
+    const { kept } = await refreshKits(root);
+    const film = await library('film');
+    let restyled = 0, skipped = 0;
+    const change = await film.changeProjectFilm(root, (value) => {
+      for (const track of value.tracks) track.clips = track.clips.map((clip) => {
+        if (!String(clip.src ?? '').startsWith('saved/promptcut/broll-')) return clip;
+        if (!styledClip(clip)) { skipped++; return clip; }
+        const overrides = withBrollStyle(clip.overrides, style);
+        if (JSON.stringify(overrides) === JSON.stringify(clip.overrides ?? [])) return clip;
+        restyled++;
+        return { ...clip, overrides };
+      });
+      return { value };
+    }, { format: (text) => withBrollStyleMeta(film, text, style) });
+    if (change && change.text !== change.current?.text) record(root, { before: change.current, after: { text: change.text, rev: change.rev } }, 'B-roll style');
+    studio.emit(root, { type: 'edit-state' });
+    return { style, restyled, skipped, kept };
+  };
   /** One run at a time per project: `job(signal)`, stopped by the person (POST stop) or by `controller`'s owner. */
   const runEdit = (root, requestId, operation, job, controller = new AbortController()) => {
     begin(root, requestId, operation, controller);
@@ -566,34 +594,54 @@ export default function routes(studio) {
     'GET /projects/:id/arrange': async ({ params }) => arrangeStatus((await studio.project(params.id)).path),
     /* the project's B-roll style (broll-style.mjs): read, and picked (every B-roll shot already made restyled at once,
        one step in the history) */
-    'GET /projects/:id/broll-style': async ({ params }) => ({ style: await readBrollStyle((await studio.project(params.id)).path), styles: BROLL_STYLES }),
+    'GET /projects/:id/broll-style': async ({ params }) => {
+      const { path: root } = await studio.project(params.id);
+      return { style: await readBrollStyle(root), styles: await stylesOf(root) };
+    },
     'PUT /projects/:id/broll-style': async ({ req, params }) => {
       const { path: root } = await studio.project(params.id);
       const { style } = validate(await readJson(req), { ...using({ style: { type: 'string' } }), required: ['style'] });
-      if (!isBrollStyle(style)) throw new HttpError(400, `Pick one of ${BROLL_STYLES.map((s) => s.id).join(', ')}.`);
+      if (!isBrollStyle(style) || (style === 'custom' && !(await readCustomStyle(root)))) throw new HttpError(400, `Pick one of ${(await stylesOf(root)).map((s) => s.id).join(', ')}.`);
       rejectWhileRunning(root, 'changing the B-roll style');
-      return serialize(root, async () => {
-        /* the pick and the shots restyled are one write of the film (the pick kept in it): one step to undo, and a
-           write that fails says so, nothing half done */
-        const { kept } = await refreshKits(root);
-        const film = await library('film');
-        let restyled = 0, skipped = 0;
-        const change = await film.changeProjectFilm(root, (value) => {
-          for (const track of value.tracks) track.clips = track.clips.map((clip) => {
-            if (!String(clip.src ?? '').startsWith('saved/promptcut/broll-')) return clip;
-            if (!styledClip(clip)) { skipped++; return clip; }
-            const overrides = withBrollStyle(clip.overrides, style);
-            if (JSON.stringify(overrides) === JSON.stringify(clip.overrides ?? [])) return clip;
-            restyled++;
-            return { ...clip, overrides };
-          });
-          return { value };
-        }, { format: (text) => withBrollStyleMeta(film, text, style) });
-        if (change && change.text !== change.current?.text) record(root, { before: change.current, after: { text: change.text, rev: change.rev } }, 'B-roll style');
-        studio.emit(root, { type: 'edit-state' });
-        return { style, restyled, skipped, kept };
-      });
+      return serialize(root, () => applyBrollStyle(root, style));
     },
+    /* Your own: a B-roll style made from the person's words, an example video (a link or a file of the project: a few of
+       its frames looked at) or a picture, by their agent; kept for the project and picked */
+    'POST /projects/:id/broll-style/custom': async ({ req, params }) => {
+      const { path: root } = await studio.project(params.id);
+      const input = validate(await readJson(req), using({ prompt: { type: 'string', maxLength: 600 }, link: { type: 'string', maxLength: 500 }, image: { type: 'string', maxLength: 300 } }));
+      const words = input.prompt?.trim() ?? '', link = input.link?.trim() ?? '', image = input.image?.trim() ?? '';
+      if (!words && !link && !image) throw new HttpError(400, 'Describe the look, or give an example video or a picture.');
+      rejectWhileRunning(root, 'making a B-roll style');
+      const dir = await mkdtemp(join(tmpdir(), 'promptcut-style-'));
+      try {
+        const pictures = [];
+        if (image) {
+          const file = readable(root, image);
+          const to = join(dir, `example${extname(file).toLowerCase() || '.jpg'}`);
+          await copyFile(file, to);
+          pictures.push(to);
+        }
+        if (link) {
+          const got = await getReference(root, link);
+          const { duration } = await probeVideo(got.file);
+          for (const [i, at] of [0.2, 0.4, 0.6, 0.8].entries()) {
+            const to = join(dir, `frame-${i + 1}.jpg`);
+            await runFfmpeg(['-v', 'error', '-y', '-ss', String(Math.max(0, (duration || 10) * at)), '-i', got.file, '-frames:v', '1', '-vf', 'scale=960:-2', to]);
+            pictures.push(to);
+          }
+        }
+        const answer = await askAgent(customPrompt(words, pictures.map((p) => basename(p))), (text) => {
+          const at = text.indexOf('{'), end = text.lastIndexOf('}');
+          if (at < 0 || end <= at) return null;
+          try { return customSpec(JSON.parse(text.slice(at, end + 1))); } catch { return null; }
+        }, { images: pictures });
+        if (!answer.value) throw new HttpError(502, `The AI didn't make a style: ${answer.why || 'no answer'}`);
+        await writeCustomStyle(root, answer.value);
+        return { ...(await serialize(root, () => applyBrollStyle(root, 'custom'))), custom: answer.value };
+      } finally { await rm(dir, { recursive: true, force: true }); }
+    },
+
     'POST /projects/:id/arrange': async ({ req, params }) => {
       const project = await studio.project(params.id);
       const body = (await readJson(req).catch(() => null)) ?? {};

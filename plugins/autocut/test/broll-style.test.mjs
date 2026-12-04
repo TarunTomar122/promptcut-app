@@ -30,3 +30,19 @@ test('only the templates built on the kit are restyled; the library\'s others ke
   assert.equal(styledClip({ src: 'saved/promptcut/broll-screenshot-zoom/screenshot-zoom-shot.html#t=0,5' }), true);
   assert.equal(styledClip({ src: 'saved/promptcut/broll-bar-chart/bar-chart.html' }), false);
 });
+
+test('a style of the person\'s own is checked as it comes and kept as it was made (its colours read back the same)', async (t) => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { customSpec, customCss, readCustomStyle, writeCustomStyle } = await import('../broll-style.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'promptcut-custom-style-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const spec = customSpec({ name: 'Clean Blue', page: { background: '#ffffff', ink: '#0b1b4d' }, font: 'sans', accent: '#1d3fd8',
+    sticker: { fill: '#1d3fd8', ink: '#ffffff', case: 'upper', tilt: 30 }, arrow: '#1d3fd8' });
+  assert.equal(spec.sticker.tilt, 8, 'held to its range');
+  assert.equal(customSpec({ page: { background: 'red;} body{display:none' } }).background, '#111111', 'nothing that could close the rule');
+  await writeCustomStyle(root, spec);
+  assert.deepEqual(await readCustomStyle(root), spec);
+  assert.match(customCss(spec), /background: #ffffff/);
+});

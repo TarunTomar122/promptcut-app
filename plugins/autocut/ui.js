@@ -63,6 +63,13 @@ const FAILED = { reel: 'The reel was not made.', launch: 'The launch film was no
 /* a video made like a YouTube video (the `like-video` operation): its own steps, Auto Cut's among them */
 const LIKE_STEPS = [['reference', 'Studying the video'], ['clips', 'Sorting your clips'], ['transcribe', 'Listening to your take'], ['plan', 'Planning cuts'], ['voice', 'Cleaning your voice'], ['arrange', 'Placing your B-roll'], ['music', 'Laying your music']];
 /** Every step's name as the person reads it, by id, for a step told running that a list does not hold. */
+/** A style of the person's own, drawn small from its colours: its page, and a sticker on it. */
+const swatch = (spec, words = 'Aa') => {
+  const safe = (v) => String(v ?? '').replace(/[^#0-9a-zA-Z(),.% -]/g, '');
+  const ink = safe(spec.sticker?.ink), fill = safe(spec.sticker?.fill);
+  return `<span class="bswatch" style="background:${safe(spec.background)}"><i style="background:${fill};color:${ink === '' ? '#111' : ink};transform:rotate(${Number(spec.sticker?.tilt) || 0}deg);border-radius:${Number(spec.sticker?.radius) || 0}em">${esc(words)}</i></span>`;
+};
+
 const STEP_NAMES = { write: 'Putting it on your timeline', broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face' };
 const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sound', 'Balancing the sound']];
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -331,6 +338,22 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .bpreview video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background: #000; object-fit: cover; }
 .bpreview b { display: block; margin: 10px 2px 2px; font-size: 13.5px; }
 .bpreview small { display: block; margin: 0 2px 2px; color: var(--text-2); font-size: 12px; }
+/* Your own: the tile that makes one, a made one drawn from its colours, and the small form */
+.bnew { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; border-radius: 7px; border: 1.5px dashed color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--text-2); font-size: 20px; }
+.bstyle:hover .bnew { border-color: var(--accent); color: var(--accent); }
+.bswatch { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent); }
+.bstyle[aria-pressed="true"] .bswatch { box-shadow: 0 0 0 2px var(--accent); }
+.bswatch i { font-style: normal; font-weight: 800; font-size: 13px; padding: 2px 6px; line-height: 1.2; }
+.bpreview .bswatch { aspect-ratio: 16 / 9; border-radius: 8px; }
+.bpreview .bswatch i { font-size: 34px; padding: 6px 16px; }
+.bcustom { display: grid; gap: 8px; padding: 12px; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.bcustom textarea, .bcustom input[type=url] { width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);
+  font: inherit; font-size: 12.5px; padding: 8px 10px; resize: none; }
+.bcustom textarea { min-height: 54px; }
+.bcustom .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bcustom .img { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 
 /* the review: opened in place of the steps, back to them at the top */
 .review { padding: 0 0 8px; }
@@ -654,9 +677,27 @@ export default class PromptcutModules extends HTMLElement {
     const a = this.state.arrange;
     const styles = Array.isArray(this.state.brollStyles) ? this.state.brollStyles : [];
     const picked = this.state.brollStyle ?? 'punchy';
-    const tiles = styles.map((s) => `<button type="button" class="bstyle" data-broll-style="${esc(s.id)}" aria-pressed="${s.id === picked}" aria-label="${esc(`${s.name}: ${s.about ?? ''}`)}" ${this.state.brollStyleBusy ? 'disabled' : ''}>
-        <img src="/api/plugins/${ID}/templates/broll-style-${esc(s.id)}.jpg" alt="" draggable="false"><span>${esc(s.name)}</span></button>`).join('');
-    return `${tiles ? `<div class="label">Style</div><div class="bstyles" role="group" aria-label="B-roll style">${tiles}</div>` : ''}
+    const busy = this.state.brollStyleBusy || this.state.customBusy;
+    const tiles = styles.map((s) => `<button type="button" class="bstyle" data-broll-style="${esc(s.id)}" aria-pressed="${s.id === picked}" aria-label="${esc(`${s.name}: ${s.about ?? ''}`)}" ${busy ? 'disabled' : ''}>
+        ${s.custom ? swatch(s.custom) : `<img src="/api/plugins/${ID}/templates/broll-style-${esc(s.id)}.jpg" alt="" draggable="false">`}<span>${esc(s.name)}</span></button>`).join('');
+    const own = styles.length ? `<button type="button" class="bstyle" data-custom-open aria-expanded="${Boolean(this.state.customOpen)}" ${busy ? 'disabled' : ''}>
+        <span class="bnew" aria-hidden="true">+</span><span>${styles.some((s) => s.custom) ? 'Make another' : 'Your own'}</span></button>` : '';
+    const c = this.state.customDraft ?? {};
+    const form = this.state.customOpen ? `<form class="bcustom" data-custom-form>
+        <textarea data-custom-words placeholder="Describe the look: 'clean white, blue accents, rounded', 'like a comic book'…" ${busy ? 'disabled' : ''}>${esc(c.prompt ?? '')}</textarea>
+        <input type="url" data-custom-link placeholder="or an example video link (YouTube, Instagram, TikTok)" value="${esc(c.link ?? '')}" ${busy ? 'disabled' : ''}>
+        <div class="row">
+          <button type="button" class="quiet-btn" data-custom-image ${busy ? 'disabled' : ''}>${c.imageName ? 'Change image' : 'Add an image'}</button>
+          ${c.imageName ? `<span class="img">${esc(c.imageName)}</span>` : ''}
+          <input type="file" accept="image/*" data-custom-file hidden>
+        </div>
+        <div class="row">
+          <button type="submit" class="go" ${busy ? 'disabled' : ''}>${this.state.customBusy ? 'Making your style…' : 'Make my style'}</button>
+          <button type="button" class="quiet-btn" data-custom-cancel ${busy ? 'disabled' : ''}>Cancel</button>
+        </div>
+        ${this.state.customBusy ? '<p class="hint">Looking at your example and picking colours, type and shapes. Under a minute.</p>' : ''}
+      </form>` : '';
+    return `${tiles ? `<div class="label">Style</div><div class="bstyles" role="group" aria-label="B-roll style">${tiles}${own}</div>${form}` : ''}
       <p class="hint">Put your own clips in Media: each one goes where it shows what you're saying. Delete any you don't want.</p>
       <button class="quiet-btn needs-on" data-arrange ${a?.clips ? '' : 'disabled'}>${svg('refresh', 14)} Arrange again</button>`;
   }
@@ -677,10 +718,20 @@ export default class PromptcutModules extends HTMLElement {
       pop.innerHTML = '<video muted loop playsinline preload="auto"></video><b></b><small></small>';
       this.root.appendChild(pop);
     }
+    /* a style of the person's own: drawn from its colours; the five: their sample playing */
     const video = pop.querySelector('video');
-    const src = `/api/plugins/${ID}/templates/broll-style-${style.id}.mp4`;
-    if (video.getAttribute('src') !== src) { video.setAttribute('src', src); video.currentTime = 0; }
-    void video.play().catch(() => {});
+    let drawn = pop.querySelector('.bswatch');
+    if (style.custom) {
+      video.pause(); video.hidden = true;
+      if (drawn) drawn.remove();
+      pop.insertAdjacentHTML('afterbegin', swatch(style.custom, 'Your style'));
+    } else {
+      if (drawn) drawn.remove();
+      video.hidden = false;
+      const src = `/api/plugins/${ID}/templates/broll-style-${style.id}.mp4`;
+      if (video.getAttribute('src') !== src) { video.setAttribute('src', src); video.currentTime = 0; }
+      void video.play().catch(() => {});
+    }
     pop.querySelector('b').textContent = style.name;
     pop.querySelector('small').textContent = style.about ?? '';
     const r = tile.getBoundingClientRect();
@@ -690,6 +741,32 @@ export default class PromptcutModules extends HTMLElement {
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
     pop.toggleAttribute('data-on', true);
+  }
+
+  /* Your own: the person's words, link or picture to a style of their own (the picture brought into the project first) */
+  async makeCustomStyle() {
+    const s = this.state, d = s.customDraft ?? {};
+    if (s.customBusy) return;
+    if (!d.prompt?.trim() && !d.link?.trim() && !d.image) { toast('Describe the look, or add an example video link or an image.', { error: true }); return; }
+    s.customBusy = true; this.draw();
+    try {
+      let image;
+      if (d.image) {
+        const name = `assets/style/${Date.now().toString(36)}-${d.image.name.replace(/[^\w.-]+/g, '-')}`.slice(0, 120);
+        const res = await fetch(`/api/projects/${encodeURIComponent(this.projectId)}/files?path=${encodeURIComponent(name)}`, { method: 'PUT', body: d.image });
+        if (!res.ok) throw new Error('the image could not be brought in');
+        image = (await res.json().catch(() => ({})))?.path ?? name;
+      }
+      const got = await this.api.post(`projects/${encodeURIComponent(this.projectId)}/broll-style/custom`, {
+        ...(d.prompt?.trim() ? { prompt: d.prompt.trim() } : {}), ...(d.link?.trim() ? { link: d.link.trim() } : {}), ...(image ? { image } : {}),
+      });
+      s.customOpen = false; s.customDraft = {};
+      await this.loadBrollStyle();
+      s.brollStyle = 'custom';
+      toast(`Your style "${got?.custom?.name ?? 'Your own'}" is on your B-roll`);
+    } catch (error) {
+      toast(`Couldn't make your style: ${error?.message ?? error}`, { error: true });
+    } finally { s.customBusy = false; this.draw(); }
   }
 
   async loadBrollStyle() {
@@ -1539,6 +1616,25 @@ export default class PromptcutModules extends HTMLElement {
     }
     $$('[data-spot]').forEach((b) => b.addEventListener('click', () => this.seek(Number(b.dataset.spot))));
     this.root.querySelector('[data-arrange]')?.addEventListener('click', () => void this.arrangeNow(true));
+    this.root.querySelector('[data-custom-open]')?.addEventListener('click', () => { this.state.customOpen = !this.state.customOpen; this.draw(); });
+    this.root.querySelector('[data-custom-cancel]')?.addEventListener('click', () => { this.state.customOpen = false; this.draw(); });
+    const keepDraft = () => {
+      const d = (this.state.customDraft ??= {});
+      d.prompt = this.root.querySelector('[data-custom-words]')?.value ?? d.prompt;
+      d.link = this.root.querySelector('[data-custom-link]')?.value ?? d.link;
+    };
+    this.root.querySelector('[data-custom-words]')?.addEventListener('input', keepDraft);
+    this.root.querySelector('[data-custom-link]')?.addEventListener('input', keepDraft);
+    this.root.querySelector('[data-custom-image]')?.addEventListener('click', () => this.root.querySelector('[data-custom-file]')?.click());
+    this.root.querySelector('[data-custom-file]')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      keepDraft();
+      this.state.customDraft.image = file;
+      this.state.customDraft.imageName = file.name;
+      this.draw();
+    });
+    this.root.querySelector('[data-custom-form]')?.addEventListener('submit', (e) => { e.preventDefault(); keepDraft(); void this.makeCustomStyle(); });
     $$('[data-broll-style]').forEach((b) => {
       b.addEventListener('click', () => void this.pickBrollStyle(b.dataset.brollStyle));
       b.addEventListener('pointerenter', () => this.showStyle(b));
