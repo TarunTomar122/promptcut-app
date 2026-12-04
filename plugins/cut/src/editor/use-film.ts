@@ -300,15 +300,16 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   }, [projectId, fromServer, prepare, setSteps, editUnavailable, presentOnDraw]);
 
   /* a step of another file: moved between the lists at once, its call made in turn with the film's writes; one that
-     cannot be undone (the file changed since, elsewhere) leaves both lists, and says why. Resolves once made: true,
+     cannot be undone now (a later change is in the way) goes back where it was, and says why. Resolves once made: true,
      or false when it could not be */
   const runOutside = useCallback((step: Step, kind: 'undo' | 'redo'): Promise<boolean> => {
     setSteps((s) => moveStep(s, step, kind));
     const written = queue.current.then(async () => {
       const why = await step.outside![kind]().catch((e: unknown) => String(e instanceof Error ? e.message : e));
       if (why) {
+        /* not made: said why, and the step stays where it was (to be undone once what was in the way is) */
         setError(why);
-        setSteps((s) => dropStep(s, step));
+        setSteps((s) => moveStep(s, step, kind === 'undo' ? 'redo' : 'undo'));
       }
       return !why;
     });

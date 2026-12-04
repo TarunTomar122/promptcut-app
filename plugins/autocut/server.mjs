@@ -14,6 +14,7 @@ import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
 import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
+import { stepOnto } from './step-onto.mjs';
 import { arrangeBroll, arrangeStatus } from './arrange.mjs';
 import { installLook, withLookFile } from './looks.mjs';
 import { cuttableVideos, readAutoCutState } from './state.mjs';
@@ -644,10 +645,24 @@ export default function routes(studio) {
         if (!step || step.root !== project.path) throw new HttpError(404, 'This Auto Cut edit is no longer in the undo history.');
         const [from, to] = direction === 'undo' ? [step.after, step.before] : [step.before, step.after];
         const film = await library('film');
-        const revision = await film.restoreProjectFilmText(project.path, from.rev, to.text).catch((error) => {
-          if (error instanceof film.EditError) throw new HttpError(409, error.message);
+        let revision = await film.restoreProjectFilmText(project.path, from.rev, to.text).catch((error) => {
+          if (error instanceof film.EditError) return null;
           throw error;
         });
+        /* the film changed since (a title the chat added, a clip moved): only what this step changed is turned back,
+           clip by clip, on the film as it is now; refused only where a later change touched the same clip */
+        if (revision == null) {
+          const latest = await film.readProjectFilm(project.path);
+          const value = latest.value && stepOnto(film.readFilmFile(from.text).value, film.readFilmFile(to.text).value, latest.value);
+          if (!value) throw new HttpError(409, 'A later change touched the same clips, so this step was left as it is. Undo that change first.');
+          const change = await film.changeProjectFilm(project.path, (_, now) => (now.rev === latest.rev ? { value } : null));
+          if (!change) throw new HttpError(409, 'The film changed just then. Try again.');
+          revision = change.rev;
+          const current = await film.readProjectFilm(project.path);
+          rememberMix(project.path, soundSignature(film, current.value, soundSetting(current)));
+          studio.emit(project.path, { type: 'edit-state' });
+          return { revision };
+        }
         const { value } = film.readFilmFile(to.text);
         rememberMix(project.path, soundSignature(film, value, soundSetting({ value, text: to.text })));
         studio.emit(project.path, { type: 'edit-state' });

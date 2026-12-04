@@ -13,6 +13,7 @@ import { findRetakes } from './retakes.mjs';
 const RETAKES_VERSION = 2;
 export const EDITED = 'You changed this cut on the timeline. Applying will replace those changes.';
 import { cuttableVideos, OWNER, STATE, STORE, readAutoCutState } from './state.mjs';
+import { stepOnto } from './step-onto.mjs';
 import { BROLL_OWNER, brollOccupied, isAutoBroll, mountBroll, stripAutoBroll } from './broll.mjs';
 import { autoBroll } from './broll-auto.mjs';
 import { publishBrollAssets } from './broll-assets.mjs';
@@ -517,8 +518,10 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   const value = structuredClone(current.value);
   if (captionsChanged) {
     const at = value.tracks.findIndex((track) => track.captions && track.attrs?.[OWNER] === anchor.id);
-    if (at >= 0) value.tracks.splice(at, 1);
-    if (captions) value.tracks.splice(at >= 0 ? at : 0, 0, { clips: [], attrs: { [OWNER]: anchor.id }, captions: { kind: 'captions', src: captions, label: 'Auto Cut' } });
+    /* a new style: only the file it reads changes (the track hidden, locked or renamed stays so) */
+    if (at >= 0 && captions) value.tracks[at] = { ...value.tracks[at], captions: { ...value.tracks[at].captions, src: captions } };
+    else if (at >= 0) value.tracks.splice(at, 1);
+    else if (captions) value.tracks.unshift({ clips: [], attrs: { [OWNER]: anchor.id }, captions: { kind: 'captions', src: captions, label: 'Auto Cut' } });
   }
   /* the clips first, then the state that points at them: a cut the person had not changed stays theirs-unchanged (its
      fingerprint follows), one they had changed keeps Auto Cut's (a change of the cut still asks before replacing) */
@@ -598,12 +601,18 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     const change = await film.changeProjectFilm(root, (_, latest) => (latest.rev !== (drafted?.rev ?? current.rev) ? null : { value }), { format })
       .catch(() => null);
     if (!change) return null;
-    drafted = { rev: change.rev };
+    drafted = { rev: change.rev, value };
     return removed.reduce((t, cut) => Math.max(t, cut.end), 0) - removed.reduce((sum, cut) => sum + cut.end - cut.start, 0);
   } : null;
+  /* the film as it was before the drafts; changed since by someone else (the chat, the person), only the drafts' own
+     clips are put back, theirs kept */
   const putBack = async () => {
     if (!drafted || !current.value) return;
-    await film.changeProjectFilm(root, (_, latest) => (latest.rev !== drafted.rev ? null : { value: current.value }), { format }).catch(() => null);
+    await film.changeProjectFilm(root, (_, latest) => {
+      if (latest.rev === drafted.rev) return { value: current.value };
+      const value = latest.value && stepOnto(film.readFilmFile(film.filmHtml(drafted.value, current.text)).value, current.value, latest.value);
+      return value ? { value } : null;
+    }, { format }).catch(() => null);
   };
   try {
     return await finish();
