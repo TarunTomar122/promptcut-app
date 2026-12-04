@@ -73,3 +73,6 @@
 /* a short timeline: the card keeps what it is on, the time left and Stop */
 @container (max-height: 215px) { .why { display: none; } }
 @container (max-height: 160px) { .said, .lock { display: none; } .card { gap: 4px; padding: 10px 14px 9px; } }
+
+/* a run's first moment: the timeline held, nothing shown */
+.hold { position: absolute; inset: 0; z-index: 60; cursor: progress; }

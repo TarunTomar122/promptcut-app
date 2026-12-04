@@ -18,6 +18,10 @@ function StopButton({ run }: { run: AutoRun }) {
 }
 
 export function ProcessingVeil({ run }: { run: AutoRun }) {
+  /* its first moment: the timeline held, nothing shown (most small changes are done by then) */
+  if (run.quiet) {
+    return run.blocking ? <div className={styles.hold} data-processing-veil="" onPointerDownCapture={(e) => { e.preventDefault(); e.stopPropagation(); }} /> : null;
+  }
   /* just stopped: where to pick it up */
   if (run.stopped) {
     return (

@@ -56,7 +56,11 @@ export type AutoRun = {
   stopping: boolean;
   /** Just stopped by the person: said for a few seconds, with where to pick it up. */
   stopped?: boolean;
+  /** Under a second in: nothing shown yet (a caption or mirror change is done by then), the timeline held all the same. */
+  quiet?: boolean;
 };
+/** How long a run goes before it is shown. */
+const SHOW_AFTER_MS = 900;
 /** The steps that only look, search or plan, by run: the person keeps editing through them. */
 const BACKGROUND: Record<string, Set<string>> = {
   reel: new Set(['reference', 'clips', 'plan']),
@@ -129,6 +133,9 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
   const [seen, setSeen] = React.useState<Seen | null>(null);
   const [stopping, setStopping] = React.useState<string | null>(null);
   const [stoppedAt, setStoppedAt] = React.useState<number | null>(null);
+  /* when this page first saw the run going on */
+  const seenAt = React.useRef(0);
+  const seenId = React.useRef<string | null>(null);
   const [, tick] = React.useState(0);
   React.useEffect(() => {
     if (!projectId) return undefined;
@@ -172,11 +179,12 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
     });
     return () => { alive = false; stop(); setSeen(null); };
   }, [projectId]);
-  /* the time left counts down between events */
+  /* the time left counts down between events; the card shows once the run is past its first moment */
   React.useEffect(() => {
     if (!seen) return undefined;
     const timer = setInterval(() => tick((n) => n + 1), 2000);
-    return () => clearInterval(timer);
+    const shown = setTimeout(() => tick((n) => n + 1), SHOW_AFTER_MS + 50);
+    return () => { clearInterval(timer); clearTimeout(shown); };
   }, [seen]);
   const stopRun = React.useCallback(async () => {
     if (!projectId || !seen) return;
@@ -189,6 +197,7 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
     const timer = setTimeout(() => setStoppedAt(null), 7000);
     return () => clearTimeout(timer);
   }, [stoppedAt]);
+  if (seen && seenId.current !== seen.requestId) { seenId.current = seen.requestId; seenAt.current = Date.now(); }
   if (!seen) {
     return stoppedAt == null ? null : { operation: 'stopped', title: 'Stopped', step: 'What was done is kept. Pick it up from Auto on the left whenever you like.', stage: null,
       said: null, left: null, progress: null, why: null, blocking: false, stop: async () => {}, stopping: false, stopped: true };
@@ -204,7 +213,10 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
   const left = runLeft(seen, Date.now());
   const own = running && state?.message ? state.message : null;
   const long = seen.length != null && seen.length >= 300;
+  /* seen from its start (not a page opened mid-run) and under a second in */
+  const quiet = Date.now() - seenAt.current < SHOW_AFTER_MS && Date.now() - seen.startedAt < SHOW_AFTER_MS + 2000;
   return {
+    quiet,
     operation: seen.operation, title: MAKING[seen.operation] ?? 'Working on your video',
     step: own ?? on?.[1] ?? 'Getting started', stage: own ? on?.[1] ?? null : null,
     said: running && state?.said ? state.said : null,

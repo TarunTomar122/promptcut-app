@@ -16,7 +16,7 @@ import { cuttableVideos, OWNER, STATE, STORE, readAutoCutState } from './state.m
 import { BROLL_OWNER, brollOccupied, isAutoBroll, mountBroll, stripAutoBroll } from './broll.mjs';
 import { autoBroll } from './broll-auto.mjs';
 import { publishBrollAssets } from './broll-assets.mjs';
-import { balanceStage, DEFAULT_SOUND, soundSetting, withSoundSetting } from './sound.mjs';
+import { balanceStage, DEFAULT_SOUND, soundSetting, soundSignature, withSoundSetting } from './sound.mjs';
 export { STORE } from './state.mjs';
 const sessionCache = new Map();
 
@@ -560,7 +560,8 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const pointer = hash(state);
   const row = value.tracks.flatMap((track) => track.clips).find((clip) => clip.id === anchor.id);
   row.attrs = { ...row.attrs, [STATE]: pointer };
-  if (!modules.sound.on && current.value) {
+  /* a clip the run left as it was (the same piece of the same file: a caption, mirror or look change) keeps its mix */
+  if (current.value) {
     const prior = new Map(current.value.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip])));
     for (const track of value.tracks) track.clips = track.clips.map((clip) => {
       const before = prior.get(clip.id);
@@ -573,7 +574,11 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
       return film.withAudioLanes({ ...clip, volume: before.volume, attrs: { ...clip.attrs, 'data-sound-mix': marker } }, lanes);
     });
   }
-  value = await balanceStage(root, value, modules.sound, progress, signal);
+  /* the sound balanced again only when what is heard changed (a new cut, the Sound setting): a caption style, the
+     mirror or the look leaves the mix as it is, at once */
+  if (current.value && soundSignature(film, value, modules.sound) === soundSignature(film, current.value, currentSound)) {
+    progress({ step: 'sound', status: 'skipped', reason: 'unchanged' });
+  } else value = await balanceStage(root, value, modules.sound, progress, signal);
   signal?.throwIfAborted();
   // Publish the immutable state and assets first. The film revision is the only pointer to the active configuration.
   await writeProjectAsset(root, `${STORE}/${pointer}.json`, state);
