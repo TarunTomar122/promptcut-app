@@ -14,14 +14,19 @@ export async function installLook(root, slug) {
   const look = /^[a-z0-9-]{1,40}$/.test(slug) ? bundledLook(slug) : null;
   if (!look) throw new HttpError(404, `No bundled look called "${slug}".`);
   const bytes = await readFile(look.path);
-  const path = `looks/luts/promptcut-${look.slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.cube`;
-  const file = inside(root, path);
-  const kept = await readFile(file).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
-  if (!kept) {
+  const base = `looks/luts/promptcut-${look.slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}`;
+  /* one changed in the project is kept as it is, the bundled one put beside it (never asked to rename) */
+  for (let n = 1; n < 50; n++) {
+    const path = n === 1 ? `${base}.cube` : `${base}-${n}.cube`;
+    const file = inside(root, path);
+    const kept = await readFile(file).catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
+    if (kept?.equals(bytes)) return path;
+    if (kept) continue;
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, bytes, { flag: 'wx' }).catch((error) => { if (error.code !== 'EEXIST') throw error; });
-  } else if (!kept.equals(bytes)) throw new HttpError(409, `${path} was changed in the project; rename it to keep your version.`);
-  return path;
+    return path;
+  }
+  throw new HttpError(409, `Too many changed copies of ${base}.cube.`);
 }
 
 /** Modules whose look names a bundled preset: the preset installed, and the module given its file. */

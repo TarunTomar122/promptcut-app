@@ -82,7 +82,8 @@ async function mirrorInPlace(root, saved, on, { progress, signal }) {
   const value = structuredClone(current.value);
   let flipped = 0;
   for (const track of value.tracks) track.clips = track.clips.map((clip) => {
-    if (film.kindOf(clip) !== 'video' && film.kindOf(clip) !== 'image') return clip;
+    /* the reel's shots of the creator's face alone: any other picture keeps its own flip */
+    if ((film.kindOf(clip) !== 'video' && film.kindOf(clip) !== 'image') || !face.has(clip.src)) return clip;
     const decl = film.declarations(clip.style ?? '').filter(([key]) => key !== '--pc-flip-x');
     if (on && face.has(clip.src)) decl.push(['--pc-flip-x', '-1']);
     const style = decl.map(([key, v]) => (v ? `${key}: ${v}` : key)).join('; ');
