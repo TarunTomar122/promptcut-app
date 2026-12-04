@@ -1,7 +1,6 @@
 /** Project browser: sidebar folders, history, path, and direct file selection. */
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import { DropStart, TemplateCards } from './DropStart';
-import { ReelStart } from './ReelStart';
 import startStyles from './DropStart.module.css';
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -799,7 +798,7 @@ export function ProjectsView({
             {inPage && !folderId && !query ? <>
               <section className={styles.homeSection} aria-label="Start">
                 <h1 className={styles.homeHello}>What are we making today?</h1>
-                <div className={startStyles.startRow}><DropStart /><ReelStart /></div>
+                <div className={startStyles.startRow}><DropStart /></div>
               </section>
               <section className={styles.homeSection} aria-label="Templates" data-templates="">
                 <div className={styles.homeHead}><h2 className={styles.homeTitle}>Templates</h2><span className={styles.homeAside}>More coming soon</span></div>

@@ -13,6 +13,7 @@ import { openProject } from '@/lib/navigate';
 import { usePlugins } from '@/lib/plugins';
 import { showModulesNext } from './library/LibraryDrawer';
 import { LaunchStart } from './LaunchStart';
+import { ReelStart } from './ReelStart';
 import styles from './DropStart.module.css';
 
 type Recipe = { name: string; about?: string; modules?: unknown };
@@ -93,8 +94,13 @@ function useFootageStart() {
   return { starter, route, start, busy, error, note };
 }
 
+/**
+ * The home page's one start, the full width: an abstract picture on the left (FlowArt), the words and the action on the
+ * right. Plain, as an editor's start screen is. The
+ * whole card takes a drop.
+ */
 export function DropStart() {
-  const { starter, start, busy, error, note } = useFootageStart();
+  const { start, busy, error, note } = useFootageStart();
   const [over, setOver] = React.useState(false);
   const input = React.useRef<HTMLInputElement>(null);
   return (
@@ -105,27 +111,57 @@ export function DropStart() {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
       onDrop={(e) => { e.preventDefault(); setOver(false); void start([...e.dataTransfer.files]); }}
     >
-      {starter ? <img className={styles.startPhoto} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/start-video.jpg`} alt="" draggable={false} /> : null}
-      {/* what the edit does, floating over the picture */}
-      <span className={styles.floats} aria-hidden>
-        <span className={styles.float}><Scissors size={13} /> Ums and retakes cut</span>
-        <span className={styles.float}><AudioLines size={13} /> Voice cleaned</span>
-        <span className={styles.float}><Captions size={13} /> Captions</span>
-      </span>
+      <span className={styles.startArt} aria-hidden><FlowArt /></span>
       <span className={styles.startBody}>
         <span className={styles.startKicker}>{busy ? 'Starting' : 'New video'}</span>
         <strong className={styles.startTitle}>{busy ?? 'Drop your raw footage'}</strong>
         <span className={styles.startNote}>{busy ? 'One moment' : 'Cut, cleaned, graded and captioned, right on this Mac.'}</span>
+        <span className={styles.floats} aria-hidden>
+          <span className={styles.float}><Scissors size={13} /> Ums and retakes cut</span>
+          <span className={styles.float}><AudioLines size={13} /> Voice cleaned</span>
+          <span className={styles.float}><Captions size={13} /> Captions</span>
+        </span>
         {!busy ? (
           <span className={styles.startActions}>
             <button type="button" className={styles.startPrimary} onClick={() => input.current?.click()}><Upload size={15} aria-hidden /> Choose files</button>
-            <span className={styles.startHint}>or drag a video here</span>
+            <span className={styles.startHint}>or drag a video anywhere here</span>
           </span>
         ) : <span className={styles.startActions}><Loader2 size={16} className={styles.spin} aria-hidden /></span>}
         {error ? <span className={styles.error} role="alert">{error}</span> : note ? <span className={styles.note}>{note}</span> : null}
       </span>
       <input ref={input} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void start(f); }} />
     </div>
+  );
+}
+
+/**
+ * The start's picture, abstract: soft fields of light (the accent, a violet, a peach) and ribbons flowing through them,
+ * as a voice runs through a cut. Drifts slowly (still when the system asks for less motion); its colours follow the
+ * theme.
+ */
+function FlowArt() {
+  const id = React.useId().replace(/:/g, '');
+  const ribbons = [
+    { d: 'M-20 210 C 90 120, 190 300, 310 190 S 520 90, 640 170', w: 26, o: 0.5 },
+    { d: 'M-20 232 C 110 160, 210 300, 330 214 S 530 130, 640 196', w: 10, o: 0.75 },
+    { d: 'M-20 188 C 80 110, 200 270, 300 170 S 510 70, 640 140', w: 3, o: 0.9 },
+    { d: 'M-20 252 C 120 200, 220 320, 350 236 S 540 168, 640 222', w: 2, o: 0.6 },
+    { d: 'M-20 168 C 70 96, 190 246, 290 150 S 500 52, 640 118', w: 1.5, o: 0.45 },
+  ];
+  return (
+    <span className={styles.flow}>
+      <i className={`${styles.glow} ${styles.glowA}`} /><i className={`${styles.glow} ${styles.glowB}`} /><i className={`${styles.glow} ${styles.glowC}`} />
+      <svg viewBox="0 0 620 340" preserveAspectRatio="xMidYMid slice" className={styles.ribbons}>
+        <defs>
+          <linearGradient id={`${id}g`} x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0" stopColor="var(--accent)" /><stop offset=".55" stopColor="#8b7bff" /><stop offset="1" stopColor="#ff9a6b" />
+          </linearGradient>
+        </defs>
+        {ribbons.map((r, i) => <path key={i} d={r.d} fill="none" stroke={`url(#${id}g)`} strokeWidth={r.w} strokeLinecap="round" opacity={r.o} className={styles.ribbon} style={{ animationDelay: `${-i * 1.7}s` }} />)}
+        {[[120, 176], [318, 196], [470, 118]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i === 1 ? 5 : 3.5} className={styles.spark} />)}
+      </svg>
+      <i className={styles.grain} />
+    </span>
   );
 }
 
@@ -154,9 +190,10 @@ export function TemplateCards() {
     return () => { live = false; };
   }, [at]);
   if (templates === null) return null;
-  if (!templates.length) return launch ? <LaunchStart /> : <div className={styles.templateEmpty}>No templates yet</div>;
+  if (!templates.length) return launch ? <><ReelStart /><LaunchStart /></> : <div className={styles.templateEmpty}>No templates yet</div>;
   return (
     <>
+      <ReelStart />
       {templates.map(([id, r]) => (
         <button
           key={id} type="button" className={styles.template} data-template={id} disabled={Boolean(busy)}

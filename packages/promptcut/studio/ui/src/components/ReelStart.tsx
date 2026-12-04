@@ -7,7 +7,7 @@
  * editor opened on the project with Modules showing, where the Auto edit panel follows the run by its request id.
  */
 import * as React from 'react';
-import { ArrowRight, Clapperboard, FileText, Instagram, Link2, Loader2, Music2, Paperclip, Plus, Upload, X, Youtube } from 'lucide-react';
+import { Clapperboard, FileText, Link2, Loader2, Music2, Paperclip, Plus, Upload, X } from 'lucide-react';
 import { api, call } from '@/api';
 import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
@@ -104,38 +104,28 @@ export function ReelStart() {
   const on = usePlugins().some((p) => p.on && p.id === PLUGIN);
   const [open, setOpen] = React.useState(false);
   const [dropped, setDropped] = React.useState<File[]>([]);
-  const [pasted, setPasted] = React.useState('');
   const [over, setOver] = React.useState(false);
   if (!on) return null;
-  const go = () => { setDropped([]); setOpen(true); };
+  /* a template card like the others: its picture, its name; the link and the clips are asked for in its dialog */
   return (
     <>
-      <div
-        className={start.startCard} role="group" aria-label="Make it like that" data-reel-start="" data-over={over || undefined}
+      <button
+        type="button" className={start.template} data-template="like-that" data-reel-start="" data-over={over || undefined}
+        onClick={() => { setDropped([]); setOpen(true); }}
         onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
         onDrop={(e) => { e.preventDefault(); setOver(false); setDropped([...e.dataTransfer.files]); setOpen(true); }}
       >
-        <img className={start.startPhoto} src={`/api/plugins/${PLUGIN}/templates/start-like.jpg`} alt="" draggable={false} />
-        <span className={`${start.floats} ${start.floatsLeft}`} aria-hidden>
-          <span className={start.float}><Instagram size={13} /> Reels</span>
-          <span className={start.float}><Youtube size={13} /> YouTube videos</span>
+        <span className={start.templateArt} aria-hidden>
+          <img src={`/api/plugins/${PLUGIN}/templates/start-like.jpg`} alt="" draggable={false} />
+          <span className={start.templateUse}>Use template</span>
+          <span className={start.templateText}>
+            <span className={start.templateName}>Make it like that</span>
+            <span className={start.templateAbout}>Copy a reel or YouTube video you love</span>
+          </span>
         </span>
-        <span className={start.startBody}>
-          <span className={start.startKicker}>Make it like that</span>
-          <strong className={start.startTitle}>Copy the style of one you love</strong>
-          <span className={start.startNote}>Paste a reel or a YouTube video and add your clips. Yours is cut the same way: its pace, music, captions and look.</span>
-          <form className={styles.cardLink} onSubmit={(e) => { e.preventDefault(); go(); }}>
-            <Link2 size={15} aria-hidden />
-            <input
-              type="url" inputMode="url" spellCheck={false} autoComplete="off" aria-label="Link to the reel or video"
-              placeholder="Paste an Instagram, TikTok or YouTube link" value={pasted} onChange={(e) => setPasted(e.target.value)}
-            />
-            <button type="submit" className={start.startPrimary}>{pasted.trim() ? <>Next <ArrowRight size={15} aria-hidden /></> : 'Start'}</button>
-          </form>
-        </span>
-      </div>
-      {open ? <ReelDialog initial={dropped} initialLink={pasted} onClose={() => setOpen(false)} /> : null}
+      </button>
+      {open ? <ReelDialog initial={dropped} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
