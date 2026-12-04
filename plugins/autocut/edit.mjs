@@ -83,10 +83,13 @@ async function sourceOf(root, { clipId, source }) {
     anchor = { id: film.clipIdFor(source, []), src: source, at: 0 };
   }
   const saved = await readAutoCutState(root, anchor);
-  return { root, film, current, anchor, original: saved?.original ?? beforePreview(film, anchor), newClip, saved };
+  const drafted = anchor.attrs?.[DRAFT] ? (() => { try { return JSON.parse(anchor.attrs[DRAFT]); } catch { return null; } })() : null;
+  return { root, film, current, anchor, original: saved?.original ?? drafted ?? beforePreview(film, anchor), newClip, saved };
 }
 
 const PREVIEW_BASE = 'data-promptcut-preview-base';
+/** On a draft's first clip (the cut so far, shown while the rest is heard): the clip it was cut from, as JSON. */
+const DRAFT = 'data-autocut-draft';
 const PREVIEW_OWNED = 'data-promptcut-preview-owned';
 const FLIP = '--pc-flip-x';
 const styleText = (declarations) => declarations.map(([key, value]) => value ? `${key}: ${value}` : key).join('; ');
@@ -228,7 +231,7 @@ async function stage(progress, step, perform, said = {}) {
   }
 }
 
-async function analyze(selection, modules, { verify, force, preview, progress, signal }) {
+async function analyze(selection, modules, { verify, force, preview, progress, signal, onHeard }) {
   const { root, film, original, saved } = selection;
   if (original.reverse || film.clipSpeed(original) !== 1 || original.disabled) {
     throw new HttpError(400, 'Auto Cut needs an enabled, forward-playing video clip at 1× speed.');
@@ -260,8 +263,13 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
       progress({ step: 'transcribe', status: 'running', length: duration, fraction: 0, message: `0:00 of ${clock(duration)} heard` });
       /* heard a piece at a time: the person sees how far it has got and what it heard last */
       const heard = await transcribe(speech.pcm, tmp, signal, { quiet: speech.quiet, key: signature, keep: join(root, '.promptcut', 'cache', 'heard'),
-        onPiece: ({ heard: at, length, words: so }) => progress({ step: 'transcribe', status: 'running', length, fraction: Math.min(1, at / length),
-          message: `${clock(at)} of ${clock(length)} heard`, ...(so.length ? { said: so.slice(-8).map((w) => w.text).join(' ') } : {}) }) });
+        onPiece: async ({ heard: at, length, words: so }) => {
+          /* the cut of what is heard so far on the timeline, while the rest is heard */
+          const drafted = at < length && onHeard ? await onHeard({ words: so, heard: at, length, from, media, quiet: speech.quiet }) : null;
+          progress({ step: 'transcribe', status: 'running', length, fraction: Math.min(1, at / length),
+            message: drafted ? `Cut up to ${clock(at)} of ${clock(length)}: press play to watch it while the rest is heard` : `${clock(at)} of ${clock(length)} heard`,
+            ...(so.length ? { said: so.slice(-8).map((w) => w.text).join(' ') } : {}) });
+        } });
       progress({ step: 'transcribe', status: 'running', length: duration, fraction: 1, message: 'Listening again where words were missed' });
       return recoverSkipped(speech.pcm, heard, speech.quiet, tmp, signal);
     }) : cache?.words;
@@ -485,7 +493,37 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   }
   if (!Object.hasOwn(PACES, modules.cuts.pace)) throw new HttpError(400, 'Choose loose, natural or tight pace.');
   const look = await readLook(root, modules.look);
-  const analyzed = await analyze(selection, modules, { verify: input.verify !== false, progress, signal });
+  /* the cut so far on the timeline while the rest of the take is heard (a draft: never in the history, put back if the
+     run does not finish); the last draft's revision is the one the finished cut replaces */
+  let drafted = null;
+  const onHeard = modules.cuts.on ? async ({ words, heard, length, from, media, quiet }) => {
+    const edge = heard - 2;
+    const planned = planCuts(words.filter((w) => w.end <= edge), length, { pace: modules.cuts.pace, quiet });
+    const removed = planned.removed.filter((cut) => cut.end <= edge);
+    if (!removed.length) return null;
+    const style = modules.mirror.on ? mirrored(film, original.style) : original.style;
+    const value = makeFilm(selection, { plan: cutPlan(length, removed), from, media }, style, null, modules.punch);
+    /* the draft's first clip remembers the clip it was cut from, should the run end without putting it back */
+    const first = value.tracks.flatMap((track) => track.clips).find((clip) => clip.id === original.id);
+    if (first) first.attrs = { ...first.attrs, [DRAFT]: JSON.stringify(original) };
+    const change = await film.changeProjectFilm(root, (_, latest) => (latest.rev !== (drafted?.rev ?? current.rev) ? null : { value }), { format })
+      .catch(() => null);
+    if (!change) return null;
+    drafted = { rev: change.rev };
+    return removed.reduce((t, cut) => Math.max(t, cut.end), 0) - removed.reduce((sum, cut) => sum + cut.end - cut.start, 0);
+  } : null;
+  const putBack = async () => {
+    if (!drafted || !current.value) return;
+    await film.changeProjectFilm(root, (_, latest) => (latest.rev !== drafted.rev ? null : { value: current.value }), { format }).catch(() => null);
+  };
+  try {
+    return await finish();
+  } catch (error) {
+    await putBack();
+    throw error;
+  }
+  async function finish() {
+  const analyzed = await analyze(selection, modules, { verify: input.verify !== false, progress, signal, onHeard });
   const previousCuts = [...(saved?.report?.restored_cuts ?? []), ...(saved?.report?.removed ?? [])];
   const keep = Array.isArray(modules.cuts.keep) ? keepIntervals(modules.cuts.keep, previousCuts) : null;
   const prepared = withKept(analyzed, keep);
@@ -541,12 +579,14 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   await writeProjectAsset(root, `${STORE}/${pointer}.json`, state);
   const change = await publishBrollAssets(root, pending, () => film.changeProjectFilm(root, (_, latest) => {
     signal?.throwIfAborted();
-    if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed during Auto Cut. Run it again on the current edit.');
-    if (format(film.filmHtml(value, current.text)) === latest.text) return null;
+    if (latest.rev !== (drafted?.rev ?? current.rev)) throw new HttpError(409, 'The film changed during Auto Cut. Run it again on the current edit.');
+    if (!drafted && format(film.filmHtml(value, current.text)) === latest.text) return null;
     return { value };
   }, { format }));
-  if (change) onHistory?.({ before: change.current, after: { text: change.text, rev: change.rev } });
+  /* one step in the history, from the film as it was before the run (the drafts between are not steps) */
+  if (change) onHistory?.({ before: drafted ? { text: current.text, rev: current.rev } : change.current, after: { text: change.text, rev: change.rev } });
   if (modules.sound.on && (await film.readProjectSettings(root)).loudness == null) await film.patchProjectSettings(root, { loudness: -14 });
   return { clipId: anchor.id, source: original.src, revision: change?.rev ?? current.rev, modules, captions, broll: broll.map((clip) => clip.id), ...report };
+  }
 }
 export const __fingerprintForTest = fingerprint;

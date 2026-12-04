@@ -109,7 +109,7 @@ function wav(pcm) {
 
 /** The first piece heard, and then each, in seconds (about: each ends in the quiet nearest). */
 const FIRST_PIECE = 60;
-const PIECE = 150;
+const PIECE = 180;
 
 /**
  * Where a take is split to be heard in pieces: the first about a minute (its cut can show soon), the rest about
@@ -158,7 +158,7 @@ export async function transcribe(pcm, tmp, signal, { preserveFillers = true, qui
       }
     }
     words.push(...got);
-    onPiece({ heard: round(b), length: round(duration), words });
+    await onPiece({ heard: round(b), length: round(duration), words });
   }
   return words.filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.start < duration)
     .map((w) => ({ ...w, start: round(Math.max(0, w.start)), end: round(Math.min(duration, Math.max(w.start, w.end))) }))

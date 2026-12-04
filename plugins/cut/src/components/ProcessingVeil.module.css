@@ -1,7 +1,7 @@
 /* the timeline while Auto works: dimmed, a light sweeping across it, a card saying what is going on */
 .veil {
   position: absolute; inset: 0; z-index: 60; display: grid; place-items: center; overflow: hidden; cursor: progress; container-type: size;
-  background: color-mix(in srgb, var(--bg-panel, #161719) 58%, transparent);
+  background: color-mix(in srgb, var(--bg-panel, #161719) 36%, transparent);
   backdrop-filter: saturate(0.6); -webkit-backdrop-filter: saturate(0.6);
   animation: veilIn .35s ease-out both;
 }

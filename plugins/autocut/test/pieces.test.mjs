@@ -5,7 +5,7 @@ import { clock } from '../edit.mjs';
 
 test('a long take is heard in pieces split in its quiet: the first about a minute', () => {
   const quiet = [[58, 59], [62, 63.5], [205, 206], [349, 350.2], [500, 501]];
-  const pieces = pieceEdges(600, quiet);
+  const pieces = pieceEdges(600, quiet, { each: 150 });
   /* the first ends in the quiet nearest a minute; each next about 150 s on, in its nearest quiet, else at the mark */
   assert.deepEqual(pieces, [[0, 58.5], [58.5, 205.5], [205.5, 349.6], [349.6, 500.5], [500.5, 600]]);
   /* a short take is one piece, and one a little over a minute too */

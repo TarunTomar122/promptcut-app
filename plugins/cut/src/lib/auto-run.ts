@@ -90,7 +90,8 @@ export function runLeft(seen: Seen, now: number): { seconds: number; progress: n
       const ran = (now - s.at) / 1000;
       const f = s.fraction;
       total += seconds;
-      if (f != null && f > 0.02 && s.fromAt != null) {
+      /* its own pace once a quarter is done (the first piece also loads the model, and says little) */
+      if (f != null && f >= 0.25 && s.fromAt != null) {
         /* a step that says how far it is: what is left of it at the pace it has gone since it began counting */
         const counted = Math.max(1, (now - s.fromAt) / 1000);
         ownLeft += Math.max(3, (counted / f) * (1 - f));
