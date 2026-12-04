@@ -845,7 +845,13 @@ export default class PromptcutModules extends HTMLElement {
       const where = clipId ? { clipId } : {};
       const replace = this.replaceEdits ? { replaceEdits: true } : {};
       this.replaceEdits = false;
-      const done = await this.api.post(`projects/${encodeURIComponent(this.projectId)}/apply`, { requestId, modules, ...where, ...replace });
+      /* only what was changed here, field by field, against the film's modules as this window last read them: a second
+         window (or the chat) that changed something else meanwhile keeps its change, never put back by a stale draft */
+      const patch = was ? Object.fromEntries(Object.keys(modules).flatMap((key) => {
+        const fields = Object.fromEntries(Object.entries(modules[key] ?? {}).filter(([field, v]) => JSON.stringify(v) !== JSON.stringify(was[key]?.[field])));
+        return Object.keys(fields).length ? [[key, fields]] : [];
+      })) : modules;
+      const done = await this.api.post(`projects/${encodeURIComponent(this.projectId)}/apply`, { requestId, modules: patch, ...where, ...replace });
       /* another clip picked meanwhile: this answer is that clip's no longer */
       if (clipId !== s.clipId) return;
       s.applied = true;
