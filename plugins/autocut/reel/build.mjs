@@ -266,8 +266,9 @@ export function buildReel({ plan, recipe, timing, flash, clips, song, lut, refCu
       cue(a, b, `line:${Math.min(90, line + 4)}% position:50% align:center size:80%`, `<c.what>${escapeCue(under)}</c>`);
       continue;
     }
-    cue(a, b, `line:${line}% position:7% align:start size:40%`, escapeCue(l.left));
-    cue(a, b, `line:${line}% position:93% align:end size:55%`, escapeCue(l.right));
+    /* a pair either side of the middle, a small gap between: close enough to read as one line, not lost at the edges */
+    cue(a, b, `line:${line}% position:45% align:end size:42%`, escapeCue(l.left));
+    cue(a, b, `line:${line}% position:55% align:start size:42%`, escapeCue(l.right));
   }
   if (ending) cue(endAt, total, `line:${line >= 45 ? 40 : 55}% position:50% align:center size:86%`, `<c.end>${escapeCue(twoLines(lower(ending, labelCase), 24))}</c>`);
   if (plan.closing) cue(Math.max(titleEnd, total - Math.max(1.6, 2.5 * period)), total, 'line:80% position:50% align:center size:80%', escapeCue(lower(plan.closing, labelCase)));

@@ -196,7 +196,7 @@ test('the reel is timed on the beat and written as a valid film with its caption
   assert.deepEqual(music.clips[0].time, [0, built.length]);
   assert.match(built.vtt, /^WEBVTT\n\nSTYLE\n::cue \{[^}]*color: #fff3d6/);
   assert.match(built.vtt, /<c\.title>looking after\nmyself this winter<\/c>/);
-  assert.match(built.vtt, /line:50% position:93% align:end size:55%\nwake up\n/);
+  assert.match(built.vtt, /line:50% position:55% align:start size:42%\nwake up\n/);
   assert.match(built.vtt, /<c\.end>your deadlines matter,\nbut so does your wellbeing<\/c>/);
   /* no label under the ending */
   const endAt = /(\d\d:\d\d:\d\d\.\d{3}) --> \S+ line:40%[^\n]*\n<c\.end>/.exec(built.vtt)[1];

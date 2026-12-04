@@ -257,7 +257,7 @@ export function recipePrompt(analysis, info) {
     '  screen it sits, in % (50 is the middle); "shots": on how many of the numbered shots, from the first, it shows.',
     '- labels: the small words on every shot. "left" and "right": what each side says: "time" (a clock time),',
     '  "activity" (what is happening), "place", or "none"; "line": how far down the screen they sit, in % (50 is the',
-    '  middle); "layout": "sides" (one at the left edge, the other at the right, on one line) or "stacked" (both',
+    '  middle); "layout": "sides" (two on one line, one each side of the middle) or "stacked" (both',
     '  centred, one above the other); "clock": "12h" (10:37am) or "24h" (22:37); "case";',
     '  "examples": two or three label pairs exactly as shown, e.g. [["10:37am","studying w medly"]].',
     '  If the shots carry no labels, say "none" for both.',
