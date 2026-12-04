@@ -110,6 +110,13 @@ export async function verifyPlan(initial, words, { pcm, frames, fades = [0, 0] }
   });
   const plan = cutPlan(initial.duration_before, candidates);
   const failed = new Set((await inspect(plan, joins(plan).filter(({ cut }) => repaired.has(cut)))).map((issue) => issue.index));
-  const accepted = candidates.filter((_, index) => !failed.has(index));
+  /* a long pause takes no words: one whose join is not heard clearly keeps more air either side (0.4 s), not the whole
+     silence back (a 15 s think left in because a word at its edge was quiet) */
+  const accepted = candidates.flatMap((cut, index) => {
+    if (!failed.has(index)) return [cut];
+    if (cut.reason !== 'pause' || cut.end - cut.start < 2) return [];
+    const start = frameAt(frames, cut.start + 0.4, 'after'), end = frameAt(frames, cut.end - 0.4, 'before');
+    return end - start >= 1 ? [{ ...cut, start, end }] : [];
+  });
   return report(cutPlan(initial.duration_before, accepted), accepted.filter((cut) => repaired.has(cut)).length);
 }

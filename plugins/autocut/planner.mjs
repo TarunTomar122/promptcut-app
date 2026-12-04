@@ -220,7 +220,8 @@ export function planCuts(words, duration, { pace = 'natural', quiet, hush, energ
     const span = next.start - prev.end;
     const cover = (list) => (list ?? []).reduce((sum, [x, y]) => sum + Math.max(0, Math.min(y, next.start) - Math.max(x, prev.end)), 0);
     const hushed = span > 1.5 && quiet && cover(quiet) < span * 0.5 && cover(hush) >= span * 0.6;
-    const windows = hushed ? [[prev.end, next.start]] : quiet ?? [[prev.end, next.start]];
+    /* only the hushed stretches themselves: a sound between them (something shown, a demonstration) stays */
+    const windows = hushed ? hush : quiet ?? [[prev.end, next.start]];
     for (const window of windows) {
       const a = Math.max(window[0], prev.end - 0.08);
       const b = Math.min(window[1], next.start + 0.08);

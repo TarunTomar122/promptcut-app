@@ -162,38 +162,46 @@ export async function findFalseStarts(sentences, { unreliable = new Set(), signa
 }
 
 /**
- * Restarts the agent may miss, found by the words and their timing alone: a run of four or more words said again a
- * moment later, after the speaker stopped to start over. The earlier attempt (from its first repeated word to just
- * before the second) is the range to cut. Told apart from deliberate repetition ("It could ask the gripper to rotate.
- * It could ask the gripper to open") by how it is said: a restart comes after a pause (half a second or more: the
- * speaker stopping), or its first attempt stumbles (a word said twice); and a first attempt that was a whole sentence
- * counts only when the second says most of it again (a reworded take), after a real pause.
- * @param {{ text: string, start: number, end: number }[]} words @returns {[number, number][]} inclusive word ranges
+ * Restarts the agent may miss, found by the words and their timing alone: a run of four or more words (fillers passed
+ * over) said again a moment later, after the speaker stopped to start over. The earlier attempt, from its first
+ * repeated word to just before the second, is the range to cut. Cautious, as a wrong cut loses what was said:
+ *   · an unfinished attempt counts after a pause (half a second or more) or a stumble (a word said twice);
+ *   · one whole sentence counts only when it is said again almost word for word after a real pause, so a new claim
+ *     that opens the same way ("It could ask the gripper to rotate. It could ask the gripper to open") stays;
+ *   · several sentences count only when they stumble, never a sentence said between two takes;
+ *   · where the agent already judged the stretch (`agent`: its ranges), its judgement stands.
+ * @param {{ text: string, start: number, end: number }[]} words @param {{ agent?: [number, number][] }} [o]
+ * @returns {[number, number][]} inclusive word ranges
  */
-export function restartRanges(words, { reach = 30, run = 4, within = 20 } = {}) {
-  const keys = words.map((w) => (isFiller(w.text) ? '' : wordKey(w.text)));
-  const ends = (w) => /[.!?]["')\]]*$/.test(w.text);
+export function restartRanges(words, { reach = 30, run = 4, within = 20, agent = [] } = {}) {
+  /* the words that are not fillers, by their place among all the words */
+  const at = [];
+  words.forEach((w, i) => { if (!isFiller(w.text) && wordKey(w.text)) at.push(i); });
+  const keys = at.map((i) => wordKey(words[i].text));
+  const ends = (i) => /[.!?]["')\]]*$/.test(words[i].text);
   const ranges = [];
-  for (let j = 1; j < words.length; j++) {
-    if (!keys[j] || ranges.at(-1)?.[1] >= j) continue;
-    const gap = words[j].start - words[j - 1].end;
-    for (let s = Math.max(ranges.at(-1)?.[1] + 1 || 0, j - reach); s < j; s++) {
+  let floor = 0;
+  for (let j = 1; j < at.length; j++) {
+    const J = at[j];
+    const gap = words[J].start - words[at[j - 1]].end;
+    for (let s = Math.max(floor, j - reach); s < j; s++) {
       if (keys[s] !== keys[j]) continue;
       let k = 0;
-      while (s + k < j && j + k < words.length && keys[s + k] && keys[s + k] === keys[j + k]) k++;
-      if (k < run || words[j].start - words[s].start > within) continue;
-      const first = words.slice(s, j);
-      const said = keys.slice(s, j).filter(Boolean);
+      while (s + k < j && j + k < at.length && keys[s + k] === keys[j + k]) k++;
+      if (k < run || words[J].start - words[at[s]].start > within) continue;
+      const said = keys.slice(s, j);
       const stumbles = said.some((key, n) => n > 0 && key === said[n - 1]);
-      const whole = ends(words[j - 1]);
-      /* the first sentence of the earlier attempt, said again (most of it) in the second */
-      const cut = first.findIndex(ends);
-      const sentence = keys.slice(s, s + (cut < 0 ? first.length : cut + 1)).filter(Boolean);
-      const again = keys.slice(j, j + sentence.length + 4).filter(Boolean);
-      const shared = overlap(sentence, again);
-      const restart = stumbles || (!whole && gap >= 0.45) || (whole && gap >= 0.6 && (k / said.length >= 0.75 || shared / sentence.length >= 0.85));
+      const stops = [];
+      for (let n = s; n < j; n++) if (ends(at[n])) stops.push(n);
+      let restart;
+      if (!stops.length) restart = gap >= 0.45 || stumbles;
+      else if (stops.length === 1 && stops[0] === j - 1) restart = gap >= 0.6 && overlap(said, keys.slice(j, j + said.length + 4)) / said.length >= 0.9;
+      else restart = stumbles && j - s <= 20;
       if (!restart) continue;
-      ranges.push([s, j - 1]);
+      const S = at[s], E = J - 1;
+      if (agent.some(([a, b]) => S <= b + 1 && E >= a - 1)) break;
+      ranges.push([S, E]);
+      floor = j;
       break;
     }
   }
