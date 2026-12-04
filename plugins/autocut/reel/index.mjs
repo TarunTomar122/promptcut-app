@@ -66,10 +66,48 @@ export async function readReel(root) {
  * Make the reel (see the top of this file). `progress` is told `{ step, status, message? }`. Returns the result for the
  * route and the film's change for the history. `ask`: the agent (askAgent's shape), for tests.
  */
+/**
+ * The mirror alone switched on a reel whose face shots are known: those shots flipped (or back) in the film as it is,
+ * nothing else of it made again, so a shot the person took out or moved stays as they left it. Null when the faces are
+ * not known yet (the reel is made again, finding them).
+ */
+async function mirrorInPlace(root, saved, on, { progress, signal }) {
+  const face = new Set(saved.faces?.face ?? []);
+  if (on && !saved.faces) return null;
+  const { library } = await import('promptcut/plugin-server');
+  const film = await library('film');
+  const current = await film.readProjectFilm(root);
+  if (!current.value) return null;
+  progress({ step: 'build', status: 'running', message: on ? 'Flipping the shots of your face' : 'Putting your face shots back' });
+  const value = structuredClone(current.value);
+  let flipped = 0;
+  for (const track of value.tracks) track.clips = track.clips.map((clip) => {
+    if (film.kindOf(clip) !== 'video' && film.kindOf(clip) !== 'image') return clip;
+    const decl = film.declarations(clip.style ?? '').filter(([key]) => key !== '--pc-flip-x');
+    if (on && face.has(clip.src)) decl.push(['--pc-flip-x', '-1']);
+    const style = decl.map(([key, v]) => (v ? `${key}: ${v}` : key)).join('; ');
+    if ((style || undefined) === (clip.style || undefined)) return clip;
+    flipped++;
+    const next = { ...clip, style };
+    if (!style) delete next.style;
+    return next;
+  });
+  signal?.throwIfAborted();
+  const change = flipped ? await film.changeProjectFilm(root, (_, latest) => (latest.rev === current.rev ? { value } : null)) : null;
+  if (flipped && !change) throw new HttpError(409, 'The reel changed meanwhile. Flip it again.');
+  await writeFile(join(root, SAVED), JSON.stringify({ ...saved, input: { ...saved.input, mirror: on }, result: { ...saved.result, mirror: on } }, null, 1));
+  progress({ step: 'build', status: 'done' });
+  return { result: { ...saved.result, mirror: on, flipped }, change };
+}
+
 export async function makeReel(root, asked, { progress = () => {}, signal, ask = askAgent, warm = true } = {}) {
   /* a revision (a note on the last version, or the mirror switched): the reel as it was asked for, its style kept */
   const changing = asked.revise != null || asked.mirror != null;
   const saved = changing ? await readReel(root) : null;
+  if (asked.mirror != null && asked.revise == null && saved && !saved.none && !asked.length) {
+    const done = await mirrorInPlace(root, saved, asked.mirror, { progress, signal });
+    if (done) return done;
+  }
   if (changing && saved.none) throw new HttpError(409, 'There is no reel in this project to change yet: make one first.');
   if (!changing && !asked.reference) throw new HttpError(400, 'Give the inspiration reel: a link or a file of the project.');
   const input = changing ? { ...saved.input, ...(asked.length ? { length: asked.length } : {}), replace: true } : asked;

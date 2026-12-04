@@ -1,9 +1,9 @@
 import { appEnv } from 'promptcut/kernel/brand-compat';
-import { realpath, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
-import { captionVtt, hash, lookStyle, readLook, writeProjectAsset } from './layers.mjs';
+import { captionVtt, hash, lookStyle, readLook, restyleVtt, writeProjectAsset } from './layers.mjs';
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
 import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
 import { verifyPlan } from './verify.mjs';
@@ -469,6 +469,84 @@ export async function placeSource(root, source) {
 export const applyModules = (root, input = {}, options = {}) =>
   withScratch((staged) => apply(root, input, { ...options, staged }));
 
+/**
+ * A look or mirror change on a cut changed by hand: each of the cut's video clips gets the new look and flip, every other
+ * part of its style (a punch-in's framing, a change of the person's) and the cut itself as the person left it. The
+ * state keeps its fingerprint (the cut as Auto made it), so a change of the cut itself still asks before replacing
+ * theirs. Null when the old look cannot be read again (then it is asked for as a new cut).
+ */
+async function restyle(root, { film, current, anchor, original, saved }, previous, modules, { progress, signal, onHistory, format, clean = false }) {
+  const styled = async (set) => {
+    let style = set.mirror.on ? mirrored(film, original.style) : original.style;
+    if (set.look.on) style = await lookStyle(root, style, set.look, await readLook(root, set.look));
+    return Object.fromEntries(film.declarations(style ?? ''));
+  };
+  const lookChanged = JSON.stringify(previous.look) !== JSON.stringify(modules.look) || JSON.stringify(previous.mirror) !== JSON.stringify(modules.mirror);
+  const captionsChanged = JSON.stringify(previous.captions) !== JSON.stringify(modules.captions);
+  /* captions turned on (or theirs unreadable): made from the words and the cut Auto Cut kept */
+  let captions = null;
+  const ownTrack = current.value?.tracks.find((track) => track.captions && track.attrs?.[OWNER] === anchor.id);
+  /* only the style changed: the captions there now restyled (a word the person fixed stays fixed) */
+  if (captionsChanged && modules.captions.on && previous.captions.on && ownTrack?.captions?.src) {
+    const there = await readFile(readable(root, ownTrack.captions.src), 'utf8').catch(() => null);
+    const text = there ? restyleVtt(there, modules.captions.style) : null;
+    if (text) {
+      progress({ step: 'captions', status: 'running', message: 'Restyling your captions' });
+      captions = await writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text);
+      progress({ step: 'captions', status: 'done' });
+    }
+  }
+  if (captionsChanged && modules.captions.on && !captions) {
+    const retakesOn = modules.cuts.retakes !== false;
+    const planKey = retakesOn ? `${modules.cuts.pace}:retakes${RETAKES_VERSION}` : modules.cuts.pace;
+    const plan = modules.cuts.on ? saved.analysis?.plans?.[planKey]?.plan : null;
+    const words = saved.analysis?.words;
+    if (!words?.length || (modules.cuts.on && !plan)) return null;
+    progress({ step: 'captions', status: 'running', message: 'Restyling your captions' });
+    const text = captionVtt(words, plan ?? cutPlan(saved.report?.duration_before ?? 0, []), modules.captions.style, original.at ?? 0);
+    captions = text ? await writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text) : null;
+    progress({ step: 'captions', status: 'done' });
+  }
+  if (lookChanged) progress({ step: 'look', status: 'running', message: 'Putting the look on your clips as they are' });
+  let was = {}, now = {};
+  if (lookChanged) {
+    try { [was, now] = [await styled(previous), await styled(modules)]; } catch { return null; }
+  }
+  signal?.throwIfAborted();
+  const keys = new Set([...Object.keys(was), ...Object.keys(now)].filter((key) => was[key] !== now[key]));
+  const value = structuredClone(current.value);
+  if (captionsChanged) {
+    const at = value.tracks.findIndex((track) => track.captions && track.attrs?.[OWNER] === anchor.id);
+    if (at >= 0) value.tracks.splice(at, 1);
+    if (captions) value.tracks.splice(at >= 0 ? at : 0, 0, { clips: [], attrs: { [OWNER]: anchor.id }, captions: { kind: 'captions', src: captions, label: 'Auto Cut' } });
+  }
+  /* the clips first, then the state that points at them: a cut the person had not changed stays theirs-unchanged (its
+     fingerprint follows), one they had changed keeps Auto Cut's (a change of the cut still asks before replacing) */
+  for (const track of value.tracks) {
+    if (track.attrs?.[BROLL_OWNER] === anchor.id) continue;
+    track.clips = track.clips.map((clip) => {
+      if (film.kindOf(clip) !== 'video' || (clip.id !== anchor.id && clip.attrs?.[OWNER] !== anchor.id)) return clip;
+      const own = film.declarations(clip.style ?? '').filter(([key]) => !keys.has(key));
+      const style = styleText([...own, ...[...keys].filter((key) => now[key] != null).map((key) => [key, now[key]])]);
+      const next = { ...clip, style };
+      if (!style) delete next.style;
+      return next;
+    });
+  }
+  const state = JSON.stringify({ ...saved, modules, ...(clean ? { fingerprint: fingerprint(film, value, anchor.id) } : {}) });
+  const pointer = hash(state);
+  for (const track of value.tracks) track.clips = track.clips.map((clip) => (clip.id === anchor.id ? { ...clip, attrs: { ...clip.attrs, [STATE]: pointer } } : clip));
+  await writeProjectAsset(root, `${STORE}/${pointer}.json`, state, { exact: true });
+  const change = await film.changeProjectFilm(root, (_, latest) => {
+    signal?.throwIfAborted();
+    if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed while the look was put on. Try again.');
+    return { value };
+  }, { format });
+  if (lookChanged) progress({ step: 'look', status: 'done' });
+  if (change) onHistory?.({ before: change.current, after: { text: change.text, rev: change.rev } });
+  return { clipId: anchor.id, source: original.src, revision: change?.rev ?? current.rev, modules, captions, restyled: true, ...(clean ? {} : { kept: 'edits' }), ...saved.report };
+}
+
 async function apply(root, input, { progress = () => {}, signal, onHistory, staged }) {
   const selection = await sourceOf(root, input);
   const { anchor, original, saved, film, current } = selection;
@@ -488,8 +566,18 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     if (modules.sound.on && (await film.readProjectSettings(root)).loudness == null) await film.patchProjectSettings(root, { loudness: -14 });
     return { clipId: anchor.id, source: original.src, revision: change.rev, modules, ...saved.report };
   }
+  /* the look, the mirror or the captions alone: put on the film as it is, at once, whether the person changed the cut
+     by hand or not; never the cut heard, planned or built again, never the sound touched */
+  const dressing = ['look', 'mirror', 'captions'];
+  const clean = saved ? fingerprint(film, current.value, anchor.id) === saved.fingerprint : false;
+  /* (the same modules again is Recut: the cut made again, as asked) */
+  const unchanged = Object.keys(modules).every((key) => JSON.stringify(previous[key]) === JSON.stringify(modules[key]));
+  if (saved && !input.replaceEdits && !unchanged && Object.keys(modules).every((key) => dressing.includes(key) || JSON.stringify(previous[key]) === JSON.stringify(modules[key]))) {
+    const done = await restyle(root, selection, previous, modules, { progress, signal, onHistory, format, clean });
+    if (done) return done;
+  }
   /* clips of the cut changed by hand: replaced only when the person says so (`replaceEdits`) */
-  if (saved && !input.replaceEdits && fingerprint(film, current.value, anchor.id) !== saved.fingerprint) {
+  if (saved && !input.replaceEdits && !clean) {
     throw new HttpError(409, EDITED);
   }
   if (!Object.hasOwn(PACES, modules.cuts.pace)) throw new HttpError(400, 'Choose loose, natural or tight pace.');
@@ -533,7 +621,14 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   if (modules.look.on) style = await stage(progress, 'look', () => lookStyle(root, style, modules.look, look));
   else progress({ step: 'look', status: 'skipped', reason: 'disabled' });
   let captions = null;
-  if (modules.captions.on && prepared.analysis.words?.length) {
+  /* the same cut and the same caption settings: the captions there now are kept as they are (a word the person fixed
+     in them stays fixed), never written again from what was heard */
+  const ownCaptions = current.value?.tracks.find((track) => track.captions && track.attrs?.[OWNER] === anchor.id)?.captions?.src;
+  const sameCut = saved && JSON.stringify(saved.report?.removed ?? null) === JSON.stringify(prepared.report?.removed ?? null);
+  if (modules.captions.on && ownCaptions && sameCut && JSON.stringify(previous.captions) === JSON.stringify(modules.captions)) {
+    captions = ownCaptions;
+    progress({ step: 'captions', status: 'skipped', reason: 'unchanged' });
+  } else if (modules.captions.on && prepared.analysis.words?.length) {
     captions = await stage(progress, 'captions', async () => {
       const text = captionVtt(prepared.analysis.words, prepared.plan, modules.captions.style, original.at ?? 0);
       return text ? writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text) : null;
@@ -581,8 +676,9 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     progress({ step: 'sound', status: 'skipped', reason: 'unchanged' });
   } else value = await balanceStage(root, value, modules.sound, progress, signal);
   signal?.throwIfAborted();
+  progress({ step: 'write', status: 'running' });
   // Publish the immutable state and assets first. The film revision is the only pointer to the active configuration.
-  await writeProjectAsset(root, `${STORE}/${pointer}.json`, state);
+  await writeProjectAsset(root, `${STORE}/${pointer}.json`, state, { exact: true });
   const change = await publishBrollAssets(root, pending, () => film.changeProjectFilm(root, (_, latest) => {
     signal?.throwIfAborted();
     if (latest.rev !== (drafted?.rev ?? current.rev)) throw new HttpError(409, 'The film changed during Auto Cut. Run it again on the current edit.');
@@ -591,6 +687,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   }, { format }));
   /* one step in the history, from the film as it was before the run (the drafts between are not steps) */
   if (change) onHistory?.({ before: drafted ? { text: current.text, rev: current.rev } : change.current, after: { text: change.text, rev: change.rev } });
+  progress({ step: 'write', status: 'done' });
   if (modules.sound.on && (await film.readProjectSettings(root)).loudness == null) await film.patchProjectSettings(root, { loudness: -14 });
   return { clipId: anchor.id, source: original.src, revision: change?.rev ?? current.rev, modules, captions, broll: broll.map((clip) => clip.id), ...report };
   }

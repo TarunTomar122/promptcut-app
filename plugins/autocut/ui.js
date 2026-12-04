@@ -63,7 +63,7 @@ const FAILED = { reel: 'The reel was not made.', launch: 'The launch film was no
 /* a video made like a YouTube video (the `like-video` operation): its own steps, Auto Cut's among them */
 const LIKE_STEPS = [['reference', 'Studying the video'], ['clips', 'Sorting your clips'], ['transcribe', 'Listening to your take'], ['plan', 'Planning cuts'], ['voice', 'Cleaning your voice'], ['arrange', 'Placing your B-roll'], ['music', 'Laying your music']];
 /** Every step's name as the person reads it, by id, for a step told running that a list does not hold. */
-const STEP_NAMES = { broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face' };
+const STEP_NAMES = { write: 'Putting it on your timeline', broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face' };
 const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sound', 'Balancing the sound']];
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const mmss = (v) => { const s = Math.round(num(v, NaN)); return Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '–'; };
@@ -538,7 +538,9 @@ export default class PromptcutModules extends HTMLElement {
       const q = s.clipId ? `?clipId=${encodeURIComponent(s.clipId)}` : '';
       const got = await this.api.get(`projects/${encodeURIComponent(this.projectId)}/modules${q}`);
       if (stale()) return;
-      Object.assign(s, { loaded: true, error: null, problem: got.problem ?? null, clips: Array.isArray(got.clips) ? got.clips : s.clips });
+      /* the question whether to replace the person's own changes stays until they answer it */
+      const asking = s.error && !s.busy && /changed this cut on the timeline/i.test(s.error) ? s.error : null;
+      Object.assign(s, { loaded: true, error: asking, problem: got.problem ?? null, clips: Array.isArray(got.clips) ? got.clips : s.clips });
       if (got.running?.requestId) {
         this.follow(got.running.requestId, num(got.running.startedAt, Date.now()), got.running.operation);
         /* opened mid-run: where it has got to */
@@ -567,6 +569,8 @@ export default class PromptcutModules extends HTMLElement {
         s.clipId = got.clipId ?? s.clipId;
         s.applied = Boolean(got.applied);
         s.report = got.report && typeof got.report === 'object' ? got.report : null;
+        /* the modules the film has now: what a change is told against */
+        this.filmModules = got.applied && isModules(got.modules) ? clone(got.modules) : null;
         /* the film's modules, unless the person has unsent changes */
         if (!s.edited || !s.draft) s.draft = got.applied && isModules(got.modules) ? clone(got.modules) : (this.recipeModules(s.recipe) ?? (isModules(got.modules) ? clone(got.modules) : null));
       }
@@ -761,7 +765,7 @@ export default class PromptcutModules extends HTMLElement {
   /* a run started somewhere (this tab, the start page, another window): its steps shown until its `run` event */
   follow(requestId, startedAt, operation) {
     if (!this.isConnected) return;
-    if (this.state.requestId !== requestId) { this.state.steps = {}; this.state.startedAt = startedAt ?? Date.now(); this.state.operation = null; }
+    if (this.state.requestId !== requestId) { this.state.steps = {}; this.state.startedAt = startedAt ?? Date.now(); this.state.operation = null; this.state.intent = null; }
     if (typeof operation === 'string') this.state.operation = operation;
     this.state.requestId = requestId;
     this.state.busy = true;
@@ -780,7 +784,7 @@ export default class PromptcutModules extends HTMLElement {
     /* B-roll spots marked (or marked again) on the timeline */
     if (event.type === 'markers') { void this.loadSpots(); return; }
     /* undone or redone in the timeline: the film's modules are what it has now */
-    if (event.type === 'edit-state') { this.state.edited = false; void this.load(); return; }
+    if (event.type === 'edit-state') { this.state.edited = false; if (/changed this cut on the timeline/i.test(this.state.error ?? '')) this.state.error = null; void this.load(); return; }
     if (event.type === 'run' && !this.state.busy && event.status === 'started') return;
     if (event.operation && !['apply', 'modules', 'arrange', 'reel', 'launch', 'like-video'].includes(event.operation)) return;
     if (event.requestId !== this.state.requestId) {
@@ -800,7 +804,8 @@ export default class PromptcutModules extends HTMLElement {
         toast('Stopped. What was done is kept: pick it up here whenever you like.');
       } else if (event.status === 'failed') {
         this.state.error = String(event.error ?? FAILED[this.state.operation] ?? 'The cut did not finish.');
-        toast(`${reel ? 'Your reel was not made' : launch ? 'Your launch film was not made' : like ? 'Your video was not made' : 'The cut did not finish'}: ${this.state.error}`, { error: true });
+        /* the person's own changes in the way: asked in the panel (Apply anyway), not said as a failure */
+        if (!/changed this cut on the timeline/i.test(this.state.error)) toast(`${reel ? 'Your reel was not made' : launch ? 'Your launch film was not made' : like ? 'Your video was not made' : 'The cut did not finish'}: ${this.state.error}`, { error: true });
       } else if (reel && event.status === 'done') toast('Your reel is made');
       else if (launch && event.status === 'done') toast('Your launch film is made');
       else if (like && event.status === 'done') toast('Your video is made');
@@ -819,8 +824,15 @@ export default class PromptcutModules extends HTMLElement {
     if (clipId !== s.clipId) return;
     const sent = this.version;
     const modules = clone(s.draft);
+    /* what the person asked for, said in the panel until a step of the run says what it is on (a look change reads
+       "Applying your look", never a step it does not take) */
+    const was = s.applied && isModules(this.filmModules) ? this.filmModules : null;
+    const changed = was ? Object.keys(modules).filter((key) => JSON.stringify(modules[key]) !== JSON.stringify(was[key])) : [];
+    const INTENT = { look: 'Applying your look', mirror: modules.mirror?.on ? 'Flipping your clips' : 'Unflipping your clips', captions: 'Updating your captions',
+      sound: 'Setting the sound', cuts: 'Cutting again', punch: 'Setting the punch-ins', broll: 'Updating B-roll', arrange: 'Placing your B-roll' };
     const requestId = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     this.follow(requestId);
+    s.intent = changed.length === 1 ? INTENT[changed[0]] ?? null : changed.length ? 'Updating your edit' : null;
     s.error = null;
     this.draw();
     try {
@@ -838,6 +850,8 @@ export default class PromptcutModules extends HTMLElement {
       if (this.version === sent) { s.draft = isModules(done?.modules) ? clone(done.modules) : s.draft; s.edited = false; }
       else this.pending = true;
       if (label) toast(label);
+      /* a look or the mirror put on a cut the person changed by hand: said, so they know their changes stayed */
+      else if (done?.kept === 'edits') toast('Done. Your own changes on the timeline are kept.');
     } catch (error) {
       s.error = String(error?.message ?? error);
       if (!/already working|changed this cut on the timeline/i.test(s.error)) toast(s.error, { error: true });
@@ -1057,8 +1071,11 @@ export default class PromptcutModules extends HTMLElement {
       const live = Object.entries(s.steps).filter(([, e]) => ['running', 'started', 'progress'].includes(e?.status)).at(-1);
       const lastSeen = steps.reduce((at, [id], i) => (s.steps[id] ? i : at), -1);
       const now = live ? [live[0], STEP_NAMES[live[0]] ?? steps.find(([id]) => id === live[0])?.[1] ?? 'Working']
-        : !Object.keys(s.steps).length ? [null, 'Getting started']
-          : steps.find(([id], i) => !s.steps[id] && i > lastSeen && (!launch || i >= done)) ?? [null, 'Finishing'];
+        : !Object.keys(s.steps).length ? [null, s.intent ?? 'Getting started']
+          : s.intent && (s.operation === 'apply' || s.operation === 'modules') ? [null, s.intent]
+          /* between steps of a reel or launch film (long, each told as it begins): the next one; of an edit, never a guess
+             (a look change would read "Balancing the sound" while the edit is saved) */
+          : (s.operation === 'apply' || s.operation === 'modules' || !s.operation ? null : steps.find(([id], i) => !s.steps[id] && i > lastSeen && (!launch || i >= done))) ?? [null, 'Finishing up'];
       const msg = now ? s.steps[now[0]]?.message : null;
       return `<div class="stat"><div class="progress">
         <div class="now"><span class="spin"></span>${esc(now?.[1] ?? 'Finishing')}…<span class="clock" data-clock>${esc(mmss((Date.now() - (s.startedAt ?? Date.now())) / 1000))}</span></div>

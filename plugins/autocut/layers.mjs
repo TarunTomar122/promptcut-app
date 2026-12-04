@@ -4,21 +4,31 @@ import { dirname } from 'node:path';
 import { chainOf, compile, cubeText, isImportedLut, parseCube, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, inside, readable, writeAtomic } from 'promptcut/plugin-server';
 import { segmentLine, SUBTITLE_SEGMENT_RULES } from 'promptcut/kernel/server/subtitle-segments';
-import { cueEscape, writeVtt } from 'promptcut/kernel/webvtt';
+import { cueEscape, cuePlain, readVtt, writeVtt } from 'promptcut/kernel/webvtt';
 import { isFiller, keptWords } from './planner.mjs';
 
 export const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 24);
 
-export async function writeProjectAsset(root, src, text) {
-  const file = inside(root, src);
-  await mkdir(dirname(file), { recursive: true });
-  const previous = await readFile(file, 'utf8').catch((error) => {
-    if (error.code !== 'ENOENT') throw error;
-    return null;
-  });
-  if (previous === null) await writeAtomic(file, text);
-  else if (previous !== text) throw new HttpError(409, `The generated file ${src} was edited. Preserve it separately before reapplying Auto Cut.`);
-  return src;
+/**
+ * A file Auto Cut makes (named by what it holds), written once. One changed since (captions the timeline kept in step
+ * with the cut, a look touched by hand) is left as it is and the new one is written beside it (`name-2.vtt`…), never
+ * refused: the answer is where it went. `exact`: at that name, written over (Auto Cut's own state, checked by its hash).
+ */
+export async function writeProjectAsset(root, src, text, { exact = false } = {}) {
+  const dot = src.lastIndexOf('.');
+  const [stem, ext] = dot > src.lastIndexOf('/') ? [src.slice(0, dot), src.slice(dot)] : [src, ''];
+  for (let n = 1; n < 50; n++) {
+    const name = n === 1 ? src : `${stem}-${n}${ext}`;
+    const file = inside(root, name);
+    await mkdir(dirname(file), { recursive: true });
+    const previous = await readFile(file, 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (previous === text) return name;
+    if (previous === null || exact) { await writeAtomic(file, text); return name; }
+  }
+  throw new HttpError(409, `Too many changed copies of ${src}.`);
 }
 
 export async function importLook(root, file) {
@@ -95,6 +105,25 @@ function captionText(text, preset) {
   const words = corrected.toUpperCase().split(/\s+/);
   const index = words.reduce((best, word, i) => word.replace(/\W/g, '').length > words[best].replace(/\W/g, '').length ? i : best, 0);
   return words.map((word, i) => i === index ? `<c.key>${cueEscape(word)}</c>` : cueEscape(word)).join(' ');
+}
+
+const captionStyle = (preset) => `::cue { ${CAPTIONS[preset].css} }${preset === 'bold' ? '\n::cue(.key) { color: #ffe34d; }' : ''}`;
+
+/**
+ * Captions as they are (their cues, their timing, any word the person fixed) put in another style: its look, and its
+ * case (bold is in capitals with its key word marked; out of bold, capitals become sentence case). Null: not captions.
+ */
+export function restyleVtt(text, preset) {
+  let parsed;
+  try { parsed = readVtt(text); } catch { return null; }
+  if (!parsed?.cues?.length || !CAPTIONS[preset]) return null;
+  const sentence = (plain) => plain.toLowerCase().replace(/(^\s*|[.!?]\s+)([a-z])/g, (_, gap, c) => gap + c.toUpperCase()).replace(/\bi\b/g, 'I');
+  const cues = parsed.cues.map((cue) => {
+    const plain = cuePlain(cue.text);
+    const shouting = plain === plain.toUpperCase() && /[A-Z]/.test(plain);
+    return { ...cue, text: captionText(preset !== 'bold' && shouting ? sentence(plain) : plain, preset) };
+  });
+  return writeVtt({ ...parsed, cues, styles: [captionStyle(preset)] });
 }
 
 export function captionVtt(words, plan, preset, offset) {
