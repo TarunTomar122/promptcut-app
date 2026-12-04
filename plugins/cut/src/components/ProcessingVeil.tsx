@@ -1,19 +1,48 @@
 /**
- * Over the timeline while Auto works on the film (lib/auto-run.ts). While it writes the edit: a soft light sweeping left
- * to right across the tracks and a card that says what it is on in its own words (how much of the take it has heard,
- * the words it heard last), how far through it is, about how long is left and why, and a Stop (what it finished is
- * kept; Auto on the left picks it up again); the timeline out of reach until it is done (a change made meanwhile would
- * be written over). While it only looks, searches or plans: a slim strip at the top, the timeline free.
+ * What Auto is doing on the film (lib/auto-run.ts), said in two places.
+ *
+ * `ProcessingVeil`, over the timeline while Auto writes the edit: a soft light sweeping left to right across the
+ * tracks and a card that says what it is on in its own words (how much of the take it has heard, the words it heard
+ * last), how far through it is, about how long is left and why, and a Stop (what it finished is kept; Auto on the left
+ * picks it up again); the timeline out of reach until it is done (a change made meanwhile would be written over).
+ *
+ * `RunStatus`, in the timeline toolbar's own status place (between the tools and the switches, where "Applying…" and
+ * a failed drop are said): work that leaves the timeline free (a step that only looks, searches or plans; the sound
+ * balanced by itself; a file brought in) and, for a few seconds after, what it set, with an Undo. In the row's flow:
+ * it covers nothing, and a line too long for its place ends in an ellipsis (the whole of it in its tooltip).
  */
 import type { AutoRun } from '../lib/auto-run';
 import styles from './ProcessingVeil.module.css';
 
-function StopButton({ run }: { run: AutoRun }) {
+function StopButton({ run, small }: { run: AutoRun; small?: boolean }) {
   return (
-    <button type="button" className={styles.stop} disabled={run.stopping} onClick={() => void run.stop()}
+    <button type="button" className={small ? styles.inlineButton : styles.stop} disabled={run.stopping} onClick={() => void run.stop()}
       title="Stop the AI edit. What it finished is kept, and Auto on the left picks it up again">
       {run.stopping ? 'Stopping…' : 'Stop'}
     </button>
+  );
+}
+
+/** Whether `run` is said in the toolbar (RunStatus) rather than over the timeline. */
+export const runIsStatus = (run: AutoRun | null): run is AutoRun => Boolean(run && !run.quiet && (run.stopped || run.note || !run.blocking));
+
+/** `onUndo`: takes back what the run that just ended set (given only while that is the step an undo would take). */
+export function RunStatus({ run, onUndo }: { run: AutoRun; onUndo?: (() => void) | null }) {
+  const ended = Boolean(run.stopped || run.note);
+  const text = ended ? run.step ?? run.title : run.step && run.step !== run.title ? `${run.title} · ${run.step}` : run.title;
+  const whole = [text, !ended && run.left ? run.left : null, run.detail ?? null].filter(Boolean).join(' · ');
+  return (
+    <span className={styles.status} role="status" aria-live="polite" data-processing-strip="" data-tone={run.failed ? 'warn' : ended ? 'done' : 'busy'}>
+      {ended
+        ? run.note && !run.failed ? <svg className={styles.check} viewBox="0 0 12 12" aria-hidden><path d="M2.5 6.4l2.3 2.3 4.7-5.2" /></svg> : null
+        : <span className={styles.spinner} aria-hidden />}
+      <span className={styles.statusText} title={whole}>
+        {ended ? text : <><span className={styles.statusTitle}>{run.title}</span>{run.step && run.step !== run.title ? ` · ${run.step}` : ''}</>}
+        {!ended && run.left ? <span className={styles.statusLeft}> · {run.left}</span> : null}
+      </span>
+      {ended && onUndo ? <button type="button" className={styles.inlineButton} onClick={onUndo}>Undo</button> : null}
+      {!ended && run.canStop !== false ? <StopButton run={run} small /> : null}
+    </span>
   );
 }
 
@@ -22,27 +51,10 @@ export function ProcessingVeil({ run }: { run: AutoRun }) {
   if (run.quiet) {
     return run.blocking ? <div className={styles.hold} data-processing-veil="" onPointerDownCapture={(e) => { e.preventDefault(); e.stopPropagation(); }} /> : null;
   }
-  /* just stopped: where to pick it up */
-  if (run.stopped) {
-    return (
-      <div className={styles.strip} role="status" aria-live="polite" data-processing-strip="">
-        <span className={styles.stripChip}><span><strong>Stopped</strong> · {run.step}</span></span>
-      </div>
-    );
-  }
-  /* a step that only looks, searches or plans: a slim strip along the top, the timeline free to edit */
-  if (!run.blocking) {
-    return (
-      <div className={styles.strip} role="status" aria-live="polite" data-processing-strip="">
-        <span className={styles.stripLine} aria-hidden />
-        <span className={styles.stripChip}>
-          <span className={styles.dots} aria-hidden><i /><i /><i /></span>
-          <span><strong>{run.title}</strong> · {run.step}{run.left ? ` · ${run.left}` : ''}</span>
-          <span className={styles.stripNote}>Keep editing</span>
-          <StopButton run={run} />
-        </span>
-      </div>
-    );
+  /* said in the toolbar (RunStatus); a long step in the background also runs a hairline along the timeline's top edge */
+  const inToolbar: boolean = runIsStatus(run);
+  if (inToolbar) {
+    return run.stopped || run.note || run.canStop === false ? null : <span className={styles.edge} aria-hidden />;
   }
   const pct = run.progress != null ? Math.round(run.progress * 100) : null;
   return (
@@ -57,7 +69,7 @@ export function ProcessingVeil({ run }: { run: AutoRun }) {
       <span className={styles.sweep} aria-hidden />
       <span className={styles.card}>
         <span className={styles.head}>
-          <span className={styles.dots} aria-hidden><i /><i /><i /></span>
+          <span className={styles.spinner} aria-hidden />
           <strong>{run.title}</strong>
           {run.left ? <span className={styles.left}>{run.left}</span> : null}
         </span>
@@ -70,7 +82,7 @@ export function ProcessingVeil({ run }: { run: AutoRun }) {
         </span>
         {run.why ? <span className={styles.why}>{run.why}</span> : null}
         <span className={styles.foot}>
-          <span className={styles.lock}>Editing unlocks when it’s done</span>
+          <span className={styles.lock}>The timeline is yours again when this is done</span>
           <StopButton run={run} />
         </span>
       </span>

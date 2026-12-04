@@ -46,8 +46,8 @@ import { ClipMotionSection, type ClipMotionHost } from './ClipMotionSection';
 import { TemplatePicker } from './TemplatePicker';
 import { organizeTracks } from '../lib/organize-tracks';
 import { useAgentWorking } from '../lib/agent-working';
-import { useAutoRun } from '../lib/auto-run';
-import { ProcessingVeil } from './ProcessingVeil';
+import { startWork, useAutoRun } from '../lib/auto-run';
+import { ProcessingVeil, RunStatus, runIsStatus } from './ProcessingVeil';
 import {
   ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H,
   MIN_VIEWER, PANE_BAR, PANE_BTN_ON, PANE_TOGGLE, PANE_TOGGLE_ICON, Tooltip, type ContextMenuEntry,
@@ -3886,6 +3886,8 @@ export function ProjectView({ projectId, onProject }: {
     if (!mixKey || !info || !toTarget) return undefined;
     let live = true;
     const sounds = info.sounds, duration = info.duration;
+    /* nothing is said while it is measured: it follows every edit of a sound, changes nothing the person made, and
+       the last measure stands meanwhile */
     const wait = window.setTimeout(() => {
       void filmApi.mixLoudness(projectId, sounds, duration).then((r) => { if (live) setMixLufs({ key: mixKey, lufs: r.lufs }); }, () => {});
     }, 800);
@@ -4106,6 +4108,13 @@ export function ProjectView({ projectId, onProject }: {
      the playback keys and anything typed in a field (the chat) still go */
   const autoRun = useAutoRun(projectId);
   const autoBlocking = Boolean(autoRun?.blocking);
+  /* work that leaves the timeline free, and what it just set: said in the timeline toolbar's status place, with an Undo
+     while what it set is still the step an undo takes back (nothing edited since) */
+  const lastStep = film.steps.done.at(-1);
+  const runUndoes = Boolean(autoRun?.undoLabel && lastStep && lastStep.label === autoRun.undoLabel && Date.now() - lastStep.at < 20_000);
+  const runStatus = runIsStatus(autoRun)
+    ? <RunStatus run={autoRun} onUndo={runUndoes ? () => { stepHistory('undo'); autoRun.dismiss?.(); } : null} />
+    : null;
   React.useEffect(() => {
     if (!autoBlocking) return undefined;
     const PLAYBACK = new Set([' ', 'k', 'j', 'l', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape']);
@@ -4259,11 +4268,18 @@ export function ProjectView({ projectId, onProject }: {
     mode?: EditMode,
   ): Promise<string | null> => {
     let items: ResourceDragItem[];
+    /* said on the timeline while it is copied in and read (a big file, another drive), how far through */
+    const named = files.length === 1 ? files[0]!.name : `${files.length} files`;
+    const work = startWork(projectId, 'Bringing in', named);
     try {
-      items = await Promise.all((await onImport(files, 'assets', () => {})).map(resourceOf));
+      const paths = await onImport(files, 'assets', (file, ratio) => {
+        work.update(files.length > 1 ? `${named}: ${file + 1} of ${files.length}` : named, (file + ratio) / files.length);
+      });
+      work.update(`Reading ${named}`, 1);
+      items = await Promise.all(paths.map(resourceOf));
     } catch (e) {
       return e instanceof Error && e.message ? e.message : t('plugin.cut.assets.uploadFailed');
-    }
+    } finally { work.end(); }
     const plan = where(items);
     if ('error' in plan) return plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip');
     const first = plan.inserts[0];
@@ -4278,7 +4294,7 @@ export function ProjectView({ projectId, onProject }: {
     const failed = await edit(placed.ops, 'plugin.cut.history.stepDrop');
     if (!failed && placed.said) toast.show(placed.said);
     return failed;
-  }, [onImport, resourceOf, edit, roomFor, t, withFileSounds, toast]);
+  }, [onImport, resourceOf, edit, roomFor, t, withFileSounds, toast, projectId]);
   /* on the timeline: where they were dropped, as a drag from the media pane lands */
   const dropFiles = React.useCallback(async (
     all: File[], hit: AssetLaneHit | null, atMs: number, mode?: EditMode, target?: AssetDropTarget | { replace: TimelineBlock },
@@ -4286,11 +4302,17 @@ export function ProjectView({ projectId, onProject }: {
     const files = takeSubtitleFiles(all, atMs);
     if (!files.length) return null;
     if (target && 'replace' in target) {
-      const [path] = await onImport(files, 'assets', () => {});
-      return path ? replaceDroppedAsset(target.replace, await resourceOf(path), atMs) : null;
+      const work = startWork(projectId, 'Bringing in', files[0]!.name);
+      try {
+        const [path] = await onImport(files, 'assets', (_, ratio) => work.update(files[0]!.name, ratio));
+        work.update(`Reading ${files[0]!.name}`, 1);
+        const item = path ? await resourceOf(path) : null;
+        work.end();
+        return item ? replaceDroppedAsset(target.replace, item, atMs) : null;
+      } finally { work.end(); }
     }
     return importAndPlace(files, (items) => assetRunInsert(items, tracksRef.current, hit, atMs, mode, stageRef.current, target), mode);
-  }, [importAndPlace, onImport, replaceDroppedAsset, resourceOf, takeSubtitleFiles]);
+  }, [importAndPlace, onImport, replaceDroppedAsset, resourceOf, takeSubtitleFiles, projectId]);
   /* a sound recorded with the timeline's record button: where the playhead was as recording began, on a sound track
      with room there */
   /* words spoken in a voice of the library (VoicesPane's Generate), made by Studio's `get tts` as an agent's are (its
@@ -4391,10 +4413,12 @@ export function ProjectView({ projectId, onProject }: {
      file in place of Studio. While one is dragged, frames let it through (globals.css) */
   const importDroppedRef = React.useRef<(files: File[]) => void>(() => {});
   importDroppedRef.current = (files) => {
-    void onImport(files, 'assets', () => {}).then(
+    const named = files.length === 1 ? files[0]!.name : `${files.length} files`;
+    const work = startWork(projectId, 'Bringing in', named);
+    void onImport(files, 'assets', (file, ratio) => work.update(files.length > 1 ? `${named}: ${file + 1} of ${files.length}` : named, (file + ratio) / files.length)).then(
       (landed) => { if (landed.length) toast.show(t('plugin.cut.assets.imported').replace('{n}', String(landed.length))); },
       (e: Error) => toast.show(e.message || t('plugin.cut.assets.uploadFailed')),
-    );
+    ).finally(() => work.end());
   };
   React.useEffect(() => {
     const root = document.documentElement;
@@ -5667,6 +5691,7 @@ export function ProjectView({ projectId, onProject }: {
                     onTargetChange={setGenerationTrack}
                     waveUrl={waveUrl}
                     history={timelineHistory}
+                    status={runStatus}
                     {...tools.timeline}
                     rulerMenu={timelineRulerMenu}
                     filmMenuItem={timelineFilmItem}

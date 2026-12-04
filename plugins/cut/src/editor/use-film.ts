@@ -22,6 +22,7 @@ import { type Film, type Op, type ProjectFilm } from '@promptcut/film/page';
 import { inverse } from './undo';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
 import { ApiError, pluginApi, projectEvents } from 'promptcut/studio';
+import { startWork } from '../lib/auto-run';
 
 export type FilmState = { value: Film; rev: string };
 
@@ -188,7 +189,10 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
         if (data?.type !== 'edit-step' || typeof data.token !== 'string') return;
         const token = data.token;
         const take = async (direction: 'undo' | 'redo') => {
-          await pluginApi('autocut').post(`projects/${encodeURIComponent(projectId)}/history-step`, { token, direction });
+          /* said on the timeline should it take a moment (a long film written back) */
+          const work = startWork(projectId, direction === 'undo' ? 'Undoing' : 'Redoing', data.label ?? 'Auto Cut');
+          try { await pluginApi('autocut').post(`projects/${encodeURIComponent(projectId)}/history-step`, { token, direction }); }
+          finally { work.end(); }
           request(undefined, true);
           return null;
         };

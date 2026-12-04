@@ -24,6 +24,7 @@ const STEPS: Record<string, [id: string, label: string, cost: Cost][]> = {
     ['transcribe', 'Listening to your take', (l) => 15 + l * 0.11], ['retakes', 'Finding takes you said twice', (l) => 4 + l * 0.1],
     ['plan', 'Planning cuts', (l) => 3 + l * 0.01], ['verify', 'Checking for clipped words', (l) => 5 + l * 0.06],
     ['look', 'Applying your look', 4], ['captions', 'Writing captions', 4], ['sound', 'Balancing the sound', (l) => 4 + l * 0.01],
+    ['write', 'Putting it on your timeline', 2],
     ['voice', 'Cleaning up your voice', (l) => 8 + l * 0.06], ['spots', 'Finding spots for B-roll', 25], ['arrange', 'Placing your B-roll', 20]],
   reel: [['reference', 'Studying the reference reel', 25], ['clips', 'Looking at your clips', 25], ['plan', 'Planning the edit', 30], ['faces', 'Finding your face', 15], ['build', 'Building your reel', 5]],
   launch: [['cut', 'Cutting your talk', (l) => 20 + l * 0.2], ['voice', 'Cleaning your voice', (l) => 8 + l * 0.05], ['plan', 'Planning the film', 30], ['archive', 'Finding archive footage', 150],
@@ -32,8 +33,16 @@ const STEPS: Record<string, [id: string, label: string, cost: Cost][]> = {
     ['voice', 'Cleaning your voice', (l) => 8 + l * 0.05], ['spots', 'Marking spots for B-roll', 15], ['arrange', 'Placing your B-roll', 20], ['music', 'Laying your music', 5]],
 };
 STEPS.modules = STEPS.apply!;
+/* the sound balanced by itself after an edit (a track dropped on the timeline: what it is heard, the levels set) */
+STEPS.sound = [['mix', 'Balancing the sound', 6]];
+/* your own clips in Media placed as B-roll (Auto's Arrange, by itself when new clips land) */
+STEPS.arrange = [['arrange', 'Placing your B-roll', 30]];
 /** What the run is making, for the person. */
-const MAKING: Record<string, string> = { apply: 'Editing your video', modules: 'Updating your edit', reel: 'Making your reel', launch: 'Making your launch film', 'like-video': 'Making your video' };
+const MAKING: Record<string, string> = { apply: 'Editing your video', modules: 'Updating your edit', reel: 'Making your reel', launch: 'Making your launch film', 'like-video': 'Making your video', sound: 'Balancing the sound', arrange: 'Placing your B-roll' };
+/** What a run that says what it did is called once done. */
+const DONE: Record<string, string> = { sound: 'Sound balanced', arrange: 'B-roll placed' };
+/** The step such a run leaves in the edit history (Auto Cut's `record`): what its Undo takes back. */
+const UNDOES: Record<string, string> = { sound: 'Balance sound', arrange: 'Arrange B-roll' };
 /** A take this long when its length is not told yet: a few minutes. */
 const USUAL_LENGTH = 180;
 
@@ -56,6 +65,17 @@ export type AutoRun = {
   stopping: boolean;
   /** Just stopped by the person: said for a few seconds, with where to pick it up. */
   stopped?: boolean;
+  /** Just finished by itself with something to say (what the sound balance set): said for a few seconds. */
+  note?: boolean;
+  /** Whether it can be stopped (a run that goes on by itself is undone instead). */
+  canStop?: boolean;
+  /** A note that says it did not work (the sound not balanced); `detail` has why, for the tooltip. */
+  failed?: boolean;
+  detail?: string | null;
+  /** A note of something set: the edit history's step that takes it back (offered as Undo while it is the last one). */
+  undoLabel?: string | null;
+  /** Take a note away before its time (it was undone). */
+  dismiss?: () => void;
   /** Under a second in: nothing shown yet (a caption or mirror change is done by then), the timeline held all the same. */
   quiet?: boolean;
 };
@@ -68,7 +88,11 @@ const BACKGROUND: Record<string, Set<string>> = {
   reel: new Set(['reference', 'clips', 'plan']),
   launch: new Set(['plan', 'archive', 'screens']),
   'like-video': new Set(['reference', 'clips']),
+  sound: new Set(['mix']),
+  arrange: new Set(['arrange']),
 };
+/** Runs that go on by themselves (no Stop: undo puts back what they set). */
+const AUTOMATIC = new Set(['sound']);
 
 type Step = { status: string; at: number; done?: number; message?: string; said?: string; fraction?: number; fromAt?: number };
 type Seen = { operation: string; requestId: string; startedAt: number; length: number | null; steps: Map<string, Step> };
@@ -128,17 +152,57 @@ export function timeLeft(seen: Seen, now: number): string | null {
   return got ? saidLeft(got.seconds) : null;
 }
 
+/**
+ * Work the editor itself waits on (a file dropped from the computer copied in and read, an Auto step undone): said in
+ * the timeline toolbar's status place like a run that goes by itself, the timeline free. `startWork` gives its `update` and `end`.
+ */
+type Work = { id: number; title: string; step: string; progress: number | null; at: number };
+const works = new Map<string, Work[]>();
+const workers = new Set<() => void>();
+let workIds = 0;
+export function startWork(projectId: string, title: string, step: string) {
+  const work: Work = { id: ++workIds, title, step, progress: null, at: Date.now() };
+  const told = () => { for (const listener of workers) listener(); };
+  works.set(projectId, [...(works.get(projectId) ?? []), work]);
+  told();
+  return {
+    update(step: string, progress: number | null = null) { work.step = step; work.progress = progress; told(); },
+    end() { works.set(projectId, (works.get(projectId) ?? []).filter((w) => w !== work)); told(); },
+  };
+}
+function useWork(projectId: string | null): Work | null {
+  const [, tick] = React.useState(0);
+  React.useEffect(() => {
+    const listener = () => tick((n) => n + 1);
+    workers.add(listener);
+    return () => { workers.delete(listener); };
+  }, []);
+  const list = projectId ? works.get(projectId) ?? [] : [];
+  const work = list.at(-1) ?? null;
+  /* shown once past its first moment (most are done by then) */
+  React.useEffect(() => {
+    if (!work) return undefined;
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, work.at + SHOW_AFTER_MS + 50 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [work]);
+  return work ? { ...work } : null;
+}
+
 const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
 
 /** The run going on in `projectId` now, or null. */
 export function useAutoRun(projectId: string | null): AutoRun | null {
   const [seen, setSeen] = React.useState<Seen | null>(null);
   const [stopping, setStopping] = React.useState<string | null>(null);
-  const [stoppedAt, setStoppedAt] = React.useState<number | null>(null);
+  /* what a run that just ended says for a few seconds: stopped by the person, or what the sound balance set */
+  const [note, setNote] = React.useState<{ title: string; text: string; stopped: boolean; failed?: boolean; detail?: string; undo?: string } | null>(null);
+  const work = useWork(projectId);
   /* when this page first saw the run going on */
   const seenAt = React.useRef(0);
   const seenId = React.useRef<string | null>(null);
   const [, tick] = React.useState(0);
+  /* runs that ended here: a snapshot read before one ended, answered after, never brings it back */
+  const endedRuns = React.useRef(new Set<string>());
   React.useEffect(() => {
     if (!projectId) return undefined;
     let alive = true;
@@ -147,7 +211,7 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
     void api.get<{ running?: { requestId?: string; operation?: string; startedAt?: number; length?: number | null; steps?: Record<string, Told> } | null }>(`projects/${encodeURIComponent(projectId)}/modules`)
       .then((got) => {
         const r = got?.running;
-        if (!alive || !r?.operation || !STEPS[r.operation] || !r.requestId) return;
+        if (!alive || !r?.operation || !STEPS[r.operation] || !r.requestId || endedRuns.current.has(r.requestId)) return;
         /* opened mid-run: each step as last told */
         const steps = new Map<string, Step>();
         for (const [id, e] of Object.entries(r.steps ?? {})) {
@@ -160,13 +224,20 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
       const e = data as { type?: string; operation?: string; requestId?: string; step?: string; status?: string; message?: string; said?: string; fraction?: number; length?: number };
       if (!e || typeof e !== 'object' || !e.operation || !STEPS[e.operation] || !e.requestId) return;
       if (e.type === 'run') {
+        endedRuns.current.add(e.requestId);
         setSeen((now) => (now?.requestId === e.requestId ? null : now));
         setStopping(null);
-        if (e.status === 'stopped') setStoppedAt(Date.now());
+        const ended = e as { said?: string; error?: string };
+        if (e.status === 'stopped') setNote({ title: 'Stopped', text: 'Stopped. Auto on the left picks it up again.', stopped: true });
+        else if (e.status === 'done' && ended.said && DONE[e.operation]) setNote({ title: DONE[e.operation]!, text: ended.said, stopped: false, ...(UNDOES[e.operation] ? { undo: UNDOES[e.operation]! } : {}) });
+        else if (e.operation === 'sound' && e.status === 'failed') setNote({ title: 'Sound not balanced', text: 'Couldn’t balance the sound', stopped: false, failed: true, ...(ended.error ? { detail: ended.error } : {}) });
         return;
       }
       if (e.type !== 'progress' || !e.step) return;
       setSeen((now) => {
+        /* a run that goes by itself (the sound) never takes the place of an Auto run being shown */
+        if (now && now.requestId !== e.requestId && AUTOMATIC.has(e.operation!) && !AUTOMATIC.has(now.operation)) return now;
+        if (endedRuns.current.has(e.requestId!)) return now;
         const s: Seen = now && now.requestId === e.requestId ? now : { operation: e.operation!, requestId: e.requestId!, startedAt: Date.now(), length: null, steps: new Map() };
         const steps = new Map(s.steps);
         const was = steps.get(e.step!);
@@ -193,20 +264,27 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
     setStopping(seen.requestId);
     try { await pluginApi(PLUGIN, { project: projectId }).post(`projects/${encodeURIComponent(projectId)}/stop`, {}); } catch { setStopping(null); }
   }, [projectId, seen]);
-  /* stopped: said a few seconds, then gone */
+  /* stopped, or what the sound balance set: said a few seconds, then gone */
   React.useEffect(() => {
-    if (stoppedAt == null) return undefined;
-    const timer = setTimeout(() => setStoppedAt(null), 7000);
+    if (!note) return undefined;
+    const timer = setTimeout(() => setNote(null), note.stopped ? 7000 : 9000);
     return () => clearTimeout(timer);
-  }, [stoppedAt]);
+  }, [note]);
   if (seen && seenId.current !== seen.requestId) { seenId.current = seen.requestId; seenAt.current = Date.now(); }
+  /* work going on now is said over a note of what just ended (an undo over "Sound balanced") */
+  if (!seen && work) {
+    return { operation: 'work', title: work.title, step: work.step, stage: null, said: null, left: null, progress: work.progress, why: null, blocking: false,
+      stop: async () => {}, stopping: false, canStop: false, quiet: Date.now() - work.at < SHOW_AFTER_MS };
+  }
   if (!seen) {
-    return stoppedAt == null ? null : { operation: 'stopped', title: 'Stopped', step: 'What was done is kept. Pick it up from Auto on the left whenever you like.', stage: null,
-      said: null, left: null, progress: null, why: null, blocking: false, stop: async () => {}, stopping: false, stopped: true };
+    return !note ? null : { operation: note.stopped ? 'stopped' : 'note', title: note.title, step: note.text, stage: null,
+      said: null, left: null, progress: null, why: null, blocking: false, stop: async () => {}, stopping: false, stopped: note.stopped, note: !note.stopped,
+      failed: Boolean(note.failed), detail: note.detail ?? null, undoLabel: note.undo ?? null, dismiss: () => setNote(null) };
   }
   const plan = STEPS[seen.operation] ?? [];
   const running = [...plan].reverse().find(([id]) => { const s = seen.steps.get(id); return s && s.done == null; });
-  const last = [...plan].reverse().find(([id]) => seen.steps.has(id));
+  /* between steps, the last one it did (never one it passed over: a skipped sound step is not "Balancing the sound") */
+  const last = [...plan].reverse().find(([id]) => seen.steps.has(id) && seen.steps.get(id)!.status !== 'skipped');
   const on = running ?? last;
   const now = on?.[0] ?? plan[0]?.[0] ?? '';
   const state = on ? seen.steps.get(on[0]) : undefined;
@@ -223,8 +301,8 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
     operation: seen.operation, title: MAKING[seen.operation] ?? 'Working on your video',
     step: own ?? on?.[1] ?? 'Getting started', stage: own ? on?.[1] ?? null : null,
     said: running && state?.said ? state.said : null,
-    left: left ? saidLeft(left.seconds) : null, progress: left?.progress ?? null,
+    left: left && !AUTOMATIC.has(seen.operation) ? saidLeft(left.seconds) : null, progress: left?.progress ?? null,
     why: long ? `Your video is ${mmss(seen.length!)} long: listening to all of it takes the most time, then the cuts are checked and the captions written.` : null,
-    blocking, stop: stopRun, stopping: stopping === seen.requestId,
+    blocking, stop: stopRun, stopping: stopping === seen.requestId, canStop: !AUTOMATIC.has(seen.operation),
   };
 }

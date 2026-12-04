@@ -158,7 +158,7 @@ export function BlockWaveform({
   reverse?: boolean;
 }): React.ReactElement | null {
   const ref = React.useRef<HTMLCanvasElement | null>(null);
-  const [loaded, setLoaded] = React.useState(() => ({ url, wave: CACHE.get(url) ?? null }));
+  const [loaded, setLoaded] = React.useState(() => ({ url, wave: CACHE.get(url) ?? null, done: CACHE.has(url) }));
   // A new edit must never display the previous arrangement while its request is in flight.
   const wave = loaded.url === url ? loaded.wave : CACHE.get(url) ?? null;
 
@@ -166,7 +166,7 @@ export function BlockWaveform({
     let alive = true;
     /* the same wave already in hand (from the cache) renders nothing: a clip drawn as it scrolls into view is not
        drawn twice */
-    void loadWave(url).then((wave) => { if (alive) setLoaded((cur) => (cur.url === url && cur.wave === wave ? cur : { url, wave })); });
+    void loadWave(url).then((wave) => { if (alive) setLoaded((cur) => (cur.url === url && cur.wave === wave && cur.done ? cur : { url, wave, done: true })); });
     return () => { alive = false; };
   }, [url]);
 
@@ -237,6 +237,12 @@ export function BlockWaveform({
     return () => { window.clearTimeout(timer); waiting.delete(el); };
   }, [wave, width, height, color, clipColor, volume, inMs, durMs, from, to, sliceW, shape, theme, reverse]);
 
+  /* still being read (a file just dropped: its sound is read the first time it is asked for): a soft pulse where the
+     waveform will be, so a block without one is not mistaken for a silent clip */
+  if (!wave && !(loaded.url === url && loaded.done) && sliceW > 0 && height > 0) {
+    return <span aria-hidden data-wave-loading="" className="pointer-events-none absolute bottom-0 animate-pulse rounded-sm"
+      style={{ left: from, width: sliceW, height: Math.max(2, Math.round(height * 0.35)), background: 'currentColor', opacity: 0.18, color }} />;
+  }
   if (!wave?.peaks.length || sliceW <= 0) return null;
   return (
     <canvas

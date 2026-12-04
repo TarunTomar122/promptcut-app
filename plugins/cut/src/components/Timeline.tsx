@@ -739,6 +739,8 @@ export interface TimelineProps {
   hasClipboard?: boolean;
   /** Without it there are no undo / redo buttons (read-only). */
   history?: TimelineHistory;
+  /** Work going on by itself, or what it just set (ProcessingVeil's RunStatus): said in the toolbar's status place. */
+  status?: React.ReactNode;
   /** Selection, when owned outside (the Inspector). Kept internally without it. */
   selected?: readonly string[];
   onSelectedChange?: (ids: readonly string[]) => void;
@@ -1074,6 +1076,7 @@ export const Timeline = React.memo(function Timeline({
   onViewChange,
   waveUrl,
   history,
+  status,
   selected: selectedProp,
   onSelectedChange,
   onTargetChange,
@@ -4896,7 +4899,7 @@ export const Timeline = React.memo(function Timeline({
           </ToolButton>
         ) : null}
         {/* the middle is for status: "Editing source…" and errors (not among the tools, where it would look like one) */}
-        <div className="flex min-w-0 flex-1 items-center justify-center">
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-2 px-1">
           {crumb && !(dropBusy || drag.saving || dropError || drag.error || notice) ? (
             <button type="button" data-compound-back="" onClick={crumb.onBack} title={crumb.outer}
               className="flex max-w-[min(360px,100%)] items-center gap-1 truncate rounded-[4px] px-1.5 py-0.5 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--bg-hover)]">
@@ -4931,7 +4934,7 @@ export const Timeline = React.memo(function Timeline({
               <TriangleAlert size={12} className="shrink-0 text-[var(--warn)]" aria-hidden />
               <span className="min-w-0 truncate">{notice}</span>
             </button>
-          ) : null}
+          ) : status ?? null}
         </div>
 
         {/* the right side: the switches (lib/timeline-prefs), in this order: snapping, the main-track magnet and linkage */}
