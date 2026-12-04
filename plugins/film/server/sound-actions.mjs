@@ -33,6 +33,11 @@ const overlaps = (row, from, to) => row.at < to && row.end > from;
 const seconds = (value) => Number.isFinite(value) && value >= 0;
 const href = (src) => '/' + srcHref(src).replace(/^\//, '');
 
+/** What is heard in a film (its value), as a key: each sounding clip and its track's mute (titles, pictures, looks left out). */
+const heardKey = (value) => JSON.stringify((value?.tracks ?? []).flatMap((track) => (track.clips ?? []).filter((clip) => soundKind(clip))
+  .map((clip) => [track.hidden, track.muted, clip.id, clip.src, clip.at, clip.time, clip.speed, clip.reverse, clip.volume, clip.disabled,
+    clip.overrides, clip.attrs?.['data-audio-gain'], clip.attrs?.['data-voice-edits']])));
+
 async function load(root, input) {
   const film = await readProjectFilm(root);
   if (!film.doc) throw new Error(film.problems.join('\n'));
@@ -77,7 +82,7 @@ async function load(root, input) {
   if (!seconds(from) || !seconds(to) || to <= from || to > duration + 0.001) {
     throw new Error('Use an increasing start/end range in film seconds, inside the film.');
   }
-  return { root, rev: film.rev, rows, from, to, duration };
+  return { root, rev: film.rev, heard: heardKey(film.value), rows, from, to, duration };
 }
 
 async function audioIdentity(root, src) {
@@ -147,9 +152,15 @@ async function inScratch(state, use) {
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
+/** What is heard in a film, as a key: each sounding clip and its track's mute (a title, a picture, a look left out). */
+
 async function commit(state, change) {
   return changeProjectFilm(state.root, (value, current) => {
-    if (state.rev !== current.rev) throw new Error('The film changed while preparing audio. Retry with the current timeline.');
+    /* changed meanwhile: fine when what is heard is as it was (a title moved, a picture swapped); only a change of the
+       sound itself asks for the work to be done again */
+    if (state.rev !== current.rev) {
+      if (heardKey(value) !== state.heard) throw new Error('The sound changed while this was prepared. Try it again on the timeline as it is now.');
+    }
     change(value.tracks);
     const { doc, problems } = readFilm(value);
     if (!doc) throw new Error(problems.join('\n'));
