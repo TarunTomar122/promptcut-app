@@ -32,14 +32,26 @@ export function keptLoudness(loudness: unknown, chosen: boolean): number | null 
   return chosen && typeof loudness === 'number' && Number.isFinite(loudness) ? loudness : DELIVERY_LOUDNESS;
 }
 
+/**
+ * The export's video loudness as the person left it: `chosen` when they picked one at export (a target, or "As mixed":
+ * null), so the preview follows that pick over a template's loudness exactly as the export does.
+ */
+export function deliveryChoice(): { chosen: boolean; lufs: number | null } {
+  try {
+    const video = (JSON.parse(readKeptValue(localStorage, STORE_KEY) ?? 'null') as { video?: { loudness?: unknown; loudnessChosen?: unknown } } | null)?.video;
+    const chosen = video?.loudnessChosen === true;
+    return { chosen, lufs: keptLoudness(video?.loudness, chosen) };
+  } catch { return { chosen: false, lufs: DELIVERY_LOUDNESS }; }
+}
+
 /** Tell the preview the delivery loudness changed (the export's settings were saved). */
 export function announceDeliveryLoudness() {
   window.dispatchEvent(new Event(EVENT));
 }
 
 /** Hear of the delivery loudness changing, here or in another window. */
-export function onDeliveryLoudness(fn: (lufs: number | null) => void): () => void {
-  const told = () => fn(deliveryLoudness());
+export function onDeliveryLoudness(fn: (choice: { chosen: boolean; lufs: number | null }) => void): () => void {
+  const told = () => fn(deliveryChoice());
   const stored = (e: StorageEvent) => { if (e.key === STORE_KEY) told(); };
   window.addEventListener(EVENT, told);
   window.addEventListener('storage', stored);

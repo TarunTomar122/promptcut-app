@@ -21,3 +21,13 @@ test('the preview is turned by what the export would turn the mix by, within ±2
   assert.equal(deliveryGainDb(-14, null), 0, 'silent, or not measured yet');
   assert.equal(deliveryGainDb(-14, undefined), 0);
 });
+
+test('"As mixed" picked at export is a choice: the preview keeps it over a template loudness, as the export does', async () => {
+  const { deliveryChoice } = await import('./delivery-loudness.ts');
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
+  store.set('promptcut.exportCenter.v1', JSON.stringify({ video: { loudness: null, loudnessChosen: true } }));
+  assert.deepEqual(deliveryChoice(), { chosen: true, lufs: null });
+  store.set('promptcut.exportCenter.v1', JSON.stringify({ video: { loudness: -14 } }));
+  assert.deepEqual(deliveryChoice(), { chosen: false, lufs: null });
+});

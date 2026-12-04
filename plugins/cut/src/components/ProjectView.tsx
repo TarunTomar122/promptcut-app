@@ -132,7 +132,7 @@ import { idsIn, pastedElsewhere, pastedPage, withoutPaste, withPaste, type Paste
 import { pasteTargets, targetById } from '../lib/layer-paste-target';
 import { type PropsHost } from './PropertiesSection';
 import type { LayerPropsActions } from './FilmInspector';
-import { deliveryGainDb, deliveryLoudness, onDeliveryLoudness } from '../lib/delivery-loudness';
+import { deliveryChoice, deliveryGainDb, onDeliveryLoudness } from '../lib/delivery-loudness';
 import { groupInsertAt, groupInsertOps, keyframesOps } from '../lib/saved-insert';
 import { pageClips, pageMayHave, similarEdits } from '../lib/similar-layers';
 import type { MaskSession } from '../lib/stage-mask';
@@ -3895,10 +3895,11 @@ export function ProjectView({ projectId, onProject }: {
      as its file at its clip's volume, as the library plays it) until the person picks a target at export; then the
      mix measured as it is (again once its sounds, or a file of theirs, change; a moment after the last change), turned
      by the difference. As mixed, nothing is measured */
-  const [pickedLufs, setPickedLufs] = React.useState(deliveryLoudness);
-  React.useEffect(() => onDeliveryLoudness(setPickedLufs), []);
-  /* the person's pick at export first, else the loudness the project's template set (its settings' `loudness`) */
-  const deliveryLufs = pickedLufs ?? settings?.loudness ?? null;
+  const [picked, setPicked] = React.useState(deliveryChoice);
+  React.useEffect(() => onDeliveryLoudness(setPicked), []);
+  /* the person's pick at export first (a target, or "As mixed" picked: as mixed, even over a template's), else the
+     loudness the project's template set (its settings' `loudness`), as the export resolves it */
+  const deliveryLufs = picked.chosen ? picked.lufs : settings?.loudness ?? null;
   const mixKey = React.useMemo(() => (info?.sounds.length
     ? JSON.stringify([info.duration, info.sounds.map((s) => [s.src, s.at, s.from, s.to, s.volume, s.speed, s.reverse, s.fade, mtimeOf.get(s.src)])])
     : ''), [info, mtimeOf]);
