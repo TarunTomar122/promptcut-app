@@ -7,6 +7,8 @@ import { importLook } from './layers.mjs';
 import { changeBroll } from './broll.mjs';
 import { wordsForRange } from './broll-words.mjs';
 import { findSpots } from './spots.mjs';
+import { makeReel } from './reel/index.mjs';
+import { makeLaunchFilm } from './launch/index.mjs';
 
 const answer = (data) => ({ ok: true, data, lines: [JSON.stringify(data)] });
 const progressTo = (say) => ({ step, status, reason, message }) => say(`autocut ${step}: ${status}${reason || message ? ` (${reason ?? message})` : ''}`);
@@ -69,3 +71,9 @@ export const brollReplace = brollAction((root, input) => changeBroll(root, input
 export const brollRemove = brollAction((root, input) => changeBroll(root, input, 'remove'));
 
 export const spots = (input, context) => action(() => findSpots(context.project ?? context.cwd, { agent: input.agent !== false }));
+
+/* a reel made, or revised from the person's note; its shots' graded copies are left to the preview */
+export const reel = (input, context) => action(async () => (await makeReel(context.project ?? context.cwd, input,
+  { progress: progressTo(context.say), warm: false })).result);
+
+export const launch = (input, context) => action(() => makeLaunchFilm(context.project ?? context.cwd, { ...input, progress: progressTo(context.say) }));

@@ -1,6 +1,6 @@
 ---
 name: autocut
-description: Clean up a talking-head clip using reversible Auto Cut modules and verify the audio at the joins.
+description: Clean up a talking-head clip using reversible Auto Cut modules and verify the audio at the joins; make a reel like another and change it from the person's notes; make a launch film.
 ---
 
 # Auto Cut
@@ -17,6 +17,32 @@ The defaults are natural cuts and quiet captions. Pace can be `loose`, `natural`
 Use a conservative pace when asked to preserve delivery. For fillers, the planner can use a low-energy frame edge when speech runs together. These cuts require verification. It re-transcribes windows around the joins, matches words in order, and restores a cut when the adjacent words still fail to match after one repair. Report remaining issues and use the existing film render to inspect playback when asked.
 
 From a terminal, `promptcut autocut <project-or-media> --pace natural --captions quiet` prints a JSON report. With a standalone video it makes a sibling `<name>-edit` project linked to the original. Optional flags are `--clip-id`, `--no-verify`, `--look path.cube` and `--mirror`.
+
+## Reels made like another
+
+A project made with "Make it like this reel" has `.promptcut/reel.json`: the reference it copies, its style, the plan
+(each shot's clip, part, label, and whether the creator's face is in it) and the notes it was revised with. Its clips
+and labels are made together, on the reference's cuts and the song's beat, so never edit them by hand:
+
+- **Any note on the reel** goes to the planner whole, in the person's own words: several changes in one note are
+  fine. `promptcut reel --revise "<their note>"`. Examples: "I don't like the egg video, use one of my three new clips",
+  "give the last part at Unite Students more time", "the title should say …", "swap the bus for the castle". It keeps
+  the song, the cuts and everything the note doesn't touch, looks at the clips itself (new ones in the project
+  included), and answers what it changed, the clips left out and why, and `notes` on anything it couldn't do.
+- **Flip their face** (a selfie-camera mirror): `promptcut reel --mirror true` flips only the shots with their face in
+  them; `--mirror false` undoes it. The Auto edit panel's Mirror switch does the same on a reel.
+- **A new reel**: `promptcut reel --reference <link or file> [--length 30] [--brief "…"] --replace true`.
+- New clips the person mentions are brought into the project first (`assets/`), then the note is sent.
+
+When it answers, look at the result before you reply (`promptcut look` or frames of a render) and tell the person in a
+line or two what changed and anything it couldn't do. If they then say something is still off, send that as the next
+note: each revision builds on the last.
+
+## Launch films
+
+`promptcut launch-film [--name <product>] [--json '{"screenRecordings":["assets/screens/a.mov"]}']` makes the talking
+head into a launch film: archive montages (public domain, from the Internet Archive), the person's screen recordings where
+they talk about the product, their face on the key lines, ending on the product's name. It takes minutes; say so first.
 
 ## Studio API
 

@@ -16,6 +16,20 @@ import { applyModules, getModules, inspectPlan, placeSource, previewLayers } fro
 import { mixSound, soundSetting, soundSignature } from './sound.mjs';
 import { arrangeBroll, arrangeStatus } from './arrange.mjs';
 import { cuttableVideos, readAutoCutState } from './state.mjs';
+import { makeReel, readReel, REEL_INPUT } from './reel/index.mjs';
+import { makeLaunchFilm } from './launch/index.mjs';
+
+const LAUNCH_INPUT = Object.freeze({
+  type: 'object',
+  properties: {
+    screenRecordings: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 4096 }, maxItems: 20 },
+    name: { type: 'string', minLength: 1, maxLength: 80 },
+    logo: { type: 'string', minLength: 1, maxLength: 4096 },
+    source: { type: 'string', minLength: 1, maxLength: 4096 },
+    fresh: { type: 'boolean' },
+  },
+  additionalProperties: false,
+});
 import manifest from './plugin.json' with { type: 'json' };
 export { history } from './history.mjs';
 
@@ -440,6 +454,43 @@ export default function routes(studio) {
       const requestId = typeof body.requestId === 'string' && body.requestId ? body.requestId.slice(0, 120) : randomUUID();
       const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'arrange', ...event });
       return runEdit(project.path, requestId, 'arrange', async () => ({ requestId, ...(await arrange(project.path, progress, undefined, body.fresh === true)) }));
+    },
+    /* Make it like this reel (reel/index.mjs): the project's clips cut into a vertical reel in the style of an
+       inspiration reel (a link or a project file), to its song, with the brief. Answers when the reel is made; the
+       steps (reference, clips, plan, build) are told as `progress` events meanwhile. The last one made: GET. */
+    'GET /projects/:id/reel': async ({ params }) => readReel((await studio.project(params.id)).path),
+    'POST /projects/:id/reel': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = await readJson(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
+      const { requestId = randomUUID(), ...input } = body;
+      if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
+      validate(input, REEL_INPUT);
+      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'reel', ...event });
+      return runEdit(project.path, requestId, 'reel', async () => {
+        const { result, change } = await makeReel(project.path, input, { progress });
+        if (change) record(project.path, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Make it like this reel');
+        return { requestId, ...result };
+      });
+    },
+    /* The Launch film (launch/index.mjs): the talking head cut, with archive montages, the person's screen recordings
+       and their face on the key lines, ending on the product's name. Steps: cut, voice, plan, archive, screens, build. */
+    'POST /projects/:id/launch': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = (await readJson(req)) ?? {};
+      if (typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
+      const { requestId = randomUUID(), ...input } = body;
+      if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
+      validate(input, LAUNCH_INPUT);
+      const progress = (event) => studio.emit(project.path, { type: 'progress', requestId, operation: 'launch', ...event });
+      return runEdit(project.path, requestId, 'launch', async () => {
+        const film = await library('film');
+        const before = await film.readProjectFilm(project.path);
+        const result = await makeLaunchFilm(project.path, { ...input, progress });
+        const after = await film.readProjectFilm(project.path);
+        if (after.text !== before.text) record(project.path, { before, after: { text: after.text, rev: after.rev } }, 'Launch film');
+        return { requestId, ...result };
+      });
     },
     'POST /projects/:id/plan': handle('plan', actions.plan.input, inspectPlan),
     'POST /projects/:id/verify': handle('verify', actions.verify.input, (root, input, opts) => inspectPlan(root, input, { ...opts, force: true })),
