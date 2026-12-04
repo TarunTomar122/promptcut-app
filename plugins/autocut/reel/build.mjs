@@ -25,6 +25,9 @@ export const onFrame = (t) => Math.floor((Math.round(t * 30) * 1000) / 30) / 100
  * 0.9 s after the opening), the beat the reel ends on (`kEnd`, the one nearest the length asked, within the song),
  * and so how many beats the shots fill (`budget`, the first shot counted as two).
  */
+/** The shortest the reel's last shot holds, in seconds. */
+const LAST_HOLD = 3;
+
 /**
  * The reference's own shots after its opening, as the new reel's slots: the same song plays from its start, so its cuts
  * fall on the same notes. Slivers under 0.25 s (a whip or a flash frame the scene detection split) join the shot before;
@@ -45,6 +48,13 @@ export function slotsFromCuts(cuts, { openEnd = 0, length, songDuration }) {
   for (let i = 3; i < edges.length; i++) if (Math.abs(edges[i] - length) < Math.abs(edges[last] - length)) last = i;
   if (edges.length < 4) return null;
   const slots = edges.slice(0, last + 1).slice(1).map((t, i) => [edges[i], t]);
+  /* the last shot lingers: a short one runs on to the reference's next cuts until it holds LAST_HOLD seconds */
+  const from = slots.at(-1)[0];
+  let to = last;
+  while (edges[to] - from < LAST_HOLD && to + 1 < edges.length) to++;
+  /* the next cut too far off: it holds LAST_HOLD seconds and the song fades under it */
+  const close = to > last && edges[to] - from > LAST_HOLD + 2 ? Math.min(r3(from + LAST_HOLD), edges.at(-1)) : edges[to];
+  slots[slots.length - 1] = [from, close];
   const lengths = slots.map(([a, b]) => b - a).sort((p, q) => p - q);
   const median = lengths[Math.floor(lengths.length / 2)];
   if (!(median >= 0.3 && median <= 4.5)) return null;

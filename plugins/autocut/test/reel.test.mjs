@@ -246,9 +246,10 @@ test("a reel on the reference's song cuts where the reference cuts", () => {
   const flash = { cuts: [0, 0.367, 0.7, 1, 1.3, 1.667, 1.933, 2.267], end: 2.267 };
   const timing = reelTiming({ grid: { period: 0.763, first: 0.01 }, flash, length: 13, songDuration: 20, cuts });
   assert.equal(timing.mode, 'cuts');
-  /* the sliver at 5.7–5.8 joins the shot before; the reel ends on the cut nearest 13 s */
-  assert.deepEqual(timing.slots, [[2.267, 3.867], [3.867, 5.7], [5.7, 7.367], [7.367, 11.267], [11.267, 12.367]]);
-  assert.equal(timing.length, 12.367);
+  /* the sliver at 5.7–5.8 joins the shot before; the reel ends near 13 s, its last shot held three seconds (the
+     next cut, 16.7, is too far off) */
+  assert.deepEqual(timing.slots, [[2.267, 3.867], [3.867, 5.7], [5.7, 7.367], [7.367, 11.267], [11.267, 14.267]]);
+  assert.equal(timing.length, 14.267);
   /* too few cuts, or shots far too long to follow: the beat grid */
   assert.equal(slotsFromCuts([5, 10], { openEnd: 0, length: 15, songDuration: 20 }), null);
   assert.equal(reelTiming({ grid: { period: 0.6, first: 0 }, flash: null, length: 30, songDuration: 60, cuts: [10, 20, 30, 40] }).mode, 'beats');
@@ -287,7 +288,8 @@ test("without an agent, a reel on the reference's cuts has one clip a slot", () 
   assert.equal(timing.mode, 'cuts');
   const plan = rulePlan({ clips, recipe: DEFAULT_RECIPE, brief: '', timing });
   assert.equal(plan.shots.length, plan.slots.length);
-  assert.equal(plan.slots.at(-1)[1], 8);
+  /* the last shot, two seconds to the reference's cut, holds three */
+  assert.equal(plan.slots.at(-1)[1], 9);
 });
 
 test('a failed download is said plainly', () => {
@@ -352,4 +354,10 @@ test('an ending that repeats the title is dropped and the labels run to the last
   assert.equal(sameWords('look after yourself this winter', 'winter self care looking after yourself this winter'), true);
   assert.equal(sameWords('your deadlines matter, but so does your wellbeing', 'Looking after myself this winter uni student'), false);
   assert.equal(sameWords('', 'anything'), false);
+});
+
+test('the last slot runs on to the next cuts until it holds three seconds', () => {
+  const slots = slotsFromCuts([1, 2, 3, 4, 5, 6, 7, 8.5, 9.5, 11, 13], { openEnd: 0, length: 9.5, songDuration: 20 });
+  assert.deepEqual(slots.at(-1), [8.5, 13]);
+  assert.deepEqual(slots.at(-2), [7, 8.5]);
 });
