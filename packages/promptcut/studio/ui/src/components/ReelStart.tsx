@@ -117,7 +117,7 @@ export function ReelStart() {
         onDrop={(e) => { e.preventDefault(); setOver(false); setDropped([...e.dataTransfer.files]); setOpen(true); }}
       >
         <span className={start.templateArt} aria-hidden>
-          <img src={`/api/plugins/${PLUGIN}/templates/start-like.jpg`} alt="" draggable={false} />
+          <img src={`/api/plugins/${PLUGIN}/templates/start-like.jpg?v=2`} alt="" draggable={false} />
           <span className={start.templateUse}>Use template</span>
           <span className={start.templateText}>
             <span className={start.templateName}>Make it like that</span>

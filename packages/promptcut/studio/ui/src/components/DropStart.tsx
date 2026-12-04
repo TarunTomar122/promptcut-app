@@ -113,7 +113,7 @@ export function DropStart() {
     >
       {/* the start's picture (the starting plugin's start-art.jpg); the abstract one without it */}
       <span className={styles.startArt} aria-hidden>
-        {starter ? <img className={styles.startImg} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/start-art.jpg`} alt="" draggable={false} /> : <FlowArt />}
+        {starter ? <img className={styles.startImg} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/start-art.jpg?v=2`} alt="" draggable={false} /> : <FlowArt />}
       </span>
       <span className={styles.startBody}>
         <span className={styles.startKicker}>{busy ? 'Starting' : 'New video'}</span>

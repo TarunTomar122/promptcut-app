@@ -45,7 +45,7 @@ export function LaunchStart() {
         onDrop={(e) => { e.preventDefault(); setOver(false); setDropped([...e.dataTransfer.files]); setOpen(true); }}
       >
         <span className={cards.templateArt} aria-hidden>
-          <img src={`/api/plugins/${PLUGIN}/templates/launch-poster.jpg`} alt="" draggable={false} />
+          <img src={`/api/plugins/${PLUGIN}/templates/launch-poster.jpg?v=2`} alt="" draggable={false} />
           <span className={cards.templateUse}>Use template</span>
           <span className={cards.templateText}>
             <span className={cards.templateName}>Launch film</span>
