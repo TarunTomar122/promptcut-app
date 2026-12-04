@@ -46,6 +46,8 @@ import { ClipMotionSection, type ClipMotionHost } from './ClipMotionSection';
 import { TemplatePicker } from './TemplatePicker';
 import { organizeTracks } from '../lib/organize-tracks';
 import { useAgentWorking } from '../lib/agent-working';
+import { useAutoRun } from '../lib/auto-run';
+import { ProcessingVeil } from './ProcessingVeil';
 import {
   ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H,
   MIN_VIEWER, PANE_BAR, PANE_BTN_ON, PANE_TOGGLE, PANE_TOGGLE_ICON, Tooltip, type ContextMenuEntry,
@@ -4100,6 +4102,25 @@ export function ProjectView({ projectId, onProject }: {
   React.useEffect(() => { if (awaitingFiles) void listFiles(); }, [awaitingFiles, rawListing, listFiles]);
   /* while an agent changes the film, a file gone is on its way: its clips wait, and the viewer says nothing of it */
   const agentWorking = useAgentWorking();
+  /* Auto making or remaking the film: the timeline is veiled (ProcessingVeil) and editing keys wait until it is done;
+     the playback keys and anything typed in a field (the chat) still go */
+  const autoRun = useAutoRun(projectId);
+  const autoBlocking = Boolean(autoRun?.blocking);
+  React.useEffect(() => {
+    if (!autoBlocking) return undefined;
+    const PLAYBACK = new Set([' ', 'k', 'j', 'l', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape']);
+    const hold = (e: KeyboardEvent) => {
+      const at = e.target as HTMLElement | null;
+      if (at?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return;
+      const command = e.metaKey || e.ctrlKey;
+      /* with ⌘: only what edits (undo, cut, paste, duplicate, delete); without: everything but playback */
+      const edits = command ? ['z', 'x', 'v', 'd', 'backspace', 'delete'].includes(e.key.toLowerCase()) : !PLAYBACK.has(e.key);
+      if (!edits) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', hold, true);
+    return () => window.removeEventListener('keydown', hold, true);
+  }, [autoBlocking]);
   const unreadableFilm = film.broken ?? (!film.film && loaded && !loaded.doc && !loaded.filmMissing ? loaded : null);
   const filmProblem = filmMissing === 'gone' ? 'missing' : unreadableFilm?.rev ?? null;
   const showFilmProblem = useSettledProblem(filmProblem, agentWorking);
@@ -5570,6 +5591,7 @@ export function ProjectView({ projectId, onProject }: {
               <InBlock id="timeline">
               <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-timeline
                 onPointerDownCapture={() => { dismissLibraryPreview.current(); if (pickedMedia) pickMedia(null); }}>
+                {autoRun ? <ProcessingVeil run={autoRun} /> : null}
                 {(film.film || previewError) && <div className="absolute inset-0 flex min-h-0 min-w-0 flex-col" data-timeline-scope="main"
                   style={timelineMetersShown ? { right: AUDIO_METERS_WIDTH } : undefined}>
                   <Timeline

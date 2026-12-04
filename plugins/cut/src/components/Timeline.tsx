@@ -2084,6 +2084,20 @@ export const Timeline = React.memo(function Timeline({
 
   /** The range being pulled on the ruler, before it is the editor's (drawn from here, not re-rendering the editor). */
   const [rangeDraft, setRangeDraft] = React.useState<FilmRange | null>(null);
+  /* a click on the timeline outside the marked range takes it away (as Esc and its × do); one inside it, on its label,
+     on a button or in a menu leaves it */
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !range || !onRangeChange) return undefined;
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || rangeDraft) return;
+      if ((e.target as Element | null)?.closest?.('[data-zoom-keep], button, [role="menu"], [data-popover-panel]')) return;
+      const ms = msAtClientX(e.clientX);
+      if (ms < range.startMs || ms > range.endMs) onRangeChange(null);
+    };
+    el.addEventListener('pointerdown', down, true);
+    return () => el.removeEventListener('pointerdown', down, true);
+  }, [range, onRangeChange, rangeDraft, msAtClientX]);
   /*
    * The ruler marks a range by dragging along it (Promptcut: a plain drag, as text is selected; the editor hands the range
    * to the chat), from where it was pressed, inside the film. A plain click that does not drag moves the playhead there
