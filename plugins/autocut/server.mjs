@@ -14,6 +14,7 @@ import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
 import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
+import { BROLL_STYLES, isBrollStyle, readBrollStyle, refreshKits, withBrollStyle, writeBrollStyle } from './broll-style.mjs';
 import { stepOnto } from './step-onto.mjs';
 import { arrangeBroll, arrangeStatus } from './arrange.mjs';
 import { installLook, withLookFile } from './looks.mjs';
@@ -562,6 +563,32 @@ export default function routes(studio) {
     /* Arrange B-roll: what there is to arrange (the person's clips, and whether they are all arranged), and arranging
        them now (the panel asks when new clips land in Media while the module is on) */
     'GET /projects/:id/arrange': async ({ params }) => arrangeStatus((await studio.project(params.id)).path),
+    /* the project's B-roll style (broll-style.mjs): read, and picked (every B-roll shot already made restyled at once,
+       one step in the history) */
+    'GET /projects/:id/broll-style': async ({ params }) => ({ style: await readBrollStyle((await studio.project(params.id)).path), styles: BROLL_STYLES }),
+    'PUT /projects/:id/broll-style': async ({ req, params }) => {
+      const { path: root } = await studio.project(params.id);
+      const { style } = validate(await readJson(req), { ...using({ style: { type: 'string' } }), required: ['style'] });
+      if (!isBrollStyle(style)) throw new HttpError(400, `Pick one of ${BROLL_STYLES.map((s) => s.id).join(', ')}.`);
+      return serialize(root, async () => {
+        await writeBrollStyle(root, style);
+        await refreshKits(root);
+        const film = await library('film');
+        const change = await film.changeProjectFilm(root, (value) => {
+          let touched = false;
+          for (const track of value.tracks) track.clips = track.clips.map((clip) => {
+            if (!String(clip.src ?? '').startsWith('saved/promptcut/broll-')) return clip;
+            const overrides = withBrollStyle(clip.overrides, style);
+            if (JSON.stringify(overrides) === JSON.stringify(clip.overrides ?? [])) return clip;
+            touched = true;
+            return { ...clip, overrides };
+          });
+          return touched ? { value } : null;
+        }).catch(() => null);
+        if (change) record(root, { before: change.current, after: { text: change.text, rev: change.rev } }, 'B-roll style');
+        return { style, restyled: Boolean(change) };
+      });
+    },
     'POST /projects/:id/arrange': async ({ req, params }) => {
       const project = await studio.project(params.id);
       const body = (await readJson(req).catch(() => null)) ?? {};

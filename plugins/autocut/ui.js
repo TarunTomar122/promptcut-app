@@ -314,12 +314,16 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .drill small { display: block; color: var(--text-2); font-size: 12px; }
 .drill .chev { color: var(--text-2); flex: none; }
 .hint { color: var(--text-2); font-size: 12.5px; margin: 0; }
-.arr { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.arr li { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--text) 4%, transparent); }
-.arr li.off { opacity: .8; }
-.arr-t { display: grid; gap: 2px; min-width: 0; }
-.arr-t b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.arr-t small { font-size: 12px; color: var(--text-2); line-height: 1.4; }
+.bstyles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bstyle { display: grid; gap: 5px; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
+.bstyle img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent); transition: box-shadow .12s; }
+.bstyle:hover img { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent); }
+.bstyle[aria-pressed="true"] img { box-shadow: 0 0 0 2px var(--accent); }
+.bstyle:focus-visible { outline: none; }
+.bstyle:focus-visible img { box-shadow: 0 0 0 2px var(--accent); }
+.bstyle span { font-size: 12px; font-weight: 600; line-height: 1.2; }
+.bstyle[aria-pressed="true"] span { color: var(--accent); }
+.bstyle:disabled { cursor: progress; opacity: .7; }
 
 /* the review: opened in place of the steps, back to them at the top */
 .review { padding: 0 0 8px; }
@@ -592,6 +596,7 @@ export default class PromptcutModules extends HTMLElement {
     void this.loadStills();
     void this.loadSpots();
     void this.loadArrange();
+    void this.loadBrollStyle();
     /* Your B-roll on: clips put in Media while the project is open are placed without being asked (looked for every
        few seconds, a cheap read) */
     this.arrangePoll ??= setInterval(() => {
@@ -636,15 +641,40 @@ export default class PromptcutModules extends HTMLElement {
     }
   }
 
+  /* Your B-roll: the look of the B-roll Promptcut makes (the project's style, picked once, kept for it), and the
+     person's own clips placed where they show what is said */
   arrangeBody() {
     const a = this.state.arrange;
-    const name = (path) => esc(String(path).split('/').pop());
-    const items = Array.isArray(a?.items) ? a.items : [];
-    const skipped = Array.isArray(a?.skipped) ? a.skipped : [];
-    return `<p class="hint">Put your own clips in Media. Each one goes where it shows what you're saying, trimmed to the line and quiet under your voice. Delete any you don't want.</p>
-      ${items.length ? `<div class="label">Placed</div><ul class="arr">${items.map((it) => `<li><span class="arr-t"><b>${name(it.path)}</b><small>${esc(mmss(num(it.at)))}${it.why ? ` · ${esc(it.why)}` : ''}</small></span></li>`).join('')}</ul>` : ''}
-      ${skipped.length ? `<div class="label">Not used</div><ul class="arr">${skipped.map((it) => `<li class="off"><span class="arr-t"><b>${name(it.path)}</b><small>${esc(it.why ?? '')}</small></span></li>`).join('')}</ul>` : ''}
+    const styles = Array.isArray(this.state.brollStyles) ? this.state.brollStyles : [];
+    const picked = this.state.brollStyle ?? 'punchy';
+    const tiles = styles.map((s) => `<button type="button" class="bstyle" data-broll-style="${esc(s.id)}" aria-pressed="${s.id === picked}" title="${esc(s.about ?? '')}" ${this.state.brollStyleBusy ? 'disabled' : ''}>
+        <img src="/api/plugins/${ID}/templates/broll-style-${esc(s.id)}.jpg" alt="" draggable="false"><span>${esc(s.name)}</span></button>`).join('');
+    return `${tiles ? `<div class="label">Style</div><div class="bstyles" role="group" aria-label="B-roll style">${tiles}</div>` : ''}
+      <p class="hint">Put your own clips in Media: each one goes where it shows what you're saying. Delete any you don't want.</p>
       <button class="quiet-btn needs-on" data-arrange ${a?.clips ? '' : 'disabled'}>${svg('refresh', 14)} Arrange again</button>`;
+  }
+
+  async loadBrollStyle() {
+    const got = await this.api.get(`projects/${encodeURIComponent(this.projectId)}/broll-style`).catch(() => null);
+    if (!this.isConnected || !got) return;
+    const changed = got.style !== this.state.brollStyle || !this.state.brollStyles;
+    this.state.brollStyle = got.style;
+    this.state.brollStyles = got.styles;
+    if (changed) this.draw();
+  }
+
+  async pickBrollStyle(id) {
+    const s = this.state;
+    if (s.brollStyleBusy || id === s.brollStyle) return;
+    const was = s.brollStyle;
+    s.brollStyle = id; s.brollStyleBusy = true; this.draw();
+    try {
+      await this.api.put(`projects/${encodeURIComponent(this.projectId)}/broll-style`, { style: id });
+      toast(`B-roll style: ${s.brollStyles?.find((x) => x.id === id)?.name ?? id}`);
+    } catch (error) {
+      s.brollStyle = was;
+      toast(`Couldn't change the B-roll style: ${error?.message ?? error}`, { error: true });
+    } finally { s.brollStyleBusy = false; this.draw(); }
   }
 
   /* the B-roll spots marked on the timeline (film markers with a `spot`), to be made or dismissed there */
@@ -1471,6 +1501,7 @@ export default class PromptcutModules extends HTMLElement {
     }
     $$('[data-spot]').forEach((b) => b.addEventListener('click', () => this.seek(Number(b.dataset.spot))));
     this.root.querySelector('[data-arrange]')?.addEventListener('click', () => void this.arrangeNow(true));
+    $$('[data-broll-style]').forEach((b) => b.addEventListener('click', () => void this.pickBrollStyle(b.dataset.brollStyle)));
     $$('[data-sw]').forEach((b) => b.addEventListener('click', () => this.change(b.dataset.sw, { on: b.getAttribute('aria-checked') !== 'true' })));
     $$('[data-pace]').forEach((b) => b.addEventListener('click', () => { if (s.draft?.cuts?.pace !== b.dataset.pace || !s.draft?.cuts?.on) this.change('cuts', { pace: b.dataset.pace, on: true }); }));
     this.root.querySelector('[data-retakes]')?.addEventListener('change', (e) => this.change('cuts', { retakes: e.target.checked }));

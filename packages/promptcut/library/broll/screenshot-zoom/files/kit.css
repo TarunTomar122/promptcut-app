@@ -3,6 +3,8 @@
   src: url("LilitaOne-Regular.ttf") format("truetype");
   font-display: block;
 }
+@font-face { font-family: Caveat; src: url("Caveat.ttf") format("truetype"); font-weight: 400 700; font-display: block; }
+@font-face { font-family: "Archivo Black"; src: url("ArchivoBlack-Regular.ttf") format("truetype"); font-display: block; }
 :root {
   color-scheme: dark;
   --paper: #fff;
@@ -17,6 +19,8 @@
   --y: 32%;
   --w: 48%;
   --h: 10%;
+  /* the project's B-roll style (punchy, notebook, swiss, desktop, terminal): set on a shot's :root by Auto Cut */
+  --broll-style: punchy;
 }
 * { box-sizing: border-box; }
 body { margin: 0; overflow: hidden; background: #000; color: white; }
@@ -162,4 +166,98 @@ main {
   .versus-layout { flex-direction: column; align-items: center; gap: 4vh; }
   .versus-layout .sticker, .list .sticker { font-size: 10vw; }
   .versus-mark { font-size: 7vw; }
+}
+
+/* ── B-roll styles (the project's pick, `--broll-style` on :root): punchy is the look above; each other one restyles
+   the same parts (the page, the stickers, the framed shot, the arrow, the highlight, the numbers) ── */
+
+/* notebook: grid paper, handwriting, marker highlight, ink arrows */
+@container style(--broll-style: notebook) {
+  body { background-color: #fbf8f1; color: #1d2433;
+    background-image: linear-gradient(rgba(70,120,200,.13) 2px, transparent 2px), linear-gradient(90deg, rgba(70,120,200,.13) 2px, transparent 2px);
+    background-size: calc(3.2 * var(--unit)) calc(3.2 * var(--unit)); }
+  .sticker, .stat-value, .versus-mark { font-family: Caveat, cursive; font-weight: 700; text-transform: none; }
+  .sticker { --tilt: -2deg; --sticker: transparent; --ink: #1d2433; box-shadow: none; padding: 0 .15em;
+    background: linear-gradient(transparent 58%, #ffe45c 58%, #ffe45c 92%, transparent 92%); font-size: calc(7 * var(--unit)); }
+  .red { --ink: #e11d48; background: linear-gradient(transparent 58%, #ffd0dc 58%, #ffd0dc 92%, transparent 92%); }
+  .green { --ink: #15803d; background: linear-gradient(transparent 58%, #c8f5d4 58%, #c8f5d4 92%, transparent 92%); }
+  .white { --ink: #1d2433; }
+  .shot { border: calc(.5 * var(--unit)) solid #1d2433; border-radius: calc(1.6 * var(--unit)); box-shadow: 0 calc(1 * var(--unit)) calc(2 * var(--unit)) #0002; }
+  .screenshot-zoom .shot { border: calc(.5 * var(--unit)) solid #1d2433; }
+  .gif-reaction .shot { border-color: #1d2433; box-shadow: none; }
+  .arrow path[stroke="white"] { stroke: transparent; }
+  .arrow path[stroke="#161616"] { stroke: #1d2433; }
+  .highlight { background: #ffe45ccc; }
+  .screenshot-zoom .focus { border-color: #e11d48; border-radius: 50%; }
+  .stat-value { color: #15803d; }
+  .source { color: #475569; font-family: Caveat, cursive; font-size: calc(2.6 * var(--unit)); }
+  .versus-mark { color: #1d2433; }
+}
+
+/* swiss: off-white, huge black type, one orange accent, thin rules, nothing tilted */
+@container style(--broll-style: swiss) {
+  body { background: #f3f2ee; color: #111; }
+  .sticker, .stat-value, .versus-mark { font-family: "Archivo Black", system-ui, sans-serif; text-transform: none; letter-spacing: -.035em; }
+  .sticker { --tilt: 0deg; --sticker: transparent; --ink: #111; box-shadow: none; padding: 0; border-radius: 0;
+    border-bottom: calc(.5 * var(--unit)) solid #ff3b00; font-size: calc(7.4 * var(--unit)); }
+  .red, .green { --ink: #ff3b00; border-bottom-color: #111; }
+  .white { --ink: #111; }
+  .shot { border-radius: 0; outline: 2px solid #111; outline-offset: calc(.9 * var(--unit)); transform: none !important; }
+  .screenshot-zoom .shot { border: 0; }
+  .gif-reaction .shot { border: 0; box-shadow: none; }
+  .arrow path[stroke="white"] { stroke: transparent; }
+  .arrow path[stroke="#161616"] { stroke: #ff3b00; }
+  .highlight { background: #ff3b0038; mix-blend-mode: multiply; border-radius: 0; }
+  .screenshot-zoom .focus { border-color: #ff3b00; border-radius: 0; }
+  .stat-value { color: #ff3b00; }
+  .source { color: #555; font-family: ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; }
+  .versus-mark { color: #ff3b00; }
+}
+
+/* desktop: pastel gradient, neo-brutalist windows with hard shadows, a title bar on every shot */
+@container style(--broll-style: desktop) {
+  body { background: linear-gradient(135deg, #ffb4d8 0%, #ffd49a 45%, #a9c8ff 100%); color: #111; }
+  .sticker, .stat-value, .versus-mark { font-family: system-ui, -apple-system, "Helvetica Neue", sans-serif; font-weight: 800; text-transform: none; letter-spacing: -.02em; }
+  .sticker { --tilt: 0deg; --sticker: #fff; --ink: #111; border: calc(.4 * var(--unit)) solid #111; border-radius: calc(1 * var(--unit));
+    box-shadow: calc(.7 * var(--unit)) calc(.7 * var(--unit)) 0 #111; padding: .22em .5em; font-size: calc(4.6 * var(--unit)); }
+  .red { --sticker: #ff5f57; --ink: #111; }
+  .green { --sticker: #28c840; --ink: #111; }
+  .shot { border: calc(.4 * var(--unit)) solid #111; border-radius: calc(1.2 * var(--unit)); box-shadow: calc(.9 * var(--unit)) calc(.9 * var(--unit)) 0 #111;
+    padding-top: calc(3.6 * var(--unit)); background: #fff6e5; transform: none !important; }
+  .shot::before { content: ""; position: absolute; z-index: 2; left: 0; right: 0; top: 0; height: calc(3.6 * var(--unit)); border-bottom: calc(.4 * var(--unit)) solid #111;
+    background: radial-gradient(circle at calc(2 * var(--unit)) 50%, #ff5f57 calc(.6 * var(--unit)), transparent calc(.65 * var(--unit))),
+      radial-gradient(circle at calc(3.8 * var(--unit)) 50%, #febc2e calc(.6 * var(--unit)), transparent calc(.65 * var(--unit))),
+      radial-gradient(circle at calc(5.6 * var(--unit)) 50%, #28c840 calc(.6 * var(--unit)), transparent calc(.65 * var(--unit))), #fff6e5; }
+  .meme-cut .shot { padding-top: 0; border: 0; box-shadow: none; }
+  .meme-cut .shot::before { display: none; }
+  .arrow path[stroke="white"] { stroke: #fff; }
+  .arrow path[stroke="#161616"] { stroke: #111; }
+  .highlight { background: #febc2ecc; }
+  .screenshot-zoom .focus { border-color: #ff5f57; }
+  .stat-value { color: #111; }
+  .source { color: #333; }
+  .versus-mark { color: #111; }
+}
+
+/* terminal: an amber CRT: monospace, a prompt before every line, glow and scanlines, the shots tinted amber */
+@container style(--broll-style: terminal) {
+  body { background: radial-gradient(120% 90% at 50% 50%, #1a1003 0%, #0c0802 70%); color: #ffb43a; }
+  main::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 2px, transparent 2px 4px); }
+  .sticker, .stat-value, .versus-mark { font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; font-weight: 600; text-transform: none; letter-spacing: 0; }
+  .sticker { --tilt: 0deg; --sticker: transparent; --ink: #ffb43a; box-shadow: none; padding: 0; text-shadow: 0 0 .35em #ffaa2899; font-size: calc(4.4 * var(--unit)); }
+  .sticker::before { content: "> "; opacity: .7; }
+  .red { --ink: #ff6b5a; text-shadow: 0 0 .35em #ff6b5a88; }
+  .green { --ink: #5cff7a; text-shadow: 0 0 .35em #5cff7a88; }
+  .shot { border: 2px solid #ffb43a; border-radius: 0; box-shadow: 0 0 calc(2.4 * var(--unit)) #ffaa2855; transform: none !important; }
+  .shot img, .shot video, .shot .plate { filter: grayscale(1) sepia(1) saturate(3.2) hue-rotate(-12deg) brightness(.92) contrast(1.15); }
+  .screenshot-zoom .shot { border: 2px solid #ffb43a; }
+  .gif-reaction .shot { border: 2px solid #ffb43a; box-shadow: 0 0 calc(2.4 * var(--unit)) #ffaa2855; }
+  .arrow path[stroke="white"] { stroke: transparent; }
+  .arrow path[stroke="#161616"] { stroke: #ffb43a; }
+  .highlight { background: #ffb43a55; mix-blend-mode: screen; border-radius: 0; }
+  .screenshot-zoom .focus { border-color: #5cff7a; border-radius: 0; }
+  .stat-value { color: #5cff7a; text-shadow: 0 0 .25em #5cff7a88; }
+  .source { color: #a2651a; font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+  .versus-mark { color: #ffb43a; }
 }

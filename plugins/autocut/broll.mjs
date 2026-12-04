@@ -8,6 +8,7 @@ import { readAssetSource, restrictions } from 'promptcut/kernel/server/asset-sou
 import { isAnimatedStill } from 'promptcut/kernel/still-media';
 import { checkArgs, runGet } from 'promptcut/kernel/server/get';
 import { takeSaved } from 'promptcut/kernel/server/saved';
+import { DEFAULT_BROLL_STYLE, readBrollStyle, refreshKits, withBrollStyle } from './broll-style.mjs';
 import { hash } from './layers.mjs';
 import { round } from './planner.mjs';
 import { publishBrollAssets, SOURCE_SUFFIX } from './broll-assets.mjs';
@@ -210,6 +211,8 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
   const used = new Set(value.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
   const clips = [], assets = [], pending = [], warnings = [];
   const saved = new Map();
+  /* the project's B-roll style, on every shot made (its kit given the styles when the project took it before them) */
+  const style = await readBrollStyle(root);
   const addKeys = (keys) => {
     if (keys.some((item) => seen.has(item)) || new Set(keys).size !== keys.length) {
       throw new HttpError(409, 'This B-roll asset or graphic already appears in the film. Choose a different one.');
@@ -255,6 +258,7 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
     if (!saved.has(template)) {
       const entry = await takeSaved(root, `promptcut/broll/${template}`);
       if (!entry.clip) throw new HttpError(500, `B-roll kit entry missing: ${template}`);
+      if (style !== DEFAULT_BROLL_STYLE) await refreshKits(root);
       saved.set(template, entry.clip);
     }
     const entry = saved.get(template);
@@ -265,7 +269,7 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
     used.add(id);
     clips.push({ ...entry, id, at: shot.start, time: [0, shot.length], size: { ...stage },
       box: boxFor(stage, shot), attrs: { ...entry.attrs, [KEYS]: keys.join(' '), title: shot.label || template },
-      overrides: overridesFor(template, shot, entry.src, records) });
+      overrides: withBrollStyle(overridesFor(template, shot, entry.src, records), style) });
     assets.push(...records.map(({ path, source }) => ({ path, source })));
     for (const { source } of records) {
       if (source?.warning) warnings.push(source.warning);
