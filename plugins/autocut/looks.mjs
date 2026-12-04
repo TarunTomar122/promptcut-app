@@ -25,9 +25,15 @@ export async function installLook(root, slug) {
 }
 
 /** Modules whose look names a bundled preset: the preset installed, and the module given its file. */
+/** The look a switch turned on picks when none is chosen yet. */
+export const DEFAULT_LOOK = 'warm-film';
+
 export async function withLookFile(root, modules) {
   const look = modules?.look;
-  if (!look || typeof look !== 'object' || !('preset' in look)) return modules;
+  if (!look || typeof look !== 'object') return modules;
+  /* switched on with no look chosen (and none kept from before): the default one, not an error */
+  if (look.on && !look.preset && !look.path) return withLookFile(root, { ...modules, look: { ...look, preset: DEFAULT_LOOK, strength: look.strength ?? 85 } });
+  if (!('preset' in look)) return modules;
   const { preset, ...rest } = look;
   return { ...modules, look: { ...rest, path: rest.on === false && !preset ? rest.path ?? null : await installLook(root, String(preset)) } };
 }

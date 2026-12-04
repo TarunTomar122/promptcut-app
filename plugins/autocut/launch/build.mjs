@@ -17,8 +17,11 @@ export const LUT = 'looks/luts/launch-archive.cube';
 export const GRAIN = 'looks/launch-grain.html';
 export const BLACK = 'looks/launch-black.html';
 export const WORDS = 'captions/launch-words.vtt';
-/** Seconds a shot lasts: fast is three a second (the reference films' median is about a third of a second). */
-export const PACE = Object.freeze({ fast: 0.3, calm: 1.0 });
+/** Seconds a shot lasts. The reference films flash a third of a second a shot over music alone; under a voice that is
+    a strobe, so a shot holds for a phrase: about three seconds, never under two. */
+export const PACE = Object.freeze({ fast: 2.6, calm: 3.4 });
+/** No shot under a voice shorter than this. */
+const SHORTEST = 2;
 export const END_LENGTH = 3;
 /** A section starts this long before its sentence's first word. */
 const LEAD = 0.12;
@@ -92,18 +95,18 @@ window.film = {
     const scale = Math.max(1.5, H / 640);
     const tile = tiles[f % TILES];
     ctx.save();
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = 0.24;
     ctx.translate(-r() * TILE * scale, -r() * TILE * scale);
     ctx.scale(scale, scale);
     for (let y = 0; y < H / scale + TILE; y += TILE) for (let x = 0; x < W / scale + TILE; x += TILE) ctx.drawImage(tile, x, y);
     ctx.restore();
     const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.32, W / 2, H / 2, Math.hypot(W, H) * 0.55);
     v.addColorStop(0, 'rgba(0,0,0,0)');
-    v.addColorStop(1, 'rgba(0,0,0,0.5)');
+    v.addColorStop(1, 'rgba(0,0,0,0.38)');
     ctx.fillStyle = v;
     ctx.fillRect(0, 0, W, H);
-    if (r() < 0.14) { ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fillRect(r() * W, 0, Math.max(1, W / 1400), H); }
-    for (let i = 0, n = Math.floor(r() * 3); i < n; i++) {
+    if (r() < 0.05) { ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(r() * W, 0, Math.max(1, W / 1400), H); }
+    for (let i = 0, n = r() < 0.35 ? 1 : 0; i < n; i++) {
       ctx.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.4)' : 'rgba(255,255,255,0.3)';
       ctx.beginPath();
       ctx.arc(r() * W, r() * H, (1 + r() * 2.5) * H / 1080, 0, Math.PI * 2);
@@ -182,14 +185,15 @@ export function montageCuts(seg, onsets = [], pace = PACE[seg.pace] ?? PACE.fast
   let cuts = Array.from({ length: n }, (_, i) => round(seg.from + (i * length) / n));
   for (const at of onsets) {
     if (at <= seg.from + 0.12 || at >= seg.to - 0.12) continue;
-    cuts = cuts.filter((c) => c === seg.from || Math.abs(c - at) > Math.min(0.45, pace * 0.6));
+    cuts = cuts.filter((c) => c === seg.from || Math.abs(c - at) > Math.min(1.2, pace * 0.45));
     cuts.push(round(at));
   }
   cuts = [...new Set(cuts)].sort((a, b) => a - b);
-  /* no sliver shorter than a third of the beat */
+  /* no shot shorter than SHORTEST (a short section is one shot) */
+  const least = Math.min(SHORTEST, length);
   const kept = [];
-  for (const c of cuts) if (!kept.length || c - kept.at(-1) >= Math.min(0.12, pace / 3)) kept.push(c);
-  if (kept.length > 1 && seg.to - kept.at(-1) < Math.min(0.12, pace / 3)) kept.pop();
+  for (const c of cuts) if (!kept.length || c - kept.at(-1) >= least) kept.push(c);
+  while (kept.length > 1 && seg.to - kept.at(-1) < least) kept.pop();
   return kept.map((at, i) => ({ at, length: round((kept[i + 1] ?? seg.to) - at) }));
 }
 
@@ -213,6 +217,7 @@ export function placeShots(segments, pools, onsets) {
       next[anchor]++;
       const use = uses.get(shot.file) ?? 0;
       uses.set(shot.file, use + 1);
+      /* never past the shot's file: its length is what came out of the cut */
       const play = Math.min(cut.length, shot.length);
       const speed = play < cut.length ? Math.max(0.25, round(play / cut.length)) : 1;
       const span = round(cut.length * speed);

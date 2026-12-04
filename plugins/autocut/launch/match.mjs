@@ -383,12 +383,17 @@ export async function matchAnchor(root, anchor, terms, { need = 24, stage, dir, 
   progress(`Cutting ${ordered.length} shots from the archive`);
   const shots = (await Promise.all(ordered.map(async ({ m, box }) => {
     const { item, t, a, b } = m.frame;
-    /* up to two seconds around the frame looked at, inside its shot */
-    const from = Math.round(Math.max(a + 0.15, t - 0.8) * 1000) / 1000, to = Math.min(b - 0.15, t + 1.2);
+    /* up to eight seconds of its shot around the frame looked at: the montage plays a moment of it, and the rest makes it
+       B-roll worth having in the Library */
+    const from = Math.round(Math.max(a + 0.15, t - 3) * 1000) / 1000, to = Math.min(b - 0.15, t + 5);
     if (to - from < 0.4) return null;
     try {
       const file = await cutShot(root, item, { from: Math.round((item.offset + from) * 1000) / 1000, length: to - from, query: item.query, signal });
-      return { file, from: 0, length: Math.round((to - from) * 1000) / 1000, look: Math.round((t - from) * 1000) / 1000, box, anchor, q: m.q,
+      /* the shot as long as its file came out (a cut may end a frame short of what was asked): a clip never asks past it */
+      const made = (await probe(join(root, file), { signal }).catch(() => null))?.duration;
+      const length = Math.floor(Math.min(to - from, made > 0 ? made - 0.02 : to - from) * 1000) / 1000;
+      if (!(length >= 0.3)) return null;
+      return { file, from: 0, length, look: Math.min(length, Math.round((t - from) * 1000) / 1000), box, anchor, q: m.q,
         identifier: item.identifier, title: item.title, year: item.year, license: item.license, page: item.page };
     } catch (error) {
       if (signal?.aborted) throw error;

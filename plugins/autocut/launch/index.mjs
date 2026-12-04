@@ -180,8 +180,9 @@ export async function makeLaunchFilm(root, { signal, progress = () => {}, screen
         return answer.value ? { plan: answer.value, by: answer.by } : { plan: fallbackPlan(sentences, screens, { name }), by: null };
       }));
     }
-    const sections = layout(plan, sentences, duration);
-    const onsets = plan.lines.flatMap((line, i) => (line.words ?? []).map((w) => sentences[i].words[w.word].start - 0.04));
+    let sections = layout(plan, sentences, duration);
+    const onsetsOf = (said) => plan.lines.flatMap((line, i) => (line.words ?? []).map((w) => said[i].words[w.word].start - 0.04));
+    let onsets = onsetsOf(sentences);
 
     /* 3. the archive: as many shots for each anchor as its cuts need (each coming round about twice) */
     const slots = { horizon: 0, logo: 0 };
@@ -229,26 +230,55 @@ export async function makeLaunchFilm(root, { signal, progress = () => {}, screen
         const file = await cutScreen(root, rec.path, seg.clipFrom, length, signal);
         /* as long as the cut came out (a frame shorter, at times) */
         const made = (await probe(join(root, file), { signal })).duration;
-        parts.push({ at: seg.from, length: Math.floor(Math.min(length, made - 0.01) * 1000) / 1000, file, from: 0 });
+        parts.push({ at: seg.from, length: Math.floor(Math.min(length, made - 0.01) * 1000) / 1000, file, from: 0, section: sections.indexOf(seg) });
       }
       return parts;
     });
 
-    /* 5. the film */
+    /* 5. the film, on the edit as it is now: the person may have edited while the archive was searched (only the cut
+       and the build lock the timeline). When the talk was trimmed meanwhile but says the same, the sections are timed to
+       it again; the archive's shots and the screens' parts are those found */
     const result = await step(progress, 'build', async () => {
+      const latest = await film.readProjectFilm(root);
+      const base = latest.value ? latest : current;
+      let said = sentences, length = duration;
+      const again = base === current ? null : await cutWords(root, base, signal).catch(() => null);
+      if (again) {
+        const fresh = sentencesOf(again.words);
+        if (fresh.length === sentences.length && fresh.every((x, i) => x.text === sentences[i].text)) {
+          said = fresh; length = again.duration;
+          const was = sections;
+          sections = layout(plan, said, length);
+          sections.forEach((seg, i) => { if (was[i]?.anchor) seg.anchor = was[i].anchor; });
+          onsets = onsetsOf(said);
+          for (const part of screenParts) {
+            const seg = sections[part.section];
+            if (seg) { part.at = seg.from; part.length = Math.min(part.length, Math.max(0.5, seg.to - seg.from)); }
+          }
+        }
+      }
       const title = plan.name || name || basename(root);
       const logoFile = logo ? await intoProject(root, logo, 'brand') : null;
       const logoInfo = logoFile ? await probe(join(root, logoFile), { signal }).catch(() => null) : null;
       const mark = logoFile ? { file: logoFile, aspect: logoInfo?.w && logoInfo?.h ? logoInfo.w / logoInfo.h : 1 } : null;
+      /* each shot as long as its file is (one cut a frame short, or kept from before such cuts were measured): a clip
+         asking past its file's end makes the whole film unreadable */
+      for (const pool of Object.values(shotPools)) {
+        for (const shot of pool ?? []) {
+          const made = (await probe(join(root, shot.file), { signal }).catch(() => null))?.duration;
+          if (made > 0) shot.length = Math.max(0.1, Math.min(shot.length, Math.floor((made - 0.02) * 1000) / 1000));
+          if (shot.look > shot.length) shot.look = shot.length / 2;
+        }
+      }
       const archive = placeShots(sections, shotPools, onsets);
       const montage = sections.filter((s) => s.show === 'montage' && archive.some((c) => c.at >= s.from && c.at < s.to));
       const logoSections = montage.filter((s) => s.anchor === 'logo').map((s) => ({ from: s.from, to: s.to }));
-      const end = { start: Math.round(duration * 1000) / 1000, end: Math.round((duration + END_LENGTH) * 1000) / 1000, text: title, logo: Boolean(mark) };
-      const vtt = launchVtt({ cues: wordCues(plan, sentences, sections), stage, target: targets.horizon ?? {},
+      const end = { start: Math.round(length * 1000) / 1000, end: Math.round((length + END_LENGTH) * 1000) / 1000, text: title, logo: Boolean(mark) };
+      const vtt = launchVtt({ cues: wordCues(plan, said, sections), stage, target: targets.horizon ?? {},
         marks: mark ? [] : logoSections.map((s) => ({ start: s.from, end: s.to, text: title })), end });
       await writeLaunchFiles(root, vtt);
-      const value = withLaunch(current.value, { archive, screens: screenParts, montage, logo: mark, logoAt: logoSections, end, stage });
-      const checked = film.readFilmFile(film.filmHtml(value, current.text));
+      const value = withLaunch(base.value, { archive, screens: screenParts.map(({ section, ...part }) => part), montage, logo: mark, logoAt: logoSections, end, stage });
+      const checked = film.readFilmFile(film.filmHtml(value, base.text));
       if (!checked.doc) throw new HttpError(422, checked.problems.join('\n'));
       await film.changeProjectFilm(root, () => ({ value: checked.value }));
       return { title, archive, screenParts };

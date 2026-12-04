@@ -110,8 +110,8 @@ test('the transcript\'s search finds what was typed in its words, across them, w
   assert.deepEqual(findIn(['', '...', 'a', 'a'], 'a a'), [[2, 3]], 'words with nothing to find in are skipped, not joined');
 });
 
-test('the panel\'s tab is called Auto edit, still by the plugin\'s own id', async () => {
+test('the panel\'s tab is called Auto, still by the plugin\'s own id', async () => {
   const manifest = JSON.parse(await readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
   assert.equal(manifest.name, 'autocut');
-  assert.deepEqual(manifest.extensions['dev.promptcut'].tab, { icon: 'sliders', title: { en: 'Auto edit' } });
+  assert.deepEqual(manifest.extensions['dev.promptcut'].tab, { icon: 'sliders', title: { en: 'Auto' } });
 });
