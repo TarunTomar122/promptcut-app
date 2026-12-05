@@ -28,6 +28,21 @@ export const launchRequestKey = (projectId: string) => `promptcut.launch.${proje
 type Picked = { key: string; file: File; url: string; seconds: number | null };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
+/** A video's frame size and length, read from its file (zeros and null when it can't be read here). */
+function shapeOf(url: string): Promise<{ w: number; h: number; seconds: number | null }> {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    const done = (r: { w: number; h: number; seconds: number | null }) => { v.removeAttribute('src'); v.load(); resolve(r); };
+    const timer = setTimeout(() => done({ w: 0, h: 0, seconds: null }), 6000);
+    v.preload = 'metadata'; v.muted = true;
+    v.onloadedmetadata = () => { clearTimeout(timer); done({ w: v.videoWidth, h: v.videoHeight, seconds: Number.isFinite(v.duration) ? v.duration : null }); };
+    v.onerror = () => { clearTimeout(timer); done({ w: 0, h: 0, seconds: null }); };
+    v.src = url;
+  });
+}
+const SCREEN_NAME = /screen ?(recording|record|capture|cast)|screencast|cleanshot|loom|\bkap\b|screenflow|\bobs\b/i;
+/** A screen recording: named as one, or the shape of a Mac's screen (16:10 and near it), not a camera's (16:9, 9:16, 4:3). */
+export const looksLikeScreen = (name: string, w: number, h: number) => SCREEN_NAME.test(name) || (w > h && h > 0 && w / h > 1.45 && w / h < 1.72);
 
 /** The Templates row's card for a launch film; it opens the dialog (videos dropped on it open it with them). */
 export function LaunchStart() {
@@ -70,12 +85,9 @@ export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: (
   const keyed = React.useRef(0);
 
   const [talk, setTalk] = React.useState<Picked | null>(null);
-  const [talkOver, setTalkOver] = React.useState(false);
   const [screens, setScreens] = React.useState<Picked[]>([]);
-  const [screensOver, setScreensOver] = React.useState(false);
   const [name, setName] = React.useState('');
   const [logo, setLogo] = React.useState<Picked | null>(null);
-  const [logoOver, setLogoOver] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -98,6 +110,22 @@ export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: (
   }, []);
   const letGo = (p: Picked | null) => { if (p) { URL.revokeObjectURL(p.url); urls.current.delete(p.url); } };
 
+  const addPicked = (items: Picked[]) => setScreens((now) => {
+    const known = new Set(now.map((x) => fileKey(x.file)));
+    const fresh = items.filter((x) => !known.has(fileKey(x.file)));
+    const room = Math.max(0, MOST_RECORDINGS - now.length);
+    if (fresh.length > room) setNote(`Up to ${MOST_RECORDINGS} screen recordings: ${plural(fresh.length - room, 'video')} left out.`);
+    return [...now, ...fresh.slice(0, room)];
+  });
+  /* one of the screens is the talk after all (the old talk joins the screens), or the talk is a screen recording */
+  const makeTalk = (key: string) => {
+    const chosen = screens.find((x) => x.key === key);
+    if (!chosen) return;
+    setScreens((now) => [...now.filter((x) => x.key !== key), ...(talk ? [talk] : [])]);
+    setTalk(chosen);
+    setNote(null);
+  };
+  const talkIsScreen = () => { if (!talk) return; addPicked([talk]); setTalk(null); };
   const addScreens = React.useCallback((files: File[]) => {
     setScreens((now) => {
       const known = new Set(now.map((s) => fileKey(s.file)));
@@ -108,20 +136,30 @@ export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: (
     });
   }, [picked]);
 
-  /* files dropped anywhere at the start (the card, the talk's pane): the first video is the talk, the other videos the
-     screen recordings, a picture the logo */
-  const sortIn = React.useCallback((files: File[], hasTalk: boolean) => {
+  /* everything dropped at once, sorted: pictures are the logo; a video shaped like a Mac's screen (or named as a screen
+     recording) is a screen recording; of the others, the longest is the talk and the rest go with the screens (one
+     click swaps any of them for the talk) */
+  const sortIn = React.useCallback(async (files: File[], hasTalk: boolean) => {
     const videos = files.filter((f) => f.size > 0 && isVideo(f));
     const pictures = files.filter((f) => f.size > 0 && !isVideo(f) && isPicture(f));
     const skipped = files.length - videos.length - pictures.length;
     setError(null);
     setNote(skipped ? `${plural(skipped, 'file')} skipped: only videos and pictures go in.` : null);
-    const rest = hasTalk ? videos : videos.slice(1);
-    if (!hasTalk && videos[0]) setTalk(picked(videos[0]));
-    if (rest.length) addScreens(rest);
     if (pictures[0]) setLogo((now) => { letGo(now); return picked(pictures[0]!); });
-  }, [addScreens, picked]);
-  React.useEffect(() => { if (initial.length) sortIn(initial, false); }, [initial, sortIn]);
+    if (!videos.length) return;
+    const seen = await Promise.all(videos.map(async (file) => {
+      const p = picked(file);
+      const shape = await shapeOf(p.url);
+      return { p: { ...p, seconds: shape.seconds ?? -1 }, screen: looksLikeScreen(file.name, shape.w, shape.h) };
+    }));
+    const cams = seen.filter((v) => !v.screen).sort((a, b) => (b.p.seconds ?? 0) - (a.p.seconds ?? 0));
+    const talkPick = !hasTalk ? cams[0]?.p ?? null : null;
+    if (talkPick) setTalk(talkPick);
+    const rest = seen.map((v) => v.p).filter((p) => p !== talkPick);
+    if (rest.length) addPicked(rest);
+    if (!hasTalk && !talkPick) setNote('These look like screen recordings. Press “This is me” on the one where you talk.');
+  }, [picked]);
+  React.useEffect(() => { if (initial.length) void sortIn(initial, false); }, [initial, sortIn]);
 
   const pickTalk = (file: File | undefined) => {
     if (!file) return;
@@ -213,150 +251,122 @@ export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: (
     }
   }
 
-  const filesOf = (e: React.DragEvent) => [...e.dataTransfer.files];
   const canDrop = (e: React.DragEvent) => !busy && e.dataTransfer.types.includes('Files');
+  const [over, setOver] = React.useState(false);
+  const allInput = React.useRef<HTMLInputElement>(null);
+  const empty = !talk && !screens.length && !logo;
   return (
     <dialog
-      ref={dialog} className={reel.dialog} aria-labelledby={titleId} data-launch-dialog=""
+      ref={dialog} className={`${reel.dialog} ${styles.dialog}`} aria-labelledby={titleId} data-launch-dialog=""
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); } }}
     >
-      <div className={reel.frame}>
-        {/* the talk: the pane at the left, the whole of it takes a drop */}
-        <aside
-          className={reel.clips} data-over={talkOver || undefined} aria-label="Your talk"
-          onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); setTalkOver(true); } }}
-          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTalkOver(false); }}
-          onDrop={(e) => {
-            e.preventDefault(); setTalkOver(false);
-            if (busy) return;
-            const files = filesOf(e);
-            /* one video: the talk (replacing it); more: sorted in as at the start */
-            if (files.filter(isVideo).length === 1 && files.length === 1) pickTalk(files[0]);
-            else sortIn(files, Boolean(talk));
-          }}
-        >
-          <div className={reel.clipsHead}>
-            <strong>Your talk</strong>
-            <span role="status" className={styles.talkName} title={talk?.file.name}>{talk ? talk.file.name : 'One video of you talking'}</span>
-          </div>
-          {talk ? <>
-            <div className={styles.talk} title={talk.file.name}>
-              <video src={`${talk.url}#t=1`} preload="metadata" muted playsInline aria-hidden />
-              {talk.seconds !== null && talk.seconds > 0 ? <span className={reel.tileTime}>{mmss(talk.seconds)}</span> : null}
-            </div>
-            <div className={reel.clipsFoot}>
-              <button type="button" className={reel.quiet} disabled={Boolean(busy)} onClick={() => talkInput.current?.click()}>Replace</button>
-              <button type="button" className={reel.quiet} disabled={Boolean(busy)} onClick={() => setTalk((now) => { letGo(now); return null; })}>Remove</button>
-            </div>
-            <p className={styles.paneNote}>Your voice runs through the whole film, cleaned up. Your face comes back on the key lines.</p>
-          </> : (
-            <div className={reel.zone}>
-              <span className={reel.zoneIcon} aria-hidden><Upload size={18} /></span>
-              <strong>Drop the video of you talking</strong>
-              <span>About your product, straight to camera</span>
-              <button type="button" className={reel.secondary} disabled={Boolean(busy)} onClick={() => talkInput.current?.click()}>Choose video</button>
-            </div>
-          )}
-          <input ref={talkInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickTalk(f); }} />
-        </aside>
+      <div
+        className={styles.wrap} data-over={over || undefined}
+        onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); setOver(true); } }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
+        onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) void sortIn([...e.dataTransfer.files], Boolean(talk)); }}
+      >
+        <button type="button" className={reel.close} onClick={onClose} disabled={Boolean(busy)} aria-label="Close"><X size={16} /></button>
+        <div className={styles.head}>
+          <span className={reel.kicker}>Launch film</span>
+          <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>Drop everything for your launch</h1>
+          <p className={styles.sub}>Your talk, screen recordings, a logo. We’ll work out which is which.</p>
+        </div>
 
-        <section className={reel.main}>
-          <button type="button" className={reel.close} onClick={onClose} disabled={Boolean(busy)} aria-label="Close"><X size={16} /></button>
-          <div className={reel.body}>
-            <span className={reel.kicker}>Template</span>
-            <h1 id={titleId} ref={heading} tabIndex={-1} className={reel.title}>Make a launch film</h1>
-            <p className={`${reel.lede} ${styles.lede}`}>
-              Old public-domain film from the Internet Archive, cut to what you say. Your screen recordings where you talk
-              about the product, your face on the key lines, and it ends on your product’s name. Takes a few minutes.
-            </p>
-
-            <div className={reel.field}>
-              <span className={reel.label} id={`${titleId}-screens`}>Screen recordings of your product <em>optional</em></span>
-              <div
-                className={styles.screens} data-over={screensOver || undefined} data-empty={screens.length ? undefined : ''}
-                role="group" aria-labelledby={`${titleId}-screens`} aria-describedby={`${titleId}-screens-note`}
-                onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.stopPropagation(); setScreensOver(true); } }}
-                onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setScreensOver(false); }}
-                onDrop={(e) => {
-                  e.preventDefault(); e.stopPropagation(); setScreensOver(false);
-                  if (busy) return;
-                  const files = filesOf(e), videos = files.filter((f) => f.size > 0 && isVideo(f));
-                  setNote(files.length > videos.length ? `${plural(files.length - videos.length, 'file')} skipped: screen recordings are videos.` : null);
-                  addScreens(videos);
-                }}
-              >
-                {screens.length ? <>
-                  <ul className={styles.shots} aria-label="Screen recordings">
-                    {screens.map((s) => (
-                      <li key={s.key} className={styles.shot} title={s.file.name}>
-                        <video src={`${s.url}#t=0.5`} preload="metadata" muted playsInline aria-hidden />
-                        {s.seconds !== null && s.seconds > 0 ? <span className={reel.tileTime}>{mmss(s.seconds)}</span> : null}
-                        <button type="button" className={reel.tileOff} aria-label={`Remove ${s.file.name}`} disabled={Boolean(busy)} onClick={() => removeScreen(s.key)}><X size={12} strokeWidth={2.4} /></button>
-                      </li>
-                    ))}
-                  </ul>
-                  {screens.length < MOST_RECORDINGS ? (
-                    <button type="button" className={styles.addShot} disabled={Boolean(busy)} onClick={() => screenInput.current?.click()} aria-label="Add screen recordings"><Plus size={16} aria-hidden /></button>
-                  ) : null}
-                </> : <>
-                  <span className={styles.screensHint}>Drop screen recordings here</span>
-                  <button type="button" className={reel.secondary} disabled={Boolean(busy)} onClick={() => screenInput.current?.click()}>Choose videos</button>
-                </>}
-              </div>
-              <span id={`${titleId}-screens-note`} className={reel.fieldNote}>
-                {screens.length ? `${plural(screens.length, 'recording')} · shown where you talk about the product.` : 'Shown where you talk about the product. Without them, archive film fills those lines.'}
-              </span>
-              <input ref={screenInput} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; addScreens(f.filter((x) => x.size > 0 && isVideo(x))); }} />
-            </div>
-
-            <div className={styles.pair}>
-              <div className={reel.field}>
-                <label className={reel.label} htmlFor={`${titleId}-name`}>Product name <em>optional</em></label>
-                <span className={reel.input}>
-                  <input
-                    id={`${titleId}-name`} type="text" spellCheck={false} autoComplete="off" maxLength={NAME_LENGTH} disabled={Boolean(busy)}
-                    placeholder="e.g. Trace" value={name} aria-describedby={`${titleId}-name-note`}
-                    onChange={(e) => { setName(e.target.value); setError(null); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void make(); } }}
-                  />
-                </span>
-                <span id={`${titleId}-name-note`} className={reel.fieldNote}>The film ends on it. Left empty, it’s taken from what you say.</span>
-              </div>
-
-              <div className={reel.field}>
-                <span className={reel.label} id={`${titleId}-logo`}>Logo <em>optional</em></span>
-                <div
-                  className={styles.logoRow} data-over={logoOver || undefined} role="group" aria-labelledby={`${titleId}-logo`} aria-describedby={`${titleId}-logo-note`}
-                  onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.stopPropagation(); setLogoOver(true); } }}
-                  onDragLeave={() => setLogoOver(false)}
-                  onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setLogoOver(false); if (!busy) pickLogo(e.dataTransfer.files[0]); }}
-                >
-                  {logo ? (
-                    <div className={`${reel.chip} ${styles.logoChip}`}>
-                      <img src={logo.url} alt="" className={styles.logoThumb} draggable={false} />
-                      <span className={reel.chipName}>{logo.file.name}</span>
-                      <button type="button" aria-label="Remove the logo" disabled={Boolean(busy)} onClick={() => setLogo((now) => { letGo(now); return null; })}><X size={13} /></button>
-                    </div>
-                  ) : (
-                    <button type="button" className={`${reel.secondary} ${styles.logoPick}`} disabled={Boolean(busy)} onClick={() => logoInput.current?.click()}>
-                      <ImageIcon size={14} aria-hidden /> Choose a picture
-                    </button>
-                  )}
+        {empty ? (
+          <button type="button" className={styles.canvasEmpty} disabled={Boolean(busy)} onClick={() => allInput.current?.click()}>
+            <span className={styles.emptyIcon} aria-hidden><Upload size={20} /></span>
+            <strong>Drop your files here</strong>
+            <span>The video of you talking about your product is the one we need. Screen recordings and a logo are optional.</span>
+            <span className={reel.secondary}>Choose files</span>
+          </button>
+        ) : (
+          <div className={styles.canvas}>
+            <div className={styles.slot} data-kind="talk">
+              <b>You talking</b>
+              {talk ? <>
+                <div className={styles.thumb} title={talk.file.name}>
+                  <video src={`${talk.url}#t=1`} preload="metadata" muted playsInline aria-hidden />
                 </div>
-                <span id={`${titleId}-logo-note`} className={reel.fieldNote}>Shown with the name at the end.</span>
-                <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickLogo(f); }} />
-              </div>
+                <span className={styles.slotFoot}>
+                  <span className={styles.tag}>{talk.seconds && talk.seconds > 0 ? `found · ${mmss(talk.seconds)}` : 'found'}</span>
+                  <button type="button" className={styles.link} disabled={Boolean(busy)} onClick={talkIsScreen}>Not me</button>
+                </span>
+              </> : (
+                <button type="button" className={styles.slotEmpty} disabled={Boolean(busy)} onClick={() => talkInput.current?.click()}>
+                  <Plus size={16} aria-hidden />Add the video of you talking
+                </button>
+              )}
+            </div>
+
+            <div className={styles.slot} data-kind="screens">
+              <b>Your screens</b>
+              {screens.length ? <>
+                <ul className={styles.mini} aria-label="Screen recordings">
+                  {screens.slice(0, 4).map((x, i) => (
+                    <li key={x.key} title={x.file.name}>
+                      <video src={`${x.url}#t=0.5`} preload="metadata" muted playsInline aria-hidden />
+                      {i === 3 && screens.length > 4 ? <span className={styles.more}>+{screens.length - 3}</span> : (
+                        <span className={styles.miniActs}>
+                          <button type="button" disabled={Boolean(busy)} onClick={() => makeTalk(x.key)}>This is me</button>
+                          <button type="button" aria-label={`Remove ${x.file.name}`} disabled={Boolean(busy)} onClick={() => removeScreen(x.key)}><X size={11} strokeWidth={2.4} /></button>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <span className={styles.slotFoot}>
+                  <span className={styles.tag}>{plural(screens.length, 'recording')}</span>
+                  {screens.length < MOST_RECORDINGS ? <button type="button" className={styles.link} disabled={Boolean(busy)} onClick={() => screenInput.current?.click()}>Add</button> : null}
+                </span>
+              </> : (
+                <button type="button" className={styles.slotEmpty} disabled={Boolean(busy)} onClick={() => screenInput.current?.click()}>
+                  <Plus size={16} aria-hidden />Screen recordings<em>optional</em>
+                </button>
+              )}
+            </div>
+
+            <div className={styles.slot} data-kind="logo">
+              <b>Logo</b>
+              {logo ? <>
+                <div className={`${styles.thumb} ${styles.logoBox}`}><img src={logo.url} alt="" draggable={false} /></div>
+                <span className={styles.slotFoot}>
+                  <span className={styles.tag}>{logo.file.name.replace(/\.[^.]+$/, '').slice(0, 18)}</span>
+                  <button type="button" className={styles.link} disabled={Boolean(busy)} onClick={() => setLogo((now) => { letGo(now); return null; })}>Remove</button>
+                </span>
+              </> : (
+                <button type="button" className={styles.slotEmpty} disabled={Boolean(busy)} onClick={() => logoInput.current?.click()}>
+                  <ImageIcon size={16} aria-hidden />Logo<em>optional</em>
+                </button>
+              )}
             </div>
           </div>
-          <footer className={reel.actions}>
-            <span className={error ? reel.footError : reel.footNote} role={error ? 'alert' : 'status'}>
-              {error ?? (busy ? <><Loader2 size={14} className={reel.spin} aria-hidden />{busy}</> : !ready ? 'Add the video of you talking to start' : note ?? 'It opens in the editor while it’s made.')}
-            </span>
-            <button type="button" className={reel.secondary} onClick={onClose} disabled={Boolean(busy)}>Cancel</button>
-            <button type="button" className={`${reel.primary} ${styles.go}`} onClick={() => void make()} disabled={!ready || Boolean(busy)} data-make-launch="">Make my launch film</button>
-          </footer>
-        </section>
+        )}
+
+        <label className={styles.nameRow}>
+          <span>Ends on</span>
+          <input
+            type="text" spellCheck={false} autoComplete="off" maxLength={NAME_LENGTH} disabled={Boolean(busy)}
+            placeholder="your product’s name" value={name}
+            onChange={(e) => { setName(e.target.value); setError(null); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void make(); } }}
+          />
+          <em>{product ? '' : 'or we take it from what you say'}</em>
+        </label>
+
+        <footer className={`${reel.actions} ${styles.actions}`}>
+          <span className={error ? reel.footError : reel.footNote} role={error ? 'alert' : 'status'}>
+            {error ?? (busy ? <><Loader2 size={14} className={reel.spin} aria-hidden />{busy}</> : note ?? (!ready ? 'Add the video of you talking to start' : 'Takes a few minutes. It opens in the editor while it’s made.'))}
+          </span>
+          <button type="button" className={reel.secondary} onClick={onClose} disabled={Boolean(busy)}>Cancel</button>
+          <button type="button" className={`${reel.primary} ${styles.go}`} onClick={() => void make()} disabled={!ready || Boolean(busy)} data-make-launch="">Make my launch film</button>
+        </footer>
+
+        <input ref={allInput} type="file" accept="video/*,image/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void sortIn(f, Boolean(talk)); }} />
+        <input ref={talkInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickTalk(f); }} />
+        <input ref={screenInput} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; addScreens(f.filter((x) => x.size > 0 && isVideo(x))); }} />
+        <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickLogo(f); }} />
       </div>
     </dialog>
   );
