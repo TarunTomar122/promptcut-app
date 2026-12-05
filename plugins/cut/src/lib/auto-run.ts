@@ -156,12 +156,14 @@ export function timeLeft(seen: Seen, now: number): string | null {
  * Work the editor itself waits on (a file dropped from the computer copied in and read, an Auto step undone): said in
  * the timeline toolbar's status place like a run that goes by itself, the timeline free. `startWork` gives its `update` and `end`.
  */
-type Work = { id: number; title: string; step: string; progress: number | null; at: number };
+type Work = { id: number; title: string; step: string; progress: number | null; at: number; over?: boolean };
 const works = new Map<string, Work[]>();
 const workers = new Set<() => void>();
 let workIds = 0;
-export function startWork(projectId: string, title: string, step: string) {
-  const work: Work = { id: ++workIds, title, step, progress: null, at: Date.now() };
+export function startWork(projectId: string, title: string, step: string, { now = false, over = false }: { now?: boolean; over?: boolean } = {}) {
+  /* `now`: said at once, not after its first moment (a change the person just made, waited on); `over`: said over a
+     run that does it (a look being applied, its run quick: one line from the click to the timeline having it) */
+  const work: Work = { id: ++workIds, title, step, progress: null, at: now ? Date.now() - SHOW_AFTER_MS - 1 : Date.now(), ...(over ? { over: true } : {}) };
   const told = () => { for (const listener of workers) listener(); };
   works.set(projectId, [...(works.get(projectId) ?? []), work]);
   told();
@@ -178,7 +180,8 @@ function useWork(projectId: string | null): Work | null {
     return () => { workers.delete(listener); };
   }, []);
   const list = projectId ? works.get(projectId) ?? [] : [];
-  const work = list.at(-1) ?? null;
+  /* a look being applied is said to its end (over the timeline's own work of showing it) */
+  const work = list.findLast((w) => w.over) ?? list.at(-1) ?? null;
   /* shown once past its first moment (most are done by then) */
   React.useEffect(() => {
     if (!work) return undefined;
@@ -271,8 +274,10 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
     return () => clearTimeout(timer);
   }, [note]);
   if (seen && seenId.current !== seen.requestId) { seenId.current = seen.requestId; seenAt.current = Date.now(); }
-  /* work going on now is said over a note of what just ended (an undo over "Sound balanced") */
-  if (!seen && work) {
+  /* work going on now is said over a note of what just ended (an undo over "Sound balanced"), and over a run in its
+     first moment (a look being applied stays said while its run starts, never blinking off) */
+  const seenQuiet = Boolean(seen) && Date.now() - seenAt.current < SHOW_AFTER_MS && Date.now() - (seen?.startedAt ?? 0) < SHOW_AFTER_MS + 2000;
+  if (work && (!seen || seenQuiet || work.over)) {
     return { operation: 'work', title: work.title, step: work.step, stage: null, said: null, left: null, progress: work.progress, why: null, blocking: false,
       stop: async () => {}, stopping: false, canStop: false, quiet: Date.now() - work.at < SHOW_AFTER_MS };
   }

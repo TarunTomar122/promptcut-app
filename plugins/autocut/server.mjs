@@ -12,7 +12,7 @@ import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
 import { probeVideo } from './speech.mjs';
 import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
-import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
+import { applyModules, getModules, inspectPlan, lookDraft, placeSource, previewLayers } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
 import { customPrompt, customSpec, isBrollStyle, readBrollStyle, readCustomStyle, refreshKits, styledClip, stylesOf, withBrollStyle, withBrollStyleMeta, writeCustomStyle } from './broll-style.mjs';
 import { getReference } from './reel/reference.mjs';
@@ -568,6 +568,13 @@ export default function routes(studio) {
       return placed.promise;
     },
     /* a look or mirror shown on a clip not cut yet (the cut keeps the clip as it was underneath) */
+    /* a look just picked on a cut: the grade its clips will have (lookDraft), for the picture to show at once */
+    'POST /projects/:id/look-draft': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = await readJson(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
+      return lookDraft(project.path, { look: body.look, ...(typeof body.clipId === 'string' ? { clipId: body.clipId } : {}) });
+    },
     'POST /projects/:id/preview': async ({ req, params }) => {
       const project = await studio.project(params.id);
       const body = await readJson(req);

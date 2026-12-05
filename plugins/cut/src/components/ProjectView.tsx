@@ -342,6 +342,37 @@ export function ProjectView({ projectId, onProject }: {
   /* a film written from outside (an Auto run, the chat) being drawn before the timeline shows it: said in the
      timeline's status place, and told to the Auto panel, which holds its "made" until the timeline has it */
   const drawingOutside = Boolean(candidate?.before);
+  /* a look picked in the Auto panel: shown on the cut's clips at once (a draft of their grade, as the run will write
+     it), and said in the timeline's status place until the run's edit is on the timeline; then the draft let go of */
+  React.useEffect(() => {
+    let shown: string[] = [];
+    let work: ReturnType<typeof startWork> | null = null;
+    let safety = 0;
+    const letGo = () => {
+      for (const id of shown) void preview.current?.stage?.('grade', { id, draft: { written: true } });
+      shown = [];
+      work?.end();
+      work = null;
+      window.clearTimeout(safety);
+    };
+    const told = (event: Event) => {
+      const d = (event as CustomEvent<{ projectId?: string; files?: string[]; clips?: string[]; name?: string; release?: boolean }>).detail;
+      if (!d || d.projectId !== projectId) return;
+      if (d.release) { letGo(); return; }
+      if (!Array.isArray(d.files) || !Array.isArray(d.clips)) return;
+      /* its grade's files are written already: the clips play their graded copy of it at once (the same picture as
+         once the film is written), not a grade drawn here */
+      const draft = { copy: d.files };
+      for (const id of d.clips) void preview.current?.stage?.('grade', { id, draft });
+      shown = [...new Set([...shown, ...d.clips])];
+      if (work) work.update(d.name ?? 'Your look');
+      else work = startWork(projectId, 'Applying look', d.name ?? 'Your look', { now: true, over: true });
+      window.clearTimeout(safety);
+      safety = window.setTimeout(letGo, 30_000);
+    };
+    window.addEventListener('promptcut:look-draft', told);
+    return () => { window.removeEventListener('promptcut:look-draft', told); letGo(); };
+  }, [projectId]);
   React.useEffect(() => {
     const told = window as unknown as { promptcutFilmDrawing?: Record<string, boolean> };
     (told.promptcutFilmDrawing ??= {})[projectId] = drawingOutside;

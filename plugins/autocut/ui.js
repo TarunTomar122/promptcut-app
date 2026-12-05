@@ -457,6 +457,11 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .look span { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 6px; font-size: 12px; font-weight: 600; color: #fff; background: linear-gradient(transparent, #000b); text-shadow: 0 1px 2px #000a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .look .tick { position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--on-accent, #fff); display: none; place-items: center; }
 .look[aria-pressed="true"] .tick { display: grid; }
+/* the look picked, being applied: a ring turning on its tile until the timeline has it */
+.look[data-applying] .tick { display: grid; background: color-mix(in srgb, var(--accent) 30%, #0008); }
+.look[data-applying] .tick svg { display: none; }
+.look[data-applying] .tick::after { content: ''; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; border-top-color: transparent; animation: spin .7s linear infinite; }
+.look[data-applying] span::after { content: ' · applying…'; font-weight: 500; opacity: .85; }
 .shimmer { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--text) 7%, transparent) 50%, transparent 70%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
 @keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 .strength { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 12.5px; color: var(--text-2); }
@@ -503,7 +508,7 @@ export default class PromptcutModules extends HTMLElement {
     this.lookOrder = Object.keys(FALLBACK_LOOKS);
     this.state = {
       draft: null, applied: false, report: null, clipId: null, clipAt: 0, clips: [], problem: null, error: null,
-      busy: false, requestId: null, operation: null, reel: null, launchMade: false, steps: {}, recipe: read(PICKED) || 'x-edit', edited: false, loaded: false,
+      busy: false, lookApplying: false, requestId: null, operation: null, reel: null, launchMade: false, steps: {}, recipe: read(PICKED) || 'x-edit', edited: false, loaded: false,
       opened: readSession(OPENED) || null, filter: 'all', review: false, transcript: false, txAt: null, spots: [], arrange: null,
       /* the transcript's search: what is typed, and the match gone to (-1: none yet) */
       txQuery: '', txHit: -1,
@@ -915,6 +920,7 @@ export default class PromptcutModules extends HTMLElement {
       delete this.state.steps.landing;
       this.state.busy = false;
       this.wordsStale = true;
+      this.lookLanded();
       if (event.status === 'stopped') {
         toast('Stopped. What was done is kept: pick it up here whenever you like.');
       } else if (event.status === 'failed') {
@@ -1075,11 +1081,30 @@ export default class PromptcutModules extends HTMLElement {
 
   flush() { if (this.pending && !this.state.busy) { this.pending = false; void this.run(); } }
 
+  /* a look picked on a cut: shown on the picture at once (the grade its clips will have, as a draft), said as applying
+     until the run's edit is on the timeline (lookLanded) */
+  async showLook(look) {
+    const s = this.state, ask = this.lookAsk = (this.lookAsk ?? 0) + 1;
+    s.lookApplying = true;
+    const name = look?.on ? (this.lookNames[presetOf(look)] ?? 'Your look') : 'Original';
+    try {
+      const got = await this.api.post(`projects/${encodeURIComponent(this.projectId)}/look-draft`, { look, ...(s.clipId ? { clipId: s.clipId } : {}) });
+      if (ask !== this.lookAsk || !this.isConnected || !got?.clips?.length) return;
+      window.dispatchEvent(new CustomEvent('promptcut:look-draft', { detail: { projectId: this.projectId, files: got.files, clips: got.clips, name } }));
+    } catch { /* not shown ahead: the run shows it */ }
+  }
+  lookLanded() {
+    if (!this.state.lookApplying) return;
+    this.state.lookApplying = false;
+    window.dispatchEvent(new CustomEvent('promptcut:look-draft', { detail: { projectId: this.projectId, release: true } }));
+  }
+
   /* a module changed: shown at once, applied a moment later (several quick changes go as one run) */
   change(key, value) {
     const s = this.state;
     if (!s.draft) return;
     s.draft = { ...s.draft, [key]: { ...s.draft[key], ...value } };
+    if (key === 'look' && s.applied) void this.showLook(s.draft.look);
     s.edited = true;
     this.version++;
     this.draw();
@@ -1425,7 +1450,7 @@ export default class PromptcutModules extends HTMLElement {
       const on = id === 'original' ? !m.look?.on : Boolean(m.look?.on) && preset === id;
       const img = s.stills?.[id];
       const name = id === 'original' ? 'Original' : (this.lookNames[id] ?? id);
-      return `<button class="look" data-look="${esc(id)}" aria-pressed="${on}" title="${esc(name)}">${img ? `<img src="${img}" alt="" decoding="async">` : (s.stillsError ? '' : '<div class="shimmer"></div>')}<span>${esc(name)}</span><b class="tick">${svg('check', 11)}</b></button>`;
+      return `<button class="look" data-look="${esc(id)}" aria-pressed="${on}" ${on && s.lookApplying ? 'data-applying' : ''} title="${esc(name)}">${img ? `<img src="${img}" alt="" decoding="async">` : (s.stillsError ? '' : '<div class="shimmer"></div>')}<span>${esc(name)}</span><b class="tick">${svg('check', 11)}</b></button>`;
     }).join('');
     return `<div class="label">On your footage</div>
       <div class="looks">${tiles}</div>

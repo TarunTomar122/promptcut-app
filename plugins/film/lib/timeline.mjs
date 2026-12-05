@@ -1131,7 +1131,7 @@ function wake(c, from = null) {
   };
   /* graded by LUTs: its file once the host says where its graded copy is (see gradeOf); while an editor shows a grade
      not written yet (c.draft), its own file, drawn through that grade (gradeLive) */
-  const ask = c.graded = gradeAsk(c.row);
+  const ask = c.graded = c.copyDraft ?? gradeAsk(c.row);
   /* split in two (an editor's before and after): its own file, its grade drawn over the half after the line */
   if (ask && splitAt != null && !c.draft) {
     /* its own file plays now, not the graded copy it may have played before */
@@ -1577,9 +1577,8 @@ const GRADE_POLL_MS = 1000;
 let ungraded = false;
 /** Where the picture is split between each video as its file is (left) and graded (right), 0–1 across; null: not. */
 let splitAt = null;
-function gradeAsk(row) {
+function gradeAsk(row, luts = lutsOf(row)) {
   if (ungraded) return null;
-  const luts = lutsOf(row);
   if (!luts.length) return null;
   const src = url(row.src);
   if (src.origin !== location.origin) return null;
@@ -1896,7 +1895,7 @@ function settle(c, row, track, ti) {
      does one that plays past the part it was given its file for (a proxy of the film's parts may not have it, see
      partOf): trimmed inward, it keeps it */
   if (c.kind === 'video' && c.awake) {
-    const ask = gradeAsk(row);
+    const ask = c.copyDraft ?? gradeAsk(row);
     if (ask !== c.graded) regradeTo(c, ask);
     else if (!c.gradedSrc && !partHeld(partOf(row), c.part)) { rest(c); window.__filmEditor.redraw?.(); }
   }
@@ -2812,6 +2811,27 @@ window.__filmEditor = {
         return;
       }
       if (c.kind !== 'video') return;
+      /* a grade whose files are written already (a look picked, the film not written yet): played from its graded copy
+         at once, the same picture it will have once written, nothing baked here; the film then written with it changes
+         nothing on screen. Let go of (`written`): shown as the film has it, given another file only if that differs */
+      if (lut && 'copy' in lut) {
+        c.drafting = (c.drafting ?? 0) + 1;
+        c.draft = null;
+        const ask = gradeAsk(c.row, lut.copy);
+        c.copyDraft = ask;
+        if (ask !== c.graded) {
+          c.regrading = (c.regrading ?? 0) + 1;
+          if (c.awake) rest(c, true); else c.graded = ask;
+          window.__filmEditor.redraw?.();
+        }
+        return;
+      }
+      if (lut && 'written' in lut && c.copyDraft !== undefined && c.copyDraft !== null) {
+        c.copyDraft = null;
+        const ask = gradeAsk(c.row);
+        if (ask !== c.graded) regradeTo(c, ask);
+        return;
+      }
       /* its files as the editor has them, baked here: the last asked is the one shown */
       if (lut && 'files' in lut) {
         const token = c.drafting = (c.drafting ?? 0) + 1;
@@ -2839,7 +2859,8 @@ window.__filmEditor = {
       const had = c.draft;
       c.draft = lut ?? null;
       /* to the file as it is (or back to its copy): woken again */
-      if (c.awake && (Boolean(had) !== Boolean(c.draft)) && (c.draft ? c.gradedSrc : true)) rest(c);
+      /* its picture held meanwhile (rest's hold): no blank frame between the two */
+      if (c.awake && (Boolean(had) !== Boolean(c.draft)) && (c.draft ? c.gradedSrc : true)) rest(c, true);
       window.__filmEditor.redraw?.();
     },
     /** Every graded clip (a video, a page, a still) drawn as it is (`off`), or through its grade again; `split`: graded right of that share of the picture only. */

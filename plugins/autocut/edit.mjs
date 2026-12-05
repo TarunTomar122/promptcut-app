@@ -7,6 +7,7 @@ import { captionVtt, hash, lookStyle, readLook, restyleVtt, writeProjectAsset } 
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
 import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
 import { verifyPlan } from './verify.mjs';
+import { withLookFile } from './looks.mjs';
 import { findRetakes, restartRanges } from './retakes.mjs';
 
 /* what the repeated-take pass finds: a new pass (2: false starts inside lines) is run again on a cut made before it */
@@ -160,6 +161,23 @@ function beforePreview(film, clip) {
     }
   }
   return { ...rest, ...(live ? { style: live } : {}), attrs };
+}
+
+/**
+ * The grade a look just picked will give a cut's video clips, for the picture to show at once while the run writes it
+ * (the panel's draft): its LUT files written as the run writes them (named by their contents: the same files), the
+ * film left as it is. `files`: the grade's chain, in the film's folder; `clips`: the cut's video clips it goes on.
+ */
+export async function lookDraft(root, input = {}) {
+  const selection = await sourceOf(root, input);
+  const { anchor, original, film, current, saved } = selection;
+  if (!saved) throw new HttpError(409, 'This clip is not cut yet: its preview shows the look.');
+  const { look } = await withLookFile(root, { look: input.look && typeof input.look === 'object' ? input.look : { on: false } });
+  let style = original.style;
+  if (look.on && look.path) style = await lookStyle(root, style, look, await readLook(root, look));
+  const clips = (current.value?.tracks ?? []).flatMap((track) => track.clips)
+    .filter((clip) => film.kindOf(clip) === 'video' && (clip.id === anchor.id || clip.attrs?.[OWNER] === anchor.id)).map((clip) => clip.id);
+  return { files: chainOf(style), clips };
 }
 
 /** The clip's picture with a look and mirror as the person picks them, before any cut: shown at once on the timeline. */
