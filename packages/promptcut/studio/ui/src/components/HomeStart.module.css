@@ -84,7 +84,8 @@
 }
 .tabs button:hover { color: var(--text); }
 .tabs button[aria-selected='true'] { background: var(--bg-selected, var(--bg-hover)); color: var(--text); font-weight: 550; }
-.row { display: grid; grid-auto-flow: column; grid-auto-columns: max(144px, calc((100% - 60px) / 6)); gap: 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: max(144px, calc((100% - 60px) / 6)); gap: 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.row::-webkit-scrollbar { display: none; }
 .card { display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; color: var(--text); }
 .cover { position: relative; display: block; aspect-ratio: 9 / 14; border-radius: 12px; overflow: hidden; background: var(--bg-field); border: 1px solid var(--border); }
 .cover img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .5s cubic-bezier(.2, .7, .2, 1); }
