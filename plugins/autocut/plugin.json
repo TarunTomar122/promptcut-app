@@ -1111,6 +1111,25 @@
           "run": "actions.mjs#likeVideo",
           "whole": true
         },
+        "footage": {
+          "title": { "en": "Find archive footage" },
+          "description": "Real footage of what you ask for (\"vintage computers\", \"city traffic at night\", \"rocket launch\"), from free sources whose licences allow commercial use and changes: the Internet Archive (Prelinger, NASA, US government films), NASA's Image and Video Library and Wikimedia Commons. Each video is looked through and its steadiest shots cut into the project's assets/archive/ with a .source.json for the credits, and kept in the Library's Archive footage. Returns the shots (file, source, licence, credit line) and a contact sheet (project-relative JPEG) you must look at before placing any. Search for what is seen, not what it means.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": { "type": "string", "minLength": 1, "maxLength": 120, "description": "what the footage shows" },
+              "count": { "type": "integer", "minimum": 1, "maximum": 8, "description": "how many shots (4 by default)" },
+              "seconds": { "type": "number", "minimum": 1.5, "maximum": 12, "description": "each shot's length (4 by default)" },
+              "sources": { "type": "array", "items": { "enum": ["archive", "nasa", "commons"] }, "maxItems": 3 }
+            },
+            "required": ["query"],
+            "additionalProperties": false
+          },
+          "args": ["query"],
+          "command": "archive-footage",
+          "run": "actions.mjs#footage"
+        },
         "launch": {
           "title": {
             "en": "Make a launch film"

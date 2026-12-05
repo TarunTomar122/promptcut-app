@@ -35,7 +35,7 @@ const GOVERNMENT = new Set(['nasa', 'FedFlix']);
 const GOVERNMENT_LICENSE = 'Public Domain (US government work)';
 const FIELDS = ['identifier', 'title', 'year', 'licenseurl', 'collection', 'creator', 'downloads', 'subject'];
 /* films about war, weapons or hate are left out whatever they show: their shots are not a launch film's */
-const UNFIT = /\b(war|wartime|weapons?|atomic|nuclear|bombs?|bombing|army|navy|naval|military|combat|propaganda|nazi|hitler|soldiers?|troops|battle|missiles?|civil defense|racis\w*|execution|crime|drugs?|venereal|surgery)\b/i;
+export const UNFIT = /\b(war|wartime|weapons?|atomic|nuclear|bombs?|bombing|army|navy|naval|military|combat|propaganda|nazi|hitler|soldiers?|troops|battle|missiles?|civil defense|racis\w*|execution|crime|drugs?|venereal|surgery)\b/i;
 const CACHE = '.promptcut/cache/archive';
 /** The largest small derivative downloaded whole (bytes): of a longer film only a stretch is read. */
 const WHOLE_BYTES = 16 << 20;

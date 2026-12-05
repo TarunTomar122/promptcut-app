@@ -82,3 +82,7 @@ Mutating calls return `{requestId, clipId, source, revision, modules, captions, 
 Subscribe before posting, using `pluginApi('autocut').events(projectId, listener)`. Filter by the `requestId` you sent. Each plugin event's data has `{type:"progress", requestId, operation, step, status, reason?, message?}`. Steps are `transcribe`, `plan`, `verify`, `look`, `captions`, and `broll` (`like-video` adds `reference`, `clips`, `edit`, `voice`, `spots`, `arrange` and `music` around them); statuses are `running`, `done`, `skipped`, and `error`. The HTTP response is authoritative for completion.
 
 Studio records each changed apply as one undo step. Source track mute and hide also apply to generated rows. Project versions retain the referenced Auto Cut state. In the verification report `fixed` counts repaired cuts that remain in the edit, and `restored` counts cuts that were dropped.
+
+## Archive footage
+
+`archive-footage "<what is seen>"` (`count`, `seconds`, `sources`) finds real footage, free to use commercially, from the Internet Archive, NASA and Wikimedia Commons. It cuts the steadiest shots into `assets/archive/`, each with its credits in `.source.json`, and keeps them in the Library. Look at the returned contact sheet before placing a shot. Place shots like any clip, and put each shot's `credit` line in the description when the person publishes. Share-alike shots (`shareAlike`) make the film share-alike: say so.

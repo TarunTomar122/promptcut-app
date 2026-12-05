@@ -10,6 +10,7 @@ import { findSpots } from './spots.mjs';
 import { makeReel } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
 import { makeLikeVideo } from './like-video/index.mjs';
+import { findFootage } from './footage.mjs';
 
 const answer = (data) => ({ ok: true, data, lines: [JSON.stringify(data)] });
 const progressTo = (say) => ({ step, status, reason, message }) => say(`autocut ${step}: ${status}${reason || message ? ` (${reason ?? message})` : ''}`);
@@ -81,3 +82,5 @@ export const launch = (input, context) => action(() => makeLaunchFilm(context.pr
 
 /* an edit like a long-form video: the project's clips sorted (talking head, B-roll, music) and cut in its style */
 export const likeVideo = (input, context) => action(() => makeLikeVideo(context.project ?? context.cwd, input, { progress: progressTo(context.say) }));
+
+export const footage = (input, context) => action(() => findFootage(context.project ?? context.cwd, { ...input, progress: progressTo(context.say) }));
