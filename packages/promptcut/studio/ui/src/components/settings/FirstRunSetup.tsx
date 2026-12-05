@@ -78,7 +78,6 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
           <div className={styles.body}>
             {step === 0 && <>
               <div className={styles.hero} aria-hidden>{poster ? <img src={poster} alt="" draggable={false} /> : null}</div>
-              <span className={styles.kicker}>Welcome</span>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>Edit talking-head videos, the fast way</h1>
               <p className={styles.lede}>Drop your raw footage, or copy the style of a reel or YouTube video you love. Promptcut cuts it, cleans the sound and places your B-roll. Then you edit by chatting.</p>
               <ul className={styles.features}>
@@ -86,13 +85,11 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
               </ul>
             </>}
             {step === 1 && <>
-              <span className={styles.kicker}>Setup</span>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>Set up Promptcut</h1>
               <p className={styles.lede}>A few things it needs, downloaded once. Everything runs on this Mac.</p>
               <Requirements host={host} onAgents={onAgents} onReady={setCanContinue} gifs={resume} />
             </>}
             {step === 2 && <>
-              <span className={styles.kicker}>Basics</span>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>The basics</h1>
               <p className={styles.lede}>Four things worth knowing before your first edit.</p>
               <ul className={styles.tips}>{TIPS.map(([Icon, name, text]) => (

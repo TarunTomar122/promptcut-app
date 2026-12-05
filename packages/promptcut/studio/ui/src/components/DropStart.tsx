@@ -118,7 +118,6 @@ export function DropStart() {
         {starter ? <img className={styles.startImg} src={`/api/plugins/${encodeURIComponent(starter.id)}/templates/start-art-${art}.jpg`} alt="" draggable={false} /> : <FlowArt />}
       </span>
       <span className={styles.startBody}>
-        <span className={styles.startKicker}>{busy ? 'Starting' : 'New video'}</span>
         <strong className={styles.startTitle}>{busy ?? 'Drop your raw footage'}</strong>
         <span className={styles.startNote}>{busy ? 'One moment' : 'Cut, cleaned, graded and captioned, right on this Mac.'}</span>
         <span className={styles.floats} aria-hidden>

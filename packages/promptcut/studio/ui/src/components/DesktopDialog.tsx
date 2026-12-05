@@ -12,7 +12,6 @@ import { createPortal } from 'react-dom';
 import { ArrowLeftRight, Bot, Check, Folders, Gauge, LibraryBig, Minus, PackageCheck, Palette, Users, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { desktopBuild, desktopSystem } from '@/lib/desktop-build';
-import { BrandLogo } from './BrandLogo';
 import { ProviderMark } from './settings/ProviderMark';
 import { Tooltip } from './Tooltip';
 
@@ -179,11 +178,7 @@ export function DesktopDialog({ open, onClose }: { open: boolean; onClose: () =>
         {/* what it does, and the download */}
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-5 pt-7 md:px-8">
-            <div className="flex items-center gap-2 text-[var(--text-muted)]">
-              <BrandLogo size={14} />
-              <span className="text-[11.5px] font-medium uppercase tracking-[0.1em]">{t('desktop.title')}</span>
-            </div>
-            <h2 id="desktop-title" className="mt-3 pr-8 text-[24px] font-semibold leading-[1.2] tracking-[-0.015em] text-[var(--text)]">
+            <h2 id="desktop-title" className="pr-8 text-[24px] font-semibold leading-[1.2] tracking-[-0.015em] text-[var(--text)]">
               {t('desktop.tagline')}
             </h2>
             <p className="mt-2.5 text-[13.5px] leading-relaxed text-[var(--text-muted)]">{t('desktop.intro')}</p>

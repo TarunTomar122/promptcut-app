@@ -74,7 +74,6 @@ export function WhatsNew() {
       >
         <div className="flex items-start gap-3 px-6 pb-2 pt-6">
           <div className="min-w-0 flex-1">
-            <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-[var(--text-faint)]">{t('whatsNew.eyebrow')}</p>
             <h2 id="whats-new-title" className="mt-1 text-[20px] font-semibold text-[var(--text)]">
               {t('whatsNew.title').replace('{version}', shown.version)}
             </h2>

@@ -296,7 +296,8 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
     }
   }
 
-  const tiles = clips.slice(0, clips.length > 11 ? 10 : 11);
+  const [allClips, setAllClips] = React.useState(false);
+  const tiles = allClips ? clips : clips.slice(0, clips.length > 12 ? 11 : 12);
   const more = clips.length - tiles.length;
   const [moreOpen, setMoreOpen] = React.useState(false);
   const platform = platformOf(reference);
@@ -314,7 +315,6 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
       >
         <button type="button" className={styles.close} onClick={onClose} disabled={Boolean(busy)} aria-label="Close"><X size={16} /></button>
         <div className={drop.head}>
-          <span className={styles.kicker}>{mode === 'video' ? 'New video' : mode === 'reel' ? 'New reel' : 'Make it like that'}</span>
           <h1 id={titleId} ref={heading} tabIndex={-1} className={drop.title}>{mode === 'video' ? 'Make it like this video' : mode === 'reel' ? 'Make it like this reel' : 'Copy the style of one you love'}</h1>
           <p className={drop.sub}>{mode === 'video'
             ? 'We find your talk, B-roll and music among your clips, then cut it at this video’s pace with its captions, zooms and look.'
@@ -376,7 +376,7 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
                   <button type="button" className={styles.tileOff} aria-label={`Remove ${c.file.name}`} disabled={Boolean(busy)} onClick={() => removeClip(c.key)}><X size={12} strokeWidth={2.4} /></button>
                 </li>
               ))}
-              {more > 0 ? <li className={`${styles.tile} ${styles.tileMore}`}>+{more}</li> : null}
+              {more > 0 ? <li className={`${styles.tile} ${styles.tileMore}`}><button type="button" className={drop.moreClips} onClick={() => setAllClips(true)} aria-label={`Show all ${clips.length} clips`}>+{more}</button></li> : null}
             </ul>
           </div>
         ) : (
