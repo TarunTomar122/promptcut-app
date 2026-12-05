@@ -18,7 +18,7 @@ import { LaunchDialog } from './LaunchStart';
 import { ReelDialog } from './ReelStart';
 import styles from './HomeStart.module.css';
 
-type LibraryItem = { id: string; url: string; cover: string; length: string; title: string };
+type LibraryItem = { id: string; url: string; cover: string; length: string; title: string; embed?: string; via?: string; wide?: boolean };
 type Library = { updated: string; categories: { name: string; items: LibraryItem[] }[] };
 
 /* the library is kept on the website, so new videos show without an update; the copy in the app until it answers */
@@ -219,7 +219,7 @@ function LibraryPlayer({ item, onClose, onCopy }: { item: LibraryItem; onClose: 
     el.showModal();
     return () => el.close();
   }, []);
-  const embed = /pinterest\./.test(item.url) ? `https://assets.pinterest.com/ext/embed.html?id=${encodeURIComponent(item.id)}` : null;
+  const embed = item.embed ?? (/pinterest\./.test(item.url) ? `https://assets.pinterest.com/ext/embed.html?id=${encodeURIComponent(item.id)}` : null);
   return (
     <dialog
       ref={dialog} className={styles.player} aria-label={item.title}
@@ -227,8 +227,8 @@ function LibraryPlayer({ item, onClose, onCopy }: { item: LibraryItem; onClose: 
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className={styles.playerBody}>
-        <div className={styles.frame}>
-          {embed ? <iframe src={embed} title={item.title} scrolling="no" allow="autoplay; fullscreen" /> : <img src={item.cover} alt="" referrerPolicy="no-referrer" />}
+        <div className={styles.frame} data-wide={item.wide || undefined}>
+          {embed ? <iframe src={embed} title={item.title} scrolling="no" allow="autoplay; fullscreen; encrypted-media" /> : <img src={item.cover} alt="" referrerPolicy="no-referrer" />}
         </div>
         <div className={styles.side}>
           <button type="button" className={styles.close} aria-label="Close" onClick={onClose}><X size={16} /></button>
