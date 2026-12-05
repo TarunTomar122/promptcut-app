@@ -9,7 +9,7 @@ import { useT } from '@/i18n';
 
 /** Things a creator asks first, once the footage is cut: a click puts the words in the message box, to send or change. */
 const PROMPTS = [
-  'Make the B-roll for the marked spots',
+  'Add B-roll where it helps the story',
   'Add background music under my voice',
   'Write a YouTube title, description and chapters',
   'Make a 60-second vertical short from the best part',

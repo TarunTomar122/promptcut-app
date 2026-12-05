@@ -168,7 +168,7 @@ Select a clip and its settings show on the right.
 ### Chat
 
 The AI editor can change anything in the project. An empty chat suggests the usual next steps:
-- B-roll for the marked spots
+- B-roll where it helps (in your B-roll style)
 - music under your voice
 - a title, description and chapters
 - a vertical short
