@@ -6,7 +6,7 @@ import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, registerEffects, clipSounds, clipFade, 
 import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, readVtt, regionBox } from './captions.mjs';
 import { clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
-import { clearVideoLut, drawVideoLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
+import { clearVideoLut, drawVideoLut, holdVideoLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -1107,7 +1107,15 @@ function wake(c, from = null) {
     v.removeEventListener('error', failed);
     signal.removeEventListener('abort', finish);
   };
-  const finish = () => { clean(); pending.resolve(); };
+  const finish = () => {
+    clean();
+    pending.resolve();
+    /* a picture held over the change (rest's hold) let go of once this file's first frame is on screen, unless the
+       clip is drawn through its grade here (gradeLive lets go of it then) */
+    if (c.lutHold) requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (c.lutHold && c.awake && (c.gradedSrc || !c.graded || ungraded) && !c.draft) { c.lutHold = 0; clearVideoLut(c); }
+    }));
+  };
   const failed = () => {
     finish();
     if (v.error && v.error.code !== v.error.MEDIA_ERR_NETWORK) undecoded(c.row.src);
@@ -1152,14 +1160,19 @@ function undecoded(src) {
   window.__filmEditor.undecoded?.(src);
 }
 
-/** Let a video's file go: its decoder and buffers are freed. A page is closed (see restPage). */
-function rest(c) {
+/**
+ * Let a video's file go: its decoder and buffers are freed. A page is closed (see restPage). `hold`: it is given
+ * another file at once (its graded copy, or its own file for a new grade), and its picture stays on screen as it is
+ * until the new one is ready (holdVideoLut, gradeLive): no blank frame, no frame without its grade.
+ */
+function rest(c, hold = false) {
   if (c.kind === 'page') { restPage(c); return; }
   c.awake = null;
   c.wakeAbort?.abort();
   c.wakeAbort = null;
   clearVideoEffects(c);
-  clearVideoLut(c);
+  if (hold && !renderOn && c.shown && holdVideoLut(c)) c.lutHold = performance.now();
+  else { c.lutHold = 0; clearVideoLut(c); }
   const v = c.el;
   if (!v.paused) v.pause();
   v.preload = 'none';
@@ -1663,12 +1676,37 @@ function regrade(c) {
     c.settling = 0;
     c.draft = null;
     if (ask) { c.graded = ask; c.liveLut = lut; }
-    if (c.awake) rest(c);
+    if (c.awake) rest(c, true);
     window.__filmEditor.redraw?.();
   };
   if (!ask) { done(null); return; }
   liveGrades.delete(ask);
   void liveGrade(ask).then(done);
+}
+
+/**
+ * Video clip `c` given grade `ask` (another look picked, mid-play or not) without a flicker: the grade's LUT baked
+ * first (the clip shows its old grade meanwhile); then a clip playing its own file (drawn through its grade here, and
+ * holding the part it plays) has the new grade drawn over it at once, no new file, its graded copy taken once the film
+ * is paused (pollGrade); one playing its old graded copy is given its own file, its picture held until the new one shows.
+ */
+function regradeTo(c, ask) {
+  const token = c.regrading = (c.regrading ?? 0) + 1;
+  const swap = (lut) => {
+    if (c.regrading !== token) return;
+    c.regrading = 0;
+    if (!c.awake) { c.graded = ask; return; }
+    if (!c.gradedSrc && !c.draft && splitAt == null && partHeld(partOf(c.row), c.part)) {
+      c.graded = ask;
+      c.liveLut = lut;
+      if (ask) pollGrade(ask);
+    } else {
+      c.liveLut = lut;
+      rest(c, true);
+    }
+    window.__filmEditor.redraw?.();
+  };
+  if (ask) void liveGrade(ask).then(swap); else swap(null);
 }
 
 /** the grades whose copies are being made, asked again until they are */
@@ -1679,13 +1717,16 @@ function pollGrade(ask) {
   const again = async () => {
     const said = await askGrade(ask);
     if (said?.making) { setTimeout(again, GRADE_POLL_MS); return; }
-    polling.delete(ask);
-    if (!said?.src) return;
-    /* the clips playing their video as it is let go of it, and are woken with the copy at the next frame drawn */
+    if (!said?.src) { polling.delete(ask); return; }
+    /* the clips playing their video as it is (drawn through the grade here) let go of it, and are woken with the copy at
+       the next frame drawn; while the film plays they go on as they are (the same grade: a change of file mid-play
+       shows), and take the copy once it is paused */
     const href = new URL(said.src, location.href).href;
-    let any = false;
-    for (const c of clips) if (c.kind === 'video' && c.awake && c.graded === ask && c.gradedSrc !== href) { rest(c); any = true; }
-    if (any) window.__filmEditor.redraw?.();
+    const due = clips.filter((c) => c.kind === 'video' && c.awake && c.graded === ask && c.gradedSrc !== href);
+    if (due.some((c) => !c.el.paused)) { setTimeout(again, GRADE_POLL_MS); return; }
+    polling.delete(ask);
+    for (const c of due) rest(c, true);
+    if (due.length) window.__filmEditor.redraw?.();
   };
   setTimeout(again, GRADE_POLL_MS);
 }
@@ -1775,9 +1816,16 @@ function showPictureGrade(c) {
  */
 function gradeLive(c) {
   const lut = ungraded ? null : c.draft ?? (c.awake && !c.gradedSrc ? c.liveLut : null);
-  if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut)) return;
+  if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut)) { c.lutHold = 0; return; }
+  /* a picture held over a change of file or grade (rest's hold) stays until the new one can be shown: its file's first
+     frame, and its grade's LUT when it is drawn here (never longer than HOLD_MS) */
+  if (c.lutHold && performance.now() - c.lutHold < HOLD_MS && !renderOn
+      && (c.el.readyState < 2 || (!ungraded && !c.gradedSrc && c.graded && !lut))) return;
+  c.lutHold = 0;
   clearVideoLut(c);
 }
+/** The longest a picture is held over a change of file or grade (ms): past it, the clip shows as it can. */
+const HOLD_MS = 900;
 
 const cueing = new Set();
 /** how long an edit waits for what it puts on screen; then it shows anyway, the rest drawn as it comes */
@@ -1847,7 +1895,11 @@ function settle(c, row, track, ti) {
   /* a video whose LUTs changed lets its file go, and is given it graded as it is now when drawn next (see wake); so
      does one that plays past the part it was given its file for (a proxy of the film's parts may not have it, see
      partOf): trimmed inward, it keeps it */
-  if (c.kind === 'video' && c.awake && (gradeAsk(row) !== c.graded || (!c.gradedSrc && !partHeld(partOf(row), c.part)))) { rest(c); window.__filmEditor.redraw?.(); }
+  if (c.kind === 'video' && c.awake) {
+    const ask = gradeAsk(row);
+    if (ask !== c.graded) regradeTo(c, ask);
+    else if (!c.gradedSrc && !partHeld(partOf(row), c.part)) { rest(c); window.__filmEditor.redraw?.(); }
+  }
   /* a page or a still whose LUTs changed is drawn through them as they are now (not over an editor's draft) */
   if ((c.kind === 'page' || c.kind === 'still') && !c.pictureDraft && pictureFiles(row).join(' ') !== (c.gradeKey ?? '')) regradePicture(c);
   /* a page that sets no size of its own is laid out at its clip's size, else the stage's */

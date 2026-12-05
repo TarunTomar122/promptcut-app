@@ -39,6 +39,8 @@ let chip;
 const textures = new Map();
 /** @type {Map<object, HTMLCanvasElement>} each clip's canvas */
 const canvases = new Map();
+/** @type {WeakMap<object, number>} when each clip's canvas was last drawn (performance.now) */
+const drawnAt = new WeakMap();
 /** @type {HTMLStyleElement | undefined} */
 let style;
 
@@ -119,16 +121,7 @@ export function drawVideoLut(c, lut) {
   bindLut(gl, lut);
   gl.uniform1f(at.size, lut.size);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  let own = canvases.get(c);
-  if (!own) {
-    style ??= document.head.appendChild(document.createElement('style'));
-    style.textContent = 'video[data-film-lut-source]{visibility:hidden!important}';
-    own = document.createElement('canvas');
-    own.setAttribute('data-film-lut', c.id);
-    own.style.pointerEvents = 'none';
-    canvases.set(c, own);
-  }
-  if (own.width !== w || own.height !== h) { own.width = w; own.height = h; }
+  const own = canvasOf(c, w, h);
   const draw = /** @type {CanvasRenderingContext2D} */ (own.getContext('2d'));
   draw.globalCompositeOperation = 'copy';
   draw.drawImage(canvas, 0, 0);
@@ -139,6 +132,46 @@ export function drawVideoLut(c, lut) {
     if (x > 0) draw.drawImage(v, 0, 0, (x / w) * v.videoWidth, v.videoHeight, 0, 0, x, h);
     draw.fillStyle = 'rgba(255,255,255,0.85)';
     draw.fillRect(Math.max(0, x - Math.max(1, Math.round(w / 960))), 0, Math.max(1, Math.round(w / 480)), h);
+  }
+  v.setAttribute('data-film-lut-source', '');
+  followVideo(c, own);
+  drawnAt.set(c, performance.now());
+  return true;
+}
+
+/** Clip `c`'s canvas, `w` × `h`, made the first time. @param {{ id: string }} c @param {number} w @param {number} h */
+function canvasOf(c, w, h) {
+  let own = canvases.get(c);
+  if (!own) {
+    style ??= document.head.appendChild(document.createElement('style'));
+    style.textContent = 'video[data-film-lut-source]{visibility:hidden!important}';
+    own = document.createElement('canvas');
+    own.setAttribute('data-film-lut', c.id);
+    own.style.pointerEvents = 'none';
+    canvases.set(c, own);
+  }
+  if (own.width !== w || own.height !== h) { own.width = w; own.height = h; }
+  return own;
+}
+
+/**
+ * Clip `c`'s picture held on screen as it is now, while its video is given another file or another grade (its graded
+ * copy, its own file drawn through a new grade): the frame drawn here last, or the video's own frame copied, shown in
+ * its place until a new one is drawn here or the hold is let go of (clearVideoLut). False when there is no picture yet.
+ * @param {{ el: HTMLVideoElement, id: string, shown?: boolean }} c
+ */
+export function holdVideoLut(c) {
+  const v = c.el;
+  /* the canvas as it is only when it was drawn just now (the clip drawn through its grade here); else the video's own
+     frame copied: a canvas kept hidden from an earlier grade holds an old picture */
+  let own = performance.now() - (drawnAt.get(c) ?? -1e9) < 250 ? canvases.get(c) : undefined;
+  if (!own) {
+    if (v.readyState < 2 || !v.videoWidth) return false;
+    const fit = Math.min(1, LIVE_SIDE / Math.max(v.videoWidth, v.videoHeight));
+    own = canvasOf(c, Math.max(1, Math.round(v.videoWidth * fit)), Math.max(1, Math.round(v.videoHeight * fit)));
+    const draw = /** @type {CanvasRenderingContext2D} */ (own.getContext('2d'));
+    draw.globalCompositeOperation = 'copy';
+    draw.drawImage(v, 0, 0, own.width, own.height);
   }
   v.setAttribute('data-film-lut-source', '');
   followVideo(c, own);
