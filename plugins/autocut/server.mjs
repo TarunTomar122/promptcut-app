@@ -233,7 +233,8 @@ export default function routes(studio) {
   const mixedSignatures = new Map();
   const mixedFile = (root) => join(root, '.promptcut', 'cache', 'sound-mixed.json');
   /* the signature's own version: one read the old way is never compared (it is checked quietly, as never balanced) */
-  const MIX_VERSION = 2;
+  /* 3: a picture's own sound is the voice, effects sit under it (every film balanced again once, at its next check) */
+  const MIX_VERSION = 3;
   const digest = (signature) => createHash('sha1').update(`${MIX_VERSION}\0${signature}`).digest('hex');
   const rememberMix = (root, signature) => {
     const sum = digest(signature);

@@ -2,6 +2,8 @@ import { clipAudio, withAudioLanes } from './film-doc.mjs';
 
 export const MIX_GAIN = 'data-sound-mix';
 export const MUSIC_DEPTH = { low: 22, medium: 19, high: 16 };
+/* how far under the voice an effect sits (dB, its loudness against the talking's): heard, never over the words */
+export const SFX_UNDER = 13;
 const db = (gain) => 20 * Math.log10(gain);
 const gain = (level) => Math.min(5, Number((10 ** (level / 20)).toPrecision(8)));
 
@@ -87,14 +89,20 @@ export function planMix(rows, { loudness = -14, music = 'medium' } = {}) {
   const speech = mergeSpeech(voices);
   const musicRows = rows.filter(({ role }) => role === 'music');
   const beds = maxOverlap(musicRows);
-  const sfxCeiling = Math.min(-29, -20 - db(maxOverlap(rows.filter(({ role }) => role === 'sfx'))));
+  /* effects by the voice they play under, not a level of their own: a whoosh as loud beside a quiet recording as
+     beside a loud one. A sound too short to measure (under 0.4 s) by its peak, an effect's usual 14 dB over its
+     loudness; never over the voice's ceiling */
+  const effects = maxOverlap(rows.filter(({ role }) => role === 'sfx'));
+  const sfxLevel = reference - SFX_UNDER - db(effects);
+  const sfxCeiling = voiceCeiling - db(effects);
+  const effectLoudness = ({ lufs, peak }) => Number.isFinite(lufs) && lufs > peak - 30 ? lufs : peak - 14;
   const depth = MUSIC_DEPTH[music] ?? MUSIC_DEPTH.medium;
 
   const plan = new Map();
   for (const row of rows) {
     if (row.fixed) continue;
     const { id, role, lufs, peak, at, length } = row;
-    if (role === 'sfx' && Number.isFinite(peak)) plan.set(id, { volume: gain(sfxCeiling - peak) });
+    if (role === 'sfx' && Number.isFinite(peak)) plan.set(id, { volume: gain(Math.min(sfxLevel - effectLoudness(row), sfxCeiling - peak)) });
     else if (voices.includes(row)) {
       const level = talking.includes(row) || restGain === undefined ? voiceTarget - lufs : restGain;
       plan.set(id, { volume: gain(Math.min(level, voiceCeiling - (peak ?? -Infinity))) });

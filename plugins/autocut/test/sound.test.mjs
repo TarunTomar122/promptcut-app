@@ -43,7 +43,8 @@ test('dialogue meets a common attainable level and music ramps across only the l
   close(musicAt(7.85), musicAt(5.15));
   close(musicAt(8.1) - voice, -19);
   close(musicAt(13) - voice, -19);
-  close(-6 + level(plan.get('effect').volume), -29);
+  /* an effect sits 13 dB under the voice (one too short to measure: its loudness 14 dB under its peak) */
+  close(-6 - 14 + level(plan.get('effect').volume), voice - 13);
   assert.equal(plan.get('quiet-effect').volume, 5);
   assert.ok(!plan.has('locked') && !plan.has('other'));
 });
@@ -123,7 +124,7 @@ test('real dialogue, music and SFX balance in the saved film and deliver a 40-se
   const effect = mixStats.tracks[2];
   close(a.lufs, b.lufs, 1);
   close(mixStats.musicUnderSpeech.gap, 19, 2);
-  close(effect.peak, -29, 0.5);
+  close(effect.peak, a.lufs - 13 + 14, 1.5);
   assert.equal(mixStats.clipping, false);
   const curve = clipAudio(saved.value.tracks[1].clips[0]).lanes['auto-duck'];
   close(gainAt(curve, 20), 1);
@@ -165,4 +166,26 @@ test('real dialogue, music and SFX balance in the saved film and deliver a 40-se
   assert.ok(rebalanced);
   t.diagnostic(JSON.stringify({ warmTrimMs, dialogue: [a.lufs, b.lufs], musicUnderSpeech: mixStats.musicUnderSpeech,
     effectsPeak: effect.peak, preDeliveryPeak: mixStats.peak, exported }));
+});
+
+test("a picture's own sound is balanced as the voice, even when it hums like music, and an earlier music mark comes off", { timeout: 60_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'promptcut-own-sound-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  /* 12 s of a steady low hum: heard alone, it is music (no pauses, all bass) */
+  await ffmpeg('-f', 'lavfi', '-i', 'color=c=gray:s=64x36:r=10:d=12', '-f', 'lavfi', '-i', 'sine=f=90:d=12',
+    '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', join(root, 'take.mp4'));
+  const film = await library('film');
+  const value = { stage: { w: 64, h: 36 }, tracks: [
+    { clips: [{ id: 'picture', src: 'take.mp4', time: [0, 12], volume: 0 }] },
+    { clips: [{ id: 'own', src: 'take.mp4', time: [0, 6], sound: true }, { id: 'marked', src: 'take.mp4', time: [6, 12], at: 6, sound: true, volume: 0.5,
+      attrs: { 'data-sound-role': 'music', 'data-sound-mix': '1:0.5' } }] },
+  ] };
+  const changes = [];
+  const mixed = await film.balanceSound(root, value, { loudness: -14, onChanges: (c) => changes.push(...c) });
+  assert.ok(mixed);
+  const roles = Object.fromEntries(changes.map((c) => [c.id, c.role]));
+  assert.equal(roles.own, 'voice');
+  assert.equal(roles.marked, 'voice');
+  const marked = mixed.tracks.flatMap((track) => track.clips).find((clip) => clip.id === 'marked');
+  assert.equal(marked.attrs?.['data-sound-role'], undefined);
 });

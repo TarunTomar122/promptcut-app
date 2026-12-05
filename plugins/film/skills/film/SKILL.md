@@ -136,7 +136,8 @@ from inspection when the person singles out one clip or track.
   sound, or `--clip <id> --restore` to restore the entire clip. Preserve the natural delivery.
 - **Effects.** Use `sound-library --kind sfx`, preferring the person's own sounds. The bundled CC0 effects
   are a fallback. Use one cue for a cluster, leave most beats quiet, and use clicks for camera shutters with
-  `--shutter`. The cue engine applies a 9 kHz low-pass and a −32 to −27 dBFS peak target. It warns above
+  `--shutter`. The cue engine applies a 9 kHz low-pass and a −32 to −27 dBFS peak target; the sound balance then
+  sets each effect 13 dB under the voice, so leave its level alone unless the person asks. It warns above
   four cues in any 30 s and refuses ten, a repeated sound within 3 s, or two identical sounds in a row.
   Use `promptcut sound-sfx --cues cues.json --start 12 --end 26` for a batch. A cue sheet can contain
   `{"id":"whoosh","word":"now watch","near":15}` to hit the timed transcript, or `[14.25,"whoosh",-28]`

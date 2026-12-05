@@ -8,7 +8,7 @@ import { fileOf } from 'promptcut/kernel/media-links';
 import { loudnessOf } from 'promptcut/kernel/server/derived';
 import { clipAudio, clipSounds, clipSpan, kindOf, srcHref, voiceEdits, withAudioLanes } from '../lib/film-doc.mjs';
 import { mediaFacts } from '../lib/host.mjs';
-import { applyMixGain, handSetGain, planMix } from '../lib/sound-mix.mjs';
+import { applyMixGain, handSetGain, MIX_GAIN, planMix } from '../lib/sound-mix.mjs';
 import { audioFFmpeg, audioInput, WAV } from './sound-dsp.mjs';
 import { hearRole } from './sound-kind.mjs';
 import { projectSoundRoles } from './sound-library.mjs';
@@ -108,11 +108,23 @@ export async function balanceSound(root, value, options, signal) {
     return files.get(src);
   }
   const roleOf = projectSoundRoles({ guess: false });
+  /* the films' pictures: a sound playing one of their files is that picture's own sound (the cut's audio of the
+     talking head), the talking, never heard as music for a phone's hum or a room's bass */
+  const fileOfSrc = (src) => String(src ?? '').split('#')[0];
+  const pictures = new Set(value.tracks.flatMap((track) => track.clips.filter((clip) => kindOf(clip) === 'video').map((clip) => fileOfSrc(clip.src))));
+  /* a picture's own sound an earlier balance marked as music (its mark, its level the balance's): a voice again, unmarked */
+  const unmark = new Set();
   const sources = value.tracks.flatMap((track) => track.hidden || track.muted ? [] : track.clips.flatMap((clip) => {
     const kind = kindOf(clip);
     if (clip.disabled || clip.volume === 0 || !['sound', 'video'].includes(kind)) return [];
+    const own = kind === 'sound' && pictures.has(fileOfSrc(clip.src));
+    let named = roleOf(clip, track);
+    if (own && named === 'music' && clip.attrs?.['data-sound-role'] === 'music' && clip.attrs?.[MIX_GAIN] && clip.attrs?.['data-sound-manual'] !== 'true') {
+      named = undefined;
+      if (clip.id != null) unmark.add(clip.id);
+    }
     /* a video's own sound is the talking; an audio file nothing names is heard in row() */
-    const role = roleOf(clip, track) ?? (kind === 'video' ? 'voice' : undefined);
+    const role = named ?? (kind === 'video' || own ? 'voice' : undefined);
     const fixed = track.locked || clip.attrs?.['data-locked'] === 'true' || handSetGain(clip);
     return role === undefined || role === 'voice' || role === 'dialogue' || !fixed && ['music', 'sfx'].includes(role) ? [{ clip, role, fixed }] : [];
   }));
@@ -193,7 +205,11 @@ export async function balanceSound(root, value, options, signal) {
        is), so the timeline names its track Music, not a second Voice; an undo of the balance takes the mark back too */
     const as = set !== clip && clip.id != null ? heard.get(clip.id) ?? roles.get(clip.id) : undefined;
     const marked = clip.attrs?.['data-sound-role'] || track.attrs?.['data-sound-role'];
-    const next = !marked && (as === 'music' || as === 'sfx') ? { ...set, attrs: { ...set.attrs, 'data-sound-role': as } } : set;
+    let next = !marked && (as === 'music' || as === 'sfx') ? { ...set, attrs: { ...set.attrs, 'data-sound-role': as } } : set;
+    if (unmark.has(clip.id)) {
+      const { 'data-sound-role': _wrong, ...attrs } = next.attrs ?? {};
+      next = { ...next, attrs };
+    }
     if (next !== clip) changes.push({ id: clip.id, name: nameOf(clip), role: roles.get(clip.id) ?? 'voice', from: clip.volume ?? 1, to: next.volume ?? 1, ducked: Boolean(level?.duck) });
     return next;
   }) }));
