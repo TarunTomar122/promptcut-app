@@ -15,7 +15,7 @@ export const RECIPES = Object.freeze({
     /* no longer on the home page's Templates: dropping footage there does the same */
     loudness: -14,
     voice: true,
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'warm-film', strength: 80 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['web', 'generated'] }, arrange: { on: true } },
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'warm-film', strength: 80 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['web', 'generated'] }, arrange: { on: false } },
   },
   'x-edit': {
     name: 'My X edit',

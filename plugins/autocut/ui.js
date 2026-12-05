@@ -180,6 +180,7 @@ const ICON = {
   mirror: '<path d="M12 3v18M8 7 3 12l5 5M16 7l5 5-5 5"/>',
   broll: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 15 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/>',
   arrange: '<rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/>',
+  brollstyle: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="17" cy="7" r="4"/><path d="M7 14l4.5 7h-9z"/><rect x="13" y="14" width="8" height="7" rx="1.5"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   play: '<path d="M7 5v14l12-7Z" fill="currentColor" stroke="none"/>',
   save: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
@@ -625,56 +626,14 @@ export default class PromptcutModules extends HTMLElement {
     this.draw();
     void this.loadStills();
     void this.loadSpots();
-    void this.loadArrange();
     void this.loadBrollStyle();
-    /* Your B-roll on: clips put in Media while the project is open are placed without being asked (looked for every
-       few seconds, a cheap read) */
-    this.arrangePoll ??= setInterval(() => {
-      if (this.isConnected && this.state.draft?.arrange?.on && !this.state.busy) void this.loadArrange();
-    }, 6000);
     /* the transcript open: its words for this clip (read again once a run has ended) */
     if (s.transcript && s.applied && s.report) { const force = this.wordsStale; this.wordsStale = false; void this.loadWords(force); }
   }
 
-  /* Your B-roll: the person's clips in Media, where they were placed and why, what fits nowhere; arranged again when
-     new clips are there and the step is on */
-  async loadArrange() {
-    const gen = this.loadGen, s = this.state;
-    try {
-      const got = await this.api.get(`projects/${encodeURIComponent(this.projectId)}/arrange`);
-      if (!this.isConnected || gen !== this.loadGen) return;
-      const changed = JSON.stringify(got) !== JSON.stringify(s.arrange);
-      s.arrange = got;
-      /* placed by itself once for each new set of clips: one that failed or was stopped is not tried again and again
-         (Arrange again does it by hand) */
-      const key = JSON.stringify([got.clips, got.items?.map?.((it) => it.path), got.skipped?.map?.((it) => it.path)]);
-      if (s.draft?.arrange?.on && s.applied && !s.busy && !got.current && got.clips > 0 && !this.arranging && this.arrangeTried !== key) {
-        this.arrangeTried = key;
-        void this.arrangeNow();
-      }
-      else if (changed) this.draw();
-    } catch { /* not read: nothing said */ }
-  }
-
-  async arrangeNow(fresh = false) {
-    if (this.arranging || this.state.busy) return;
-    this.arranging = true;
-    const requestId = crypto.randomUUID();
-    this.follow(requestId);
-    try {
-      await this.api.post(`projects/${encodeURIComponent(this.projectId)}/arrange`, { requestId, ...(fresh ? { fresh: true } : {}) });
-    } catch (error) {
-      toast(`Couldn't place your B-roll: ${error?.message ?? error}`, { error: true });
-    } finally {
-      this.arranging = false;
-      void this.loadArrange();
-    }
-  }
-
-  /* Your B-roll: the look of the B-roll Promptcut makes (the project's style, picked once, kept for it), and the
-     person's own clips placed where they show what is said */
-  arrangeBody() {
-    const a = this.state.arrange;
+  /* B-roll style: the look of the B-roll Promptcut makes when asked in the chat (the project's style, picked once, kept
+     for it; changing it restyles what is made already). The person's own clips go where they ask the chat to put them */
+  brollStyleBody() {
     const styles = Array.isArray(this.state.brollStyles) ? this.state.brollStyles : [];
     const picked = this.state.brollStyle ?? 'punchy';
     const busy = this.state.brollStyleBusy || this.state.customBusy;
@@ -697,9 +656,8 @@ export default class PromptcutModules extends HTMLElement {
         </div>
         ${this.state.customBusy ? '<p class="hint">Looking at your example and picking colours, type and shapes. Under a minute.</p>' : ''}
       </form>` : '';
-    return `${tiles ? `<div class="label">Style</div><div class="bstyles" role="group" aria-label="B-roll style">${tiles}${own}</div>${form}` : ''}
-      <p class="hint">Put your own clips in Media: each one goes where it shows what you're saying. Delete any you don't want.</p>
-      <button class="quiet-btn needs-on" data-arrange ${a?.clips ? '' : 'disabled'}>${svg('refresh', 14)} Arrange again</button>`;
+    return tiles ? `<div class="bstyles" role="group" aria-label="B-roll style">${tiles}${own}</div>${form}
+      <p class="hint">The look of the B-roll the chat makes for you: stats, lists, titles, screenshots.</p>` : '<p class="hint">Loading the styles…</p>';
   }
 
   /* the style under the pointer (or the keyboard), bigger and playing its sample, beside the panel; none: hidden */
@@ -1515,7 +1473,7 @@ export default class PromptcutModules extends HTMLElement {
         mirror: s.reel && !s.applied ? (m.mirror?.on ? 'Your face flipped' : 'Off') : m.mirror?.on ? 'Flipped left to right' : 'Off',
         sound: m.sound?.on ? `Music · ${MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium'}` : 'Off',
         broll: m.broll?.on ? (m.broll?.amount === 'lots' ? 'Lots' : 'A few') : 'Off',
-        arrange: !m.arrange?.on ? 'Off' : s.arrange?.clips || s.arrange?.placed ? `${plural(num(s.arrange?.placed), 'clip')} placed · ${num(s.arrange?.clips)} in Media` : 'Add your clips to Media',
+        brollstyle: s.brollStyles?.find((x) => x.id === (s.brollStyle ?? 'punchy'))?.name ?? 'Punchy',
       };
       const mods = [
         ['cuts', 'Cuts', this.cutsBody(m, r)],
@@ -1523,16 +1481,16 @@ export default class PromptcutModules extends HTMLElement {
         ['captions', 'Captions', this.captionsBody(m)],
         ['mirror', 'Mirror', ''],
         ['sound', 'Sound', `<div class="label">Music volume</div><div class="seg needs-on" role="group" aria-label="Music volume">${MUSIC.map(([value, title]) => `<button data-music="${value}" aria-pressed="${m.sound?.music === value}">${title}</button>`).join('')}</div>`],
-        ['arrange', 'Your B-roll', this.arrangeBody()],
-        /* B-roll made for you: from the spots marked on the timeline, or asked for in the chat */
-      ].map(([key, title, inner]) => `<section class="mod" ${m[key]?.on ? 'data-on' : ''} ${s.opened === key ? 'data-open' : ''}>
+        /* always on: no switch, only the look picked */
+        ['brollstyle', 'B-roll style', this.brollStyleBody()],
+      ].map(([key, title, inner]) => `<section class="mod" ${m[key]?.on || key === 'brollstyle' ? 'data-on' : ''} ${s.opened === key ? 'data-open' : ''}>
         <div class="row">
           ${inner ? `<button class="disc" data-open-row="${key}" aria-expanded="${s.opened === key}">` : '<div class="disc">'}
             <span class="ico">${svg(key, 16)}</span>
             <span class="t"><b>${esc(title)}</b><small>${esc(summaries[key])}</small></span>
             <span class="caret" ${inner ? '' : 'style="visibility:hidden"'}>${svg('chev', 14)}</span>
           ${inner ? '</button>' : '</div>'}
-          <button class="sw" role="switch" aria-label="${esc(title)}" title="${m[key]?.on ? 'Turn off' : 'Turn on'}" aria-checked="${Boolean(m[key]?.on)}" data-sw="${key}"></button>
+          ${key === 'brollstyle' ? '' : `<button class="sw" role="switch" aria-label="${esc(title)}" title="${m[key]?.on ? 'Turn off' : 'Turn on'}" aria-checked="${Boolean(m[key]?.on)}" data-sw="${key}"></button>`}
         </div>
         <div class="body">${inner}</div>
       </section>`).join('');
@@ -1643,7 +1601,6 @@ export default class PromptcutModules extends HTMLElement {
       });
     }
     $$('[data-spot]').forEach((b) => b.addEventListener('click', () => this.seek(Number(b.dataset.spot))));
-    this.root.querySelector('[data-arrange]')?.addEventListener('click', () => void this.arrangeNow(true));
     this.root.querySelector('[data-custom-open]')?.addEventListener('click', () => { this.state.customOpen = !this.state.customOpen; this.draw(); });
     this.root.querySelector('[data-custom-cancel]')?.addEventListener('click', () => { this.state.customOpen = false; this.draw(); });
     const keepDraft = () => {

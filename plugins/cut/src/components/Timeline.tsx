@@ -2238,10 +2238,11 @@ export const Timeline = React.memo(function Timeline({
   /**
    * A drag on empty track space draws a marquee. Above the first track a sideways drag can pan independently,
    * with a marquee taking over when the pointer enters the tracks. A click seeks on release.
-   * Promptcut: with a range to mark (onRangeChange), a plain drag there marks the part of the film it spans (it goes to
-   * the chat), as a drag on the ruler does; ⇧ / ⌘ drag the marquee. Above the tracks, zoomed in, a drag still pans.
+   * Promptcut: a plain drag draws the marquee (clips picked, to delete or move together); ⇧ adds to the selection. With
+   * a range to mark (onRangeChange), ⌘ held marks the part of the film the drag spans instead (it goes to the chat), as
+   * a ⌘-drag on the ruler does. Above the tracks, zoomed in, a plain drag still pans.
    */
-  const startMarquee = React.useCallback((e: React.PointerEvent, inHeader = false) => {
+  const startMarquee = React.useCallback((e: React.PointerEvent, inHeader = false, onClick?: () => void) => {
     if (e.button !== 0 || !e.isPrimary || !playable) return;
     e.preventDefault();
     const pointer = e.pointerId;
@@ -2250,12 +2251,12 @@ export const Timeline = React.memo(function Timeline({
     const fromMs = msAtClientX(e.clientX);
     const fromLane = laneAtY(e.clientY);
     const fromY = contentY(e.clientY);
-    /* ⇧ / ⌘ adds to the selection instead of replacing it */
-    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
-    const ranging = !additive && Boolean(onRangeChange);
+    /* ⌘ marks a range for the chat; ⇧ (or ⌘ where there is no range to mark) adds to the selection */
+    const ranging = referKeyHeld(e) && !e.shiftKey && Boolean(onRangeChange);
+    const additive = !ranging && (e.shiftKey || e.metaKey || e.ctrlKey);
     const rangeTo = (clientX: number) => orderedRange(fromMs, Math.max(0, Math.min(totalMs, msAtClientX(clientX))));
     const scroller = scrollRef.current;
-    let pan = inHeader && !additive && scroller && scroller.scrollWidth - scroller.clientWidth > 1 ? scroller : null;
+    let pan = inHeader && !additive && !ranging && scroller && scroller.scrollWidth - scroller.clientWidth > 1 ? scroller : null;
     const panFrom = pan?.scrollLeft ?? 0;
     if (pan) e.currentTarget.setPointerCapture(pointer);
     const crossedThreshold = (ev: PointerEvent) => Math.max(Math.abs(ev.clientX - startX), Math.abs(ev.clientY - startY)) >= DRAG_THRESHOLD_PX;
@@ -2331,8 +2332,10 @@ export const Timeline = React.memo(function Timeline({
         setSelected(additive ? [...new Set([...base, ...hits])] : hits);
         return;
       }
+      /* begun on a clip: a click picks it */
+      if (onClick) { onClick(); return; }
       /* ⇧ / ⌘ click on empty space: keep the selection, do nothing */
-      if (additive) return;
+      if (additive || ranging) return;
       /* the track clicked is the targeted one (⌘B with nothing selected, the media pane's "+") */
       const pressed = tracks[fromLane];
       setTargetLane(pressed?.docIndex != null ? pressed.lane : null);
@@ -3777,10 +3780,13 @@ export const Timeline = React.memo(function Timeline({
                   const inGroup = current.includes(block.id);
                   /* the clip with the clips linked to it (⌥: it alone) */
                   const own = withLinked([block.id], e.altKey);
-                  /* ⌘/Ctrl click toggles the clip (no drag); ⇧ click adds it and can drag the group */
+                  /* ⌘/Ctrl click toggles the clip; ⌘-drag marks the part of the film it spans for the chat; ⇧ click adds
+                     it and can drag the group */
                   if ((e.metaKey || e.ctrlKey) && mode !== 'split') {
                     e.preventDefault();
-                    setSelected(inGroup ? current.filter((id) => !own.includes(id)) : [...new Set([...current, ...own])]);
+                    const toggle = () => setSelected(inGroup ? current.filter((id) => !own.includes(id)) : [...new Set([...current, ...own])]);
+                    if (referKeyHeld(e) && onRangeChange && playable) { startRange(e, toggle); return; }
+                    toggle();
                     return;
                   }
                   if (e.shiftKey && !e.altKey && !inGroup && mode !== 'split') {
@@ -3807,10 +3813,10 @@ export const Timeline = React.memo(function Timeline({
                     if (able.move) drag.start(e, block, 'move', inGroup ? current : [block.id], true);
                     return;
                   }
-                  /* Promptcut: a clip not selected yet is pressed as time, as in a text: a drag across it (and on, across
-                     the clips after it) marks that part of the film for the chat, a click selects it. A selected clip
-                     is dragged to move it (click, then drag), and ⌥-drag copies as before. */
-                  if (!inGroup && onRangeChange && playable) { startRange(e, () => setSelected(own)); return; }
+                  /* Promptcut: a drag from a clip not selected yet draws a box: the clips it catches are picked (to
+                     delete or move together), a click selects it. A selected clip is dragged to move it (click, then
+                     drag), ⌥-drag copies, and ⌘-drag marks that part of the film for the chat. */
+                  if (!inGroup && playable) { startMarquee(e, false, () => setSelected(own)); return; }
                   if (!inGroup) setSelected(own);
                   /* in a group: select it alone or drag the group — known on release */
                   if (inGroup) collapseIfClick(e, block.id);

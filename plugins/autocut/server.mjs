@@ -445,7 +445,6 @@ export default function routes(studio) {
     }
   };
   /** Whether Arrange B-roll is on for the film's cut (the saved modules). */
-  const arrangeOn = async (root) => Boolean((await getModules(root, {}).catch(() => null))?.modules?.arrange?.on);
   /** Whether any clip of the film plays cleaned dialogue (the film plugin's voice edits). */
   const voiceCleaned = async (root) => {
     const { value } = await (await library('film')).readProjectFilm(root).catch(() => ({ value: null }));
@@ -489,7 +488,6 @@ export default function routes(studio) {
           () => progress({ step: 'voice', status: 'done' }),
           (error) => progress({ step: 'voice', status: 'error', message: error.message }));
       }
-      if ((name === 'apply' || name === 'modules') && await arrangeOn(project.path)) await arrange(project.path, progress, controller.signal);
       return { requestId, ...result };
     };
     return name === 'apply' || name === 'modules' ? runEdit(project.path, requestId, name, perform, controller) : perform();
