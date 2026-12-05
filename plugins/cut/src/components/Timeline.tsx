@@ -2767,7 +2767,11 @@ export const Timeline = React.memo(function Timeline({
       editMode = undefined;
     } else if (hovered && row?.docIndex != null) {
       const { zone, block } = hovered;
-      if (zone === 'replace' && replace && block.src && !row.captions) {
+      /* a transition or an effect dropped on a clip: on a new track above it, over its picture, the clip kept */
+      if (zone === 'replace' && file.overlay && !row.captions) {
+        fixedSpot = newTrackSpot(tracks, row.docIndex);
+        editMode = undefined;
+      } else if (zone === 'replace' && replace && block.src && !row.captions) {
         const source = { src: block.src, ...(row.role === 'audio' ? { sound: true as const } : {}) };
         const replacement = kind === 'mg' ? { ...file, kind: 'page' } : file;
         if (canReplace(source, replacement) || block.src === file.path) {
@@ -3508,6 +3512,18 @@ export const Timeline = React.memo(function Timeline({
   /* ── transitions: a mark over each, picked, resized by its edges, deleted (lib/transitions) ── */
   /** A transition's edge in hand: how long it is now. */
   const [transitionDrag, setTransitionDrag] = React.useState<{ key: string; durationMs: number } | null>(null);
+  /* a transition on one track drawn as an editor draws one, across its cut: the outgoing clip drawn ending at its middle,
+     the incoming shot's rest drawn from there (what plays is as it is: the mark over both says the transition) */
+  const meetOf = React.useMemo(() => {
+    const out = new Map<string, { start?: number; end?: number }>();
+    for (const tr of transitions ?? []) {
+      if (!tr.rest || transitionDrag?.key === tr.key) continue;
+      const half = (tr.endMs - tr.startMs) / 2;
+      out.set(tr.a, { ...out.get(tr.a), end: half });
+      out.set(tr.rest, { ...out.get(tr.rest), start: half });
+    }
+    return out;
+  }, [transitions, transitionDrag]);
   const startTransitionResize = React.useCallback((e: React.PointerEvent, tr: FilmTransition, side: 'start' | 'end') => {
     e.stopPropagation();
     if (e.button !== 0 || !onTransition) return;
@@ -3624,8 +3640,11 @@ export const Timeline = React.memo(function Timeline({
             const placed = placedOf(block.id);
             const gone = Boolean(placed?.gone);
             const live = placed && !gone ? placed : null;
-            const startMs = live?.startMs ?? block.startMs;
-            const endMs = live?.endMs ?? block.endMs;
+            const meet = live || !block.clipId ? undefined : meetOf.get(block.clipId);
+            const startMs = (live?.startMs ?? block.startMs) - (meet?.start ?? 0);
+            const endMs = (live?.endMs ?? block.endMs) - (meet?.end ?? 0);
+            /* its length as it plays, whatever its drawing across a transition's cut */
+            const lengthMs = (live?.endMs ?? block.endMs) - (live?.startMs ?? block.startMs);
             const lifting = Boolean(liftingIds?.has(block.id));
             const floating = lifting && drag.preview?.mode === 'move';
             const picked = ringed.includes(block.id);
@@ -3908,7 +3927,7 @@ export const Timeline = React.memo(function Timeline({
                     {width > 64 && !textRow ? (
                       /* its length: 12 px, 85% white (≥ 4.5:1 on every clip color, lib/timeline-look) */
                       <span data-clip-length="" className="shrink-0 text-[12px] leading-none tabular-nums" style={{ color: CLIP_DETAIL_COLOR }}>
-                        {block.noLength ? t('plugin.cut.timeline.noLength') : `${((endMs - startMs) / 1000).toFixed(endMs - startMs < 1000 ? 2 : 1)}s`}
+                        {block.noLength ? t('plugin.cut.timeline.noLength') : `${(lengthMs / 1000).toFixed(lengthMs < 1000 ? 2 : 1)}s`}
                       </span>
                     ) : null}
                     {/* the speed handles on: the speed they set, as it is now */}

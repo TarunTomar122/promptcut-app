@@ -43,6 +43,8 @@ export interface ResourceDragItem {
   fromProject?: string;
   /** Not a clip but what goes on one (a look, lib/library) or on a cut (a fade): dropped there, not on a track. */
   apply?: 'look' | 'fade';
+  /** A transition or an effect of the library: laid over the picture on a track of its own, never in place of a clip. */
+  overlay?: boolean;
   /** A line of the library's words: what it says once put in (the timeline's preview of it says it too). */
   words?: string;
   /** A line of the library's words in a look of the person's own (a saved preset): its CSS variables. */
