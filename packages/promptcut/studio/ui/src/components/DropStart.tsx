@@ -30,7 +30,7 @@ const ownRecipes = (): Record<string, Recipe> => {
  * Footage in, a project out: made, the footage brought in, the cut started on Studio with `recipe` (a template's id;
  * else the recipe last picked), and the editor opened on it. One start at a time per caller.
  */
-function useFootageStart() {
+export function useFootageStart() {
   /* the plugin on that starts projects from footage, and its routes */
   const starter = usePlugins().find((p) => p.on && p.footageStart);
   const route = (path: string, projectId = '') => (starter ? `plugins/${encodeURIComponent(starter.id)}/${path.replace(':id', encodeURIComponent(projectId))}` : null);

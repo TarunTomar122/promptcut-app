@@ -1,6 +1,7 @@
 /** Project browser: sidebar folders, history, path, and direct file selection. */
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
-import { DropStart, TemplateCards } from './DropStart';
+import { DropStart } from './DropStart';
+import { HomeStart } from './HomeStart';
 import startStyles from './DropStart.module.css';
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -796,14 +797,7 @@ export function ProjectsView({
             {/* Promptcut's home: a greeting, two big photo cards to start from (a new video; made like a reel or a YouTube
                 video the person loves), the templates as picture cards, then the projects, the latest first */}
             {inPage && !folderId && !query ? <>
-              <section className={styles.homeSection} aria-label="Start">
-                <h1 className={styles.homeHello}>What are we making today?</h1>
-                <div className={startStyles.startRow}><DropStart /></div>
-              </section>
-              <section className={styles.homeSection} aria-label="Templates" data-templates="">
-                <div className={styles.homeHead}><h2 className={styles.homeTitle}>Templates</h2><span className={styles.homeAside}>More coming soon</span></div>
-                <div className={startStyles.templateRow}><TemplateCards /></div>
-              </section>
+              <HomeStart />
               <h2 className={`${styles.homeTitle} ${styles.recentTitle}`}>Recent</h2>
             </> : !folderId && !query ? <div className={styles.homeSection}><div className={startStyles.startRow}><DropStart /></div></div> : null}
             {!inPage && !folderId ? (

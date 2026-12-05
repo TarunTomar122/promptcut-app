@@ -54,6 +54,7 @@ function platformOf(link: string | null): string | null {
   if (/(^|\.)instagram\.com$/.test(host)) return 'Instagram';
   if (/(^|\.)tiktok\.com$/.test(host)) return 'TikTok';
   if (/(^|\.)(youtube\.com|youtu\.be)$/.test(host)) return 'YouTube';
+  if (/(^|\.)(pinterest\.[a-z.]+|pin\.it)$/.test(host)) return 'Pinterest';
   return null;
 }
 /** A video's length, read from its file (null: not readable here). */
@@ -132,7 +133,7 @@ export function ReelStart() {
   );
 }
 
-function ReelDialog({ initial, initialLink = '', onClose }: { initial: File[]; initialLink?: string; onClose: () => void }) {
+export function ReelDialog({ initial, initialLink = '', onClose }: { initial: File[]; initialLink?: string; onClose: () => void }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
   const heading = React.useRef<HTMLHeadingElement>(null);
   const titleId = React.useId();
@@ -387,7 +388,7 @@ function ReelDialog({ initial, initialLink = '', onClose }: { initial: File[]; i
                 </div>
               )}
               <span id={`${titleId}-link-note`} className={linkTouched && linkBad ? styles.fieldError : styles.fieldNote}>
-                {linkTouched && linkBad ? 'That doesn’t look like a link. Copy it from the app’s Share button.' : (mode === 'video' ? 'A YouTube video whose pace, captions and look you want.' : 'A reel (Instagram, TikTok) or a YouTube video.')}
+                {linkTouched && linkBad ? 'That doesn’t look like a link. Copy it from the app’s Share button.' : (mode === 'video' ? 'A YouTube video whose pace, captions and look you want.' : 'A reel (Instagram, TikTok, Pinterest) or a YouTube video.')}
               </span>
               <input ref={refInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickRef(f); }} />
             </div>

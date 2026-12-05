@@ -60,7 +60,7 @@ export function LaunchStart() {
   );
 }
 
-function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: () => void }) {
+export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: () => void }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
   const heading = React.useRef<HTMLHeadingElement>(null);
   const titleId = React.useId();
