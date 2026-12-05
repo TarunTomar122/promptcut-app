@@ -24,6 +24,34 @@
           "en": "Essentials"
         }
       }
+    ],
+    "transition": [
+      {
+        "id": "promptcut-transitions-basic",
+        "name": {
+          "en": "Basic"
+        }
+      },
+      {
+        "id": "promptcut-transitions-style",
+        "name": {
+          "en": "Creative"
+        }
+      }
+    ],
+    "effect": [
+      {
+        "id": "promptcut-effects-mood",
+        "name": {
+          "en": "Atmosphere"
+        }
+      },
+      {
+        "id": "promptcut-effects-style",
+        "name": {
+          "en": "Style"
+        }
+      }
     ]
   },
   "items": [
@@ -721,6 +749,4633 @@
         "takeaways"
       ],
       "license": "CC0-1.0"
+    },
+    {
+      "id": "transitions/dissolve",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Cross dissolve",
+        "es": "Fundido encadenado",
+        "ja": "クロスディゾルブ",
+        "ko": "크로스 디졸브",
+        "zh-CN": "叠化"
+      },
+      "about": "The first shot fades into the second while both overlap briefly. For gentle, neutral cuts in any film, vlog or interview.",
+      "tags": [
+        "fade",
+        "soft",
+        "calm",
+        "transition"
+      ],
+      "durationMs": 0,
+      "license": "CC0-1.0",
+      "section": "dissolve",
+      "kind": "fade",
+      "fade": "dissolve",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/dip-black",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Dip to black",
+        "es": "Fundido a negro",
+        "ja": "黒にフェード",
+        "ko": "검은색으로",
+        "zh-CN": "闪黑"
+      },
+      "about": "The picture fades down to black, then the next shot fades up from black. For scene endings, time jumps and solemn moments.",
+      "tags": [
+        "fade",
+        "dark",
+        "solemn",
+        "transition"
+      ],
+      "durationMs": 0,
+      "license": "CC0-1.0",
+      "section": "dissolve",
+      "kind": "fade",
+      "fade": "dip-black",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/dip-white",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Dip to white",
+        "es": "Fundido a blanco",
+        "ja": "白にフェード",
+        "ko": "흰색으로",
+        "zh-CN": "闪白"
+      },
+      "about": "The picture washes out to white, then the next shot fades in from white. For bright, dreamy or memory-like scene changes.",
+      "tags": [
+        "fade",
+        "dreamy",
+        "light",
+        "transition"
+      ],
+      "durationMs": 0,
+      "license": "CC0-1.0",
+      "section": "dissolve",
+      "kind": "fade",
+      "fade": "dip-white",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/move-blur-dissolve",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Blur dissolve",
+        "es": "Fundido desenfocado",
+        "ja": "ブラーディゾルブ",
+        "ko": "블러 디졸브",
+        "zh-CN": "模糊叠化"
+      },
+      "about": "The last shot melts out of focus while the next one comes into focus through it. Soft and dreamy.",
+      "tags": [
+        "blur",
+        "fade",
+        "dreamy",
+        "soft",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "dissolve",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { opacity: 0; filter: blur(24px) }",
+          "ease": "ease-in-out",
+          "name": "motion-cut-in-blur-dissolve",
+          "secs": 0.8
+        },
+        "out": {
+          "body": "to { filter: blur(24px) }",
+          "ease": "ease-in-out",
+          "name": "motion-cut-out-blur-dissolve",
+          "secs": 0.8
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-flash-dissolve",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Light dissolve",
+        "es": "Fundido luminoso",
+        "ja": "フラッシュディゾルブ",
+        "ko": "빛 디졸브",
+        "zh-CN": "闪光叠化"
+      },
+      "about": "The picture brightens to a glow and the next shot comes out of the light. For memories, dreams, moments of joy.",
+      "tags": [
+        "light",
+        "fade",
+        "dreamy",
+        "nostalgic",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "dissolve",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { opacity: 0; filter: brightness(2.6) }",
+          "ease": "ease-in-out",
+          "name": "motion-cut-in-flash-dissolve",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { filter: brightness(2.6) }",
+          "ease": "ease-in-out",
+          "name": "motion-cut-out-flash-dissolve",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/cut-blur",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Blur",
+        "es": "Desenfoque",
+        "ja": "ぼかし",
+        "ko": "흐림",
+        "zh-CN": "模糊过渡"
+      },
+      "about": "The outgoing shot blurs heavily and the next shot comes into focus from a blur. For soft, dreamy scene changes.",
+      "tags": [
+        "dreamy",
+        "soft",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "dissolve",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { filter: blur(22px) }",
+          "ease": "ease-out",
+          "name": "motion-in-blur",
+          "secs": 0.35
+        },
+        "out": {
+          "body": "to { filter: blur(22px) }",
+          "ease": "ease-in",
+          "name": "motion-out-blur",
+          "secs": 0.35
+        }
+      }
+    },
+    {
+      "id": "transitions/move-push-left",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Push left",
+        "es": "Empujar a la izquierda",
+        "ja": "左へプッシュ",
+        "ko": "왼쪽으로 밀기",
+        "zh-CN": "向左推移"
+      },
+      "about": "The next shot pushes the last one out of the picture, both moving left together. For moving on in a story, a list or a sequence.",
+      "tags": [
+        "slide",
+        "explainer",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "push",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: 100vw 0 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-push-left",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { translate: -100vw 0 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-push-left",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-push-right",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Push right",
+        "es": "Empujar a la derecha",
+        "ja": "右へプッシュ",
+        "ko": "오른쪽으로 밀기",
+        "zh-CN": "向右推移"
+      },
+      "about": "The next shot pushes the last one out of the picture, both moving right together. For moving on in a story, a list or a sequence.",
+      "tags": [
+        "slide",
+        "explainer",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "push",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: -100vw 0 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-push-right",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { translate: 100vw 0 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-push-right",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-push-up",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Push up",
+        "es": "Empujar hacia arriba",
+        "ja": "上へプッシュ",
+        "ko": "위로 밀기",
+        "zh-CN": "向上推移"
+      },
+      "about": "The next shot pushes the last one out of the picture, both moving up together. For moving on in a story, a list or a sequence.",
+      "tags": [
+        "slide",
+        "explainer",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "push",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: 0 100vh }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-push-up",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { translate: 0 -100vh }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-push-up",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-push-down",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Push down",
+        "es": "Empujar hacia abajo",
+        "ja": "下へプッシュ",
+        "ko": "아래로 밀기",
+        "zh-CN": "向下推移"
+      },
+      "about": "The next shot pushes the last one out of the picture, both moving down together. For moving on in a story, a list or a sequence.",
+      "tags": [
+        "slide",
+        "explainer",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "push",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: 0 -100vh }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-push-down",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { translate: 0 100vh }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-push-down",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-slide-left",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Slide in left",
+        "es": "Deslizar a la izquierda",
+        "ja": "左へスライドイン",
+        "ko": "왼쪽으로 슬라이드",
+        "zh-CN": "向左滑入"
+      },
+      "about": "The next shot slides in over the last one, which sinks back and darkens under it. A clean, modern change of scene.",
+      "tags": [
+        "slide",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "push",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: 100vw 0 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-slide-left",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { scale: 0.92; filter: brightness(0.45) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-slide-left",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-slide-right",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Slide in right",
+        "es": "Deslizar a la derecha",
+        "ja": "右へスライドイン",
+        "ko": "오른쪽으로 슬라이드",
+        "zh-CN": "向右滑入"
+      },
+      "about": "The next shot slides in over the last one, which sinks back and darkens under it. A clean, modern change of scene.",
+      "tags": [
+        "slide",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "push",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: -100vw 0 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-slide-right",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { scale: 0.92; filter: brightness(0.45) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-slide-right",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-slide-up",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Slide in up",
+        "es": "Deslizar hacia arriba",
+        "ja": "上へスライドイン",
+        "ko": "위로 슬라이드",
+        "zh-CN": "向上滑入"
+      },
+      "about": "The next shot slides in over the last one, which sinks back and darkens under it. A clean, modern change of scene.",
+      "tags": [
+        "slide",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "push",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: 0 100vh }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-slide-up",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { scale: 0.92; filter: brightness(0.45) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-slide-up",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-slide-down",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Slide in down",
+        "es": "Deslizar hacia abajo",
+        "ja": "下へスライドイン",
+        "ko": "아래로 슬라이드",
+        "zh-CN": "向下滑入"
+      },
+      "about": "The next shot slides in over the last one, which sinks back and darkens under it. A clean, modern change of scene.",
+      "tags": [
+        "slide",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "push",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: 0 -100vh }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-slide-down",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { scale: 0.92; filter: brightness(0.45) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-slide-down",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-reveal-left",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Slide away",
+        "es": "Deslizar fuera",
+        "ja": "スライドアウト",
+        "ko": "밀어내기",
+        "zh-CN": "向左划出"
+      },
+      "about": "The last shot slides away to the left and uncovers the next one, standing still under it.",
+      "tags": [
+        "slide",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "push",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { clip-path: inset(0 0 0 100%) } to { clip-path: inset(0 0 0 0) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-reveal-left",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { translate: -100vw 0 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-reveal-left",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-wipe-right",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Wipe right",
+        "es": "Barrido a la derecha",
+        "ja": "右へワイプ",
+        "ko": "오른쪽으로 와이프",
+        "zh-CN": "向右擦除"
+      },
+      "about": "A straight edge sweeps across the picture (right), the next shot behind it. The classic wipe.",
+      "tags": [
+        "wipe",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "wipe",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0 0 0 0) }",
+          "ease": "cubic-bezier(0.45, 0, 0.55, 1)",
+          "name": "motion-cut-in-wipe-right",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-wipe-left",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Wipe left",
+        "es": "Barrido a la izquierda",
+        "ja": "左へワイプ",
+        "ko": "왼쪽으로 와이프",
+        "zh-CN": "向左擦除"
+      },
+      "about": "A straight edge sweeps across the picture (left), the next shot behind it. The classic wipe.",
+      "tags": [
+        "wipe",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "wipe",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { clip-path: inset(0 0 0 100%) } to { clip-path: inset(0 0 0 0) }",
+          "ease": "cubic-bezier(0.45, 0, 0.55, 1)",
+          "name": "motion-cut-in-wipe-left",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-wipe-down",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Wipe down",
+        "es": "Barrido hacia abajo",
+        "ja": "下へワイプ",
+        "ko": "아래로 와이프",
+        "zh-CN": "向下擦除"
+      },
+      "about": "A straight edge sweeps across the picture (down), the next shot behind it. The classic wipe.",
+      "tags": [
+        "wipe",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "wipe",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { clip-path: inset(0 0 100% 0) } to { clip-path: inset(0 0 0 0) }",
+          "ease": "cubic-bezier(0.45, 0, 0.55, 1)",
+          "name": "motion-cut-in-wipe-down",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-wipe-up",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Wipe up",
+        "es": "Barrido hacia arriba",
+        "ja": "上へワイプ",
+        "ko": "위로 와이프",
+        "zh-CN": "向上擦除"
+      },
+      "about": "A straight edge sweeps across the picture (up), the next shot behind it. The classic wipe.",
+      "tags": [
+        "wipe",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "wipe",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { clip-path: inset(100% 0 0 0) } to { clip-path: inset(0 0 0 0) }",
+          "ease": "cubic-bezier(0.45, 0, 0.55, 1)",
+          "name": "motion-cut-in-wipe-up",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-soft-wipe",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Soft wipe",
+        "es": "Barrido suave",
+        "ja": "ソフトワイプ",
+        "ko": "부드러운 와이프",
+        "zh-CN": "柔和擦除"
+      },
+      "about": "A wide, feathered edge drifts across, the two shots blending where it passes. Gentle, for calm cuts.",
+      "tags": [
+        "wipe",
+        "soft",
+        "calm",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "wipe",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { mask-image: linear-gradient(90deg, #000 40%, transparent 60%); mask-size: 300% 100%; mask-repeat: no-repeat; mask-position: 100% 0 } to { mask-image: linear-gradient(90deg, #000 40%, transparent 60%); mask-size: 300% 100%; mask-repeat: no-repeat; mask-position: 0 0 }",
+          "ease": "cubic-bezier(0.33, 0, 0.2, 1)",
+          "name": "motion-cut-in-soft-wipe",
+          "secs": 0.8
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/wipe",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Color wipe",
+        "es": "Barrido de color",
+        "ja": "カラーワイプ",
+        "ko": "컬러 와이프",
+        "zh-CN": "色块擦除"
+      },
+      "about": "A flat off-white panel slides in from the left, covers the frame and exits right; the cut happens behind it. For clean, graphic cuts.",
+      "tags": [
+        "wipe",
+        "slide",
+        "minimal",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "wipe",
+      "kind": "page",
+      "src": "wipe.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/move-iris",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Circle open",
+        "es": "Apertura circular",
+        "ja": "円形オープン",
+        "ko": "원형 열기",
+        "zh-CN": "圆形展开"
+      },
+      "about": "The next shot opens from a dot in the middle into the whole picture, like an iris.",
+      "tags": [
+        "wipe",
+        "shapes",
+        "retro",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "reveal",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { clip-path: circle(0% at 50% 50%) } to { clip-path: circle(75% at 50% 50%) }",
+          "ease": "cubic-bezier(0.45, 0, 0.55, 1)",
+          "name": "motion-cut-in-iris",
+          "secs": 0.7
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-diamond",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Diamond",
+        "es": "Diamante",
+        "ja": "ダイヤモンド",
+        "ko": "다이아몬드",
+        "zh-CN": "菱形展开"
+      },
+      "about": "The next shot grows out of the middle as a diamond until it fills the picture.",
+      "tags": [
+        "wipe",
+        "shapes",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "reveal",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { clip-path: polygon(50% 50%, 50% 50%, 50% 50%, 50% 50%) } to { clip-path: polygon(50% -50%, 150% 50%, 50% 150%, -50% 50%) }",
+          "ease": "cubic-bezier(0.45, 0, 0.55, 1)",
+          "name": "motion-cut-in-diamond",
+          "secs": 0.7
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-split-open",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Split open",
+        "es": "Abrir al centro",
+        "ja": "スプリット",
+        "ko": "가운데 열기",
+        "zh-CN": "中间展开"
+      },
+      "about": "The next shot opens from a line down the middle out to both sides, like doors.",
+      "tags": [
+        "wipe",
+        "split",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "reveal",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { clip-path: inset(0 50% 0 50%) } to { clip-path: inset(0 0 0 0) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-split-open",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-split-across",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Split across",
+        "es": "Abrir en horizontal",
+        "ja": "上下スプリット",
+        "ko": "위아래 열기",
+        "zh-CN": "上下展开"
+      },
+      "about": "The next shot opens from a line across the middle, up and down at once, like a letterbox lifting.",
+      "tags": [
+        "wipe",
+        "split",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "reveal",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { clip-path: inset(50% 0 50% 0) } to { clip-path: inset(0 0 0 0) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-split-across",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/iris",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Iris",
+        "es": "Iris",
+        "ja": "アイリス",
+        "ko": "아이리스",
+        "zh-CN": "圆形收缩"
+      },
+      "about": "A black circle closes in on the center of the frame, then opens again on the next shot. For classic, playful scene changes.",
+      "tags": [
+        "wipe",
+        "shapes",
+        "playful",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "reveal",
+      "kind": "page",
+      "src": "iris.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/circle-zoom",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Circle zoom",
+        "es": "Zoom circular",
+        "ja": "円ズーム",
+        "ko": "원형 확대",
+        "zh-CN": "圆形放大"
+      },
+      "about": "A circle grows from the middle to fill the frame, then a circular hole opens onto the next shot. For clean graphic cuts in explainers.",
+      "tags": [
+        "shapes",
+        "zoom",
+        "wipe",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "reveal",
+      "kind": "page",
+      "src": "circle-zoom.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/doors",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Split doors",
+        "es": "Puertas",
+        "ja": "両開きドア",
+        "ko": "양문",
+        "zh-CN": "对开门"
+      },
+      "about": "Two doors slide in from the sides, shut over the cut with a small bump, then slide open. For clean, simple corporate cuts.",
+      "tags": [
+        "wipe",
+        "slide",
+        "split",
+        "corporate",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "reveal",
+      "kind": "page",
+      "src": "doors.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/clock",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Clock wipe",
+        "es": "Barrido de reloj",
+        "ja": "時計ワイプ",
+        "ko": "시계 와이프",
+        "zh-CN": "时钟擦除"
+      },
+      "about": "A hand sweeps round from twelve o'clock, filling the frame behind it, then a second turn clears it. For time passing and explainers.",
+      "tags": [
+        "wipe",
+        "spin",
+        "shapes",
+        "explainer",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "reveal",
+      "kind": "page",
+      "src": "clock.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/cut-zoom-through",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Zoom through",
+        "es": "Zoom a través",
+        "ja": "ズームスルー",
+        "ko": "줌 스루",
+        "zh-CN": "拉近"
+      },
+      "about": "The outgoing shot zooms in and blurs, then the next shot settles from the same zoom. For energetic cuts, as if flying through the picture.",
+      "tags": [
+        "zoom",
+        "intense",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { scale: 1.8; filter: blur(14px) }",
+          "ease": "cubic-bezier(0, 0.55, 0.45, 1)",
+          "name": "motion-in-zoom-through",
+          "secs": 0.35
+        },
+        "out": {
+          "body": "to { scale: 1.8; filter: blur(14px) }",
+          "ease": "cubic-bezier(0.55, 0, 1, 0.45)",
+          "name": "motion-out-zoom-through",
+          "secs": 0.35
+        }
+      }
+    },
+    {
+      "id": "transitions/cut-pull-back",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Pull back",
+        "es": "Alejarse",
+        "ja": "引き",
+        "ko": "멀어지기",
+        "zh-CN": "推远"
+      },
+      "about": "The outgoing shot shrinks back and fades, then the next shot pulls in from large and blurred. For smooth, flowing scene changes.",
+      "tags": [
+        "zoom",
+        "soft",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { scale: 1.6; filter: blur(12px) }",
+          "ease": "cubic-bezier(0, 0.55, 0.45, 1)",
+          "name": "motion-in-pull-back",
+          "secs": 0.35
+        },
+        "out": {
+          "body": "to { scale: 0.7; filter: blur(12px); opacity: 0 }",
+          "ease": "cubic-bezier(0.55, 0, 1, 0.45)",
+          "name": "motion-out-pull-back",
+          "secs": 0.35
+        }
+      }
+    },
+    {
+      "id": "transitions/move-zoom-in",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Zoom in",
+        "es": "Acercar",
+        "ja": "ズームイン",
+        "ko": "줌 인",
+        "zh-CN": "推近"
+      },
+      "about": "The camera dives into the last shot while the next one grows out of the middle. For going deeper.",
+      "tags": [
+        "zoom",
+        "camera",
+        "intense",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { opacity: 0; scale: 0.6 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-zoom-in",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { scale: 1.6; filter: blur(6px) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-zoom-in",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-zoom-out",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Zoom out",
+        "es": "Alejar",
+        "ja": "ズームアウト",
+        "ko": "줌 아웃",
+        "zh-CN": "拉远"
+      },
+      "about": "The last shot shrinks away into the distance as the next one settles down from close up.",
+      "tags": [
+        "zoom",
+        "camera",
+        "soft",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { opacity: 0; scale: 1.6; filter: blur(6px) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-zoom-out",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { scale: 0.6; opacity: 0 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-zoom-out",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/cut-flash-zoom",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Flash zoom",
+        "es": "Destello",
+        "ja": "フラッシュズーム",
+        "ko": "플래시 줌",
+        "zh-CN": "闪光放大"
+      },
+      "about": "The outgoing shot zooms in and blows out to white, then the next shot settles from the same flash. For beat hits and launch cuts.",
+      "tags": [
+        "light",
+        "zoom",
+        "intense",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { scale: 1.3; filter: brightness(3.5) blur(6px) }",
+          "ease": "cubic-bezier(0, 0.55, 0.45, 1)",
+          "name": "motion-in-flash-zoom",
+          "secs": 0.3
+        },
+        "out": {
+          "body": "to { scale: 1.3; filter: brightness(3.5) blur(6px) }",
+          "ease": "cubic-bezier(0.55, 0, 1, 0.45)",
+          "name": "motion-out-flash-zoom",
+          "secs": 0.3
+        }
+      }
+    },
+    {
+      "id": "transitions/move-blur-rush",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Rush blur",
+        "es": "Desenfoque rápido",
+        "ja": "ラッシュブラー",
+        "ko": "돌진 블러",
+        "zh-CN": "冲刺模糊"
+      },
+      "about": "Both shots rush towards the camera in a blur and meet. Fast, for energy and action.",
+      "tags": [
+        "blur",
+        "zoom",
+        "intense",
+        "action",
+        "transition"
+      ],
+      "durationMs": 500,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { opacity: 0; scale: 1.3; filter: blur(16px) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-blur-rush",
+          "secs": 0.5
+        },
+        "out": {
+          "body": "to { scale: 1.3; filter: blur(16px) }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-blur-rush",
+          "secs": 0.5
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/cut-whip-left",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Whip left",
+        "es": "Barrido a la izquierda",
+        "ja": "左にパン",
+        "ko": "왼쪽 휩",
+        "zh-CN": "向左甩"
+      },
+      "about": "Both shots slide and blur leftward fast, like a camera whip pan. For fast, energetic cuts in vlogs and action.",
+      "tags": [
+        "slide",
+        "intense",
+        "transition",
+        "action"
+      ],
+      "durationMs": 500,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: 15vw 0; scale: 1.3; filter: blur(20px) }",
+          "ease": "cubic-bezier(0, 0.55, 0.45, 1)",
+          "name": "motion-in-whip-left",
+          "secs": 0.25
+        },
+        "out": {
+          "body": "to { translate: -15vw 0; scale: 1.3; filter: blur(20px) }",
+          "ease": "cubic-bezier(0.55, 0, 1, 0.45)",
+          "name": "motion-out-whip-left",
+          "secs": 0.25
+        }
+      }
+    },
+    {
+      "id": "transitions/cut-whip-right",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Whip right",
+        "es": "Barrido a la derecha",
+        "ja": "右にパン",
+        "ko": "오른쪽 휩",
+        "zh-CN": "向右甩"
+      },
+      "about": "Both shots slide and blur rightward fast, like a camera whip pan. For fast, energetic cuts in vlogs and action.",
+      "tags": [
+        "slide",
+        "intense",
+        "transition",
+        "action"
+      ],
+      "durationMs": 500,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: -15vw 0; scale: 1.3; filter: blur(20px) }",
+          "ease": "cubic-bezier(0, 0.55, 0.45, 1)",
+          "name": "motion-in-whip-right",
+          "secs": 0.25
+        },
+        "out": {
+          "body": "to { translate: 15vw 0; scale: 1.3; filter: blur(20px) }",
+          "ease": "cubic-bezier(0.55, 0, 1, 0.45)",
+          "name": "motion-out-whip-right",
+          "secs": 0.25
+        }
+      }
+    },
+    {
+      "id": "transitions/cut-whip-up",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Whip up",
+        "es": "Barrido arriba",
+        "ja": "上にパン",
+        "ko": "위로 휩",
+        "zh-CN": "向上甩"
+      },
+      "about": "Both shots slide and blur upward fast, like a tilt whip. For fast, energetic cuts in vlogs and action.",
+      "tags": [
+        "slide",
+        "intense",
+        "transition",
+        "action"
+      ],
+      "durationMs": 500,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: 0 15vh; scale: 1.3; filter: blur(20px) }",
+          "ease": "cubic-bezier(0, 0.55, 0.45, 1)",
+          "name": "motion-in-whip-up",
+          "secs": 0.25
+        },
+        "out": {
+          "body": "to { translate: 0 -15vh; scale: 1.3; filter: blur(20px) }",
+          "ease": "cubic-bezier(0.55, 0, 1, 0.45)",
+          "name": "motion-out-whip-up",
+          "secs": 0.25
+        }
+      }
+    },
+    {
+      "id": "transitions/cut-whip-down",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Whip down",
+        "es": "Barrido abajo",
+        "ja": "下にパン",
+        "ko": "아래로 휩",
+        "zh-CN": "向下甩"
+      },
+      "about": "Both shots slide and blur downward fast, like a tilt whip. For fast, energetic cuts in vlogs and action.",
+      "tags": [
+        "slide",
+        "intense",
+        "transition",
+        "action"
+      ],
+      "durationMs": 500,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { translate: 0 -15vh; scale: 1.3; filter: blur(20px) }",
+          "ease": "cubic-bezier(0, 0.55, 0.45, 1)",
+          "name": "motion-in-whip-down",
+          "secs": 0.25
+        },
+        "out": {
+          "body": "to { translate: 0 15vh; scale: 1.3; filter: blur(20px) }",
+          "ease": "cubic-bezier(0.55, 0, 1, 0.45)",
+          "name": "motion-out-whip-down",
+          "secs": 0.25
+        }
+      }
+    },
+    {
+      "id": "transitions/swipe-blur",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Fast swipe",
+        "es": "Deslizamiento",
+        "ja": "スワイプ",
+        "ko": "스와이프",
+        "zh-CN": "动感滑屏"
+      },
+      "about": "A panel whips across from the right with motion streaks racing ahead, covers the cut, and whips off left. For fast swipe cuts in vlogs.",
+      "tags": [
+        "slide",
+        "blur",
+        "intense",
+        "vlog",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "page",
+      "src": "swipe-blur.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/cut-shake",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Shake cut",
+        "es": "Sacudida",
+        "ja": "揺れカット",
+        "ko": "흔들림 컷",
+        "zh-CN": "震动"
+      },
+      "about": "Both shots shake and enlarge with a blur on the cut, like a camera knock. For impacts, beat hits and action.",
+      "tags": [
+        "shake",
+        "intense",
+        "transition",
+        "action"
+      ],
+      "durationMs": 500,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "0% { translate: -2vw 1vh; scale: 1.25; filter: blur(6px) } 30% { translate: 2vw -1vh; scale: 1.2 } 60% { translate: -1vw 1vh; scale: 1.1 } 100% { translate: 0 0; scale: 1 }",
+          "ease": "linear",
+          "name": "motion-in-shake",
+          "secs": 0.25
+        },
+        "out": {
+          "body": "0% { translate: 0 0; scale: 1.15 } 25% { translate: -3vw 2vh; scale: 1.15 } 50% { translate: 3vw -2vh; scale: 1.2 } 75% { translate: -2vw -1vh; scale: 1.2 } 100% { translate: 2vw 1vh; scale: 1.25; filter: blur(6px) }",
+          "ease": "linear",
+          "name": "motion-out-shake",
+          "secs": 0.25
+        }
+      }
+    },
+    {
+      "id": "transitions/cut-spin",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Spin",
+        "es": "Giro",
+        "ja": "スピン",
+        "ko": "회전",
+        "zh-CN": "旋转"
+      },
+      "about": "The outgoing shot twists clockwise, enlarged and blurred, and the next shot untwists into place. For dynamic, playful cuts.",
+      "tags": [
+        "spin",
+        "intense",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { rotate: -25deg; scale: 1.7; filter: blur(12px) }",
+          "ease": "cubic-bezier(0, 0.55, 0.45, 1)",
+          "name": "motion-in-spin",
+          "secs": 0.35
+        },
+        "out": {
+          "body": "to { rotate: 25deg; scale: 1.7; filter: blur(12px) }",
+          "ease": "cubic-bezier(0.55, 0, 1, 0.45)",
+          "name": "motion-out-spin",
+          "secs": 0.35
+        }
+      }
+    },
+    {
+      "id": "transitions/cut-spin-back",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Spin back",
+        "es": "Giro inverso",
+        "ja": "逆スピン",
+        "ko": "역회전",
+        "zh-CN": "反向旋转"
+      },
+      "about": "The outgoing shot twists counter-clockwise, enlarged and blurred, and the next shot untwists into place. For dynamic, playful cuts.",
+      "tags": [
+        "spin",
+        "intense",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { rotate: 25deg; scale: 1.7; filter: blur(12px) }",
+          "ease": "cubic-bezier(0, 0.55, 0.45, 1)",
+          "name": "motion-in-spin-back",
+          "secs": 0.35
+        },
+        "out": {
+          "body": "to { rotate: -25deg; scale: 1.7; filter: blur(12px) }",
+          "ease": "cubic-bezier(0.55, 0, 1, 0.45)",
+          "name": "motion-out-spin-back",
+          "secs": 0.35
+        }
+      }
+    },
+    {
+      "id": "transitions/move-spin",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Spin",
+        "es": "Girar",
+        "ja": "スピン",
+        "ko": "회전",
+        "zh-CN": "旋转"
+      },
+      "about": "The last shot spins away as the next one spins in from the middle. Playful, for fun and surprises.",
+      "tags": [
+        "spin",
+        "playful",
+        "intense",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { opacity: 0; rotate: -120deg; scale: 0.4 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-spin",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "to { rotate: 120deg; scale: 1.8; opacity: 0 }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-spin",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-flip",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Flip",
+        "es": "Voltear",
+        "ja": "フリップ",
+        "ko": "뒤집기",
+        "zh-CN": "翻转"
+      },
+      "about": "The picture turns over like a card, the next shot on its back. For a before and after, or a surprise.",
+      "tags": [
+        "spin",
+        "playful",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "0%, 50% { rotate: y -90deg } 100% { rotate: y 0deg }",
+          "ease": "cubic-bezier(0.45, 0, 0.55, 1)",
+          "name": "motion-cut-in-flip",
+          "secs": 0.7
+        },
+        "out": {
+          "body": "0% { rotate: y 0deg } 50%, 100% { rotate: y 90deg }",
+          "ease": "cubic-bezier(0.45, 0, 0.55, 1)",
+          "name": "motion-cut-out-flip",
+          "secs": 0.7
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/move-squeeze",
+      "cat": "transition",
+      "group": "promptcut-transitions-basic",
+      "name": {
+        "en": "Squeeze",
+        "es": "Comprimir",
+        "ja": "スクイーズ",
+        "ko": "압축",
+        "zh-CN": "挤压"
+      },
+      "about": "The next shot grows in from the right edge as the last one is squeezed away to the left.",
+      "tags": [
+        "slide",
+        "playful",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "camera",
+      "kind": "motion",
+      "place": "cut",
+      "motion": {
+        "in": {
+          "body": "from { scale: 0 1; transform-origin: 100% 50% } to { transform-origin: 100% 50% }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-in-squeeze",
+          "secs": 0.6
+        },
+        "out": {
+          "body": "from { transform-origin: 0 50% } to { scale: 0 1; transform-origin: 0 50% }",
+          "ease": "cubic-bezier(0.65, 0, 0.35, 1)",
+          "name": "motion-cut-out-squeeze",
+          "secs": 0.6
+        }
+      },
+      "lap": true
+    },
+    {
+      "id": "transitions/light-sweep",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Light sweep",
+        "es": "Barrido de luz",
+        "ja": "光のスイープ",
+        "ko": "빛 스윕",
+        "zh-CN": "光斑扫过"
+      },
+      "about": "A warm orange-white glow sweeps left to right across the frame, brightest at the cut. For warm, golden cuts in travel or lifestyle videos.",
+      "tags": [
+        "light",
+        "warm-tone",
+        "slide",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "light-sweep.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/flare",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Flare",
+        "es": "Destello",
+        "ja": "フレア",
+        "ko": "플레어",
+        "zh-CN": "镜头光晕"
+      },
+      "about": "A white-yellow burst of light grows from the center and whites out the cut. For energetic cuts on a beat or in a launch film.",
+      "tags": [
+        "light",
+        "intense",
+        "zoom",
+        "transition",
+        "trailer"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "flare.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/exposure",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Overexposure",
+        "es": "Sobreexposición",
+        "ja": "露出オーバー",
+        "ko": "노출 과다",
+        "zh-CN": "闪白光晕"
+      },
+      "about": "A quick pre-flash, then the frame blows out to white from a glowing core and ebbs in a halo. For energetic cuts on a beat.",
+      "tags": [
+        "light",
+        "fade",
+        "intense",
+        "transition",
+        "trailer"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "exposure.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/light-leak",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Light leak burst",
+        "es": "Fuga de luz",
+        "ja": "ライトリーク",
+        "ko": "빛 번짐",
+        "zh-CN": "漏光爆闪"
+      },
+      "about": "Warm orange, rose and gold leaks drift across, merge into golden white over the cut, then clear. For warm, nostalgic or romantic cuts.",
+      "tags": [
+        "light",
+        "warm-tone",
+        "soft",
+        "nostalgic",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "light-leak.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/flare-whip",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Flare whip",
+        "es": "Destello rápido",
+        "ja": "フレアスワイプ",
+        "ko": "플레어 휩",
+        "zh-CN": "光线甩过"
+      },
+      "about": "A wide streak of light whips across the frame, cool at its leading edge, whites out the cut, exits warm. For fast, punchy cuts.",
+      "tags": [
+        "light",
+        "slide",
+        "intense",
+        "transition",
+        "trailer"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "flare-whip.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/prism",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Prism flash",
+        "es": "Prisma",
+        "ja": "プリズム",
+        "ko": "프리즘",
+        "zh-CN": "棱镜彩虹"
+      },
+      "about": "A rainbow-split light sweeps diagonally across the frame, flashes white over the cut and trails its spectrum off. For bright, dreamy or celebratory cuts.",
+      "tags": [
+        "light",
+        "vivid",
+        "slide",
+        "dreamy",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "prism.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/sun-rays",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Sun rays",
+        "es": "Rayos de sol",
+        "ja": "太陽光線",
+        "ko": "햇살",
+        "zh-CN": "太阳光芒"
+      },
+      "about": "Sunlight rays fan out and turn while a sun swells to fill the frame, then fades. For hopeful, sunny cuts and mornings.",
+      "tags": [
+        "light",
+        "warm-tone",
+        "uplifting",
+        "morning",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "sun-rays.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/sparkle",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Sparkle",
+        "es": "Destellos",
+        "ja": "きらめき",
+        "ko": "반짝임",
+        "zh-CN": "星光闪现"
+      },
+      "about": "Star glints pop across the frame, brighter toward the cut where they melt into white, then twinkle out. For magical, glamorous or festive cuts.",
+      "tags": [
+        "particles",
+        "light",
+        "wonder",
+        "dreamy",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "sparkle.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/film-burn-2",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Film burn",
+        "es": "Película quemada",
+        "ja": "フィルムバーン",
+        "ko": "필름 번",
+        "zh-CN": "胶片烧灼"
+      },
+      "about": "An orange overexposed band runs across the frame like burnt film, hiding the cut. For nostalgic or analog-style cuts.",
+      "tags": [
+        "film",
+        "light",
+        "warm-tone",
+        "nostalgic",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "film-burn.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/film-slip",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Film slip",
+        "es": "Salto de película",
+        "ja": "フィルムスリップ",
+        "ko": "필름 미끄러짐",
+        "zh-CN": "胶片跳帧"
+      },
+      "about": "A strip of light-struck film frames with sprocket holes races down through the frame over the cut. For film-style cuts in documentaries and nostalgic edits.",
+      "tags": [
+        "film",
+        "retro",
+        "slide",
+        "nostalgic",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "film-slip.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/projector",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Projector flicker",
+        "es": "Parpadeo de proyector",
+        "ja": "映写機フリッカー",
+        "ko": "영사기 깜빡임",
+        "zh-CN": "放映机闪烁"
+      },
+      "about": "An old projector flickers, dust and hairs flash, and the lamp flares to warm white over the cut, then flickers down. For vintage, nostalgic cuts.",
+      "tags": [
+        "film",
+        "retro",
+        "light",
+        "nostalgic",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "projector.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/burn-through",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Film burn-through",
+        "es": "Película ardiendo",
+        "ja": "フィルム焼け",
+        "ko": "필름 타들어감",
+        "zh-CN": "胶片烧穿"
+      },
+      "about": "Film burns: holes with glowing orange rims merge into white over the cut, then holes burn through onto the next shot. For dramatic vintage cuts.",
+      "tags": [
+        "film",
+        "fire",
+        "retro",
+        "drama",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "burn-through.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/cue-dot",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Changeover cue",
+        "es": "Marca de cambio",
+        "ja": "チェンジマーク",
+        "ko": "체인지오버 큐",
+        "zh-CN": "换卷标记"
+      },
+      "about": "A cue dot flashes twice in the corner, then the frame flares to warm white over the cut and fades flickering. For old-cinema reel changes.",
+      "tags": [
+        "film",
+        "retro",
+        "light",
+        "nostalgic",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "cue-dot.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/leader",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Film leader",
+        "es": "Cuenta atrás",
+        "ja": "フィルムリーダー",
+        "ko": "필름 리더",
+        "zh-CN": "胶片倒数"
+      },
+      "about": "A film leader flickers in and counts down with a sweeping hand, 2 before the cut, 1 after, then a white flash. For old-cinema openings.",
+      "tags": [
+        "film",
+        "retro",
+        "countdown",
+        "intro",
+        "transition"
+      ],
+      "durationMs": 1200,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "leader.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/vhs",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "VHS roll",
+        "es": "Rollo VHS",
+        "ja": "VHSロール",
+        "ko": "VHS 롤",
+        "zh-CN": "录像带跳动"
+      },
+      "about": "A blue tape screen rolls down with a noisy bar and tracking lines, shows PLAY over the cut, rolls on. For retro VHS cuts.",
+      "tags": [
+        "retro",
+        "slide",
+        "nostalgic",
+        "vlog",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "vhs.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/crt-off",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "TV switch-off",
+        "es": "Apagado de TV",
+        "ja": "テレビオフ",
+        "ko": "TV 꺼짐",
+        "zh-CN": "电视关机"
+      },
+      "about": "Picture collapses into a bright line, then a dot fading to black over the cut, like a TV switching off, then on. For retro cuts.",
+      "tags": [
+        "retro",
+        "zoom",
+        "nostalgic",
+        "tech",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "crt-off.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/static",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "TV static",
+        "es": "Estática",
+        "ja": "砂嵐",
+        "ko": "TV 노이즈",
+        "zh-CN": "雪花噪点"
+      },
+      "about": "A short burst of grey TV noise flickers over the frame and hides the cut. For retro, horror or channel-change cuts.",
+      "tags": [
+        "retro",
+        "tense",
+        "glitch",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "static.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/page-turn",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Page turn",
+        "es": "Pasar página",
+        "ja": "ページめくり",
+        "ko": "페이지 넘김",
+        "zh-CN": "翻页"
+      },
+      "about": "A page with curl and shadow is laid over the picture from the right, covers the cut, then turns away left. For storybook cuts.",
+      "tags": [
+        "slide",
+        "wipe",
+        "nostalgic",
+        "drama",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "film",
+      "kind": "page",
+      "src": "page-turn.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/glitch",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Glitch",
+        "es": "Fallo",
+        "ja": "グリッチ",
+        "ko": "글리치",
+        "zh-CN": "信号故障"
+      },
+      "about": "Pink and cyan bars with a dark frame jump sideways for a moment, like a broken signal. For techy, fast cuts.",
+      "tags": [
+        "glitch",
+        "intense",
+        "shake",
+        "tech",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "glitch",
+      "kind": "page",
+      "src": "glitch.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/rgb-split",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "RGB split",
+        "es": "Separación RGB",
+        "ja": "RGBずれ",
+        "ko": "RGB 분리",
+        "zh-CN": "RGB分离"
+      },
+      "about": "Bands go black and bars split into red, green and blue until the frame is torn over the cut, then snaps back. For glitchy cuts.",
+      "tags": [
+        "hud",
+        "shake",
+        "intense",
+        "tech",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "glitch",
+      "kind": "page",
+      "src": "rgb-split.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/datamosh",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Datamosh",
+        "es": "Datamosh",
+        "ja": "データモッシュ",
+        "ko": "데이터모시",
+        "zh-CN": "数据错乱"
+      },
+      "about": "The picture breaks into blocks of smeared, wrong colour that spread over the cut, then drop out block by block. For glitch-art cuts.",
+      "tags": [
+        "hud",
+        "split",
+        "intense",
+        "tech",
+        "transition"
+      ],
+      "durationMs": 700,
+      "license": "CC0-1.0",
+      "section": "glitch",
+      "kind": "page",
+      "src": "datamosh.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/scan-tear",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Scan tear",
+        "es": "Desgarro",
+        "ja": "スキャン断裂",
+        "ko": "스캔 찢김",
+        "zh-CN": "画面撕裂"
+      },
+      "about": "Thin bright tears open into black bands edged in cyan and magenta as a scan line races down, then close. For glitchy, tense digital cuts.",
+      "tags": [
+        "neon",
+        "hud",
+        "tense",
+        "tech",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "glitch",
+      "kind": "page",
+      "src": "scan-tear.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/pixels",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Pixel squares",
+        "es": "Píxeles",
+        "ja": "ピクセル",
+        "ko": "픽셀",
+        "zh-CN": "像素方块"
+      },
+      "about": "Squares pop in, sweeping corner to corner, in three shades of your colour until they cover the cut, then pop away. For retro-game cuts.",
+      "tags": [
+        "shapes",
+        "split",
+        "chiptune",
+        "tech",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "glitch",
+      "kind": "page",
+      "src": "pixels.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/hex-tiles",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Hexagon flip",
+        "es": "Hexágonos",
+        "ja": "六角形フリップ",
+        "ko": "육각형 뒤집기",
+        "zh-CN": "六边形翻转"
+      },
+      "about": "Hexagon tiles flip over in a wave from the left to cover the frame, then flip away. For techy, modern cuts in product films.",
+      "tags": [
+        "shapes",
+        "split",
+        "spin",
+        "tech",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "glitch",
+      "kind": "page",
+      "src": "hex-tiles.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/diamond",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Diamond",
+        "es": "Rombo",
+        "ja": "ダイヤ",
+        "ko": "다이아몬드",
+        "zh-CN": "菱形展开"
+      },
+      "about": "A diamond spins open from the middle to fill the frame, then a diamond hole opens on the next shot. For stylish graphic cuts.",
+      "tags": [
+        "shapes",
+        "spin",
+        "wipe",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "diamond.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/shards",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Triangle shards",
+        "es": "Fragmentos",
+        "ja": "三角の破片",
+        "ko": "삼각 조각",
+        "zh-CN": "三角碎片"
+      },
+      "about": "Triangle shards fly in spinning from the corners, lock together over the cut, then break apart and fall away. For bold, dynamic cuts.",
+      "tags": [
+        "shapes",
+        "split",
+        "spin",
+        "intense",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "shards.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/stripes",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Diagonal stripes",
+        "es": "Franjas diagonales",
+        "ja": "斜めストライプ",
+        "ko": "사선 스트라이프",
+        "zh-CN": "斜条滑过"
+      },
+      "about": "Diagonal stripes slide in from both sides one after another, lock together over the cut, then slide out. For clean, rhythmic cuts.",
+      "tags": [
+        "shapes",
+        "slide",
+        "wipe",
+        "transition",
+        "social"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "stripes.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/checker",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Checkerboard",
+        "es": "Damero",
+        "ja": "チェッカー",
+        "ko": "체커보드",
+        "zh-CN": "棋盘格"
+      },
+      "about": "Squares pop up in a checkerboard, turning as they grow, cover the frame, then shrink away. For playful graphic cuts.",
+      "tags": [
+        "shapes",
+        "split",
+        "bounce",
+        "playful",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "checker.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/slats",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Diagonal slats",
+        "es": "Lamas diagonales",
+        "ja": "斜めスラット",
+        "ko": "사선 블라인드",
+        "zh-CN": "斜向百叶"
+      },
+      "about": "Diagonal slats turn shut one after another, shaded as they turn, then turn open again. For stylish cuts in fashion and promos.",
+      "tags": [
+        "wipe",
+        "split",
+        "spin",
+        "elegant",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "slats.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/blinds-2",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Blinds",
+        "es": "Persianas",
+        "ja": "ブラインド",
+        "ko": "블라인드",
+        "zh-CN": "百叶窗"
+      },
+      "about": "Vertical black stripes widen like window blinds until the frame is covered, then open again. For stylish scene changes.",
+      "tags": [
+        "wipe",
+        "split",
+        "shapes",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "blinds.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/shutter",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Shutter",
+        "es": "Obturador",
+        "ja": "シャッター",
+        "ko": "셔터",
+        "zh-CN": "快门"
+      },
+      "about": "Black bars close from top and bottom to meet in the middle, then open onto the next shot. For crisp, cinematic scene changes.",
+      "tags": [
+        "wipe",
+        "cinematic-look",
+        "dark",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "shutter.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/zigzag",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Zigzag wipe",
+        "es": "Zigzag",
+        "ja": "ジグザグ",
+        "ko": "지그재그",
+        "zh-CN": "锯齿擦除"
+      },
+      "about": "Zigzag-edged layers rise from the bottom one after another, yellow, rose, then your colour over the cut, and exit off the top. For bright cuts.",
+      "tags": [
+        "wipe",
+        "slide",
+        "shapes",
+        "vivid",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "zigzag.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/color-bars",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Color sweep",
+        "es": "Barrido de colores",
+        "ja": "カラースイープ",
+        "ko": "컬러 스윕",
+        "zh-CN": "色块扫过"
+      },
+      "about": "Slanted yellow, rose and blue panels sweep across one after another, the last in your colour covering the cut, then sweep off. For bright cuts.",
+      "tags": [
+        "wipe",
+        "slide",
+        "vivid",
+        "happy",
+        "transition",
+        "social"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "color-bars.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/ribbon",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Ribbon spiral",
+        "es": "Espiral de cinta",
+        "ja": "リボンスパイラル",
+        "ko": "리본 나선",
+        "zh-CN": "丝带旋入"
+      },
+      "about": "A ribbon in your colour, led by yellow and rose ones, spirals out from the middle to fill the frame, then unwinds. For festive cuts.",
+      "tags": [
+        "shapes",
+        "spin",
+        "playful",
+        "celebration",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "ribbon.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/blob",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Liquid blob",
+        "es": "Gota líquida",
+        "ja": "リキッド",
+        "ko": "리퀴드",
+        "zh-CN": "液态融合"
+      },
+      "about": "Wobbling yellow, rose and colour blobs swell from the middle, one inside another, fill the frame, then open wobbling holes. For fun cuts.",
+      "tags": [
+        "shapes",
+        "bounce",
+        "playful",
+        "happy",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "blob.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/circles-burst",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Circle pops",
+        "es": "Círculos",
+        "ja": "サークルポップ",
+        "ko": "원 터짐",
+        "zh-CN": "圆圈爆开"
+      },
+      "about": "Colored circles pop open all over the frame, each with a ring flying off, fill the frame, then pop shut. For lively, cheerful cuts.",
+      "tags": [
+        "shapes",
+        "bounce",
+        "happy",
+        "playful",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "circles-burst.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/liquid",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Liquid fill",
+        "es": "Llenado líquido",
+        "ja": "リキッドフィル",
+        "ko": "액체 채우기",
+        "zh-CN": "液体上涨"
+      },
+      "about": "Liquid in your colour rises in waves from the bottom with bubbles, fills the frame, then flows up and out. For fresh, fluid cuts.",
+      "tags": [
+        "wipe",
+        "slide",
+        "shapes",
+        "playful",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "liquid.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/dots",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Halftone dots",
+        "es": "Puntos",
+        "ja": "ドット",
+        "ko": "도트",
+        "zh-CN": "波点过渡"
+      },
+      "about": "A grid of dots swells in a wave from left to right until it runs together over the cut, then shrinks away. For pop-art cuts.",
+      "tags": [
+        "shapes",
+        "comic",
+        "wipe",
+        "playful",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "shapes",
+      "kind": "page",
+      "src": "dots.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/comic-bam",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Comic BAM",
+        "es": "Cómic ¡BAM!",
+        "ja": "コミック BAM",
+        "ko": "만화 BAM",
+        "zh-CN": "漫画爆炸"
+      },
+      "about": "A red and yellow halftone comic burst explodes from the middle, BAM! slams in over the cut, then a burst-shaped hole opens. For loud cuts.",
+      "tags": [
+        "comic",
+        "shapes",
+        "zoom",
+        "comedy",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "comic-bam.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/speed-lines",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Speed lines",
+        "es": "Líneas de velocidad",
+        "ja": "集中線",
+        "ko": "집중선",
+        "zh-CN": "速度线"
+      },
+      "about": "Comic focus lines rush in from the edges until the frame is all lines over the cut, then burst outward. For fast action cuts.",
+      "tags": [
+        "comic",
+        "zoom",
+        "intense",
+        "action",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "speed-lines.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/shock",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Shock flash",
+        "es": "Impacto",
+        "ja": "ショック",
+        "ko": "충격 플래시",
+        "zh-CN": "冲击闪光"
+      },
+      "about": "Shock waves ring out as the frame darkens, strobes black, white and red over the cut, and a ring blasts open. For sudden, tense cuts.",
+      "tags": [
+        "shake",
+        "light",
+        "tense",
+        "intense",
+        "transition"
+      ],
+      "durationMs": 600,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "shock.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/sticker-pop",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Sticker burst",
+        "es": "Pegatinas",
+        "ja": "ステッカー",
+        "ko": "스티커 팡",
+        "zh-CN": "贴纸炸开"
+      },
+      "about": "Stars, hearts, sparkles and dots burst from the middle on a disc of your colour filling the frame, then a hole opens. For cute cuts.",
+      "tags": [
+        "cute",
+        "shapes",
+        "zoom",
+        "happy",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "sticker-pop.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/hearts",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Heart swarm",
+        "es": "Lluvia de corazones",
+        "ja": "ハートいっぱい",
+        "ko": "하트 가득",
+        "zh-CN": "爱心飘满"
+      },
+      "about": "A swarm of bobbing hearts rises from the bottom, fills the frame over the cut, then floats up and away. For romantic or cute cuts.",
+      "tags": [
+        "cute",
+        "shapes",
+        "slide",
+        "romantic",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "hearts.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/confetti",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Confetti curtain",
+        "es": "Telón de confeti",
+        "ja": "紙吹雪",
+        "ko": "꽃가루 커튼",
+        "zh-CN": "彩纸落幕"
+      },
+      "about": "A curtain of your colour drops behind tumbling confetti, covers the cut, then falls out of the bottom. For party, celebration and success cuts.",
+      "tags": [
+        "celebration",
+        "particles",
+        "slide",
+        "happy",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "confetti.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/msg-flood",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Message flood",
+        "es": "Lluvia de mensajes",
+        "ja": "メッセージ洪水",
+        "ko": "메시지 폭탄",
+        "zh-CN": "消息刷屏"
+      },
+      "about": "Chat bubbles pop up faster and faster, scrolling as they stack until they fill the frame over the cut, then pop away. For chat stories.",
+      "tags": [
+        "speech",
+        "bounce",
+        "ui",
+        "social",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "msg-flood.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/heart",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Heart",
+        "es": "Corazón",
+        "ja": "ハート",
+        "ko": "하트",
+        "zh-CN": "爱心"
+      },
+      "about": "A pink heart grows from the center until it fills the screen, then fades. For romantic, cute or wedding cuts.",
+      "tags": [
+        "cute",
+        "romantic",
+        "shapes",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "heart.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/star",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Star",
+        "es": "Estrella",
+        "ja": "星",
+        "ko": "별",
+        "zh-CN": "星星"
+      },
+      "about": "A yellow star spins out from the center, covers the frame, then fades. For fun, celebratory or kids' cuts.",
+      "tags": [
+        "shapes",
+        "playful",
+        "spin",
+        "celebration",
+        "transition"
+      ],
+      "durationMs": 800,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "star.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/smoke",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Smoke billow",
+        "es": "Humo",
+        "ja": "煙",
+        "ko": "연기",
+        "zh-CN": "烟雾弥漫"
+      },
+      "about": "Soft rolling smoke billows up from the bottom and sides to fill the frame, then clears in patches and drifts up. For moody, mysterious cuts.",
+      "tags": [
+        "weather-fx",
+        "fade",
+        "mysterious",
+        "dark",
+        "transition"
+      ],
+      "durationMs": 1200,
+      "license": "CC0-1.0",
+      "section": "ink",
+      "kind": "page",
+      "src": "smoke.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/ink-drop",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Ink bloom",
+        "es": "Tinta difusa",
+        "ja": "墨のにじみ",
+        "ko": "수묵 번짐",
+        "zh-CN": "水墨晕染"
+      },
+      "about": "Ink drops land and bloom with soft, feathered edges until they merge over the cut, then wash out in pale blooms. For calm, artistic cuts.",
+      "tags": [
+        "ink",
+        "fade",
+        "calm",
+        "elegant",
+        "transition"
+      ],
+      "durationMs": 1200,
+      "license": "CC0-1.0",
+      "section": "ink",
+      "kind": "page",
+      "src": "ink-drop.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/ripple",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Water ripple",
+        "es": "Onda de agua",
+        "ja": "波紋",
+        "ko": "물결",
+        "zh-CN": "水波涟漪"
+      },
+      "about": "Ripples spread from the middle as if a drop fell into the picture, flashing white over the cut. For dreamy, memory or water cuts.",
+      "tags": [
+        "light",
+        "fade",
+        "dreamy",
+        "calm",
+        "transition"
+      ],
+      "durationMs": 900,
+      "license": "CC0-1.0",
+      "section": "ink",
+      "kind": "page",
+      "src": "ripple.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/clouds",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Through the clouds",
+        "es": "Entre nubes",
+        "ja": "雲を抜ける",
+        "ko": "구름 통과",
+        "zh-CN": "云层穿过"
+      },
+      "about": "Puffy clouds rush toward the viewer and past the edges, whiter until all is white over the cut, then thin out. For dreamy, uplifting changes.",
+      "tags": [
+        "weather-fx",
+        "zoom",
+        "fade",
+        "dreamy",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "ink",
+      "kind": "page",
+      "src": "clouds.html",
+      "place": "cut"
+    },
+    {
+      "id": "transitions/ink",
+      "cat": "transition",
+      "group": "promptcut-transitions-style",
+      "name": {
+        "en": "Ink",
+        "es": "Tinta",
+        "ja": "インク",
+        "ko": "잉크",
+        "zh-CN": "墨迹晕开"
+      },
+      "about": "Black ink blots spread from the middle and swallow the frame, then lift away over the next shot. For dramatic, artistic cuts.",
+      "tags": [
+        "ink",
+        "dark",
+        "transition"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "ink",
+      "kind": "page",
+      "src": "ink.html",
+      "place": "cut"
+    },
+    {
+      "id": "effects/light-leak",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Light leak",
+        "es": "Fuga de luz",
+        "ja": "ライトリーク",
+        "ko": "빛 번짐",
+        "zh-CN": "漏光"
+      },
+      "about": "Warm orange and pink light drifts in from the left and right edges, pulsing slowly. For warm, nostalgic or dreamy footage.",
+      "tags": [
+        "light",
+        "warm-tone",
+        "dreamy",
+        "nostalgic"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "light-leak.html"
+    },
+    {
+      "id": "effects/lens-flare",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Lens flare",
+        "es": "Destello de lente",
+        "ja": "レンズフレア",
+        "ko": "렌즈 플레어",
+        "zh-CN": "镜头光斑"
+      },
+      "about": "A bright sun-like flare sits in the top-right corner with faint colored spots, breathing slowly. For sunny, cinematic shots.",
+      "tags": [
+        "light",
+        "cinematic-look",
+        "warm"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "lens-flare.html"
+    },
+    {
+      "id": "effects/light-rays",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Light rays",
+        "es": "Rayos de luz",
+        "ja": "光芒",
+        "ko": "빛줄기",
+        "zh-CN": "丁达尔光"
+      },
+      "about": "Soft pale rays fall from the top-left corner and slowly brighten and fade. For sunlight through trees, windows or a hopeful mood.",
+      "tags": [
+        "light",
+        "uplifting",
+        "calm",
+        "nature"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "light-rays.html"
+    },
+    {
+      "id": "effects/rainbow-leak",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Rainbow leak",
+        "es": "Fuga arcoíris",
+        "ja": "レインボーリーク",
+        "ko": "무지개 빛샘",
+        "zh-CN": "彩虹漏光"
+      },
+      "about": "A tall slanted band of light splitting into rainbow colours sweeps across the picture with warm light from the side. For dreamy, happy, celebratory scenes.",
+      "tags": [
+        "light",
+        "vivid",
+        "dreamy",
+        "happy",
+        "vlog"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "rainbow-leak.html"
+    },
+    {
+      "id": "effects/anamorphic-flare",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Anamorphic flare",
+        "es": "Destello anamórfico",
+        "ja": "アナモフィックフレア",
+        "ko": "아나모픽 플레어",
+        "zh-CN": "电影光晕"
+      },
+      "about": "A bright light drifts across the top while a long thin blue streak crosses the whole frame with lens ghosts. For cinematic or sci-fi scenes.",
+      "tags": [
+        "light",
+        "cinematic-look",
+        "cool-tone",
+        "cinematic",
+        "tech"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "anamorphic-flare.html"
+    },
+    {
+      "id": "effects/sunburst",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Sunburst",
+        "es": "Rayos de sol",
+        "ja": "サンバースト",
+        "ko": "햇살 광선",
+        "zh-CN": "旋转光芒"
+      },
+      "about": "Soft warm rays fan down from a sun above the top corner and turn slowly, each breathing, over a glow. For sunny, hopeful, morning scenes.",
+      "tags": [
+        "light",
+        "warm-tone",
+        "uplifting",
+        "morning",
+        "happy"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "sunburst.html"
+    },
+    {
+      "id": "effects/prism",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Prism",
+        "es": "Prisma",
+        "ja": "プリズム",
+        "ko": "프리즘",
+        "zh-CN": "棱镜色散"
+      },
+      "about": "Light split into colours fans across the frame in soft spectral beams with crisp rainbow slivers, drifting. For dreamy, creative scenes.",
+      "tags": [
+        "light",
+        "vivid",
+        "dreamy",
+        "wonder",
+        "fashion"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "prism.html"
+    },
+    {
+      "id": "effects/spotlight",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Spotlight",
+        "es": "Foco",
+        "ja": "スポットライト",
+        "ko": "스포트라이트",
+        "zh-CN": "聚光灯"
+      },
+      "about": "The frame goes dark except a soft round spot that glides from place to place, resting at each. For reveals, mystery and highlighting.",
+      "tags": [
+        "light",
+        "dark",
+        "mysterious",
+        "focused",
+        "tense"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "spotlight.html"
+    },
+    {
+      "id": "effects/bloom",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Soft bloom",
+        "es": "Resplandor suave",
+        "ja": "ソフトグロー",
+        "ko": "소프트 글로우",
+        "zh-CN": "柔光晕"
+      },
+      "about": "The frame edges melt into a bright breathing haze, like a smeared filter, with glow pools drifting round the rim. For dreamy, romantic scenes.",
+      "tags": [
+        "blur",
+        "light",
+        "dreamy",
+        "soft",
+        "romantic"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "bloom.html"
+    },
+    {
+      "id": "effects/dust-beam",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Dust in the light",
+        "es": "Polvo en la luz",
+        "ja": "光の中のほこり",
+        "ko": "빛 속 먼지",
+        "zh-CN": "光束浮尘"
+      },
+      "about": "Sunlight slants in as a fan of shimmering shafts, dust glittering where the beam catches it, dark outside. For cinematic, warm or sacred scenes.",
+      "tags": [
+        "light",
+        "particles",
+        "cinematic-look",
+        "warm",
+        "solemn"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "dust-beam.html"
+    },
+    {
+      "id": "effects/caustics",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Underwater light",
+        "es": "Luz submarina",
+        "ja": "水中の光",
+        "ko": "수중 빛",
+        "zh-CN": "水下光影"
+      },
+      "about": "Moving nets of light and swaying sun shafts over a blue-green tint, with specks drifting like underwater. For ocean, pool and dreamy calm scenes.",
+      "tags": [
+        "light",
+        "cool-tone",
+        "calm",
+        "dreamy",
+        "nature"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "caustics.html"
+    },
+    {
+      "id": "effects/aurora",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Aurora",
+        "es": "Aurora",
+        "ja": "オーロラ",
+        "ko": "오로라",
+        "zh-CN": "极光"
+      },
+      "about": "Green and violet northern-light curtains ripple sideways across the top of the frame with fine rays rising. For night, nature, fantasy and space scenes.",
+      "tags": [
+        "light",
+        "cool-tone",
+        "dreamy",
+        "wonder",
+        "night",
+        "space"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "light",
+      "kind": "page",
+      "src": "aurora.html"
+    },
+    {
+      "id": "effects/rain",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Rain",
+        "es": "Lluvia",
+        "ja": "雨",
+        "ko": "비",
+        "zh-CN": "下雨"
+      },
+      "about": "Thin pale streaks fall fast at a slant across the frame. For rainy, sad or moody scenes.",
+      "tags": [
+        "weather-fx",
+        "sad",
+        "calm",
+        "weather"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "weather",
+      "kind": "page",
+      "src": "rain.html"
+    },
+    {
+      "id": "effects/blizzard",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Blizzard",
+        "es": "Ventisca",
+        "ja": "吹雪",
+        "ko": "눈보라",
+        "zh-CN": "暴风雪"
+      },
+      "about": "Snow is driven sideways by gusting wind, near flakes streaking past, and the light goes white with each gust. For winter, storm and survival scenes.",
+      "tags": [
+        "weather-fx",
+        "particles",
+        "cool-tone",
+        "intense",
+        "weather"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "weather",
+      "kind": "page",
+      "src": "blizzard.html"
+    },
+    {
+      "id": "effects/raindrops-lens",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Rain on the lens",
+        "es": "Lluvia en la lente",
+        "ja": "レンズの雨粒",
+        "ko": "렌즈 빗방울",
+        "zh-CN": "镜头雨滴"
+      },
+      "about": "Raindrops land on the glass in front of the lens with dark rims and catch-lights, some running down leaving trails. For rainy, moody scenes.",
+      "tags": [
+        "weather-fx",
+        "blur",
+        "sad",
+        "calm",
+        "weather"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "weather",
+      "kind": "page",
+      "src": "raindrops-lens.html"
+    },
+    {
+      "id": "effects/petals",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Petals",
+        "es": "Pétalos",
+        "ja": "桜吹雪",
+        "ko": "벚꽃",
+        "zh-CN": "樱花"
+      },
+      "about": "Pink cherry blossom petals drift down and sideways across the frame. For spring, romance, weddings and Asian-style scenes.",
+      "tags": [
+        "particles",
+        "romantic",
+        "soft",
+        "nature"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "weather",
+      "kind": "page",
+      "src": "petals.html"
+    },
+    {
+      "id": "effects/blossom-storm",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Blossom storm",
+        "es": "Lluvia de cerezos",
+        "ja": "桜吹雪",
+        "ko": "벚꽃 바람",
+        "zh-CN": "樱花飞舞"
+      },
+      "about": "Cherry blossom petals are swept across the frame by gusting wind, tumbling, near ones large and blurred. For spring, romance and Japan-style scenes.",
+      "tags": [
+        "particles",
+        "weather-fx",
+        "romantic",
+        "dreamy",
+        "nature"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "weather",
+      "kind": "page",
+      "src": "blossom-storm.html"
+    },
+    {
+      "id": "effects/autumn-leaves",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Autumn leaves",
+        "es": "Hojas de otoño",
+        "ja": "落ち葉",
+        "ko": "낙엽",
+        "zh-CN": "秋日落叶"
+      },
+      "about": "Red, orange and gold leaves rock down like pendulums and turn over, near ones big and soft. For autumn, nostalgic or calm scenes.",
+      "tags": [
+        "particles",
+        "warm-tone",
+        "nostalgic",
+        "calm",
+        "nature"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "weather",
+      "kind": "page",
+      "src": "autumn-leaves.html"
+    },
+    {
+      "id": "effects/fireflies-2",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Fireflies",
+        "es": "Luciérnagas",
+        "ja": "ホタル",
+        "ko": "반딧불이",
+        "zh-CN": "萤火虫"
+      },
+      "about": "Small glowing lights wander on lazy curves, mostly low in the frame, each fading up and out in its own rhythm. For dusk scenes.",
+      "tags": [
+        "particles",
+        "dreamy",
+        "wonder",
+        "night",
+        "nature"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "weather",
+      "kind": "page",
+      "src": "fireflies.html"
+    },
+    {
+      "id": "effects/smoke-haze",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Smoke",
+        "es": "Humo",
+        "ja": "煙",
+        "ko": "연기",
+        "zh-CN": "烟雾弥漫"
+      },
+      "about": "Wisps of smoke drift low across the frame and curl as they rise, thick near the ground and thin above. For moody, mysterious scenes.",
+      "tags": [
+        "weather-fx",
+        "mysterious",
+        "dark",
+        "scary",
+        "cinematic-look"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "weather",
+      "kind": "page",
+      "src": "smoke-haze.html"
+    },
+    {
+      "id": "effects/embers",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Embers",
+        "es": "Brasas",
+        "ja": "火の粉",
+        "ko": "불티",
+        "zh-CN": "火星飞舞"
+      },
+      "about": "Sparks rise from a fire below the frame, cooling from white-hot to orange and red, over a flickering glow. For fire, epic or dramatic scenes.",
+      "tags": [
+        "fire",
+        "particles",
+        "warm-tone",
+        "epic",
+        "dark"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "weather",
+      "kind": "page",
+      "src": "embers.html"
+    },
+    {
+      "id": "effects/sparkles",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Sparkles",
+        "es": "Destellos",
+        "ja": "きらめき",
+        "ko": "반짝임",
+        "zh-CN": "星光闪烁"
+      },
+      "about": "Small pale-yellow four-pointed stars twinkle here and there across the frame. For magic, glamour or celebration.",
+      "tags": [
+        "particles",
+        "dreamy",
+        "celebration",
+        "cute"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dreamy",
+      "kind": "page",
+      "src": "sparkles.html"
+    },
+    {
+      "id": "effects/bubbles",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Bubbles",
+        "es": "Burbujas",
+        "ja": "泡",
+        "ko": "거품",
+        "zh-CN": "气泡"
+      },
+      "about": "Clear round bubbles with white highlights rise from the bottom of the frame. For underwater, kids and playful scenes.",
+      "tags": [
+        "particles",
+        "playful",
+        "dreamy",
+        "kids"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dreamy",
+      "kind": "page",
+      "src": "bubbles.html"
+    },
+    {
+      "id": "effects/gold-dust",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Gold dust",
+        "es": "Polvo dorado",
+        "ja": "金粉",
+        "ko": "금가루",
+        "zh-CN": "金粉飘落"
+      },
+      "about": "Fine gold specks drift down and twinkle, a few with four-point glints, plus large soft flecks near the lens. For warm, magical or luxury scenes.",
+      "tags": [
+        "particles",
+        "warm-tone",
+        "dreamy",
+        "elegant"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dreamy",
+      "kind": "page",
+      "src": "gold-dust.html"
+    },
+    {
+      "id": "effects/bokeh",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Bokeh lights",
+        "es": "Luces bokeh",
+        "ja": "玉ボケ",
+        "ko": "보케 조명",
+        "zh-CN": "光斑飘浮"
+      },
+      "about": "Out-of-focus round light discs with bright rims drift slowly across the lens, swelling and fading, mostly warm. For city nights, dreamy backgrounds and romantic scenes.",
+      "tags": [
+        "blur",
+        "particles",
+        "dreamy",
+        "night",
+        "romantic"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dreamy",
+      "kind": "page",
+      "src": "bokeh.html"
+    },
+    {
+      "id": "effects/heart-bokeh",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Heart bokeh",
+        "es": "Bokeh de corazones",
+        "ja": "ハートのボケ",
+        "ko": "하트 보케",
+        "zh-CN": "爱心光斑"
+      },
+      "about": "Heart-shaped out-of-focus lights in pink and gold drift slowly up and breathe, with small round lights behind. For romantic, wedding and Valentine scenes.",
+      "tags": [
+        "cute",
+        "blur",
+        "particles",
+        "romantic",
+        "dreamy",
+        "pastel"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dreamy",
+      "kind": "page",
+      "src": "heart-bokeh.html"
+    },
+    {
+      "id": "effects/glitter",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Glitter",
+        "es": "Purpurina",
+        "ja": "グリッター",
+        "ko": "글리터",
+        "zh-CN": "闪粉"
+      },
+      "about": "Fine glitter flakes drift down, each flashing a rainbow colour for a moment, the brightest throwing a star. For glamour, party and magical scenes.",
+      "tags": [
+        "particles",
+        "vivid",
+        "celebration",
+        "dreamy",
+        "fashion"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dreamy",
+      "kind": "page",
+      "src": "glitter.html"
+    },
+    {
+      "id": "effects/pastel-wash",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Pastel wash",
+        "es": "Pastel",
+        "ja": "パステル",
+        "ko": "파스텔 물결",
+        "zh-CN": "马卡龙渐变"
+      },
+      "about": "Big soft clouds of candy colours (pink, lilac, sky, mint, peach) wander round the edges, mixing, under a milky haze. For soft, dreamy scenes.",
+      "tags": [
+        "pastel",
+        "blur",
+        "dreamy",
+        "soft",
+        "playful"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dreamy",
+      "kind": "page",
+      "src": "pastel-wash.html"
+    },
+    {
+      "id": "effects/cloud-float",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Dreamy clouds",
+        "es": "Nubes de ensueño",
+        "ja": "ゆめ雲",
+        "ko": "몽환 구름",
+        "zh-CN": "梦幻云朵"
+      },
+      "about": "Soft candy-tinted round clouds drift along the bottom in two layers, one in each top corner, with haze and twinkles. For dreamy, cute, kids scenes.",
+      "tags": [
+        "pastel",
+        "cute",
+        "weather-fx",
+        "dreamy",
+        "kids"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dreamy",
+      "kind": "page",
+      "src": "cloud-float.html"
+    },
+    {
+      "id": "effects/sparkle-trails",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Sparkle trails",
+        "es": "Estelas brillantes",
+        "ja": "きらめく軌跡",
+        "ko": "반짝이 꼬리",
+        "zh-CN": "星光拖尾"
+      },
+      "about": "Bright little comets swoop across the picture on curves, each leaving a light ribbon and a wake of glitter that fades. For magic and glamour.",
+      "tags": [
+        "particles",
+        "light",
+        "dreamy",
+        "wonder",
+        "celebration"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dreamy",
+      "kind": "page",
+      "src": "sparkle-trails.html"
+    },
+    {
+      "id": "effects/confetti-2",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Confetti",
+        "es": "Confeti",
+        "ja": "紙吹雪",
+        "ko": "색종이",
+        "zh-CN": "彩带"
+      },
+      "about": "Many small colored paper pieces tumble down the screen. For parties, wins, birthdays and announcements.",
+      "tags": [
+        "celebration",
+        "particles",
+        "happy",
+        "success"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "party",
+      "kind": "page",
+      "src": "confetti.html"
+    },
+    {
+      "id": "effects/confetti-cannon",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Confetti cannon",
+        "es": "Cañón de confeti",
+        "ja": "紙吹雪クラッカー",
+        "ko": "꽃가루 대포",
+        "zh-CN": "彩纸礼炮"
+      },
+      "about": "Cannons in the bottom corners fire confetti squares, strips and dots up every few seconds; it slows, then flutters down. For celebrations and wins.",
+      "tags": [
+        "celebration",
+        "particles",
+        "happy",
+        "holiday",
+        "success"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "party",
+      "kind": "page",
+      "src": "confetti-cannon.html"
+    },
+    {
+      "id": "effects/fireworks",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Fireworks",
+        "es": "Fuegos artificiales",
+        "ja": "花火",
+        "ko": "불꽃놀이",
+        "zh-CN": "烟花"
+      },
+      "about": "Shells climb on sparking trails and burst into coloured stars that droop and trail light, each burst lighting the sky. For New Year and finales.",
+      "tags": [
+        "celebration",
+        "particles",
+        "light",
+        "holiday",
+        "epic",
+        "night"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "party",
+      "kind": "page",
+      "src": "fireworks.html"
+    },
+    {
+      "id": "effects/balloons",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Balloons",
+        "es": "Globos",
+        "ja": "風船",
+        "ko": "풍선",
+        "zh-CN": "气球升空"
+      },
+      "about": "Glossy party-coloured balloons rise through the picture with shine, knots and trailing strings, far ones small, near ones large. For birthdays and parties.",
+      "tags": [
+        "celebration",
+        "vivid",
+        "happy",
+        "holiday",
+        "kids"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "party",
+      "kind": "page",
+      "src": "balloons.html"
+    },
+    {
+      "id": "effects/disco-ball",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Disco ball",
+        "es": "Bola de discoteca",
+        "ja": "ミラーボール",
+        "ko": "미러볼",
+        "zh-CN": "迪斯科光点"
+      },
+      "about": "A mirror ball turns at the top, coloured beams sweep through haze and light spots slide across the dimmed frame. For parties and clubs.",
+      "tags": [
+        "celebration",
+        "light",
+        "vivid",
+        "electronic",
+        "funk",
+        "night"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "party",
+      "kind": "page",
+      "src": "disco-ball.html"
+    },
+    {
+      "id": "effects/streamers",
+      "cat": "effect",
+      "group": "promptcut-effects-mood",
+      "name": {
+        "en": "Streamers",
+        "es": "Serpentinas",
+        "ja": "紙テープ",
+        "ko": "색종이 테이프",
+        "zh-CN": "彩带飘落"
+      },
+      "about": "Curly party ribbons twist as they fall, showing bright face and darker back, with a little confetti among them. For birthdays, parties and celebrations.",
+      "tags": [
+        "celebration",
+        "particles",
+        "happy",
+        "holiday",
+        "kids"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "party",
+      "kind": "page",
+      "src": "streamers.html"
+    },
+    {
+      "id": "effects/grain",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Film grain",
+        "es": "Grano de película",
+        "ja": "フィルムグレイン",
+        "ko": "필름 그레인",
+        "zh-CN": "胶片颗粒"
+      },
+      "about": "A moving film-grain noise lies over the whole picture and changes every frame. For an analog, filmic texture on any shot.",
+      "tags": [
+        "film",
+        "retro",
+        "cinematic-look"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "grain.html"
+    },
+    {
+      "id": "effects/vignette",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Vignette",
+        "es": "Viñeta",
+        "ja": "ビネット",
+        "ko": "비네팅",
+        "zh-CN": "暗角"
+      },
+      "about": "The corners of the picture are darkened toward black, with a clear center. For drawing the eye to the middle and a moodier look.",
+      "tags": [
+        "cinematic-look",
+        "dark",
+        "minimal"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "vignette.html"
+    },
+    {
+      "id": "effects/scratches",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Old film",
+        "es": "Película antigua",
+        "ja": "古いフィルム",
+        "ko": "오래된 필름",
+        "zh-CN": "老电影划痕"
+      },
+      "about": "Thin white and dark vertical scratches jump across the picture, with a faint flicker. For old-film or silent-movie looks.",
+      "tags": [
+        "film",
+        "retro",
+        "nostalgic"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "scratches.html"
+    },
+    {
+      "id": "effects/scanlines",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Scan lines",
+        "es": "Líneas de barrido",
+        "ja": "走査線",
+        "ko": "스캔 라인",
+        "zh-CN": "扫描线"
+      },
+      "about": "Fine dark horizontal lines run across the whole frame, like an old screen. For retro monitor, CRT or sci-fi looks.",
+      "tags": [
+        "retro",
+        "hud",
+        "tech"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "scanlines.html"
+    },
+    {
+      "id": "effects/vhs",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "VHS",
+        "es": "VHS",
+        "ja": "VHS",
+        "ko": "VHS",
+        "zh-CN": "VHS 录像带"
+      },
+      "about": "Scan lines, a PLAY mark, a date stamp and a soft band rolling down the screen, like a VHS tape. For retro, home-video looks.",
+      "tags": [
+        "retro",
+        "nostalgic",
+        "film"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "vhs.html"
+    },
+    {
+      "id": "effects/film-8mm",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "8mm film",
+        "es": "Película de 8 mm",
+        "ja": "8ミリフィルム",
+        "ko": "8mm 필름",
+        "zh-CN": "8毫米胶片"
+      },
+      "about": "Home-movie 8mm look: dark rounded gate edges, sprocket hole, warm burnt edges, heavy grain, dust, scratches, flickering exposure. For memories and vintage scenes.",
+      "tags": [
+        "film",
+        "retro",
+        "warm-tone",
+        "nostalgic",
+        "documentary"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "film-8mm.html"
+    },
+    {
+      "id": "effects/tv-static",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "TV static",
+        "es": "Estática de TV",
+        "ja": "テレビの砂嵐",
+        "ko": "TV 노이즈",
+        "zh-CN": "老电视雪花"
+      },
+      "about": "Poor-reception TV: snow, scan lines, a rolling bright bar, tearing lines, dark curved corners and bursts of static. For retro, glitch and horror scenes.",
+      "tags": [
+        "retro",
+        "film",
+        "scary",
+        "nostalgic",
+        "tech"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "tv-static.html"
+    },
+    {
+      "id": "effects/sepia-paper",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Old paper",
+        "es": "Papel antiguo",
+        "ja": "古い紙",
+        "ko": "빛바랜 종이",
+        "zh-CN": "泛黄旧纸"
+      },
+      "about": "An old yellowed photograph: sepia wash, paper fibers, brown spots, a cup ring, a fold and dark aged edges. For history and memories.",
+      "tags": [
+        "retro",
+        "film",
+        "warm-tone",
+        "nostalgic",
+        "documentary"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "sepia-paper.html"
+    },
+    {
+      "id": "effects/dv-camcorder",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Camcorder",
+        "es": "Videocámara",
+        "ja": "ビデオカメラ",
+        "ko": "캠코더",
+        "zh-CN": "DV录像"
+      },
+      "about": "A DV camcorder screen: blinking red REC, running timecode, date, battery, zoom bar and corner marks over scan lines. For home-video and vlog scenes.",
+      "tags": [
+        "retro",
+        "hud",
+        "frame",
+        "vlog",
+        "nostalgic"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "dv-camcorder.html"
+    },
+    {
+      "id": "effects/halftone",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Halftone",
+        "es": "Semitono",
+        "ja": "ハーフトーン",
+        "ko": "하프톤",
+        "zh-CN": "网点印刷"
+      },
+      "about": "Pop-art halftone dots in bold inks wash in from the corners, big at the edges and shrinking toward the middle. For comic and pop-art styles.",
+      "tags": [
+        "comic",
+        "shapes",
+        "vivid",
+        "playful",
+        "fashion"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "retro",
+      "kind": "page",
+      "src": "halftone.html"
+    },
+    {
+      "id": "effects/letterbox",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Letterbox",
+        "es": "Formato cine",
+        "ja": "シネスコ",
+        "ko": "시네마 바",
+        "zh-CN": "宽银幕"
+      },
+      "about": "Black bars sit at the top and bottom of the frame for a wide cinema shape. For a movie look in trailers and film scenes.",
+      "tags": [
+        "frame",
+        "cinematic-look",
+        "trailer"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "letterbox.html"
+    },
+    {
+      "id": "effects/polaroid",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Instant photo",
+        "es": "Foto instantánea",
+        "ja": "インスタント写真",
+        "ko": "즉석 사진",
+        "zh-CN": "拍立得"
+      },
+      "about": "A cream instant-photo border surrounds the picture, thicker at the bottom. For memories, snapshots and travel photos.",
+      "tags": [
+        "frame",
+        "nostalgic",
+        "retro",
+        "travel"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "polaroid.html"
+    },
+    {
+      "id": "effects/film-strip",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Film strip",
+        "es": "Tira de película",
+        "ja": "フィルム枠",
+        "ko": "필름 프레임",
+        "zh-CN": "胶片边框"
+      },
+      "about": "Dark edges with light sprocket holes run down both sides, like a strip of film. For memories, old movies and slideshows.",
+      "tags": [
+        "film",
+        "frame",
+        "retro",
+        "nostalgic"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "film-strip.html"
+    },
+    {
+      "id": "effects/viewfinder",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Camera viewfinder",
+        "es": "Visor de cámara",
+        "ja": "ファインダー",
+        "ko": "뷰파인더",
+        "zh-CN": "取景框 REC"
+      },
+      "about": "White corner marks frame the picture, with a blinking red dot and REC at the top left. For camcorder, found-footage and vlog looks.",
+      "tags": [
+        "frame",
+        "retro",
+        "vlog",
+        "hud"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "viewfinder.html"
+    },
+    {
+      "id": "effects/neon-frame",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Neon frame",
+        "es": "Marco de neón",
+        "ja": "ネオン枠",
+        "ko": "네온 테두리",
+        "zh-CN": "霓虹边框"
+      },
+      "about": "A glowing magenta neon tube outlines the picture and flickers now and then. For nightlife, music and cyberpunk looks.",
+      "tags": [
+        "neon",
+        "frame",
+        "night"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "neon-frame.html"
+    },
+    {
+      "id": "effects/cinema-guides",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Director's monitor",
+        "es": "Monitor de rodaje",
+        "ja": "監督モニター",
+        "ko": "감독 모니터",
+        "zh-CN": "电影取景框"
+      },
+      "about": "Director's monitor overlay: a 2.39:1 mask, safe-area guides, corner marks, a center cross, running timecode and a blinking REC. For behind-the-scenes and film-making content.",
+      "tags": [
+        "hud",
+        "frame",
+        "cinematic-look",
+        "drama",
+        "documentary"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "cinema-guides.html"
+    },
+    {
+      "id": "effects/phone-frame",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Phone frame",
+        "es": "Marco de móvil",
+        "ja": "スマホフレーム",
+        "ko": "휴대폰 프레임",
+        "zh-CN": "手机边框"
+      },
+      "about": "The picture in a modern phone screen on a soft backdrop with shadow and passing glare; lies sideways on wide stages. For app demos.",
+      "tags": [
+        "frame",
+        "hud",
+        "tech",
+        "ui",
+        "social"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "phone-frame.html"
+    },
+    {
+      "id": "effects/vlog-frame",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Vlog frame",
+        "es": "Marco vlog",
+        "ja": "Vlogフレーム",
+        "ko": "브이로그 프레임",
+        "zh-CN": "圆角Vlog框"
+      },
+      "about": "A paper matte round a rounded window, with washi tape, a handwritten line and date, a beating heart and a twinkling sparkle. For scrapbook-style vlogs.",
+      "tags": [
+        "frame",
+        "handdrawn",
+        "cute",
+        "vlog",
+        "travel"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "vlog-frame.html"
+    },
+    {
+      "id": "effects/doodle-border",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Doodle border",
+        "es": "Borde garabato",
+        "ja": "手描きフレーム",
+        "ko": "낙서 테두리",
+        "zh-CN": "手绘涂鸦框"
+      },
+      "about": "A wobbly marker double line round the picture with star, swirl, heart and spark doodles, redrawn eight times a second. For playful vlogs.",
+      "tags": [
+        "frame",
+        "handdrawn",
+        "playful",
+        "kids",
+        "vlog"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "doodle-border.html"
+    },
+    {
+      "id": "effects/comic-panel",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Comic panel",
+        "es": "Viñeta de cómic",
+        "ja": "漫画コマ",
+        "ko": "만화 칸",
+        "zh-CN": "漫画分格框"
+      },
+      "about": "The picture as a comic panel: inked border, halftone dots, a yellow caption box and a jolting WOW! burst. For comic-style and funny scenes.",
+      "tags": [
+        "frame",
+        "comic",
+        "playful",
+        "comedy",
+        "vivid"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "comic-panel.html"
+    },
+    {
+      "id": "effects/gold-frame",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Gold frame",
+        "es": "Marco dorado",
+        "ja": "金の額縁",
+        "ko": "금색 액자",
+        "zh-CN": "金色画框"
+      },
+      "about": "An ornate gilded gallery frame with beads, embossed vines and corner rosettes, a glint crossing the gold now and then. For art and portraits.",
+      "tags": [
+        "frame",
+        "elegant",
+        "solemn",
+        "documentary",
+        "warm-tone"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "gold-frame.html"
+    },
+    {
+      "id": "effects/story-bars",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Story bars",
+        "es": "Barras de historia",
+        "ja": "ストーリーバー",
+        "ko": "스토리 바",
+        "zh-CN": "故事进度条"
+      },
+      "about": "Social story bars along the top fill one after another, with an avatar ring, name, buttons and a message field below. For social-media mockups.",
+      "tags": [
+        "frame",
+        "hud",
+        "social",
+        "ui",
+        "vlog"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "frames",
+      "kind": "page",
+      "src": "story-bars.html"
+    },
+    {
+      "id": "effects/flash",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Flash",
+        "es": "Destello",
+        "ja": "フラッシュ",
+        "ko": "플래시",
+        "zh-CN": "闪白"
+      },
+      "about": "A white flash at the start that fades out in about half a second. For hits on a beat, camera flashes and sudden accents.",
+      "tags": [
+        "light",
+        "intense",
+        "camera"
+      ],
+      "durationMs": 1000,
+      "license": "CC0-1.0",
+      "section": "dynamic",
+      "kind": "page",
+      "src": "flash.html"
+    },
+    {
+      "id": "effects/heartbeat",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Heartbeat",
+        "es": "Latido",
+        "ja": "鼓動",
+        "ko": "심장 박동",
+        "zh-CN": "心跳"
+      },
+      "about": "The screen edges glow red and pulse twice a second, like a heartbeat. For tension, love, fear or a racing pulse.",
+      "tags": [
+        "light",
+        "tense",
+        "heartbeat",
+        "romantic"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dynamic",
+      "kind": "page",
+      "src": "heartbeat.html"
+    },
+    {
+      "id": "effects/glitch",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Glitch",
+        "es": "Fallo",
+        "ja": "グリッチ",
+        "ko": "글리치",
+        "zh-CN": "信号故障"
+      },
+      "about": "Pink and cyan bars jump across the picture now and then, like a broken signal. For tech, hacking or distorted moments.",
+      "tags": [
+        "glitch",
+        "tense",
+        "tech"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dynamic",
+      "kind": "page",
+      "src": "glitch.html"
+    },
+    {
+      "id": "effects/speed-lines",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Speed lines",
+        "es": "Líneas de velocidad",
+        "ja": "スピード線",
+        "ko": "스피드 라인",
+        "zh-CN": "综艺速度线"
+      },
+      "about": "Long tapered comic streaks cross the top and bottom of the picture, light and dark, redrawn twelve times a second. For fast motion and chases.",
+      "tags": [
+        "comic",
+        "handdrawn",
+        "intense",
+        "action"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dynamic",
+      "kind": "page",
+      "src": "speed-lines.html"
+    },
+    {
+      "id": "effects/focus-lines",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Focus lines",
+        "es": "Líneas de enfoque",
+        "ja": "集中線",
+        "ko": "집중선",
+        "zh-CN": "集中线"
+      },
+      "about": "Sharp ink wedges rush in from every edge toward the middle and stop short, redrawn a dozen times a second. For comic emphasis and surprise.",
+      "tags": [
+        "comic",
+        "handdrawn",
+        "tense",
+        "comedy",
+        "intense"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dynamic",
+      "kind": "page",
+      "src": "focus-lines.html"
+    },
+    {
+      "id": "effects/shock-burst",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Shock burst",
+        "es": "Impacto",
+        "ja": "衝撃",
+        "ko": "충격 폭발",
+        "zh-CN": "震惊放射"
+      },
+      "about": "Each beat a flash at the middle, two-colour rays burst out and white streaks rush to the edges, then ease to flickers. For impacts.",
+      "tags": [
+        "comic",
+        "light",
+        "shake",
+        "intense",
+        "action"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "dynamic",
+      "kind": "page",
+      "src": "shock-burst.html"
+    },
+    {
+      "id": "effects/impact-marks",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Exclamation pop",
+        "es": "Exclamaciones",
+        "ja": "びっくりマーク",
+        "ko": "느낌표 팝",
+        "zh-CN": "感叹号冲击"
+      },
+      "about": "A bold !!! or !? slams in on a spiky burst, overshoots, shakes and settles, then flies off as the next lands. For comic surprise.",
+      "tags": [
+        "comic",
+        "speech",
+        "shake",
+        "comedy",
+        "playful"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "impact-marks.html"
+    },
+    {
+      "id": "effects/dizzy-stars",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Seeing stars",
+        "es": "Ver estrellas",
+        "ja": "目が回る",
+        "ko": "별이 빙글빙글",
+        "zh-CN": "眼冒金星"
+      },
+      "about": "Five plump stars circle on a tilted ring, growing at the front and dimming behind, shedding twinkles. For cartoon dizziness and funny reactions.",
+      "tags": [
+        "comic",
+        "particles",
+        "spin",
+        "comedy",
+        "playful"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "dizzy-stars.html"
+    },
+    {
+      "id": "effects/emotion-marks",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Anger and sweat",
+        "es": "Enojo y sudor",
+        "ja": "怒りと汗",
+        "ko": "분노와 땀",
+        "zh-CN": "汗滴怒气"
+      },
+      "about": "A throbbing anger mark at the right, sweat drops sliding down at the left and a small spiral of confusion between. For anime-style comic reactions.",
+      "tags": [
+        "comic",
+        "handdrawn",
+        "playful",
+        "comedy",
+        "bounce"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "emotion-marks.html"
+    },
+    {
+      "id": "effects/heart-burst",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Heart burst",
+        "es": "Explosión de corazones",
+        "ja": "ハートあふれる",
+        "ko": "하트 팡팡",
+        "zh-CN": "爱心爆发"
+      },
+      "about": "Every beat a pop of light low in the frame flings glossy hearts up and out; they float up wobbling and shrink. For love scenes.",
+      "tags": [
+        "cute",
+        "particles",
+        "romantic",
+        "happy",
+        "celebration"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "heart-burst.html"
+    },
+    {
+      "id": "effects/blush-glow",
+      "cat": "effect",
+      "group": "promptcut-effects-style",
+      "name": {
+        "en": "Blush",
+        "es": "Sonrojo",
+        "ja": "照れ",
+        "ko": "부끄부끄",
+        "zh-CN": "害羞红晕"
+      },
+      "about": "A warm pink glow creeps in from the edges and pulses like a heartbeat, with blush marks and small rising hearts. For shy, romantic moments.",
+      "tags": [
+        "cute",
+        "warm-tone",
+        "romantic",
+        "playful",
+        "soft"
+      ],
+      "durationMs": 4000,
+      "license": "CC0-1.0",
+      "section": "variety",
+      "kind": "page",
+      "src": "blush-glow.html"
     }
   ]
 }

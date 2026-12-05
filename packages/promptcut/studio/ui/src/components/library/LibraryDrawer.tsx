@@ -69,7 +69,7 @@ type Category = OwnCategory | (string & {});
 /* Promptcut's order (the person's own in Settings › Advanced, lib/library-categories): the media, the voice-over and the
    captions, then the templates, the most a film is made with at once; the plugins' tabs come after these (the plugins
    themselves have a window of their own, PluginsWindow) */
-export const CATEGORIES: OwnCategory[] = ['media', 'voice', 'captions', 'cover', 'coverPicture', 'template', 'broll', 'sound', 'music', 'text', 'sticker', 'filter', 'effect', 'transition'];
+export const CATEGORIES: OwnCategory[] = ['media', 'voice', 'captions', 'cover', 'coverPicture', 'template', 'broll', 'sound', 'music', 'text', 'transition', 'effect', 'sticker', 'filter'];
 /** What a cover is made with (the cover studio's library), its own two first: its looks and its picture. */
 const COVER_CATEGORIES: string[] = ['cover', 'text', 'sticker', 'coverPicture'];
 /** The voice-over's line that records from the microphone. */
