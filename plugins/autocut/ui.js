@@ -26,10 +26,13 @@
 import { chat, open, openSettings, pluginApi, project, toast } from 'promptcut/studio';
 
 const ID = 'autocut';
-const FALLBACK_LOOKS = { 'warm-film': 'Warm film', 'teal-orange': 'Teal & orange', 'clean-bright': 'Clean bright', moody: 'Moody', 'pastel-film': 'Pastel film', mono: 'Mono' };
-const DEFAULT_STRENGTH = { 'warm-film': 85, 'teal-orange': 75, 'clean-bright': 90, moody: 80, 'pastel-film': 80, mono: 100 };
+const FALLBACK_LOOKS = { 'clean-natural': 'Clean natural', 'golden-room': 'Golden room', 'teal-orange': 'Teal & orange', 'portra-film': 'Portra film', 'moody-night': 'Moody night', 'bright-airy': 'Bright & airy', 'seventies-faded': '70s faded', 'classic-chrome': 'Classic chrome' };
+const DEFAULT_STRENGTH = { 'clean-natural': 90, 'golden-room': 85, 'teal-orange': 80, 'portra-film': 85, 'moody-night': 80, 'bright-airy': 85, 'seventies-faded': 85, 'classic-chrome': 85 };
+/* looks shipped before the current eight, by the one that took each one's place (studio/server/library.mjs LEGACY_LOOKS) */
+const LEGACY_LOOKS = { 'warm-film': 'golden-room', 'pastel-film': 'portra-film', 'clean-bright': 'clean-natural', moody: 'moody-night', mono: 'classic-chrome' };
 /* the preset a look's file is of: promptcut-<preset>-<sha8>.cube (server.mjs installLook), or an older <preset>.cube */
-const presetOf = (look) => look?.preset ?? (/\/promptcut-([a-z0-9-]+)-[0-9a-f]{8}\.cube$/.exec(look?.path ?? '')?.[1] ?? /\/([a-z0-9-]+)\.cube$/.exec(look?.path ?? '')?.[1] ?? null);
+const presetOf = (look) => { const id = presetOfFile(look); return LEGACY_LOOKS[id] ?? id; };
+const presetOfFile = (look) => look?.preset ?? (/\/promptcut-([a-z0-9-]+)-[0-9a-f]{8}\.cube$/.exec(look?.path ?? '')?.[1] ?? /\/([a-z0-9-]+)\.cube$/.exec(look?.path ?? '')?.[1] ?? null);
 
 /* recipes: the server's (recipes.mjs), then the person's own, kept in this browser */
 const KEEP = 'promptcut.recipes.v1';

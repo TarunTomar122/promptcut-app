@@ -31,7 +31,7 @@ test('bundled music, LUTs and B-roll have local files, previews and library grou
   const music = index.items.filter((i) => i.cat === 'music');
   const looks = index.items.filter((i) => i.cat === 'filter');
   const broll = index.items.filter((i) => i.cat === 'broll');
-  assert.deepEqual([music.length, looks.length, broll.length], [8, 6, 11]);
+  assert.deepEqual([music.length, looks.length, broll.length], [8, 8, 11]);
   for (const item of [...music, ...looks, ...broll]) {
     assert.ok(index.groups[item.cat].some((g) => g.id === item.group));
     assert.equal(item.by, undefined, 'bundled items are already installed');

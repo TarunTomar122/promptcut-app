@@ -372,22 +372,42 @@
       }
     },
     {
-      "id": "luts/warm-film",
+      "id": "luts/clean-natural",
       "cat": "filter",
       "group": "promptcut-looks",
       "kind": "look",
       "name": {
-        "en": "Warm Film"
+        "en": "Clean Natural"
       },
-      "about": "Creamy highlights, warm skin and soft blacks for talking-head vlogs.",
+      "about": "Balanced exposure, true skin and gentle contrast: your video, just right.",
       "tags": [
-        "warm",
-        "film",
+        "neutral",
+        "natural",
         "talking-head"
       ],
-      "lut": "luts/warm-film.cube",
+      "lut": "luts/clean-natural.cube",
+      "strength": 90,
+      "sample": "luts/previews/clean-natural.jpg",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "luts/golden-room",
+      "cat": "filter",
+      "group": "promptcut-looks",
+      "kind": "look",
+      "name": {
+        "en": "Golden Room"
+      },
+      "about": "Warm amber light, soft lifted blacks and golden highlights: the builder-in-his-room look.",
+      "tags": [
+        "warm",
+        "golden",
+        "cozy",
+        "film"
+      ],
+      "lut": "luts/golden-room.cube",
       "strength": 85,
-      "sample": "luts/previews/warm-film.jpg",
+      "sample": "luts/previews/golden-room.jpg",
       "license": "CC0-1.0"
     },
     {
@@ -396,93 +416,115 @@
       "group": "promptcut-looks",
       "kind": "look",
       "name": {
-        "en": "Teal Orange"
+        "en": "Teal & Orange"
       },
-      "about": "Cinematic teal shadows and warm skin with moderate contrast.",
+      "about": "Warm skin against teal shadows: the punchy cinematic split.",
       "tags": [
         "cinematic",
         "teal",
         "warm"
       ],
       "lut": "luts/teal-orange.cube",
-      "strength": 75,
+      "strength": 80,
       "sample": "luts/previews/teal-orange.jpg",
       "license": "CC0-1.0"
     },
     {
-      "id": "luts/clean-bright",
+      "id": "luts/portra-film",
       "cat": "filter",
       "group": "promptcut-looks",
       "kind": "look",
       "name": {
-        "en": "Clean Bright"
+        "en": "Portra Film"
       },
-      "about": "Crisp contrast, clean whites and a little extra color for reviews.",
+      "about": "Soft pastel warmth, creamy skin and a gentle roll-off in the highlights, like Portra 400.",
       "tags": [
-        "neutral",
-        "bright",
-        "tech"
+        "film",
+        "pastel",
+        "portrait"
       ],
-      "lut": "luts/clean-bright.cube",
-      "strength": 90,
-      "sample": "luts/previews/clean-bright.jpg",
+      "lut": "luts/portra-film.cube",
+      "strength": 85,
+      "sample": "luts/previews/portra-film.jpg",
       "license": "CC0-1.0"
     },
     {
-      "id": "luts/moody",
+      "id": "luts/moody-night",
       "cat": "filter",
       "group": "promptcut-looks",
       "kind": "look",
       "name": {
-        "en": "Moody"
+        "en": "Moody Night"
       },
-      "about": "Deep midtones, subdued greens and a cool toe for low-key interviews.",
+      "about": "Deep shadows and cool blue-green tones: late-night and reflective.",
       "tags": [
+        "moody",
         "cool",
-        "low-key",
-        "documentary"
+        "night",
+        "dark"
       ],
-      "lut": "luts/moody.cube",
+      "lut": "luts/moody-night.cube",
       "strength": 80,
-      "sample": "luts/previews/moody.jpg",
+      "sample": "luts/previews/moody-night.jpg",
       "license": "CC0-1.0"
     },
     {
-      "id": "luts/pastel-film",
+      "id": "luts/bright-airy",
       "cat": "filter",
       "group": "promptcut-looks",
       "kind": "look",
       "name": {
-        "en": "Pastel Film"
+        "en": "Bright & Airy"
       },
-      "about": "Soft contrast, faded shadows and warm pastel highlights.",
+      "about": "High-key and soft: lifted shadows, creamy whites, light pastel colour.",
       "tags": [
-        "soft",
-        "film",
-        "pastel"
+        "bright",
+        "airy",
+        "pastel",
+        "lifestyle"
       ],
-      "lut": "luts/pastel-film.cube",
-      "strength": 80,
-      "sample": "luts/previews/pastel-film.jpg",
+      "lut": "luts/bright-airy.cube",
+      "strength": 85,
+      "sample": "luts/previews/bright-airy.jpg",
       "license": "CC0-1.0"
     },
     {
-      "id": "luts/mono",
+      "id": "luts/seventies-faded",
       "cat": "filter",
       "group": "promptcut-looks",
       "kind": "look",
       "name": {
-        "en": "Mono"
+        "en": "70s Faded"
       },
-      "about": "Rich black and white with luminous skin and filmic contrast.",
+      "about": "Washed-out vintage: milky blacks, a yellow-green cast and faded reds.",
       "tags": [
-        "black-and-white",
-        "film",
-        "contrast"
+        "vintage",
+        "faded",
+        "retro",
+        "70s"
       ],
-      "lut": "luts/mono.cube",
-      "strength": 100,
-      "sample": "luts/previews/mono.jpg",
+      "lut": "luts/seventies-faded.cube",
+      "strength": 85,
+      "sample": "luts/previews/seventies-faded.jpg",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "luts/classic-chrome",
+      "cat": "filter",
+      "group": "promptcut-looks",
+      "kind": "look",
+      "name": {
+        "en": "Classic Chrome"
+      },
+      "about": "Muted colour, firm contrast, cool greens and honest skin: quiet and documentary.",
+      "tags": [
+        "muted",
+        "documentary",
+        "film"
+      ],
+      "lut": "luts/classic-chrome.cube",
+      "strength": 85,
+      "sample": "luts/previews/classic-chrome.jpg",
       "license": "CC0-1.0"
     },
     {

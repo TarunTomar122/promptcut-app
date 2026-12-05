@@ -167,7 +167,7 @@ export async function makeReel(root, asked, { progress = () => {}, signal, ask =
   const flip = new Set(mirror ? studied.clips.filter((c) => faces.face.includes(c.path)).map((c) => c.id) : []);
 
   const built = await step('build', async () => {
-    const look = bundledLook('warm-film');
+    const look = bundledLook('golden-room');
     const warmth = ref.recipe.warmth ? Math.max(30, Math.min(70, ref.recipe.warmth)) : 0;
     const lut = look ? await writeLook(root, look.path, 'warm', warmth) : null;
     const reel = buildReel({ plan: planned.plan, recipe: ref.recipe, timing, flash: ref.analysis.flash,

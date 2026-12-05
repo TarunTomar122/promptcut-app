@@ -176,7 +176,7 @@
           "title": {
             "en": "Apply a bundled LUT look"
           },
-          "description": "Apply a bundled Rec.709 look (warm-film, teal-orange, clean-bright, moody, pastel-film or mono). Choose a video clip by id or all video clips. A percentage from 0 to 100 overrides the look's default strength.",
+          "description": "Apply a bundled Rec.709 look (clean-natural, golden-room, teal-orange, portra-film, moody-night, bright-airy, seventies-faded or classic-chrome). Choose a video clip by id or all video clips. A percentage from 0 to 100 overrides the look's default strength.",
           "effects": "write",
           "command": "look-apply",
           "args": ["id"],

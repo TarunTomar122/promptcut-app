@@ -7,9 +7,9 @@
 /** Punch-ins: every other part of the cut this much closer (%). */
 export const PUNCH_SCALE = 112;
 
-/** How strong a look is laid on: warm film by how warm the video is (60–100 %), any other at 80 %. */
+/** How strong a look is laid on: the golden room by how warm the video is (60–100 %), any other at 80 %. */
 export function lookStrength({ preset, warmth }) {
-  if (preset !== 'warm-film') return 80;
+  if (preset !== 'golden-room') return 80;
   return Math.round(Math.max(60, Math.min(100, 50 + warmth * 0.6)));
 }
 

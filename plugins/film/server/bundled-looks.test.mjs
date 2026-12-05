@@ -11,7 +11,7 @@ import { filmHtml, readProjectFilm } from '../lib/film-core.mjs';
 import { applyBundledLook } from './bundled-looks.mjs';
 
 test('the baked display LUT interpolates identity and grade in the correct channel order', async () => {
-  const source = await readFile(bundledLut('warm-film'), 'utf8');
+  const source = await readFile(bundledLut('golden-room'), 'utf8');
   const [original] = parseCube(source);
   const [identity] = parseCube(blendCube(source, 0));
   const [blended] = parseCube(blendCube(source, 85));
@@ -58,13 +58,13 @@ test('look application preserves camera input, output, and shot adjustment and s
     ],
   }));
   const clips = async () => (await readProjectFilm(root)).value.tracks.flatMap((track) => track.clips);
-  await assert.rejects(applyBundledLook(root, { id: 'warm-film', clip: 'audio' }), /No video clip/);
-  await assert.rejects(applyBundledLook(root, { id: 'warm-film', clip: 'a', allVideo: true }), /Choose/);
-  const applied = await applyBundledLook(root, { id: 'warm-film', clip: 'a' });
+  await assert.rejects(applyBundledLook(root, { id: 'golden-room', clip: 'audio' }), /No video clip/);
+  await assert.rejects(applyBundledLook(root, { id: 'golden-room', clip: 'a', allVideo: true }), /Choose/);
+  const applied = await applyBundledLook(root, { id: 'golden-room', clip: 'a' });
   assert.equal(applied.strength, 85);
   assert.deepEqual(applied.clips, ['a']);
-  assert.match(applied.path, /^looks\/luts\/bundled-warm-film-85-\w{16}\.cube$/);
-  assert.equal(await readFile(join(root, applied.path), 'utf8'), blendCube(await readFile(bundledLut('warm-film'), 'utf8'), 85));
+  assert.match(applied.path, /^looks\/luts\/bundled-golden-room-85-\w{16}\.cube$/);
+  assert.equal(await readFile(join(root, applied.path), 'utf8'), blendCube(await readFile(bundledLut('golden-room'), 'utf8'), 85));
   let [a, b, audio] = await clips();
   assert.match(a.style, /^opacity: 0.5/);
   assert.deepEqual(chainOf(a.style), [...chain, applied.path]);
@@ -97,7 +97,7 @@ test('all-video rejects HDR, camera log, and working-space chains before writing
       { id, src: tag ? `${id}.mp4` : 'sdr.mp4', time: [0, 2], at: 2, style },
     ] }] });
     await writeFile(filmPath, text);
-    await assert.rejects(applyBundledLook(root, { id: 'warm-film', allVideo: true }), new RegExp(`${id}.*input-to-Rec.709`));
+    await assert.rejects(applyBundledLook(root, { id: 'golden-room', allVideo: true }), new RegExp(`${id}.*input-to-Rec.709`));
     assert.equal(await readFile(filmPath, 'utf8'), text);
     await assert.rejects(access(join(root, 'looks')));
   }

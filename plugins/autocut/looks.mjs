@@ -31,7 +31,7 @@ export async function installLook(root, slug) {
 
 /** Modules whose look names a bundled preset: the preset installed, and the module given its file. */
 /** The look a switch turned on picks when none is chosen yet. */
-export const DEFAULT_LOOK = 'warm-film';
+export const DEFAULT_LOOK = 'golden-room';
 
 export async function withLookFile(root, modules) {
   const look = modules?.look;

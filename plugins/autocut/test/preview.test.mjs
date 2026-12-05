@@ -212,8 +212,8 @@ test('look stills and hover clips respect two trims of the same file and handle 
     { id: 'second', src: source, at: 2, time: [3, 4] }] }], true);
   const lib = join(root, "a:b's library");
   await mkdir(join(lib, 'luts'), { recursive: true });
-  await writeFile(join(lib, 'index.json'), JSON.stringify({ items: [{ id: 'luts/warm-film', kind: 'look', lut: 'luts/warm-film.cube' }] }));
-  await writeFile(join(lib, 'luts', 'warm-film.cube'), cube);
+  await writeFile(join(lib, 'index.json'), JSON.stringify({ items: [{ id: 'luts/golden-room', kind: 'look', lut: 'luts/golden-room.cube' }] }));
+  await writeFile(join(lib, 'luts', 'golden-room.cube'), cube);
   const old = process.env.PROMPTCUT_BUILT_IN_LIBRARY;
   process.env.PROMPTCUT_BUILT_IN_LIBRARY = lib;
   t.after(() => { if (old === undefined) delete process.env.PROMPTCUT_BUILT_IN_LIBRARY; else process.env.PROMPTCUT_BUILT_IN_LIBRARY = old; });
@@ -222,7 +222,7 @@ test('look stills and hover clips respect two trims of the same file and handle 
   const [first, second] = await Promise.all([still('first'), still('second')]);
   assert.equal(first.at, 1.6);
   assert.equal(second.at, 3.3);
-  assert.match(first.stills['warm-film'], /^data:image\/jpeg;base64,/);
+  assert.match(first.stills['golden-room'], /^data:image\/jpeg;base64,/);
   assert.notEqual(first.stills.original, second.stills.original);
   assert.equal((await still('first', -10)).at, 1);
   assert.equal((await still('second', 100)).at, 3.8);
@@ -234,7 +234,7 @@ test('look stills and hover clips respect two trims of the same file and handle 
       assert.equal(status, 200);
       assert.equal(headers['content-type'], 'video/mp4');
     };
-    await call('GET', 'look-clip', null, { clipId, t: at, look: 'warm-film' }, res);
+    await call('GET', 'look-clip', null, { clipId, t: at, look: 'golden-room' }, res);
     const path = join(root, `${clipId}.mp4`);
     await writeFile(path, Buffer.concat(chunks));
     const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path]);

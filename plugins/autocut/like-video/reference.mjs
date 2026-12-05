@@ -33,7 +33,7 @@ const CLOSE = 480;
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-export const LOOK_PRESETS = Object.freeze(['warm-film', 'teal-orange', 'clean-bright', 'moody', 'pastel-film', 'mono', 'none']);
+export const LOOK_PRESETS = Object.freeze(['clean-natural', 'golden-room', 'teal-orange', 'portra-film', 'moody-night', 'bright-airy', 'seventies-faded', 'classic-chrome', 'none']);
 export const CAPTION_STYLES = Object.freeze(['none', 'quiet', 'bold', 'boxed']);
 const POSITIONS = ['bottom', 'middle', 'top'];
 
@@ -223,7 +223,7 @@ export function stylePrompt(study, info) {
     '',
     'Answer with one JSON object only, no other text:',
     `{"frames":"${'F'.repeat(Math.min(6, n))}…","captions":{"style":"bold","position":"bottom"},"punchIns":true,`,
-    ' "look":{"preset":"warm-film","warmth":40},"titleCards":false,"broll":"…","summary":"…"}',
+    ' "look":{"preset":"golden-room","warmth":40},"titleCards":false,"broll":"…","summary":"…"}',
   ].join('\n');
 }
 
@@ -258,14 +258,14 @@ export function parseStyle(answer, count) {
   };
 }
 
-/** The look from the picture's measures alone: a warm picture warm film, a grey one mono, else by its light. */
+/** The look from the picture's measures alone: a warm picture the golden room, a muted one classic chrome, else by its light. */
 export function lookByRules({ light, warmth, colour }) {
   const warm = Math.round(Math.max(0, Math.min(100, (warmth + 0.02) * 500)));
-  if (colour < 0.08) return { preset: 'mono', warmth: 0 };
-  if (warmth >= 0.06) return { preset: 'warm-film', warmth: warm };
-  if (light >= 0.5) return { preset: 'clean-bright', warmth: warm };
-  if (light <= 0.3) return { preset: 'moody', warmth: warm };
-  return { preset: 'warm-film', warmth: warm };
+  if (colour < 0.08) return { preset: 'classic-chrome', warmth: 0 };
+  if (warmth >= 0.06) return { preset: 'golden-room', warmth: warm };
+  if (light >= 0.5) return { preset: 'bright-airy', warmth: warm };
+  if (light <= 0.3) return { preset: 'moody-night', warmth: warm };
+  return { preset: 'clean-natural', warmth: warm };
 }
 
 /** What the rules say when no agent sees the frames: no frames read, quiet captions, no punch-ins, the measured look. */

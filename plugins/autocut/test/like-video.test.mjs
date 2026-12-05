@@ -62,7 +62,7 @@ test('music under the voice is heard by how far under it the pauses sit', () => 
 });
 
 test('the style the agent answers is read strictly', () => {
-  const ok = { frames: 'FFBTF', captions: { style: 'bold', position: 'bottom' }, punchIns: true, look: { preset: 'warm-film', warmth: 140 },
+  const ok = { frames: 'FFBTF', captions: { style: 'bold', position: 'bottom' }, punchIns: true, look: { preset: 'golden-room', warmth: 140 },
     titleCards: false, broll: ' screen recordings  and memes ', summary: 'tight' };
   const style = parseStyle(`Here it is: ${JSON.stringify(ok)}`, 5);
   assert.equal(style.frames, 'FFBTF');
@@ -80,10 +80,10 @@ test('the style the agent answers is read strictly', () => {
 });
 
 test('without an agent the rules give a plain style, the look from the picture', () => {
-  assert.equal(lookByRules({ light: 0.4, warmth: 0.1, colour: 0.3 }).preset, 'warm-film');
-  assert.equal(lookByRules({ light: 0.6, warmth: 0.01, colour: 0.3 }).preset, 'clean-bright');
-  assert.equal(lookByRules({ light: 0.2, warmth: 0.0, colour: 0.3 }).preset, 'moody');
-  assert.equal(lookByRules({ light: 0.4, warmth: 0.0, colour: 0.03 }).preset, 'mono');
+  assert.equal(lookByRules({ light: 0.4, warmth: 0.1, colour: 0.3 }).preset, 'golden-room');
+  assert.equal(lookByRules({ light: 0.6, warmth: 0.01, colour: 0.3 }).preset, 'bright-airy');
+  assert.equal(lookByRules({ light: 0.2, warmth: 0.0, colour: 0.3 }).preset, 'moody-night');
+  assert.equal(lookByRules({ light: 0.4, warmth: 0.0, colour: 0.03 }).preset, 'classic-chrome');
   const style = styleByRules({ look: { light: 0.4, warmth: 0.1, colour: 0.3 } });
   assert.equal(style.frames, null);
   assert.deepEqual(style.captions, { style: 'quiet', position: 'bottom' });
@@ -101,7 +101,7 @@ test('the recipe: B-roll share and talking cuts from the frames, music from the 
   assert.equal(talkingCuts([9.2, 30.5], 'FFFBFFFFFFFF', 10), r2(1 / ((11 * 10) / 60)));
   assert.equal(talkingCuts([9.2], null, 10), null);
   const recipe = recipeOf(study(), { frames: 'FFBBTFFFFFFF', captions: { style: 'bold', position: 'bottom' }, punchIns: true,
-    look: { preset: 'warm-film', warmth: 50 }, titleCards: false, broll: '', summary: '' });
+    look: { preset: 'golden-room', warmth: 50 }, titleCards: false, broll: '', summary: '' });
   assert.equal(recipe.pace, 'tight');
   assert.equal(recipe.broll.share, 0.25);
   assert.equal(recipe.broll.cards, 0.08);
@@ -116,11 +116,11 @@ const r2 = (v) => Math.round(v * 100) / 100;
 
 test('the recipe made into Auto Cut modules, each with why', () => {
   const recipe = { pace: 'tight', pauses: { median: 0.2, p75: 0.3 }, broll: { share: 0.4 }, captions: { style: 'bold', position: 'bottom' },
-    music: { under: true, level: 'low' }, punchIns: true, look: { preset: 'warm-film', warmth: 70 }, titleCards: false };
+    music: { under: true, level: 'low' }, punchIns: true, look: { preset: 'golden-room', warmth: 70 }, titleCards: false };
   const { modules, why } = modulesFor(recipe, { broll: 6 });
   assert.deepEqual(modules.cuts, { on: true, pace: 'tight', retakes: true });
   assert.deepEqual(modules.captions, { on: true, style: 'bold' });
-  assert.deepEqual(modules.look, { on: true, preset: 'warm-film', strength: 92 });
+  assert.deepEqual(modules.look, { on: true, preset: 'golden-room', strength: 92 });
   assert.deepEqual(modules.sound, { on: true, music: 'low' });
   assert.deepEqual(modules.arrange, { on: true });
   assert.deepEqual(modules.punch, { on: true, scale: 112 });
@@ -137,8 +137,8 @@ test('the recipe made into Auto Cut modules, each with why', () => {
   assert.equal(still.modules.arrange.on, false);
   assert.match(still.why.arrange, /stays on the face/);
   assert.equal(modulesFor({ ...recipe, broll: { share: null } }, { broll: 4 }).modules.arrange.on, true, 'unknown: the person\'s clips are used');
-  assert.equal(lookStrength({ preset: 'warm-film', warmth: 0 }), 60);
-  assert.equal(lookStrength({ preset: 'moody', warmth: 90 }), 80);
+  assert.equal(lookStrength({ preset: 'golden-room', warmth: 0 }), 60);
+  assert.equal(lookStrength({ preset: 'moody-night', warmth: 90 }), 80);
 });
 
 test('spots are marked only when the video leans on B-roll and the clips are few', () => {

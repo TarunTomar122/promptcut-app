@@ -15,33 +15,33 @@ export const RECIPES = Object.freeze({
     /* no longer on the home page's Templates: dropping footage there does the same */
     loudness: -14,
     voice: true,
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'warm-film', strength: 80 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['web', 'generated'] }, arrange: { on: false } },
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'golden-room', strength: 80 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['web', 'generated'] }, arrange: { on: false } },
   },
   'x-edit': {
     name: 'My X edit',
     loudness: -14,
     voice: true,
     about: 'Cut ums · mirror back · warm film · quiet captions',
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'warm-film', strength: 85 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] } },
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'golden-room', strength: 85 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] } },
   },
   'dev-explainer': {
     name: 'Dev explainer',
     loudness: -14,
     voice: true,
     about: 'Tight cuts · clean look · bold captions',
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'tight', retakes: true }, mirror: { on: false }, look: { on: true, preset: 'clean-bright', strength: 90 }, captions: { on: true, style: 'bold' }, broll: { on: false, amount: 'lots', sources: ['web', 'generated'] } },
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'tight', retakes: true }, mirror: { on: false }, look: { on: true, preset: 'clean-natural', strength: 90 }, captions: { on: true, style: 'bold' }, broll: { on: false, amount: 'lots', sources: ['web', 'generated'] } },
   },
   'vlog-broll': {
     name: 'Vlog',
     loudness: -14,
     voice: true,
     about: 'Loose cuts · pastel film · quiet captions',
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'loose', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'pastel-film', strength: 80 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web'] } },
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'loose', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'portra-film', strength: 80 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web'] } },
   },
 });
 
 /** The looks the Modules tab offers, in its order (bundled LUTs: packages/promptcut/library/luts), with their names. */
 export const LOOK_NAMES = Object.freeze({
-  'warm-film': 'Warm film', 'teal-orange': 'Teal & orange', 'clean-bright': 'Clean bright', moody: 'Moody', 'pastel-film': 'Pastel film', mono: 'Mono',
+  'clean-natural': 'Clean natural', 'golden-room': 'Golden room', 'teal-orange': 'Teal & orange', 'portra-film': 'Portra film', 'moody-night': 'Moody night', 'bright-airy': 'Bright & airy', 'seventies-faded': '70s faded', 'classic-chrome': 'Classic chrome',
 });
 export const LOOKS = Object.freeze(Object.keys(LOOK_NAMES));

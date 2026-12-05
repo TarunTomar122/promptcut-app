@@ -270,8 +270,12 @@ export function resolveLibraryId(id) {
  * A shipped LUT look by slug or catalog id. Resolve only against the bundled index and files.
  * @param {string} id
  */
+/** Looks shipped before the current eight, by the look that took each one's place (a project or recipe naming one keeps working). */
+export const LEGACY_LOOKS = Object.freeze({ 'warm-film': 'golden-room', 'pastel-film': 'portra-film', 'clean-bright': 'clean-natural', moody: 'moody-night', mono: 'classic-chrome' });
+
 export function bundledLook(id) {
-  const slug = currentLibraryPath(id).replace(/^(?:promptcut\/)?luts\//, '');
+  const named = currentLibraryPath(id).replace(/^(?:promptcut\/)?luts\//, '');
+  const slug = Object.hasOwn(LEGACY_LOOKS, named) ? LEGACY_LOOKS[named] : named;
   if (!/^[a-z0-9-]+$/.test(slug)) return null;
   const own = /** @type {{ items: { id: string, kind: string, lut?: string, strength?: number }[] }} */ (read('index.json', { items: [] }));
   const item = own.items.find((it) => it.id === `luts/${slug}` && it.kind === 'look');

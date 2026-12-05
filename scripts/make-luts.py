@@ -1,6 +1,9 @@
-"""Regenerate the six display-referred Rec.709 looks and their Modules thumbnails.
+"""Regenerate Promptcut's eight display-referred Rec.709 looks, their library entries and their previews.
 
-Run with Python 3, NumPy and Pillow. The generator uses no external media or LUT.
+Run with Python 3, NumPy and Pillow. The generator uses no external media or LUT: each look is one set of settings of a
+small grading model (white balance in linear light; an S-curve in log-odds with black and white points; saturation by
+brightness with skin kept; hue bands turned and muted; split toning that spares skin and fades out toward black), each
+matched by eye against references for its style and checked on a talking head.
 """
 
 from dataclasses import dataclass
@@ -13,83 +16,139 @@ from PIL.ImageFilter import Color3DLUT
 
 SIZE = 33
 LIBRARY = Path(__file__).resolve().parents[1] / "packages/promptcut/library"
+TAGS = {
+    "clean-natural": ["neutral", "natural", "talking-head"],
+    "golden-room": ["warm", "golden", "cozy", "film"],
+    "teal-orange": ["cinematic", "teal", "warm"],
+    "portra-film": ["film", "pastel", "portrait"],
+    "moody-night": ["moody", "cool", "night", "dark"],
+    "bright-airy": ["bright", "airy", "pastel", "lifestyle"],
+    "seventies-faded": ["vintage", "faded", "retro", "70s"],
+    "classic-chrome": ["muted", "documentary", "film"],
+}
+
+
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 
 
 @dataclass(frozen=True)
-class Print:
-    contrast: float  # slope in log exposure odds
-    exposure: float  # midtone offset in stops
-    black: float
-    white: float
-    saturation: float
-    green_mute: float
-    shadow_teal: float
-    cream: float
-    skin_lift: float
+class Look:
+    temp: float = 0.0        # + warmer (red up, blue down), in linear light
+    tint: float = 0.0        # + magenta (green down)
+    contrast: float = 1.0    # slope in log-odds
+    exposure: float = 0.0    # midtone shift in stops
+    black: float = 0.0       # black point lift (fade)
+    white: float = 1.0       # white point
+    saturation: float = 1.0
+    sat_shadows: float = 0.0  # less colour in the shadows
+    sat_highs: float = 0.0    # less colour in the highlights
+    skin_keep: float = 0.7    # how much skin keeps its own saturation (0..1)
+    skin_sat: float = 1.0     # skin's own saturation
+    shadow_tint: tuple = (0.0, 0.0, 0.0)   # added to chroma in the shadows (RGB, luma removed)
+    mid_tint: tuple = (0.0, 0.0, 0.0)
+    high_tint: tuple = (0.0, 0.0, 0.0)
+    hues: tuple = ()          # (centre degrees, width degrees, rotate degrees, saturation x)
+    mono: bool = False
+
+
+def _no_luma(v):
+    v = np.asarray(v, float)
+    return v - (v @ LUMA)
+
+
+def grade(rgb, look: Look):
+    rgb = np.clip(rgb, 0, 1)
+    # 1. white balance, in linear light, keeping brightness
+    if look.temp or look.tint:
+        lin = rgb ** 2.2
+        gain = np.array([2 ** look.temp, 2 ** -look.tint, 2 ** -look.temp])
+        y0 = lin @ LUMA
+        lin = lin * gain
+        lin *= (y0 / np.maximum(lin @ LUMA, 1e-6))[..., None]
+        rgb = np.clip(lin, 0, None) ** (1 / 2.2)
+    y = rgb @ LUMA
+    if look.mono:
+        y = (np.clip(rgb, 0, None) ** 2.4 @ np.array([.33, .57, .10])) ** (1 / 2.4)
+    chroma = rgb - y[..., None]
+    # 2. tone: an S-curve in log-odds, a midtone shift, black and white points
+    yc = np.clip(y, 1e-5, 1 - 1e-5)
+    light = yc ** look.contrast * 2 ** look.exposure
+    density = light / (light + (1 - yc) ** look.contrast)
+    tone = look.black + (look.white - look.black) * density
+    if look.mono:
+        out = np.repeat(tone[..., None], 3, axis=-1)
+        return _soft(out)
+    # 3. colour: saturation by brightness, skin kept, hue bands moved
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    red, yellow = r - g, g - b
+    skin = np.exp(-((red - .15) / .13) ** 2 - ((yellow - .09) / .115) ** 2)
+    skin *= 1 - np.exp(-(red ** 2 + yellow ** 2) / .004)
+    sat = look.saturation * (1 - look.sat_shadows * (1 - tone) ** 3) * (1 - look.sat_highs * tone ** 4)
+    sat = sat + (look.skin_sat - sat) * skin * look.skin_keep
+    sat = np.minimum(sat, 1 + (sat - 1) * np.clip(tone / .25, 0, 1))
+    chroma = chroma * sat[..., None]
+    if look.hues:
+        cb, cr = chroma[..., 2], chroma[..., 0]
+        hue = np.degrees(np.arctan2(cr, cb))
+        size = np.sqrt(cb ** 2 + cr ** 2)
+        weight = 1 - np.exp(-(size / .05) ** 2)
+        angle = np.zeros_like(hue)
+        scale = np.ones_like(hue)
+        for centre, width, rotate, s in look.hues:
+            d = (hue - centre + 180) % 360 - 180
+            w = np.exp(-(d / width) ** 2) * weight * (1 - skin * .8)
+            angle += rotate * w
+            scale *= 1 + (s - 1) * w
+        a = np.radians(angle)
+        cb2 = (cb * np.cos(a) - cr * np.sin(a)) * scale
+        cr2 = (cb * np.sin(a) + cr * np.cos(a)) * scale
+        rr, bb = cr2, cb2
+        gg = -(LUMA[0] * rr + LUMA[2] * bb) / LUMA[1]
+        chroma = np.stack([rr, gg, bb], axis=-1)
+    # 4. split toning
+    # shadows peak in the low-mids (a tint at pure black reads as a cast on hair and dark clothes), and skin is spared
+    spare = 1 - .8 * skin
+    # and fade out toward black: the same tint on a near-black is a colour of its own
+    dark = np.clip((tone - .04) / .3, 0, 1) ** 2 * (3 - 2 * np.clip((tone - .04) / .3, 0, 1))
+    shadow = 6.75 * tone * (1 - tone) ** 2 * spare * dark
+    high = tone ** 2.2 * (1 - .5 * skin)
+    mid = 4 * tone * (1 - tone) * spare * dark
+    chroma = chroma + shadow[..., None] * _no_luma(look.shadow_tint) + mid[..., None] * _no_luma(look.mid_tint) + high[..., None] * _no_luma(look.high_tint)
+    chroma = chroma - (chroma @ LUMA)[..., None]
+    return _soft(tone[..., None] + chroma)
+
+
+def _soft(value):
+    knee = .014
+    return (.006 + knee * np.logaddexp(0, (value - .006) / knee) - knee * np.logaddexp(0, (value - .994) / knee))
 
 
 LOOKS = {
-    "warm-film": Print(1.28, .065, .015, .985, 1.16, .22, .006, .025, .065),
-    "pastel-film": Print(.97, .13, .047, .969, .83, .19, .003, .007, .014),
-    "clean-bright": Print(1.09, .20, .007, .989, 1.07, .05, 0, 0, .004),
-    "teal-orange": Print(1.19, .00, .012, .985, 1.06, .14, .040, .006, .019),
-    "moody": Print(1.22, -.29, .012, .955, .73, .16, .015, 0, .020),
-    "mono": Print(1.23, .05, .009, .989, 0, 0, 0, 0, 0),
+    # 1. the basic grade: firmer contrast, true skin, a little more colour, clean neutral white
+    'clean-natural': ('Clean Natural', 'Balanced exposure, true skin and gentle contrast: your video, just right.', 90,
+        Look(temp=.03, contrast=1.2, exposure=.06, black=.004, white=.995, saturation=1.14, sat_shadows=.1, skin_sat=1.06, skin_keep=.6)),
+    # 2. golden room: warm amber, lifted soft blacks, golden highlights, cosy
+    'golden-room': ('Golden Room', 'Warm amber light, soft lifted blacks and golden highlights: the builder-in-his-room look.', 85,
+        Look(temp=.36, tint=.03, contrast=1.26, exposure=-.1, black=.03, white=.965, saturation=1.18, sat_shadows=.15, skin_sat=1.12, skin_keep=.4, shadow_tint=(.03, .01, -.03), mid_tint=(.03, .012, -.045), high_tint=(.07, .03, -.09), hues=((-135, 35, -18, .8),))),
+    # 3. teal & orange: skin warm, shadows and cool colours teal, punchy
+    'teal-orange': ('Teal & Orange', 'Warm skin against teal shadows: the punchy cinematic split.', 80,
+        Look(temp=.06, contrast=1.28, exposure=-.04, black=.01, white=.985, saturation=1.18, sat_shadows=.05, skin_sat=1.25, skin_keep=.85, shadow_tint=(-.08, .012, .07), mid_tint=(-.06, .01, .055), high_tint=(.02, .004, -.02), hues=((-120, 45, 22, 1.0), (160, 50, -18, 1.2)))),
+    # 4. portra: soft pastel warmth, creamy skin, gentle highlight roll-off
+    'portra-film': ('Portra Film', 'Soft pastel warmth, creamy skin and a gentle roll-off in the highlights, like Portra 400.', 85,
+        Look(temp=.18, tint=.04, contrast=.88, exposure=.14, black=.07, white=.955, saturation=.9, sat_highs=.45, skin_sat=1.05, shadow_tint=(-.03, .014, .035), mid_tint=(.02, .006, -.022), high_tint=(.03, .014, -.03), hues=((-135, 35, 16, .8), (175, 40, 0, .88)))),
+    # 5. moody night: deep shadows, cool blue-green, desaturated
+    'moody-night': ('Moody Night', 'Deep shadows and cool blue-green tones: late-night and reflective.', 80,
+        Look(temp=-.3, tint=-.02, contrast=1.32, exposure=-.6, black=.01, white=.9, saturation=.7, sat_highs=.2, skin_sat=.92, skin_keep=.75, shadow_tint=(-.08, .012, .09), mid_tint=(-.04, .01, .045), high_tint=(-.01, .006, .008))),
+    # 6. bright & airy: high key, lifted shadows, creamy whites, light pastel colour
+    'bright-airy': ('Bright & Airy', 'High-key and soft: lifted shadows, creamy whites, light pastel colour.', 85,
+        Look(temp=.04, contrast=.82, exposure=.52, black=.09, white=1.0, saturation=.86, sat_shadows=.2, skin_sat=.98, shadow_tint=(.004, .002, -.002), high_tint=(.008, .005, -.008))),
+    # 7. 70s faded: low contrast, milky blacks, yellow-green cast, faded reds
+    'seventies-faded': ('70s Faded', 'Washed-out vintage: milky blacks, a yellow-green cast and faded reds.', 85,
+        Look(temp=.32, tint=-.01, contrast=.8, exposure=.04, black=.11, white=.92, saturation=.8, sat_shadows=.3, skin_sat=.92, skin_keep=.5, shadow_tint=(.0, .01, -.02), mid_tint=(.035, .014, -.05), high_tint=(.055, .025, -.07), hues=((105, 30, 0, .78), (-135, 35, -20, .85)))),
+    # 8. classic chrome: muted, firm contrast, cool greens, neutral-warm skin
+    'classic-chrome': ('Classic Chrome', 'Muted colour, firm contrast, cool greens and honest skin: quiet and documentary.', 85,
+        Look(temp=-.06, contrast=1.3, exposure=-.06, black=.014, white=.975, saturation=.7, sat_highs=.3, skin_keep=.8, skin_sat=.88, shadow_tint=(-.022, .008, .024), high_tint=(.014, .006, -.012), hues=((-135, 40, 22, .72), (175, 40, 0, .8), (105, 30, 0, .85)))),
 }
-
-
-def grade(rgb, slug):
-    look = LOOKS[slug]
-    # Work on gamma-encoded display values. Keeping luma and chroma separate
-    # avoids the hue rotation of three independent RGB contrast curves.
-    y = rgb @ LUMA
-    if slug == "mono":
-        # A red-sensitive panchromatic response separates faces from dark clothes.
-        y = (rgb ** 2.4 @ np.array([.33, .57, .10])) ** (1 / 2.4)
-    chroma = rgb - y[..., None]
-    r, g, b = rgb.T
-    red, yellow = r - g, g - b
-    skin = np.exp(-((red - .15) / .13)**2 - ((yellow - .09) / .115)**2)
-    skin *= 1 - np.exp(-(red**2 + yellow**2) / .004)
-    # Continuous S-curve in log(y/(1-y)), evaluated without singular endpoints.
-    light = y**look.contrast * 2**look.exposure
-    density = light / (light + (1 - y)**look.contrast)
-    tone = look.black + (look.white - look.black) * density
-    mid = 4 * y * (1 - y)
-    tone += look.skin_lift * skin * mid
-    if slug == "mono":
-        return np.repeat(tone[:, None], 3, axis=1)
-
-    green = 1 - np.exp(-(np.maximum(g - r, 0) / .12)**2)
-    sat = look.saturation * (1 - look.green_mute * green)
-    skin_saturation = 1.12 if slug == "warm-film" else .99
-    sat += (skin_saturation - look.saturation) * skin * .75
-    # Desaturate warm low-chroma walls more strongly as they approach white.
-    neutral = np.exp(-np.sum(chroma**2, axis=1) / .012)
-    wall = neutral * (1 - skin) * (1 - np.exp(-(y / .54)**4))
-    sat *= 1 - (.87 if slug == "clean-bright" else .52) * wall
-    # Amber light on walls has more green-minus-blue for the same red-minus-green
-    # than most skin. A broad, soft key spares deep skin tones and bright primaries.
-    amber = np.exp(-((red - .065) / .13)**2 - ((yellow - red - .025) / .19)**2)
-    amber *= np.exp(-((y - .67) / .20)**2)
-    sat *= 1 - (.64 if slug == "clean-bright" else .35) * amber
-    chroma *= sat[:, None]
-    shadow = 10 * y * (1 - y)**6 * (1 - skin)
-    chroma += (shadow * look.shadow_teal)[:, None] * [-.95, .21, .67]
-    chroma += (mid * look.cream)[:, None] * [.90, -.13, -.65]
-    cast = 1 - np.exp(-np.sum(chroma**2, axis=1) / .002)
-    chroma += (wall * cast)[:, None] * [.006, -.003, .002]
-    if slug == "warm-film":
-        chroma += wall[:, None] * [.003, .002, -.017]
-    # The soft toe and shoulder approach each gamut face asymptotically.
-    # Working on individual excursions avoids a kink in a bright channel when
-    # a different channel crosses zero (e.g. a blue LED with almost no green).
-    chroma -= (chroma @ LUMA)[:, None]
-    value = tone[:, None] + chroma
-    knee = .014
-    return (.006 + knee * np.logaddexp(0, (value - .006) / knee)
-            - knee * np.logaddexp(0, (value - .994) / knee))
 
 
 def reference():
@@ -121,12 +180,15 @@ def main():
     grid = np.stack([red, green, blue], axis=-1).reshape(-1, 3)
     scene = reference()
     (LIBRARY / "luts/previews").mkdir(exist_ok=True)
-    entries = json.loads((LIBRARY / "index.json").read_text())["items"]
-    for slug in LOOKS:
-        entry = next(item for item in entries if item["id"] == f"luts/{slug}")
-        table = grade(grid, slug)
-        # Validate the delivered lattice before writing. The curvature bound
-        # catches narrow hue keys that make bands between neighboring cells.
+    index = json.loads((LIBRARY / "index.json").read_text())
+    items = index["items"]
+    first = next(i for i, item in enumerate(items) if item["id"].startswith("luts/"))
+    items = [item for item in items if not item["id"].startswith("luts/")]
+    entries = []
+    for slug, (name, about, strength, look) in LOOKS.items():
+        table = grade(grid, look)
+        # Validate the delivered lattice before writing: inside the cube, rising along the grey axis, and no sharp
+        # bends between neighbouring cells (they show as bands).
         assert np.all((0 < table) & (table < 1)), slug
         lattice = table.reshape(SIZE, SIZE, SIZE, 3)
         diagonal = np.arange(SIZE)
@@ -134,14 +196,20 @@ def main():
         for axis1 in range(3):
             delta = np.diff(lattice, axis=axis1)
             for axis2 in range(axis1, 3):
-                assert np.max(np.abs(np.diff(delta, axis=axis2))) < .04, slug
-        header = f'TITLE "{entry["name"]["en"]}"\nLUT_3D_SIZE {SIZE}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1'
+                bend = np.max(np.abs(np.diff(delta, axis=axis2)))
+                assert bend < .05, (slug, bend)
+        entry = {"id": f"luts/{slug}", "cat": "filter", "group": "promptcut-looks", "kind": "look", "name": {"en": name},
+                 "about": about, "tags": TAGS[slug], "lut": f"luts/{slug}.cube", "strength": strength,
+                 "sample": f"luts/previews/{slug}.jpg", "license": "CC0-1.0"}
+        entries.append(entry)
+        header = f'TITLE "{name}"\nLUT_3D_SIZE {SIZE}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1'
         np.savetxt(LIBRARY / entry["lut"], table, fmt="%.7f", header=header, comments="")
         # Sample the generated table through Pillow's 3D LUT interpolator.
-        strength = entry["strength"] / 100
-        transform = Color3DLUT(SIZE, (grid + strength * (table-grid)).ravel())
+        transform = Color3DLUT(SIZE, (grid + strength / 100 * (table - grid)).ravel())
         image = Image.fromarray(np.rint(255 * scene).astype("uint8")).filter(transform)
         image.save(LIBRARY / entry["sample"], quality=94, subsampling=0)
+    index["items"] = items[:first] + entries + items[first:]
+    (LIBRARY / "index.json").write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

@@ -70,7 +70,7 @@ test('the offline Library lists and previews bundled music, LUT looks and B-roll
   assert.match(await readFile(join(root, 'CREDITS.md'), 'utf8'), /MTA.*Kevin MacLeod/);
 
   await category('Filters');
-  const warm = drawer.locator('[data-library-card="luts/warm-film"]');
+  const warm = drawer.locator('[data-library-card="luts/golden-room"]');
   await warm.locator('img').waitFor();
   assert.equal(await drawer.locator('[data-library-card^="luts/"]').count(), 6);
   await page.locator('[data-block-kind="video"]').first().click({ position: { x: 20, y: 10 } });
@@ -100,7 +100,7 @@ test('the offline Library lists and previews bundled music, LUT looks and B-roll
   assert.ok(savedLookResponse.ok(), await savedLookResponse.text());
   await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Adjust', exact: true }).click();
   await page.locator('[data-inspector-workspace]').getByText('Warm Film', { exact: true }).waitFor();
-  assert.match(await readFile(join(root, 'film.html'), 'utf8'), /--pc-lut:.*bundled-warm-film-85-/);
+  assert.match(await readFile(join(root, 'film.html'), 'utf8'), /--pc-lut:.*bundled-golden-room-85-/);
 
   await category('B-roll');
   const post = drawer.locator('[data-library-card="broll/tweet-highlight"]');

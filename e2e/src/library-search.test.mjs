@@ -116,7 +116,7 @@ test('the five library verbs advertise their matching search and take options', 
 test('look-search lists only bundled looks and directs them to look-apply', async () => {
   const result = await libraryGet('look-search', { prompt: 'warm film' });
   assert.equal(result.code, 0);
-  assert.match(result.lines.join('\n'), /promptcut\/luts\/warm-film/);
+  assert.match(result.lines.join('\n'), /promptcut\/luts\/golden-room/);
   assert.doesNotMatch(result.lines.join('\n'), /filter\/warm-film|--take/);
   assert.match(result.lines.at(-1), /promptcut look-apply/);
   assert.equal((await libraryGet('look-search', { take: 'luts/warm-film' })).code, 2);

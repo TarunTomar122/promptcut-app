@@ -26,11 +26,12 @@ const QUICK = 450;
 /** The flash where each cut closed up, once the timeline shows the edit (ms). */
 const FLASH = 900;
 const LOOK_TINT: Record<string, string> = {
-  'warm-film': '#ff9a3c', 'teal-orange': '#1fb5b0', 'clean-bright': '#fff3c4', moody: '#3b4a8c', 'pastel-film': '#ffb3d1', mono: '#9a9a9a',
+  'clean-natural': '#ffe2c4', 'golden-room': '#ff9a3c', 'teal-orange': '#1fb5b0', 'portra-film': '#ffc9a8', 'moody-night': '#3b5a8c',
+  'bright-airy': '#fff3dc', 'seventies-faded': '#e0b060', 'classic-chrome': '#9fb3a8',
 };
 
 const LOOK_NAMES: Record<string, string> = {
-  'warm-film': 'Warm film', 'teal-orange': 'Teal & orange', 'clean-bright': 'Clean bright', moody: 'Moody', 'pastel-film': 'Pastel film', mono: 'Mono',
+  'clean-natural': 'Clean natural', 'golden-room': 'Golden room', 'teal-orange': 'Teal & orange', 'portra-film': 'Portra film', 'moody-night': 'Moody night', 'bright-airy': 'Bright & airy', 'seventies-faded': '70s faded', 'classic-chrome': 'Classic chrome',
 };
 const overlaps = (a: LiveCut, b: LiveCut) => a[0] < b[1] && b[0] < a[1];
 const said = (cut: LiveCut): string => {
