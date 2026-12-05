@@ -17,7 +17,7 @@
 import { appEnv } from 'promptcut/kernel/brand-compat';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,6 +98,16 @@ if (process.platform === 'darwin') {
     execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle], { stdio: 'ignore' });
     execFileSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', bundle]);
     writeFileSync(marker, version);
+  } else {
+    /* the icon changed since the bundle was made (build/icon-dev.icns): given to it again, signed and registered again */
+    const icon = join(bundle, 'Contents/Resources/promptcut.icns');
+    const fresh = readFileSync(join(desktop, 'build/icon-dev.icns'));
+    if (!existsSync(icon) || !fresh.equals(readFileSync(icon))) {
+      writeFileSync(icon, fresh);
+      execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle], { stdio: 'ignore' });
+      execFileSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', bundle]);
+      execFileSync('/usr/bin/touch', [bundle]);
+    }
   }
 }
 
