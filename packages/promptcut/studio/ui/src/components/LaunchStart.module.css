@@ -54,7 +54,7 @@
 }
 
 /* the dialog as one drop (Drop everything): a heading, the files sorted into three slots, the name, the buttons */
-.dialog[open] { width: min(780px, calc(100vw - 40px)); height: fit-content; max-height: calc(100vh - 40px); }
+.dialog[open] { width: min(780px, calc(100vw - 40px)); height: fit-content; max-height: calc(100vh - 40px); overflow-y: auto; scrollbar-width: thin; }
 .wrap { position: relative; display: flex; flex-direction: column; min-height: 0; }
 .wrap[data-over]::after {
   content: ''; position: absolute; inset: 10px; border: 2px dashed var(--accent); border-radius: 12px; pointer-events: none;
@@ -101,7 +101,10 @@
 .mini { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .mini li { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #0e0f11; }
 .mini video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
-.more { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff; background: rgb(0 0 0 / 55%); }
+.mini .more { position: absolute; inset: 0; width: 100%; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #fff; background: rgb(0 0 0 / 55%); cursor: pointer; }
+.mini li:has(> .more) { background: color-mix(in srgb, var(--text) 10%, var(--bg-raised)); }
+.fileName { margin-top: -2px; font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag[data-guess] { color: color-mix(in srgb, #e0a33a 85%, var(--text)); background: color-mix(in srgb, #e0a33a 16%, transparent); }
 .miniActs { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 3px; gap: 3px; opacity: 0; transition: opacity .12s; background: linear-gradient(transparent 40%, rgb(0 0 0 / 55%)); }
 .mini li:hover .miniActs, .miniActs:focus-within { opacity: 1; }
 .mini li:only-child { grid-column: 1 / -1; }
@@ -115,7 +118,7 @@
 .nameRow input:focus { border-color: var(--border-strong); }
 .nameRow em { font-style: normal; font-size: 12px; color: var(--text-faint); }
 .actions { padding-left: 36px; }
-@media (max-width: 720px) { .canvas { grid-template-columns: 1fr; } .head, .canvasEmpty, .canvas { margin-inline: 20px; } .nameRow { margin-inline: 20px; flex-wrap: wrap; } }
+@media (max-width: 720px) { .canvas { grid-template-columns: 1fr; } .head { margin-inline: 0; padding-inline: 20px; } .canvasEmpty, .canvas, .clipBoard, .refRow, .moreBox { margin-inline: 20px; } .nameRow { margin-inline: 20px; flex-wrap: wrap; } }
 
 /* Make it like that, in the same one-drop window: the reel's link on top, the clips as one board, the brief folded */
 .refRow { margin: 0 36px 14px; display: grid; gap: 6px; }
@@ -140,3 +143,6 @@
 .moreToggle span { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: color-mix(in srgb, var(--text) 8%, transparent); font-size: 13px; }
 .moreToggle em { font-style: normal; font-weight: 400; font-size: 12px; color: var(--text-faint); }
 .moreBody { margin-top: 10px; display: grid; gap: 10px; }
+.moreClips { width: 100%; height: 100%; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--text-muted); cursor: pointer; }
+.moreClips:hover { color: var(--text); }
+.clipBoard .clipGrid { max-height: 260px; overflow-y: auto; scrollbar-width: thin; }
