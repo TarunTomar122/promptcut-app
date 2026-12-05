@@ -172,6 +172,15 @@ export function findTransitions(model: EditModel, facts: FactsOf): FilmTransitio
         && (Math.abs(fa.fade[1] - lap) <= EPS || (fa.picture && fa.fade[1] <= EPS && tb.index < ta.index)));
       const touch = fa.fade[1] > 0 && Math.abs(b.startMs - a.endMs) <= EPS && tb.index === ta.index;
       if (!overlap && !touch) continue;
+      /* two pieces of one shot (its heads over a cut, linked) are no transition into each other */
+      if (overlap && a.link && a.link === b.link) continue;
+      /* an incoming shot whose rest carries on on a track of its own goes over the clip ending there on that track,
+         not one above it that happens to end at the cut too (a graphic over the shot, a head left from before) */
+      if (overlap) {
+        const r = restOf(model, facts, b);
+        if (r && r.track.index !== ta.index && r.track.clips.some((c) => c.id !== a.id && Math.abs(c.endMs - a.endMs) <= EPS
+          && facts(c.id)?.picture === fa.picture && !facts(c.id)?.white && !used.has(`a:${c.id}`))) continue;
+      }
       let kind: FoundKind = moved ? 'move' : overlap ? (fa.picture ? 'dissolve' : 'crossfade') : 'dip-black';
       const startMs = overlap ? b.startMs : a.endMs - fa.fade[1];
       const endMs = overlap ? a.endMs : b.startMs + fb.fade[0];
