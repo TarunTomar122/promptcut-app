@@ -317,6 +317,10 @@ export const LIBRARY_VERBS = {
     help: 'Search bundled B-roll page templates offline. --take <id> copies a template and shows its clip. Use `promptcut cut add promptcut/broll/<slug>` to place it directly.' },
   'look-search': { kind: 'look', options: { prompt: PROMPT, limit: LIMIT },
     help: 'Find a bundled Rec.709 LUT by its name, tags or description. Apply a bundled LUT with `promptcut look-apply <id> --clip <clip-id>`.' },
+  'transition-search': { kind: 'transition', options: { prompt: PROMPT, limit: LIMIT, take: TAKE },
+    help: 'Free and offline: Promptcut\'s 98 transitions for a cut (dissolves, dips, whips, zooms, glitches, wipes, light leaks…), searched in any words and language. --take <id> says exactly what to write in film.html to put it on a cut (a page one is copied into the project first).' },
+  'effect-search': { kind: 'effect', options: { prompt: PROMPT, limit: LIMIT, take: TAKE },
+    help: 'Free and offline: Promptcut\'s 69 effects laid over a stretch of the film (light leaks, film grain, VHS, rain, glow, confetti…), searched in any words and language. --take <id> copies one into the project and says how to lay it over the clips it covers.' },
   sticker: { kind: 'sticker', options: { prompt: PROMPT, limit: LIMIT, take: TAKE },
     help: 'Free and offline: Promptcut\'s stickers: 1,587 emoji, and arrows, marks, buttons and badges that move. --take <id> copies one into the project.' },
 };
@@ -395,6 +399,7 @@ export async function libraryGet(verb, flags) {
 /* what each verb's --prompt might say */
 const EXAMPLES = /** @type {Record<string, string>} */ ({
   'music-search': 'calm piano for a morning scene', 'sfx-search': 'whoosh for a fast cut', sticker: 'heart', 'broll-search': 'tweet', 'look-search': 'teal orange',
+  'transition-search': 'fast whip for an energetic cut', 'effect-search': 'warm light leak',
 });
 
 /**
@@ -419,15 +424,79 @@ async function takeOne(verb, asked) {
     const make = LIBRARY_VERBS[verb].makes;
     return { code: 1, lines: [`promptcut get ${verb}: ${item.name.en}'s file could not be fetched (some library audio requires a download). Try again online, or make one with \`promptcut get ${make}\`.`] };
   }
+  /* a transition made of fades or of keyframes is written on the clips themselves: nothing to copy */
+  if (item.cat === 'transition' && (item.kind === 'fade' || item.kind === 'motion')) return { code: 0, lines: cutRecipe(item) };
   const { takeSaved } = await import('../studio/server/saved.mjs');
   const { fromPlugins } = await import('../studio/server/plugin-hooks.mjs');
   const taken = await takeSaved(root, `${BUILT_IN}/${item.id}`);
   /* a sticker is one page; a group of clips (a template) is never a verb's here */
   if (!('path' in taken) && !('clip' in taken)) return { code: 1, lines: [`promptcut get ${verb}: ${item.name.en} is not one thing to use`] };
   const head = 'path' in taken ? [`${taken.path}  ${clock(item.durationMs ?? 0)}`] : [];
+  const where = laidOver(item);
   for (const { value: using } of await fromPlugins('using')) {
     const said = typeof using === 'function' ? await using(root, taken, { music: item.cat === 'music' }) : null;
-    if (Array.isArray(said) && said.length) return { code: 0, lines: [...head, ...said.map(String)] };
+    if (Array.isArray(said) && said.length) return { code: 0, lines: [...head, ...said.map(String), ...where] };
   }
-  return { code: 0, lines: head.length ? head : [`saved: ${/** @type {{ clip: { src: string } }} */ (taken).clip.src}`] };
+  return { code: 0, lines: [...(head.length ? head : [`saved: ${/** @type {{ clip: { src: string } }} */ (taken).clip.src}`]), ...where] };
+}
+
+const secs = (/** @type {number} */ n) => String(Math.round(n * 1000) / 1000);
+
+/** How B comes to overlap A by `d` seconds with nothing else on the timeline moving. @param {string} d @returns {string[]} */
+const overlap = (d) => [
+  `- B goes on the track above A (a <section> before A's) and starts ${d}s earlier: its at and its source's in point (#t=) each ${d}s earlier, its end where it was, so the two overlap by ${d}s and nothing after it moves. A sound linked to B (data-link) moves the same way. When B's source has less than ${d}s before its in point, overlap by what it has.`,
+];
+
+/**
+ * Where a page of the library's transitions or effects goes on the timeline: a transition centred on its cut, an effect
+ * over the clips it covers, each on a track of its own above them.
+ * @param {Item} item @returns {string[]}
+ */
+function laidOver(item) {
+  const d = secs((item.durationMs ?? 1000) / 1000);
+  if (item.cat === 'transition') return ['', `${item.name.en} is a ${d}s page that covers the cut. Put its clip on a new track above the shots (a <section> before theirs), centred on the cut: at = the cut's time − ${secs(Number(d) / 2)}, ${d}s long. The shots under it stay end to end; do not overlap them.`];
+  if (item.cat === 'effect') return ['', `${item.name.en} is laid over the picture. Put its clip on a new track above the clips it should cover (a <section> before theirs), from where it starts to where it ends; it plays as long as its clip is. Keep it off the person's face if it hides them, and keep it short where the words matter.`];
+  return [];
+}
+
+/**
+ * What to write in film.html for a transition of fades or keyframes on a cut between clip A (ending at the cut) and
+ * clip B (starting there), as Studio's timeline writes it (plugins/film lib/transitions, lib/clip-presets withCutMove,
+ * lib/clip-motion withPreset), so the timeline shows it as a transition.
+ * @param {Item} item @returns {string[]}
+ */
+function cutRecipe(item) {
+  const head = [`${item.name.en} (promptcut/${item.id}), for the cut between clip A (ending at the cut) and clip B (starting there), both pictures:`, ''];
+  const tail = ['', 'Keep each clip\'s other overrides entries and animations; add to them. The timeline then shows it as a transition on the cut, and Studio can change its length or take it off.'];
+  if (item.kind === 'fade') {
+    /* the timeline's own length for one (plugins/film lib/transitions TRANSITION_MS) */
+    const d = (item.durationMs || 500) / 1000;
+    const fade = /** @type {string} */ (item.fade);
+    if (fade === 'dissolve') return [...head,
+      ...overlap(secs(d)),
+      `- B fades in over the overlap: overrides='[{"fade":[${secs(d)},0]}]'. A stays whole under it.`, ...tail];
+    const half = secs(d / 2);
+    return [...head,
+      `- A and B stay end to end on one track.`,
+      `- A fades out: overrides='[{"fade":[0,${half}]}]'. B fades in: overrides='[{"fade":[${half},0]}]'.`,
+      ...(fade === 'dip-white' ? [`- Under them, on a track below, a white page clip from ${half}s before the cut to ${half}s after it: <iframe src="transitions/white.html" …>, writing transitions/white.html as <body style="margin:0;background:#fff"></body> when the project has none.`] : []),
+      ...tail];
+  }
+  const m = /** @type {{ in?: { name: string, body: string, secs: number, ease: string }, out?: { name: string, body: string, secs: number, ease: string } }} */ (item.motion ?? {});
+  const frames = [m.in, m.out].flatMap((p) => (p ? [`  @keyframes ${p.name} { ${p.body} }`] : []));
+  const lines = [...head, '- In the <style> of film.html\'s <head> (once):', ...frames];
+  const outOf = (/** @type {{ name: string, secs: number, ease: string }} */ p) => `${p.name} ${secs(p.secs)}s ${p.ease} calc(var(--clip-length) - ${secs(p.secs)}s) forwards`;
+  const inOf = (/** @type {{ name: string, secs: number, ease: string }} */ p) => `${p.name} ${secs(p.secs)}s ${p.ease} backwards`;
+  if (item.lap && m.in) {
+    const d = secs(m.in.secs);
+    lines.push(...overlap(d));
+    lines.push(`- B's style: animation: ${inOf(m.in)}`);
+    if (m.out) lines.push(`- A's style: animation: ${outOf(m.out)}`);
+  } else {
+    lines.push('- A and B stay end to end on one track.');
+    if (m.out) lines.push(`- A's style: animation: ${outOf(m.out)}`);
+    if (m.in) lines.push(`- B's style: animation: ${inOf(m.in)}`);
+  }
+  lines.push('- A clip that has an animation already takes this one after a comma.');
+  return [...lines, ...tail];
 }

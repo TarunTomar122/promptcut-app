@@ -25,7 +25,7 @@
           "title": {
             "en": "Get media"
           },
-          "description": "Media for the project: the person's own media and Promptcut's free library (music, sound effects, stickers, B-roll templates and LUT looks) first, else made by a service the person connected (a picture, a video, a voice, music). Without what: what can be got here now, the free first, each kind with its options. Making with a service may cost money: it says what it costs, and makes it once told yes (yes: true, after the person agreed). Saves what it gets into the project and says where.",
+          "description": "Media for the project: the person's own media and Promptcut's free library (music, sound effects, stickers, transitions, effects, B-roll templates and LUT looks) first, else made by a service the person connected (a picture, a video, a voice, music). Without what: what can be got here now, the free first, each kind with its options. Making with a service may cost money: it says what it costs, and makes it once told yes (yes: true, after the person agreed). Saves what it gets into the project and says where.",
           "effects": "write",
           "command": "get",
           "args": [
@@ -36,7 +36,7 @@
             "type": "object",
             "properties": {
               "what": {
-                "description": "The kind of media (music-search, broll-search, look-search, sfx-search, sticker, image, video, voice…); without it, what there is.",
+                "description": "The kind of media (music-search, broll-search, look-search, sfx-search, transition-search, effect-search, sticker, image, video, voice…); without it, what there is.",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64

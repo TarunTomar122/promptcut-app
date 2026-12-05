@@ -102,7 +102,7 @@ test('with Promptcut\'s service, what is named stays first', { skip: !semantic &
 });
 
 test('the five library verbs advertise their matching search and take options', () => {
-  assert.deepEqual(Object.keys(LIBRARY_VERBS), ['music-search', 'sfx-search', 'broll-search', 'look-search', 'sticker']);
+  assert.deepEqual(Object.keys(LIBRARY_VERBS), ['music-search', 'sfx-search', 'broll-search', 'look-search', 'transition-search', 'effect-search', 'sticker']);
   for (const v of libraryVerbs()) {
     assert.ok(v.options.prompt && v.options.limit);
     assert.equal(Boolean(v.options.take), v.verb !== 'look-search');
