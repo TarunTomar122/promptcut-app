@@ -61,7 +61,7 @@ import {
 } from 'lucide-react';
 import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'promptcut/studio/react';
 import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, newTrackSpot, parseFilmDocLoc, pasteLane, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@promptcut/film/page';
-import { filmReference, isFilterLayer, isLibraryEffect, isLibrarySticker, orderedRange, rangeLabel, type FilmRange, type FilmRef, type Op } from '@promptcut/film/page';
+import { filmReference, isFilterLayer, isLibraryEffect, isLibraryTransition, isLibrarySticker, orderedRange, rangeLabel, type FilmRange, type FilmRef, type Op } from '@promptcut/film/page';
 import { fillTrackHeights, MAIN_TRACK_MIN_H, ownTrackHeight, TRACK_FILL_MAX } from '../lib/track-heights';
 import { fitZoomOf, openingFit } from '../lib/timeline-fit';
 import type { ClipEdit } from '../lib/film-clip-edits';
@@ -3693,7 +3693,7 @@ export const Timeline = React.memo(function Timeline({
             const sticker = !textRow && isLibrarySticker(block.src);
             /* a filter or an effect of the library over the film: a block of its kind's color, its mark and name, no
                pictures (a filter's page is see-through, an effect's says nothing at a glance) */
-            const laid = textRow || sticker ? null : isFilterLayer(block.src) ? 'filter' as const : isLibraryEffect(block.src) ? 'effect' as const : null;
+            const laid = textRow || sticker ? null : isFilterLayer(block.src) ? 'filter' as const : isLibraryEffect(block.src) ? 'effect' as const : isLibraryTransition(block.src) ? 'transition' as const : null;
             const color = textRow ? CAPTION_CLIP_COLOR : sticker ? 'var(--clip-sticker)' : laid ? `var(--clip-${laid})`
               : block.kind === 'video' && block.src && filmSrcIsStill(block.src) ? 'var(--clip-image)' : block.color ?? KIND_COLOR[block.kind];
             const able = drag.can(block);

@@ -348,5 +348,6 @@ test('a tile clicked: the cut between two selected clips, else the nearest edge 
   assert.deepEqual(cutForClick(model, 'fade-out', ['b'], 3000, null), { a: 'b', b: 'c' });
   assert.deepEqual(cutForClick(model, 'dissolve', [], 7000, 0), { a: 'b', b: 'c' });
   assert.deepEqual(cutForClick(model, 'fade-in', [], 9500, 1), { a: null, b: 'm' });
-  assert.equal(cutForClick(model, 'dissolve', [], 5000, 1), null, 'no cut on that track');
+  assert.deepEqual(cutForClick(model, 'dissolve', [], 5000, 1), { a: 'a', b: 'b' }, 'no cut on the track targeted: the nearest cut of the pictures');
+  assert.deepEqual(cutForClick(model, 'dissolve', ['m'], 5000, null), { a: 'a', b: 'b' }, 'a lone clip selected: the nearest cut');
 });

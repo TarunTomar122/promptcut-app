@@ -108,6 +108,12 @@ export const isFilterLayer = (src: string | undefined): boolean => /^saved\/prom
 /** An effect of the library (its page laid over the whole picture). */
 export const isLibraryEffect = (src: string | undefined): boolean => Boolean(libraryPath(src)?.startsWith(`saved/promptcut/effects-`));
 
+/** A transition page of the library over a cut (not the white page a dip to white stands on). */
+export const isLibraryTransition = (src: string | undefined): boolean => {
+  const path = libraryPath(src);
+  return Boolean(path?.startsWith('saved/promptcut/transitions-') && !path.startsWith('saved/promptcut/transitions-white-card/'));
+};
+
 /** Whether a clip is the text component, which a text style or motion goes on. */
 export const isTextClip = (src: string | undefined): boolean => Boolean(libraryPath(src)?.startsWith(TEXT_IN_PROJECT));
 

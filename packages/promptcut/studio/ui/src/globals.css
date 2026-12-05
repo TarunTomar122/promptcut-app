@@ -132,6 +132,7 @@
   --clip-sticker: #326b4a;
   --clip-filter: #584a9e;
   --clip-effect: #874873;
+  --clip-transition: #6b5fc4;
   --clip-audio: #2F6B4F;
 
   /* the timeline's own: a well (meters), the playhead and the frame of a picked clip, and waveforms drawn lighter
@@ -242,6 +243,7 @@
   --clip-sticker: #24603e;
   --clip-filter: #4b3f96;
   --clip-effect: #74365f;
+  --clip-transition: #5a4eb0;
   --clip-audio: #2F6B4F;
 
   --tl-lane: #151518;

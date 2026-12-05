@@ -74,6 +74,8 @@ export const filmApi = {
       `${p(id)}/bundled-look`, { id: look, clipIds }),
   get readPage() { return projectCalls.readPage; },
   get writePage() { return projectCalls.writePage; },
+  /** the page under a dip to white, `transitions/<name>.html`, written when the project has none (server transition-pages) */
+  transitionPage: (id: string, name: string, html: string) => film().post<{ path: string }>(`${p(id)}/transition-pages`, { name, html }),
   /** a compound clip's film written in a folder of its own under parts/: that folder */
   writePartFilm: (id: string, name: string, part: FilmOfApi) => film().post<{ folder: string }>(`${p(id)}/films`, { name, film: part }),
   /** a compound clip's film, as it says */

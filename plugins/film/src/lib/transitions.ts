@@ -318,13 +318,20 @@ export function cutNear(model: EditModel, track: number, ms: number, tolMs: numb
 
 /**
  * Where a tile clicked goes. Among the clips selected: a cut between two of them, else the cut or edge of theirs nearest
- * the playhead; with none selected, the cut nearest the playhead on the targeted track (else on any unlocked one). A
+ * the playhead; with none selected, the cut nearest the playhead on the picture tracks (on a sound track targeted, its own). A
  * fade in goes on a clip's start, a fade out on its end; a transition goes on a cut before a lone edge.
  */
 export function cutForClick(model: EditModel, kind: TransitionKind, selected: readonly string[], playheadMs: number, target: number | null): CutRef | null {
-  const open = model.filter((t) => !t.locked);
+  /* never a caption track's cues */
+  const open = model.filter((t) => !t.locked && !t.captions);
   const pick = new Set(selected);
-  const tracks = pick.size ? open : open.filter((t) => t.index === target && t.clips.length).length ? open.filter((t) => t.index === target) : open;
+  const hasCut = (t: EditTrack) => t.clips.some((c) => t.clips.some((x) => x !== c && Math.abs(x.startMs - c.endMs) <= TOUCH_MS));
+  /* a fade in or out: the targeted track's own edges; a sound track targeted: its own cuts (a crossfade); else the
+     picture tracks', the nearest cut wins wherever it is */
+  const edge = kind === 'fade-in' || kind === 'fade-out';
+  const targeted = open.filter((t) => t.index === target && (edge ? t.clips.length > 0 : t.role === 'audio' && hasCut(t)));
+  const pictures = open.filter((t) => t.role !== 'audio' && hasCut(t));
+  const tracks = pick.size ? open : targeted.length ? targeted : pictures.length ? pictures : open;
   type Edge = CutRef & { atMs: number; both: boolean };
   const edges: Edge[] = [];
   for (const t of tracks) {
@@ -340,8 +347,8 @@ export function cutForClick(model: EditModel, kind: TransitionKind, selected: re
   const fade = kind === 'fade-in' || kind === 'fade-out';
   const rank = (e: Edge) => (fade ? 0 : e.both ? 0 : e.a && e.b ? 1 : 2);
   const best = [...edges].sort((x, y) => rank(x) - rank(y) || Math.abs(x.atMs - playheadMs) - Math.abs(y.atMs - playheadMs))[0]!;
-  /* nothing selected: a lone edge only for a fade (a transition wants a cut) */
-  if (!pick.size && !fade && !(best.a && best.b)) return null;
+  /* a transition wants a cut: a lone edge only for a fade; the clips selected giving none, the cut nearest the playhead */
+  if (!fade && !(best.a && best.b)) return pick.size ? cutForClick(model, kind, [], playheadMs, target) : null;
   return { a: best.a, b: best.b };
 }
 

@@ -18,7 +18,7 @@ import {
 } from 'promptcut/studio/react';
 import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetCuts, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@promptcut/film/page';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetCuts, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, WHITE_PAGE, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type CutRef, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@promptcut/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@promptcut/film/page';
 import { formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'promptcut/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
@@ -195,6 +195,11 @@ function editStepLabel(edits: readonly ClipEdit[], tracks: readonly TimelineTrac
 /** The white page under a dip to white (plugins/film/server/transition-pages.mjs keeps it once). */
 const WHITE_SRC = 'transitions/white.html';
 const WHITE_SAVED_SRC = /^saved\/promptcut\/transitions-white-card\/white\.html$/;
+/** A transition page of the library over a cut (not a dip's white page, which its dip takes away). */
+const isTransitionPage = (src: string | undefined): boolean => {
+  const path = src ? currentLibraryPath(src) : '';
+  return path.startsWith('saved/promptcut/transitions-') && !WHITE_SAVED_SRC.test(path);
+};
 const LIBRARY_GENERATION_ENABLED = false;
 
 /** An edit-history label naming the clips it was done to (see OperationHistory's stepText): "Deleted slow". */
@@ -1270,6 +1275,10 @@ export function ProjectView({ projectId, onProject }: {
     const opts = { ripple: magnetOn(model, cutTrack, readTimelinePrefs().magnet), linked: true, whiteSrc: WHITE_SRC };
     let plan: TransitionPlan;
     let label: string;
+    /* a dip to white stands on its white page: in the project before the clip that plays it */
+    if (ask.kind === 'add' && ask.type === 'dip-white') {
+      try { await filmApi.transitionPage(projectId, 'white', WHITE_PAGE); } catch (e) { return e instanceof Error ? e.message : String(e); }
+    }
     if (ask.kind === 'add') {
       /* the default length, on the frame grid */
       const frame = frameMs(1);
@@ -1324,7 +1333,7 @@ export function ProjectView({ projectId, onProject }: {
     }
     const ops = [...plan.ops, ...keyframes, ...(styles.length ? [{ op: 'props', edits: styles } as Op] : [])];
     return ops.length ? edit(ops, label) : null;
-  }, [editModel, clipFacts, filmTransitions, filmClipOf, edit, t]);
+  }, [editModel, clipFacts, filmTransitions, filmClipOf, edit, t, projectId]);
   /**
    * The inspector's edits (its refusals it says beside its field). A new speed goes to the clips linked to the clip
    * too. On the main track with the magnet (the timeline's switch) a speed or a length that makes the clip longer or
@@ -1940,7 +1949,15 @@ export function ProjectView({ projectId, onProject }: {
     toast.show(t('plugin.cut.assetDrawer.added').replace('{name}', nameOf(item.name, language)));
     pickNewClip(before);
   }, [projectId, buildTemplateFilm, edit, toast, t, language, pickNewClip]);
+  /** The library's actions as the film is now: what a transition put on after another was taken off calls. */
+  const libraryRef = React.useRef<{
+    transitionOn: (item: LibraryItem, given?: CutRef | null, nearMs?: number) => Promise<void>;
+    put: (item: LibraryItem, cut: CutRef, nearMs?: number) => Promise<void>;
+  } | null>(null);
   const dropAsset = React.useCallback(async (file: ResourceDragItem, target: AssetDropTarget, atMs: number): Promise<string | null> => {
+    /* a transition page of the library dropped: on the cut nearest, in place of what that cut has */
+    const cutItem = file.saved ? builtInItem(file.saved) : null;
+    if (cutItem?.cat === 'transition' && cutItem.place === 'cut' && libraryRef.current) { void libraryRef.current.transitionOn(cutItem, null, atMs); return null; }
     const plan = assetDropInsert(file, timelineTracks, target, atMs, stageRef.current);
     if ('error' in plan) return plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip');
     /* a file of another project's media: copied into this one's assets first, then put where it was dropped as one of
@@ -2109,12 +2126,13 @@ export function ProjectView({ projectId, onProject }: {
   /* playing, the film is what is watched: the try goes */
   React.useEffect(() => { if (playing || keptOver) dismissLibraryPreview.current(); }, [playing, keptOver]);
   const library = React.useMemo(() => {
-    const picked = () => selectedClips.flatMap((b) => (b.clipId ? [b.clipId] : []));
+    /* a transition page picked is no clip a transition goes on (the one just put in is picked) */
+    const picked = () => selectedClips.flatMap((b) => (b.clipId && !isTransitionPage(b.src) ? [b.clipId] : []));
     const target = () => timelineCommands.current?.target() ?? null;
     /* the cut a transition goes on: the picked clip's, else the one nearest the playhead; and the track it is on */
-    const cutHere = () => {
+    const cutHere = (nearMs?: number) => {
       const model = editModel();
-      const cut = cutForClick(model, 'dissolve', picked(), timeRef.current, target());
+      const cut = cutForClick(model, 'dissolve', nearMs == null ? picked() : [], nearMs ?? timeRef.current, target());
       const clips = model.flatMap((tr) => tr.clips.map((c) => ({ ...c, track: tr.index })));
       const after = clips.find((c) => c.id === cut?.b);
       const before = clips.find((c) => c.id === cut?.a);
@@ -2255,14 +2273,14 @@ export function ProjectView({ projectId, onProject }: {
     };
     /** `vars`: the page's CSS variables set on the clip put in (a text style or motion on new words), named `as`, its box
         `shape`'s (libraryBox). */
-    const place = async (item: LibraryItem, vars?: Record<string, string>, as?: string, shape: LibraryItem = item) => {
+    const place = async (item: LibraryItem, vars?: Record<string, string>, as?: string, shape: LibraryItem = item, nearMs?: number) => {
       const name = as ?? nameOf(item.name, language);
       const drag = libraryDragItem(item, name);
       if (!drag) return;
       let at = snapToFrame(timeRef.current) / 1000;
       let track: number | { insert: number } = { insert: 0 };
       if (item.place === 'cut') {
-        const here = cutHere();
+        const here = cutHere(nearMs);
         if (!here) { toast.show(t('plugin.cut.assetDrawer.noCut')); return; }
         at = Math.max(0, Math.round(here.atMs - (item.durationMs ?? 0) / 2) / 1000);
         track = cutTrack(timelineTracks, here.track, at, item.durationMs ?? 0);
@@ -2317,10 +2335,46 @@ export function ProjectView({ projectId, onProject }: {
       toast.show(t('plugin.cut.assetDrawer.added').replace('{name}', name));
       pickAdded(before);
     };
+    /* one transition a cut, as an editor has it: what the cut has already (a transition of the timeline's, the clips'
+       own ways out and in, a page of the library's over it) taken off first, then this one put on, by the library's
+       actions as the film is once that is written */
+    const transitionOn = async (item: LibraryItem, given?: CutRef | null, nearMs?: number) => {
+      const cut = given ?? cutHere(nearMs)?.cut ?? null;
+      if (!cut) { toast.show(t('plugin.cut.assetDrawer.noCut')); return; }
+      const clips = editModel().flatMap((tr) => tr.clips);
+      const atMs = cut.a ? clips.find((c) => c.id === cut.a)?.endMs : clips.find((c) => c.id === cut.b)?.startMs;
+      const old = filmTransitions.find((x) => (cut.a ? x.a === cut.a : x.b === cut.b) && (!cut.b || x.b === cut.b || x.rest === cut.b));
+      const pages = atMs == null ? [] : blocksRef.current.filter((b) => b.clipId && isTransitionPage(b.src) && b.startMs <= atMs + 60 && b.endMs >= atMs - 60);
+      let next: CutRef = cut;
+      const settle = async (write: () => Promise<string | null>) => {
+        const was = libraryRef.current;
+        const err = await write();
+        if (err) return err;
+        for (let i = 0; i < 90 && libraryRef.current === was; i++) await new Promise((r) => requestAnimationFrame(r));
+        return null;
+      };
+      if (old) {
+        const err = await settle(() => askTransition({ kind: 'remove', key: old.key }));
+        if (err) { toast.show(err); return; }
+        if (old.rest && cut.b === old.rest) next = { a: cut.a, b: old.b };
+      }
+      if (pages.length) {
+        const err = await settle(() => edit(pages.map((b) => ({ op: 'remove' as const, clip: b.clipId! })), 'plugin.cut.history.stepDrop'));
+        if (err) { toast.show(err); return; }
+      }
+      const now = old || pages.length ? libraryRef.current?.put ?? put : put;
+      await now(item, next, nearMs);
+    };
+    const put = async (item: LibraryItem, cut: CutRef, nearMs?: number) => {
+      if (item.kind === 'fade') fade(item, cut);
+      else if (item.kind === 'motion') motion(item, cut);
+      else await place(item, undefined, undefined, item, nearMs);
+    };
     const actions: LibraryActions = {
       add: (item) => {
         if (item.kind === 'look' && item.lut) look(item, lookTargets());
         else if (item.kind === 'look') void filterLayer(item);
+        else if (item.cat === 'transition' && (item.kind === 'fade' || item.kind === 'motion' || item.place === 'cut')) void transitionOn(item);
         else if (item.kind === 'fade') fade(item, cutHere()?.cut ?? null);
         else if (item.kind === 'motion') motion(item);
         else if (item.kind === 'group') void insertTemplate(item, snapToFrame(timeRef.current) / 1000, { insert: 0 });
@@ -2342,14 +2396,15 @@ export function ProjectView({ projectId, onProject }: {
       const item = builtInItem(file.saved);
       if (!item) return null;
       dismissLibraryPreview.current();
-      if ('cut' in at) { if (item.kind === 'motion') motion(item, at.cut); else fade(item, at.cut); return null; }
+      if ('cut' in at) { void transitionOn(item, at.cut); return null; }
       const block = blocksRef.current.find((b) => b.id === at.blockId);
       const clip = block?.clipId ? filmClipOf(block.clipId) : null;
       look(item, block?.loc && clip ? [{ loc: block.loc, style: clip.style }] : []);
       return null;
     };
-    return { actions, applyDrop, lookTargets, place, cutHere };
-  }, [language, selectedClips, editModel, projectId, addMedia, timelineTracks, edit, filmClipOf, editBlocks, editClips, playTextMotion, askTransition, t, toast, insertTemplate]);
+    return { actions, applyDrop, lookTargets, place, cutHere, transitionOn, put };
+  }, [language, selectedClips, editModel, projectId, addMedia, timelineTracks, edit, filmClipOf, editBlocks, editClips, playTextMotion, askTransition, t, toast, insertTemplate, filmTransitions]);
+  libraryRef.current = library;
   const saveBlocks = React.useCallback((blocks: readonly TimelineBlock[], into: string, together = false) => {
     const kept = blocks.filter((b) => b.clipId);
     /* several as one: laid out as they are, from the first one's start to the last one's end */
