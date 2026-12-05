@@ -118,7 +118,7 @@ export function HomeStart() {
 
   const shownBusy = busy ?? cutBusy;
   const shownError = error ?? cutError;
-  const floats = library.categories.slice(1).flatMap((c) => c.items.slice(1, 2)).slice(0, 4);
+  const floats = library.categories.slice(1).flatMap((c) => c.items.filter((it) => !it.wide).slice(1, 2)).slice(0, 4);
   const [tab, setTab] = React.useState(0);
   const items = library.categories[tab]?.items ?? [];
 

@@ -5,7 +5,7 @@
 .home { position: relative; container-type: inline-size; padding: 0 var(--page-x, 24px) 0; }
 .home[data-over] .prompt { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent), 0 24px 60px rgb(0 0 0 / .25); }
 
-.hero { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 40px 0 64px; isolation: isolate; }
+.hero { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 96px 0 112px; isolation: isolate; }
 .glow {
   position: absolute; z-index: -1; left: 50%; top: -40px; width: min(1100px, 120%); height: 460px; transform: translateX(-50%); pointer-events: none;
   background: radial-gradient(closest-side, color-mix(in srgb, #4d7fb0 30%, transparent), transparent 75%);
@@ -18,15 +18,15 @@
   box-shadow: 0 18px 40px rgb(0 0 0 / .35); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); opacity: .9;
   animation: bob 7s ease-in-out infinite alternate;
 }
-.float[data-at='0'] { left: 3%; top: 28px; width: 84px; --r: -9deg; transform: rotate(var(--r)); }
-.float[data-at='1'] { left: 11%; top: auto; bottom: 44px; width: 70px; --r: 7deg; transform: rotate(var(--r)); animation-delay: -2s; }
-.float[data-at='2'] { right: 3%; top: 28px; width: 84px; --r: 8deg; transform: rotate(var(--r)); animation-delay: -4s; }
-.float[data-at='3'] { right: 11%; top: auto; bottom: 44px; width: 70px; --r: -6deg; transform: rotate(var(--r)); animation-delay: -1s; }
+.float[data-at='0'] { left: 3%; top: 64px; width: 84px; --r: -9deg; transform: rotate(var(--r)); }
+.float[data-at='1'] { left: 11%; top: auto; bottom: 72px; width: 70px; --r: 7deg; transform: rotate(var(--r)); animation-delay: -2s; }
+.float[data-at='2'] { right: 3%; top: 64px; width: 84px; --r: 8deg; transform: rotate(var(--r)); animation-delay: -4s; }
+.float[data-at='3'] { right: 11%; top: auto; bottom: 72px; width: 70px; --r: -6deg; transform: rotate(var(--r)); animation-delay: -1s; }
 @keyframes bob { from { transform: rotate(var(--r)) translateY(0); } to { transform: rotate(var(--r)) translateY(-8px); } }
 @container (max-width: 1060px) { .float { display: none; } }
 @media (prefers-reduced-motion: reduce) { .float { animation: none; } }
 
-.title { margin: 0 0 20px; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 46px; line-height: 1.08; letter-spacing: -0.01em; color: var(--text); }
+.title { margin: 0 0 24px; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 46px; line-height: 1.08; letter-spacing: -0.01em; color: var(--text); }
 @container (max-width: 620px) { .title { font-size: 34px; } }
 
 .prompt {
