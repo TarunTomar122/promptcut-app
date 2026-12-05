@@ -52,6 +52,8 @@ export interface LibraryItem {
   low?: boolean;
   /** A transition page: its middle goes on the cut. */
   place?: 'cut';
+  /** Its folder in the Transitions and Effects lists (FxList: `dissolve`, `light`…). */
+  section?: string;
   /** A look: its color grade, and the CSS `filter` it writes at full strength (made from the grade as the index is read, by
       the plugin that grades: studio/parts `library.lookFilter`). */
   grade?: Grade;
@@ -321,6 +323,7 @@ export function libraryDragItem(item: LibraryItem, name: string): ResourceDragIt
     kind: 'mg',
     ...(item.durationMs ? { durationMs: item.durationMs } : {}),
     ...(item.w && item.h ? { w: item.w, h: item.h } : { reflows: true }),
+    ...(item.cat === 'transition' || item.cat === 'effect' ? { overlay: true } : {}),
     saved,
   };
 }

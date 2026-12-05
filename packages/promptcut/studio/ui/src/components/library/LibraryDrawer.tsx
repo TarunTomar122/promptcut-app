@@ -35,6 +35,7 @@ import { COMMUNITY_ICON as Community, FEATURE_KINDS } from '../feature-kinds';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '../ContextMenu';
 import { clearResourceDrag, dragPicture, setResourceDragData, type ResourceKind } from '@/lib/resource-drag';
+import { FxList } from './FxList';
 import { ADD_COLOR, AudioArtwork, FOOT_ROOM, HereButton, MiniPlayer, MusicCard, ROUND, SoundRow, usePlayer, type LibraryHover } from './AudioList';
 import { Empty } from './icons';
 import { CategoryMark, useCategoryName, usePluginTabs, withTabs } from './plugin-tabs';
@@ -314,7 +315,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const hoverCard = (item: LibraryItem): LibraryHover => hoverProps(item.id, () => {
     const request = hovering.current;
     void prepareCard(item).then((ok) => {
-      if (ok && hovering.current === request && !item.still && ['page', 'group', 'motion'].includes(item.kind)) setHoverVisual(item.id);
+      if (ok && hovering.current === request && !item.still && ['page', 'group', 'motion', 'fade'].includes(item.kind)) setHoverVisual(item.id);
     });
   });
   const closePreview = React.useCallback(() => {
@@ -1420,6 +1421,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                         here={hereOf(it.id)} />
                     ))}
                   </div>
+                ) : (cat === 'transition' || cat === 'effect') && !mineItems.length ? (
+                  <FxList cat={cat === 'effect' ? 'effect' : 'transition'} items={items} lang={lang} picked={picked} searching={Boolean(q)} here={cardHere} hover={hoverCard}
+                    previewing={hoverVisual} addTip={(it) => addTip(it, t)} drag={dragProps} onPick={pick} onAdd={browse ? undefined : takeIn} />
                 ) : (
                   <div className={`grid gap-x-2.5 gap-y-3 ${cat === 'sticker' ? 'grid-cols-[repeat(auto-fill,minmax(104px,1fr))]' : cat === 'template' ? 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))]' : textSquare || ON_FILM.has(cat) ? 'grid-cols-[repeat(auto-fill,minmax(84px,1fr))]' : cat === 'text' ? 'grid-cols-[repeat(auto-fill,minmax(120px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(96px,1fr))]'}`}>
                     {/* the person's own files starred (the media's 收藏), then the library's */}

@@ -27,29 +27,25 @@
     ],
     "transition": [
       {
-        "id": "promptcut-transitions-basic",
+        "id": "promptcut-transitions",
         "name": {
-          "en": "Basic"
-        }
-      },
-      {
-        "id": "promptcut-transitions-style",
-        "name": {
-          "en": "Creative"
+          "en": "All",
+          "es": "Todas",
+          "ja": "すべて",
+          "ko": "전체",
+          "zh-CN": "全部"
         }
       }
     ],
     "effect": [
       {
-        "id": "promptcut-effects-mood",
+        "id": "promptcut-effects",
         "name": {
-          "en": "Atmosphere"
-        }
-      },
-      {
-        "id": "promptcut-effects-style",
-        "name": {
-          "en": "Style"
+          "en": "All",
+          "es": "Todos",
+          "ja": "すべて",
+          "ko": "전체",
+          "zh-CN": "全部"
         }
       }
     ]
@@ -753,7 +749,7 @@
     {
       "id": "transitions/dissolve",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Cross dissolve",
         "es": "Fundido encadenado",
@@ -778,7 +774,7 @@
     {
       "id": "transitions/dip-black",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Dip to black",
         "es": "Fundido a negro",
@@ -803,7 +799,7 @@
     {
       "id": "transitions/dip-white",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Dip to white",
         "es": "Fundido a blanco",
@@ -828,7 +824,7 @@
     {
       "id": "transitions/move-blur-dissolve",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Blur dissolve",
         "es": "Fundido desenfocado",
@@ -868,7 +864,7 @@
     {
       "id": "transitions/move-flash-dissolve",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Light dissolve",
         "es": "Fundido luminoso",
@@ -908,7 +904,7 @@
     {
       "id": "transitions/cut-blur",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Blur",
         "es": "Desenfoque",
@@ -945,7 +941,7 @@
     {
       "id": "transitions/move-push-left",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Push left",
         "es": "Empujar a la izquierda",
@@ -983,7 +979,7 @@
     {
       "id": "transitions/move-push-right",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Push right",
         "es": "Empujar a la derecha",
@@ -1021,7 +1017,7 @@
     {
       "id": "transitions/move-push-up",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Push up",
         "es": "Empujar hacia arriba",
@@ -1059,7 +1055,7 @@
     {
       "id": "transitions/move-push-down",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Push down",
         "es": "Empujar hacia abajo",
@@ -1097,7 +1093,7 @@
     {
       "id": "transitions/move-slide-left",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Slide in left",
         "es": "Deslizar a la izquierda",
@@ -1135,7 +1131,7 @@
     {
       "id": "transitions/move-slide-right",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Slide in right",
         "es": "Deslizar a la derecha",
@@ -1173,7 +1169,7 @@
     {
       "id": "transitions/move-slide-up",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Slide in up",
         "es": "Deslizar hacia arriba",
@@ -1211,7 +1207,7 @@
     {
       "id": "transitions/move-slide-down",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Slide in down",
         "es": "Deslizar hacia abajo",
@@ -1249,7 +1245,7 @@
     {
       "id": "transitions/move-reveal-left",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Slide away",
         "es": "Deslizar fuera",
@@ -1287,7 +1283,7 @@
     {
       "id": "transitions/move-wipe-right",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Wipe right",
         "es": "Barrido a la derecha",
@@ -1319,7 +1315,7 @@
     {
       "id": "transitions/move-wipe-left",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Wipe left",
         "es": "Barrido a la izquierda",
@@ -1351,7 +1347,7 @@
     {
       "id": "transitions/move-wipe-down",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Wipe down",
         "es": "Barrido hacia abajo",
@@ -1383,7 +1379,7 @@
     {
       "id": "transitions/move-wipe-up",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Wipe up",
         "es": "Barrido hacia arriba",
@@ -1415,7 +1411,7 @@
     {
       "id": "transitions/move-soft-wipe",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Soft wipe",
         "es": "Barrido suave",
@@ -1448,7 +1444,7 @@
     {
       "id": "transitions/wipe",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Color wipe",
         "es": "Barrido de color",
@@ -1473,7 +1469,7 @@
     {
       "id": "transitions/move-iris",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Circle open",
         "es": "Apertura circular",
@@ -1506,7 +1502,7 @@
     {
       "id": "transitions/move-diamond",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Diamond",
         "es": "Diamante",
@@ -1538,7 +1534,7 @@
     {
       "id": "transitions/move-split-open",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Split open",
         "es": "Abrir al centro",
@@ -1570,7 +1566,7 @@
     {
       "id": "transitions/move-split-across",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Split across",
         "es": "Abrir en horizontal",
@@ -1602,7 +1598,7 @@
     {
       "id": "transitions/iris",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Iris",
         "es": "Iris",
@@ -1627,7 +1623,7 @@
     {
       "id": "transitions/circle-zoom",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Circle zoom",
         "es": "Zoom circular",
@@ -1652,7 +1648,7 @@
     {
       "id": "transitions/doors",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Split doors",
         "es": "Puertas",
@@ -1678,7 +1674,7 @@
     {
       "id": "transitions/clock",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Clock wipe",
         "es": "Barrido de reloj",
@@ -1704,7 +1700,7 @@
     {
       "id": "transitions/cut-zoom-through",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Zoom through",
         "es": "Zoom a través",
@@ -1741,7 +1737,7 @@
     {
       "id": "transitions/cut-pull-back",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Pull back",
         "es": "Alejarse",
@@ -1778,7 +1774,7 @@
     {
       "id": "transitions/move-zoom-in",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Zoom in",
         "es": "Acercar",
@@ -1817,7 +1813,7 @@
     {
       "id": "transitions/move-zoom-out",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Zoom out",
         "es": "Alejar",
@@ -1856,7 +1852,7 @@
     {
       "id": "transitions/cut-flash-zoom",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Flash zoom",
         "es": "Destello",
@@ -1894,7 +1890,7 @@
     {
       "id": "transitions/move-blur-rush",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Rush blur",
         "es": "Desenfoque rápido",
@@ -1934,7 +1930,7 @@
     {
       "id": "transitions/cut-whip-left",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Whip left",
         "es": "Barrido a la izquierda",
@@ -1972,7 +1968,7 @@
     {
       "id": "transitions/cut-whip-right",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Whip right",
         "es": "Barrido a la derecha",
@@ -2010,7 +2006,7 @@
     {
       "id": "transitions/cut-whip-up",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Whip up",
         "es": "Barrido arriba",
@@ -2048,7 +2044,7 @@
     {
       "id": "transitions/cut-whip-down",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Whip down",
         "es": "Barrido abajo",
@@ -2086,7 +2082,7 @@
     {
       "id": "transitions/swipe-blur",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Fast swipe",
         "es": "Deslizamiento",
@@ -2112,7 +2108,7 @@
     {
       "id": "transitions/cut-shake",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Shake cut",
         "es": "Sacudida",
@@ -2150,7 +2146,7 @@
     {
       "id": "transitions/cut-spin",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Spin",
         "es": "Giro",
@@ -2187,7 +2183,7 @@
     {
       "id": "transitions/cut-spin-back",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Spin back",
         "es": "Giro inverso",
@@ -2224,7 +2220,7 @@
     {
       "id": "transitions/move-spin",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Spin",
         "es": "Girar",
@@ -2263,7 +2259,7 @@
     {
       "id": "transitions/move-flip",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Flip",
         "es": "Voltear",
@@ -2301,7 +2297,7 @@
     {
       "id": "transitions/move-squeeze",
       "cat": "transition",
-      "group": "promptcut-transitions-basic",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Squeeze",
         "es": "Comprimir",
@@ -2339,7 +2335,7 @@
     {
       "id": "transitions/light-sweep",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Light sweep",
         "es": "Barrido de luz",
@@ -2364,7 +2360,7 @@
     {
       "id": "transitions/flare",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Flare",
         "es": "Destello",
@@ -2390,7 +2386,7 @@
     {
       "id": "transitions/exposure",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Overexposure",
         "es": "Sobreexposición",
@@ -2416,7 +2412,7 @@
     {
       "id": "transitions/light-leak",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Light leak burst",
         "es": "Fuga de luz",
@@ -2442,7 +2438,7 @@
     {
       "id": "transitions/flare-whip",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Flare whip",
         "es": "Destello rápido",
@@ -2468,7 +2464,7 @@
     {
       "id": "transitions/prism",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Prism flash",
         "es": "Prisma",
@@ -2494,7 +2490,7 @@
     {
       "id": "transitions/sun-rays",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Sun rays",
         "es": "Rayos de sol",
@@ -2520,7 +2516,7 @@
     {
       "id": "transitions/sparkle",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Sparkle",
         "es": "Destellos",
@@ -2546,7 +2542,7 @@
     {
       "id": "transitions/film-burn-2",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Film burn",
         "es": "Película quemada",
@@ -2572,7 +2568,7 @@
     {
       "id": "transitions/film-slip",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Film slip",
         "es": "Salto de película",
@@ -2598,7 +2594,7 @@
     {
       "id": "transitions/projector",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Projector flicker",
         "es": "Parpadeo de proyector",
@@ -2624,7 +2620,7 @@
     {
       "id": "transitions/burn-through",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Film burn-through",
         "es": "Película ardiendo",
@@ -2650,7 +2646,7 @@
     {
       "id": "transitions/cue-dot",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Changeover cue",
         "es": "Marca de cambio",
@@ -2676,7 +2672,7 @@
     {
       "id": "transitions/leader",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Film leader",
         "es": "Cuenta atrás",
@@ -2702,7 +2698,7 @@
     {
       "id": "transitions/vhs",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "VHS roll",
         "es": "Rollo VHS",
@@ -2728,7 +2724,7 @@
     {
       "id": "transitions/crt-off",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "TV switch-off",
         "es": "Apagado de TV",
@@ -2754,7 +2750,7 @@
     {
       "id": "transitions/static",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "TV static",
         "es": "Estática",
@@ -2779,7 +2775,7 @@
     {
       "id": "transitions/page-turn",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Page turn",
         "es": "Pasar página",
@@ -2805,7 +2801,7 @@
     {
       "id": "transitions/glitch",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Glitch",
         "es": "Fallo",
@@ -2831,7 +2827,7 @@
     {
       "id": "transitions/rgb-split",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "RGB split",
         "es": "Separación RGB",
@@ -2857,7 +2853,7 @@
     {
       "id": "transitions/datamosh",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Datamosh",
         "es": "Datamosh",
@@ -2883,7 +2879,7 @@
     {
       "id": "transitions/scan-tear",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Scan tear",
         "es": "Desgarro",
@@ -2909,7 +2905,7 @@
     {
       "id": "transitions/pixels",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Pixel squares",
         "es": "Píxeles",
@@ -2935,7 +2931,7 @@
     {
       "id": "transitions/hex-tiles",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Hexagon flip",
         "es": "Hexágonos",
@@ -2961,7 +2957,7 @@
     {
       "id": "transitions/diamond",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Diamond",
         "es": "Rombo",
@@ -2986,7 +2982,7 @@
     {
       "id": "transitions/shards",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Triangle shards",
         "es": "Fragmentos",
@@ -3012,7 +3008,7 @@
     {
       "id": "transitions/stripes",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Diagonal stripes",
         "es": "Franjas diagonales",
@@ -3038,7 +3034,7 @@
     {
       "id": "transitions/checker",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Checkerboard",
         "es": "Damero",
@@ -3064,7 +3060,7 @@
     {
       "id": "transitions/slats",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Diagonal slats",
         "es": "Lamas diagonales",
@@ -3090,7 +3086,7 @@
     {
       "id": "transitions/blinds-2",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Blinds",
         "es": "Persianas",
@@ -3115,7 +3111,7 @@
     {
       "id": "transitions/shutter",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Shutter",
         "es": "Obturador",
@@ -3140,7 +3136,7 @@
     {
       "id": "transitions/zigzag",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Zigzag wipe",
         "es": "Zigzag",
@@ -3166,7 +3162,7 @@
     {
       "id": "transitions/color-bars",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Color sweep",
         "es": "Barrido de colores",
@@ -3193,7 +3189,7 @@
     {
       "id": "transitions/ribbon",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Ribbon spiral",
         "es": "Espiral de cinta",
@@ -3219,7 +3215,7 @@
     {
       "id": "transitions/blob",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Liquid blob",
         "es": "Gota líquida",
@@ -3245,7 +3241,7 @@
     {
       "id": "transitions/circles-burst",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Circle pops",
         "es": "Círculos",
@@ -3271,7 +3267,7 @@
     {
       "id": "transitions/liquid",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Liquid fill",
         "es": "Llenado líquido",
@@ -3297,7 +3293,7 @@
     {
       "id": "transitions/dots",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Halftone dots",
         "es": "Puntos",
@@ -3323,7 +3319,7 @@
     {
       "id": "transitions/comic-bam",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Comic BAM",
         "es": "Cómic ¡BAM!",
@@ -3349,7 +3345,7 @@
     {
       "id": "transitions/speed-lines",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Speed lines",
         "es": "Líneas de velocidad",
@@ -3375,7 +3371,7 @@
     {
       "id": "transitions/shock",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Shock flash",
         "es": "Impacto",
@@ -3401,7 +3397,7 @@
     {
       "id": "transitions/sticker-pop",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Sticker burst",
         "es": "Pegatinas",
@@ -3427,7 +3423,7 @@
     {
       "id": "transitions/hearts",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Heart swarm",
         "es": "Lluvia de corazones",
@@ -3453,7 +3449,7 @@
     {
       "id": "transitions/confetti",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Confetti curtain",
         "es": "Telón de confeti",
@@ -3479,7 +3475,7 @@
     {
       "id": "transitions/msg-flood",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Message flood",
         "es": "Lluvia de mensajes",
@@ -3505,7 +3501,7 @@
     {
       "id": "transitions/heart",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Heart",
         "es": "Corazón",
@@ -3530,7 +3526,7 @@
     {
       "id": "transitions/star",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Star",
         "es": "Estrella",
@@ -3556,7 +3552,7 @@
     {
       "id": "transitions/smoke",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Smoke billow",
         "es": "Humo",
@@ -3582,7 +3578,7 @@
     {
       "id": "transitions/ink-drop",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Ink bloom",
         "es": "Tinta difusa",
@@ -3608,7 +3604,7 @@
     {
       "id": "transitions/ripple",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Water ripple",
         "es": "Onda de agua",
@@ -3634,7 +3630,7 @@
     {
       "id": "transitions/clouds",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Through the clouds",
         "es": "Entre nubes",
@@ -3660,7 +3656,7 @@
     {
       "id": "transitions/ink",
       "cat": "transition",
-      "group": "promptcut-transitions-style",
+      "group": "promptcut-transitions",
       "name": {
         "en": "Ink",
         "es": "Tinta",
@@ -3684,7 +3680,7 @@
     {
       "id": "effects/light-leak",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Light leak",
         "es": "Fuga de luz",
@@ -3708,7 +3704,7 @@
     {
       "id": "effects/lens-flare",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Lens flare",
         "es": "Destello de lente",
@@ -3731,7 +3727,7 @@
     {
       "id": "effects/light-rays",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Light rays",
         "es": "Rayos de luz",
@@ -3755,7 +3751,7 @@
     {
       "id": "effects/rainbow-leak",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Rainbow leak",
         "es": "Fuga arcoíris",
@@ -3780,7 +3776,7 @@
     {
       "id": "effects/anamorphic-flare",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Anamorphic flare",
         "es": "Destello anamórfico",
@@ -3805,7 +3801,7 @@
     {
       "id": "effects/sunburst",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Sunburst",
         "es": "Rayos de sol",
@@ -3830,7 +3826,7 @@
     {
       "id": "effects/prism",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Prism",
         "es": "Prisma",
@@ -3855,7 +3851,7 @@
     {
       "id": "effects/spotlight",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Spotlight",
         "es": "Foco",
@@ -3880,7 +3876,7 @@
     {
       "id": "effects/bloom",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Soft bloom",
         "es": "Resplandor suave",
@@ -3905,7 +3901,7 @@
     {
       "id": "effects/dust-beam",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Dust in the light",
         "es": "Polvo en la luz",
@@ -3930,7 +3926,7 @@
     {
       "id": "effects/caustics",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Underwater light",
         "es": "Luz submarina",
@@ -3955,7 +3951,7 @@
     {
       "id": "effects/aurora",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Aurora",
         "es": "Aurora",
@@ -3981,7 +3977,7 @@
     {
       "id": "effects/rain",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Rain",
         "es": "Lluvia",
@@ -4005,7 +4001,7 @@
     {
       "id": "effects/blizzard",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Blizzard",
         "es": "Ventisca",
@@ -4030,7 +4026,7 @@
     {
       "id": "effects/raindrops-lens",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Rain on the lens",
         "es": "Lluvia en la lente",
@@ -4055,7 +4051,7 @@
     {
       "id": "effects/petals",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Petals",
         "es": "Pétalos",
@@ -4079,7 +4075,7 @@
     {
       "id": "effects/blossom-storm",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Blossom storm",
         "es": "Lluvia de cerezos",
@@ -4104,7 +4100,7 @@
     {
       "id": "effects/autumn-leaves",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Autumn leaves",
         "es": "Hojas de otoño",
@@ -4129,7 +4125,7 @@
     {
       "id": "effects/fireflies-2",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Fireflies",
         "es": "Luciérnagas",
@@ -4154,7 +4150,7 @@
     {
       "id": "effects/smoke-haze",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Smoke",
         "es": "Humo",
@@ -4179,7 +4175,7 @@
     {
       "id": "effects/embers",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Embers",
         "es": "Brasas",
@@ -4204,7 +4200,7 @@
     {
       "id": "effects/sparkles",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Sparkles",
         "es": "Destellos",
@@ -4228,7 +4224,7 @@
     {
       "id": "effects/bubbles",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Bubbles",
         "es": "Burbujas",
@@ -4252,7 +4248,7 @@
     {
       "id": "effects/gold-dust",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Gold dust",
         "es": "Polvo dorado",
@@ -4276,7 +4272,7 @@
     {
       "id": "effects/bokeh",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Bokeh lights",
         "es": "Luces bokeh",
@@ -4301,7 +4297,7 @@
     {
       "id": "effects/heart-bokeh",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Heart bokeh",
         "es": "Bokeh de corazones",
@@ -4327,7 +4323,7 @@
     {
       "id": "effects/glitter",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Glitter",
         "es": "Purpurina",
@@ -4352,7 +4348,7 @@
     {
       "id": "effects/pastel-wash",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Pastel wash",
         "es": "Pastel",
@@ -4377,7 +4373,7 @@
     {
       "id": "effects/cloud-float",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Dreamy clouds",
         "es": "Nubes de ensueño",
@@ -4402,7 +4398,7 @@
     {
       "id": "effects/sparkle-trails",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Sparkle trails",
         "es": "Estelas brillantes",
@@ -4427,7 +4423,7 @@
     {
       "id": "effects/confetti-2",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Confetti",
         "es": "Confeti",
@@ -4451,7 +4447,7 @@
     {
       "id": "effects/confetti-cannon",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Confetti cannon",
         "es": "Cañón de confeti",
@@ -4476,7 +4472,7 @@
     {
       "id": "effects/fireworks",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Fireworks",
         "es": "Fuegos artificiales",
@@ -4502,7 +4498,7 @@
     {
       "id": "effects/balloons",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Balloons",
         "es": "Globos",
@@ -4527,7 +4523,7 @@
     {
       "id": "effects/disco-ball",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Disco ball",
         "es": "Bola de discoteca",
@@ -4553,7 +4549,7 @@
     {
       "id": "effects/streamers",
       "cat": "effect",
-      "group": "promptcut-effects-mood",
+      "group": "promptcut-effects",
       "name": {
         "en": "Streamers",
         "es": "Serpentinas",
@@ -4578,7 +4574,7 @@
     {
       "id": "effects/grain",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Film grain",
         "es": "Grano de película",
@@ -4601,7 +4597,7 @@
     {
       "id": "effects/vignette",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Vignette",
         "es": "Viñeta",
@@ -4624,7 +4620,7 @@
     {
       "id": "effects/scratches",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Old film",
         "es": "Película antigua",
@@ -4647,7 +4643,7 @@
     {
       "id": "effects/scanlines",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Scan lines",
         "es": "Líneas de barrido",
@@ -4670,7 +4666,7 @@
     {
       "id": "effects/vhs",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "VHS",
         "es": "VHS",
@@ -4693,7 +4689,7 @@
     {
       "id": "effects/film-8mm",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "8mm film",
         "es": "Película de 8 mm",
@@ -4718,7 +4714,7 @@
     {
       "id": "effects/tv-static",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "TV static",
         "es": "Estática de TV",
@@ -4743,7 +4739,7 @@
     {
       "id": "effects/sepia-paper",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Old paper",
         "es": "Papel antiguo",
@@ -4768,7 +4764,7 @@
     {
       "id": "effects/dv-camcorder",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Camcorder",
         "es": "Videocámara",
@@ -4793,7 +4789,7 @@
     {
       "id": "effects/halftone",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Halftone",
         "es": "Semitono",
@@ -4818,7 +4814,7 @@
     {
       "id": "effects/letterbox",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Letterbox",
         "es": "Formato cine",
@@ -4841,7 +4837,7 @@
     {
       "id": "effects/polaroid",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Instant photo",
         "es": "Foto instantánea",
@@ -4865,7 +4861,7 @@
     {
       "id": "effects/film-strip",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Film strip",
         "es": "Tira de película",
@@ -4889,7 +4885,7 @@
     {
       "id": "effects/viewfinder",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Camera viewfinder",
         "es": "Visor de cámara",
@@ -4913,7 +4909,7 @@
     {
       "id": "effects/neon-frame",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Neon frame",
         "es": "Marco de neón",
@@ -4936,7 +4932,7 @@
     {
       "id": "effects/cinema-guides",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Director's monitor",
         "es": "Monitor de rodaje",
@@ -4961,7 +4957,7 @@
     {
       "id": "effects/phone-frame",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Phone frame",
         "es": "Marco de móvil",
@@ -4986,7 +4982,7 @@
     {
       "id": "effects/vlog-frame",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Vlog frame",
         "es": "Marco vlog",
@@ -5011,7 +5007,7 @@
     {
       "id": "effects/doodle-border",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Doodle border",
         "es": "Borde garabato",
@@ -5036,7 +5032,7 @@
     {
       "id": "effects/comic-panel",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Comic panel",
         "es": "Viñeta de cómic",
@@ -5061,7 +5057,7 @@
     {
       "id": "effects/gold-frame",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Gold frame",
         "es": "Marco dorado",
@@ -5086,7 +5082,7 @@
     {
       "id": "effects/story-bars",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Story bars",
         "es": "Barras de historia",
@@ -5111,7 +5107,7 @@
     {
       "id": "effects/flash",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Flash",
         "es": "Destello",
@@ -5134,7 +5130,7 @@
     {
       "id": "effects/heartbeat",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Heartbeat",
         "es": "Latido",
@@ -5158,7 +5154,7 @@
     {
       "id": "effects/glitch",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Glitch",
         "es": "Fallo",
@@ -5181,7 +5177,7 @@
     {
       "id": "effects/speed-lines",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Speed lines",
         "es": "Líneas de velocidad",
@@ -5205,7 +5201,7 @@
     {
       "id": "effects/focus-lines",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Focus lines",
         "es": "Líneas de enfoque",
@@ -5230,7 +5226,7 @@
     {
       "id": "effects/shock-burst",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Shock burst",
         "es": "Impacto",
@@ -5255,7 +5251,7 @@
     {
       "id": "effects/impact-marks",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Exclamation pop",
         "es": "Exclamaciones",
@@ -5280,7 +5276,7 @@
     {
       "id": "effects/dizzy-stars",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Seeing stars",
         "es": "Ver estrellas",
@@ -5305,7 +5301,7 @@
     {
       "id": "effects/emotion-marks",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Anger and sweat",
         "es": "Enojo y sudor",
@@ -5330,7 +5326,7 @@
     {
       "id": "effects/heart-burst",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Heart burst",
         "es": "Explosión de corazones",
@@ -5355,7 +5351,7 @@
     {
       "id": "effects/blush-glow",
       "cat": "effect",
-      "group": "promptcut-effects-style",
+      "group": "promptcut-effects",
       "name": {
         "en": "Blush",
         "es": "Sonrojo",
