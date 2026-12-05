@@ -37,6 +37,9 @@ export interface DesktopAttachment {
   error?: string;
 }
 
+/** What is already known of a file handed over (useDesktopAttachments add, addPaths). */
+export interface AttachmentGiven { id?: string; path?: string; thumb?: string; size?: number }
+
 /** at most this many pictures go with a message (the app sends no more: src/local-agents-ipc.mjs PROMPT_IMAGES_MAX) */
 export const PROMPT_PICTURES_MAX = 20;
 
@@ -61,13 +64,18 @@ export function useDesktopAttachments(project: string) {
     next();
   }, []);
 
-  /** Takes the files in; their records come back at once, for their pills to go into the sentence. */
-  const add = React.useCallback((incoming: File[]): DesktopAttachment[] => {
+  /**
+   * Takes the files in; their records come back at once, for their pills to go into the sentence. `given`, one a file,
+   * for files handed over from elsewhere (the chat at home): the pill id they already have, their path on the disk (a
+   * File remade from bytes has none of its own), their thumbnail.
+   */
+  const add = React.useCallback((incoming: File[], given?: readonly AttachmentGiven[]): DesktopAttachment[] => {
     const bridge = (window as unknown as { promptcutDesktop?: { pathForFile?: (f: File) => string } }).promptcutDesktop;
-    const items = incoming.map((file) => {
+    const items = incoming.map((file, i) => {
       const image = isImageAttachment(file);
+      const known = given?.[i];
       const item: DesktopAttachment = {
-        id: newAttachmentPillId(),
+        id: known?.id ?? newAttachmentPillId(),
         name: file.name || (image ? 'image.png' : 'file'),
         kind: image ? 'image' : 'document',
         mediaType: file.type,
@@ -75,11 +83,13 @@ export function useDesktopAttachments(project: string) {
         previewUrl: URL.createObjectURL(file),
         state: 'pending',
         file,
+        ...(known?.thumb ? { thumb: known.thumb } : {}),
       };
-      return { item, file, path: bridge?.pathForFile?.(file) ?? '' };
+      return { item, file, path: known?.path || (bridge?.pathForFile?.(file) ?? '') };
     });
     setFiles((list) => [...list, ...items.map(({ item }) => item)]);
     for (const { item, file } of items) {
+      if (item.thumb) continue;
       if (item.kind === 'image') {
         thumbnail(() => readFileDataUrl(file).then(makeAttachmentThumb).then((thumb) => { if (thumb) patch(item.id, { thumb }); }));
       } else if (isVideoAttachment(file)) {
@@ -113,8 +123,11 @@ export function useDesktopAttachments(project: string) {
   }, [project, thumbnail]);
 
   /** Things of this computer by their paths (a folder picked): pills at once, ready once the app says what each is. */
-  const addPaths = React.useCallback((paths: string[]): DesktopAttachment[] => {
-    const items = paths.map((path): DesktopAttachment => ({ id: newAttachmentPillId(), name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? path, kind: 'document', mediaType: '', size: 0, state: 'pending' }));
+  const addPaths = React.useCallback((paths: string[], given?: readonly AttachmentGiven[]): DesktopAttachment[] => {
+    const items = paths.map((path, i): DesktopAttachment => ({
+      id: given?.[i]?.id ?? newAttachmentPillId(), name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? path, kind: 'document', mediaType: '', size: given?.[i]?.size ?? 0, state: 'pending',
+      ...(given?.[i]?.thumb ? { thumb: given[i]!.thumb } : {}),
+    }));
     setFiles((list) => [...list, ...items]);
     void app.chat.describePaths(paths)
       .then((found) => items.forEach((item, i) => {

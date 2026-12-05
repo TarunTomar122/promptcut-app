@@ -14,7 +14,7 @@ import { flushSync } from 'react-dom';
 import type { HostSkillKept, HostSkillLook } from 'promptcut/studio-ui/lib/host.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'promptcut/studio-ui/lib/workspaces.ts';
-import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostFfmpegStatus, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'promptcut/studio-ui/lib/host.ts';
+import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostFfmpegStatus, HostConversationEdit, HostConversationList, HostFirstFile, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'promptcut/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -33,8 +33,8 @@ interface Native {
   /* the window's tabs (src/tabs.mjs) */
   conversations: Required<Pick<NonNullable<StudioHost['conversations']>, 'list' | 'listMany'>> & {
     /* `message`: a new conversation's first message, sent by its chat as it opens */
-    open(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
-    onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: string}>): Stop;
+    open(projectId: string, sessionId: string | null, message?: string, files?: HostFirstFile[]): Promise<unknown>;
+    onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: string; files?: HostFirstFile[]}>): Stop;
     edit(projectId: string, sessionId: string, edit: HostConversationEdit): Promise<boolean>;
     onEdit(listener: Listener<{projectId: string; sessionId: string; edit: HostConversationEdit}>): Stop;
     publish(projectId: string, list: HostConversationList | null): void;
@@ -188,19 +188,19 @@ const conversationList = signal<HostProjectConversations | null>(null);
 const titleSlot = signal<HTMLElement | null>(null);
 const managerSlot = signal<ConversationManagerSlot | null>(null);
 /* a conversation asked for (with a new one's first message) before the project's chat listens, given to it once it does */
-let pendingConversation: { projectId: string; sessionId: string | null; message?: string } | null = null;
-let conversationAction: { projectId: string; select: (id: string | null, message?: string) => void } | null = null;
+let pendingConversation: { projectId: string; sessionId: string | null; message?: string; files?: HostFirstFile[] } | null = null;
+let conversationAction: { projectId: string; select: (id: string | null, message?: string, files?: HostFirstFile[]) => void } | null = null;
 /* the chat of the project shown changes its own conversations (the sidebar asks it; another window's sidebar too) */
 let conversationEditor: { projectId: string; edit: (id: string, edit: HostConversationEdit) => boolean } | null = null;
 native.conversations.onEdit(request => {
   if (request.projectId === projectId() && conversationEditor?.projectId === request.projectId) conversationEditor.edit(request.sessionId, request.edit);
 });
 
-function selectConversation(request: {projectId: string; sessionId: string | null; message?: string}) {
+function selectConversation(request: {projectId: string; sessionId: string | null; message?: string; files?: HostFirstFile[]}) {
   if (request.projectId !== projectId()) return;
   setChatOpen(true);
   if (assets.open && layout.libraryDock === 'chat') setAssetsOpen(false);
-  if (conversationAction?.projectId === request.projectId) conversationAction.select(request.sessionId, request.message);
+  if (conversationAction?.projectId === request.projectId) conversationAction.select(request.sessionId, request.message, request.files);
   else pendingConversation = request; // a cold project may still be reading its on-disk chat
 }
 native.conversations.onSelect(selectConversation);
@@ -547,13 +547,13 @@ const ready = hello.then((h) => {
     conversationEditor = editor;
     return () => { if (conversationEditor === editor) conversationEditor = null; };
   },
-  onSelectConversation: (projectId: string, select: (id: string | null, message?: string) => void) => {
+  onSelectConversation: (projectId: string, select: (id: string | null, message?: string, files?: HostFirstFile[]) => void) => {
     const action = { projectId, select };
     conversationAction = action;
     if (pendingConversation?.projectId === projectId) {
       const request = pendingConversation;
       pendingConversation = null;
-      select(request.sessionId, request.message);
+      select(request.sessionId, request.message, request.files);
     }
     return () => { if (conversationAction === action) conversationAction = null; };
   },
@@ -562,7 +562,7 @@ const ready = hello.then((h) => {
   showWorkbench: (projectId: string, id: string) => command?.({ type: 'show-workbench', projectId, workbench: id }),
   setEditorHidden: (projectId: string, hidden: boolean) => command?.({ type: 'set-editor-hidden', projectId, hidden }),
   /* a conversation of a project shown in its tab; a new one's first message sent by its chat (the chat at home) */
-  openConversation: (projectId: string, sessionId: string | null, message?: string) => native.conversations.open(projectId, sessionId, message),
+  openConversation: (projectId: string, sessionId: string | null, message?: string, files?: HostFirstFile[]) => native.conversations.open(projectId, sessionId, message, files),
   onChatOpen: chatOpenSignal.on,
   onStudioBrowser: native.onStudioBrowser,
   /* Studio failing to start leaves no page to tell: the app shows that itself (src/main.mjs) */

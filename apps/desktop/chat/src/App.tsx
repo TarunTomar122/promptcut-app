@@ -8,7 +8,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, Inbox, ListPlus, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
+import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, ImagePlus, Inbox, ListPlus, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@promptcut/shared';
 import { useT, useUiLocale } from '@/i18n';
 import { ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
@@ -85,6 +85,7 @@ import { conversationAgent, conversationAgentOverrides, conversationPrefs, conve
 import { isAgentId } from '../../src/agent-definitions.mjs';
 import type { TranscriptItem } from '@/lib/agent-transcript';
 import type { HostConversationEdit } from 'promptcut/studio-ui/lib/host.ts';
+import type { HostFirstFile } from 'promptcut/studio-ui/lib/host.ts';
 import { app, type FfmpegState, type Project, type Reference, type ReferenceSelection, type SkillListing } from './app-bridge';
 import { plainReference } from 'promptcut/studio-ui/lib/references.ts';
 import { Divider } from './components/Divider';
@@ -479,6 +480,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const attachFiles = (files: File[], point?: { x: number; y: number }) => {
     const added = composerFiles.add(files);
     if (added.length) composerRef.current?.insertReferences(added.map(attachmentPill), point);
+  };
+  /* files handed over with a first message from the chat at home: a picture (or a pasted one) made again from its
+     bytes, one from the disk by its path */
+  const takeFirstFiles = (given: readonly HostFirstFile[]): DesktopAttachment[] => {
+    const withBytes = given.filter((f) => f.bytes);
+    const byPath = given.filter((f) => !f.bytes && f.path);
+    const made = composerFiles.add(
+      withBytes.map((f) => new File([f.bytes as BlobPart], f.name, { type: f.type })),
+      withBytes.map((f) => ({ id: f.id, path: f.path, thumb: f.thumb })),
+    );
+    const found = composerFiles.addPaths(byPath.map((f) => f.path!), byPath.map((f) => ({ id: f.id, thumb: f.thumb, size: f.size })));
+    const order = new Map(given.map((f, i) => [f.id, i]));
+    return [...made, ...found].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
   };
   const attachmentOf = React.useCallback(
     (pill: { id: string }) => (isAttachmentPill(pill.id) ? composerFiles.files.find((f) => f.id === pill.id) : undefined),
@@ -1352,22 +1366,37 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     app.publishConversations({ projectId: project.id, ...navigationSessions(shownSessions, sessionId, live) });
   }, [project.id, shownSessions, sessionId, running, waiting, spendAsk]);
   React.useEffect(() => () => app.publishConversations(null), []);
-  const selectFromNavigation = React.useRef<(id: string | null, message?: string) => void>(() => {});
-  selectFromNavigation.current = (id, message) => {
-    if (id === null) { onNewSession(); if (message) setFirstMessage(message); }
+  const selectFromNavigation = React.useRef<(id: string | null, message?: string, files?: HostFirstFile[]) => void>(() => {});
+  selectFromNavigation.current = (id, message, files) => {
+    if (id === null) { onNewSession(); if (message || files?.length) setFirstMessage({ text: message ?? '', files: files ?? [] }); }
     else if (shownSessions.some(session => session.id === id)) onSelectSession(id);
   };
-  React.useEffect(() => app.onSelectConversation(project.id, (id, message) => selectFromNavigation.current(id, message)), [project.id]);
+  React.useEffect(() => app.onSelectConversation(project.id, (id, message, files) => selectFromNavigation.current(id, message, files)), [project.id]);
   /* a new conversation's first message, begun where no project was open (HomeChat: this project's folder was made for
-     it): put in the composer once the chat is read and the new conversation shows, then sent as the person would */
-  const [firstMessage, setFirstMessage] = React.useState<string | null>(null);
-  const firstPlaced = React.useRef(false);
+     it): put in the composer once the chat is read and the new conversation shows, then sent as the person would; the
+     files brought with it are this chat's own from then on, under the pills they had, and it goes once they are in */
+  const [firstMessage, setFirstMessage] = React.useState<{ text: string; files: HostFirstFile[] } | null>(null);
+  /* what was put in, in which conversation, and the draft as it first showed: the message goes only as it was put
+     there; changed by the person, or left for another conversation, it is theirs to send (it stays, but is not sent) */
+  const firstPlaced = React.useRef<{ files: DesktopAttachment[]; session: string; draft: string | null } | null>(null);
   React.useEffect(() => {
-    if (firstMessage == null || !chatRestored || !blank) return;
-    if (!firstPlaced.current) { firstPlaced.current = true; composerRef.current?.setText(firstMessage); return; }
-    if (!latestDraft.current.trim()) return;
-    firstPlaced.current = false;
-    setFirstMessage(null);
+    if (firstMessage == null) return;
+    const armed = firstPlaced.current;
+    const disarm = () => { firstPlaced.current = null; setFirstMessage(null); };
+    if (armed && (armed.session !== sessionId || !blank)) { disarm(); return; }
+    if (!chatRestored || !blank) return;
+    if (!armed) {
+      const files = takeFirstFiles(firstMessage.files);
+      firstPlaced.current = { files, session: sessionId, draft: null };
+      composerRef.current?.setText(firstMessage.text, files.map(attachmentPill));
+      return;
+    }
+    const draft = latestDraft.current;
+    if (armed.draft === null) { if (!draft.trim()) return; armed.draft = draft; }
+    else if (draft !== armed.draft) { disarm(); return; }
+    const placed = new Set(armed.files.map((f) => f.id));
+    if (composerFiles.files.some((f) => placed.has(f.id) && f.state === 'pending')) return;
+    disarm();
     submitFollowUp();
   });
   /* the sidebar renames, pins, archives or deletes one of these conversations (it asked the person before a delete);
@@ -1406,36 +1435,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const editComposerCard = (
     <div className="flex flex-col gap-1">
       <div
-        /* a file from the disk dropped on the card is brought along, a pill where it was let go (on the words) or at
-           the cursor; Studio's things dropped on it become pills too */
         onKeyDownCapture={onComposerKey}
-        onDragOver={(event) => {
-          if (!showsDropCaret(event.dataTransfer)) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = 'copy';
-          setDropping(true);
-        }}
-        onDragLeave={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-          setDropping(false);
-        }}
-        onDrop={(event) => {
-          setDropping(false);
-          /* Studio's first (a file of its media pane may carry the file too): dropped on the words, the editor has
-             put the pills where it was let go; on the rest of the card, they go where the cursor was */
-          if (transferHasStudioRefs(event.dataTransfer)) {
-            if (!event.nativeEvent.defaultPrevented) {
-              composerRef.current?.insertReferences(takeStudioRefs(studioRefsFromTransfer(event.dataTransfer)), { x: event.clientX, y: event.clientY });
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-          }
-          if (!transferHasFiles(event.dataTransfer)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          attachFiles(filesFromTransfer(event.dataTransfer), { x: event.clientX, y: event.clientY });
-        }}
         data-prompt-shell=""
         className={`rounded-[14px] border bg-[var(--chat-composer-bg)] transition-colors duration-150 ${
           dropping ? 'border-[var(--accent)]' : 'border-[var(--border)] focus-within:border-[var(--border-strong)]'
@@ -1559,7 +1559,47 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           <StickToBottomContext.Provider value={thread}>
             {/* with the assets open only the composer shows, at the bottom, floating over Studio's drawer: the drawer
                 runs on under it, fading out behind it so the words under the composer stay clear */}
-            <aside className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden ${assetsOverlay ? 'mt-auto shrink-0' : 'flex-1 bg-[var(--bg-panel)]'}`}>
+            <aside
+              /* a file from the disk dropped anywhere on the chat is brought along, a pill where it was let go (on the words) or
+                 at the cursor; Studio's things dropped on it become pills too */
+              onDragOver={(event) => {
+                if (!showsDropCaret(event.dataTransfer)) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'copy';
+                setDropping(true);
+              }}
+              onDragLeave={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+                setDropping(false);
+              }}
+              onDrop={(event) => {
+                setDropping(false);
+                /* Studio's first (a file of its media pane may carry the file too): dropped on the words, the editor has
+                   put the pills where it was let go; anywhere else on the chat, they go where the cursor was */
+                if (transferHasStudioRefs(event.dataTransfer)) {
+                  if (!event.nativeEvent.defaultPrevented) {
+                    composerRef.current?.insertReferences(takeStudioRefs(studioRefsFromTransfer(event.dataTransfer)), { x: event.clientX, y: event.clientY });
+                  }
+                  event.preventDefault();
+                  event.stopPropagation();
+                  return;
+                }
+                if (!transferHasFiles(event.dataTransfer)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                attachFiles(filesFromTransfer(event.dataTransfer), { x: event.clientX, y: event.clientY });
+              }}
+              data-chat-drop=""
+              className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden ${assetsOverlay ? 'mt-auto shrink-0' : 'flex-1 bg-[var(--bg-panel)]'}`}>
+              {/* while something is dragged over the chat: the whole pane takes it, and says so */}
+              {dropping && !assetsOverlay ? (
+                <div aria-hidden className="pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-[14px] border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--bg-panel)_95%,transparent)] backdrop-blur-[2px]">
+                  <div className="flex flex-col items-center gap-2 text-[var(--text)]">
+                    <ImagePlus size={26} className="text-[var(--accent)]" />
+                    <span className="text-[13px] font-medium">{t('composer.dropHere')}</span>
+                  </div>
+                </div>
+              ) : null}
               <div className={`relative min-h-0 min-w-0 flex-1 flex-col ${assetsOverlay ? 'hidden' : 'flex'}`}>
                 {titleSlot && createPortal(<ConversationTitle key={sessionId} sessionId={sessionId}
                   title={shownSessions.find(item => item.id === sessionId)?.title.trim() || ''}

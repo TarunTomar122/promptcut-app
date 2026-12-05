@@ -2,7 +2,7 @@
  * The parts of `window.promptcutDesktop` that are this app's own (src/preload-chat.cjs); the parts the copied chat code
  * uses (localAgents, pathForFile) are typed in lib/desktop-bridge.ts.
  */
-import type { CommunityItem, ConversationManagerSlot, HostConversationEdit, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'promptcut/studio-ui/lib/host.ts';
+import type { CommunityItem, ConversationManagerSlot, HostConversationEdit, HostFirstFile, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'promptcut/studio-ui/lib/host.ts';
 import type { FileChange } from './lib/file-changes';
 
 /* what Studio and the chat say to each other about what the person points at is Studio's own contract (its lib/host.ts,
@@ -31,12 +31,12 @@ interface AppBridge {
   conversationTitleSlot: () => HTMLElement | null;
   onConversationTitleSlot: (listener: () => void) => () => void;
   /** the sidebar shows a conversation of this project (null: a new one, `message` its first, which the chat sends) */
-  onSelectConversation: (projectId: string, select: (sessionId: string | null, message?: string) => void) => () => void;
+  onSelectConversation: (projectId: string, select: (sessionId: string | null, message?: string, files?: HostFirstFile[]) => void) => () => void;
   /**
    * Show a conversation of a project in its tab (null: a new one), from where no project is open: `message`, a new
    * one's first message, sent by that project's chat as it opens (the chat at home, HomeChat).
    */
-  openConversation?(projectId: string, sessionId: string | null, message?: string): Promise<unknown>;
+  openConversation?(projectId: string, sessionId: string | null, message?: string, files?: HostFirstFile[]): Promise<unknown>;
   /** the sidebar changes a conversation of this project: false when it cannot (archived while it works) */
   onEditConversation: (projectId: string, edit: (sessionId: string, edit: HostConversationEdit) => boolean) => () => void;
   workbench(): HostWorkbench | null;

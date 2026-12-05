@@ -13,7 +13,7 @@ import { appEnv, readEnv } from 'promptcut/kernel/brand-compat';
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'promptcut/problems';
 import { engineFeatures, engineSwitches } from 'promptcut/engine';
@@ -61,6 +61,9 @@ import { driverOf } from './browser-drive.mjs';
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
+/* files a first message begun at home may bring (chat HomeChat keeps the same): how many, and the bytes of each sent whole */
+const FIRST_FILES_MAX = 40;
+const FIRST_FILE_BYTES = 64 * 1024 * 1024;
 /** Windows' window buttons over the top bar: the board's color, and the text's */
 const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#eeeeee', symbolColor: t === 'dark' ? '#ebebed' : '#1c1c1c', height: 36 });
 
@@ -1030,11 +1033,30 @@ async function start() {
     toldChats(project.id);
     return true;
   });
+  /* the files brought into that first message (shared/host HostFirstFile): only what is well formed goes on, a few
+     dozen at most (FIRST_FILES_MAX, as the chat at home allows), bytes under FIRST_FILE_BYTES each, a thumbnail a small
+     data: picture */
+  const firstFiles = (files) => (Array.isArray(files) ? files : []).slice(0, FIRST_FILES_MAX).flatMap((f) => {
+    if (!f || typeof f !== 'object' || typeof f.id !== 'string' || !f.id.startsWith('attachment:') || typeof f.name !== 'string') return [];
+    const bytes = f.bytes instanceof Uint8Array || f.bytes instanceof ArrayBuffer ? f.bytes : null;
+    const path = typeof f.path === 'string' && isAbsolute(f.path) ? f.path : null;
+    /* bytes over the limit: one from the disk still goes by its path (the chat at home keeps under it anyway) */
+    const kept = bytes && bytes.byteLength <= FIRST_FILE_BYTES ? bytes : null;
+    if (!kept && !path) return [];
+    const thumb = typeof f.thumb === 'string' && f.thumb.startsWith('data:image/') && f.thumb.length < 400_000 ? f.thumb : null;
+    return [{
+      id: f.id.slice(0, 80), name: f.name.slice(0, 300), type: typeof f.type === 'string' ? f.type.slice(0, 100) : '',
+      size: Number.isFinite(f.size) ? Number(f.size) : 0,
+      ...(path ? { path } : {}), ...(kept ? { bytes: kept } : {}), ...(thumb ? { thumb } : {}),
+    }];
+  });
   /* `message`: a new conversation's first message (one begun where no project was open: the chat at home), told to the
      project's page with the conversation, whose chat sends it as it opens */
-  tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId, message }) => {
+  tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId, message, files }) => {
     if (!tabs || (sessionId !== null && typeof sessionId !== 'string')) return false;
-    const first = sessionId === null && typeof message === 'string' && message.trim() ? { message: message.slice(0, 100_000) } : {};
+    const brought = sessionId === null ? firstFiles(files) : [];
+    const first = sessionId === null && ((typeof message === 'string' && message.trim()) || brought.length)
+      ? { message: typeof message === 'string' ? message.slice(0, 100_000) : '', ...(brought.length ? { files: brought } : {}) } : {};
     const project = await navigationProject(projectId);
     const target = tabs.open({ projectId: project.id, title: project.name });
     /* the conversation asked for is the one the page shows as it comes to the front, never the one it showed before for

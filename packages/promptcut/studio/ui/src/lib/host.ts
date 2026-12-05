@@ -41,6 +41,12 @@ export interface HostProjectConversations extends HostConversationList { project
  */
 export interface HostConversationEdit { title?: string; pinned?: boolean; archived?: boolean; unread?: boolean; deleted?: true; fork?: string }
 export interface ConversationManagerSlot { node: HTMLElement; dismissSidebar: () => void }
+/**
+ * A file brought into a new conversation's first message where no project was open (the chat at home), handed to the
+ * project's chat with the words: `id` is its pill's in them. A picture, or one with no path of its own (pasted), comes
+ * with its bytes; one from the disk keeps its path (a video's bytes never cross); `thumb` a small picture of it.
+ */
+export interface HostFirstFile { id: string; name: string; type: string; size: number; path?: string; bytes?: ArrayBuffer | Uint8Array; thumb?: string }
 
 /** Settings → Developer, as the app keeps it (`developer` below). */
 export interface HostDeveloper { logs: boolean; changes: boolean }

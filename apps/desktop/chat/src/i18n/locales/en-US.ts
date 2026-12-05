@@ -167,6 +167,7 @@ export const enUS = {
     effort: 'Effort',
     filesFailed: 'Couldn\'t attach {names}: {error} Remove it to send.',
     filesPending: 'The files are still being attached.',
+    dropHere: 'Drop to add it to the chat',
     model: 'Model',
     /* the one value of a model or an effort the agent offers no choice of */
     optionDefault: 'Default',
@@ -279,6 +280,8 @@ export const enUS = {
     send: "Start",
     untitled: "Untitled",
     failed: "Couldn’t start the conversation: {error}",
+    tooManyFiles: "A first message can bring up to {max} files. Take some out, or add the rest once the project is open.",
+    fileNotOnDisk: "{name} isn’t a file on this computer. Drop it from Finder instead of pasting it.",
   },
   project: {
     assets: "Assets",
