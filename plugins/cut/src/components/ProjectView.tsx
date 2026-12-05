@@ -18,7 +18,7 @@ import {
 } from 'promptcut/studio/react';
 import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@promptcut/film/page';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetCuts, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@promptcut/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@promptcut/film/page';
 import { formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'promptcut/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
@@ -1227,10 +1227,28 @@ export function ProjectView({ projectId, onProject }: {
   }, [film.film, mediaFacts]);
   /* a move is called by its library transition's name */
   const moveLanguage = useLanguage();
-  const filmTransitions = React.useMemo(() => findTransitions(editModelOf(timelineTracks, clipLinks), clipFacts).map((tr) => {
-    const item = tr.move ? itemByCid(`transition/move-${tr.move}`) ?? builtInItem(`${BUILT_IN}/motions/move-${tr.move}`) : null;
-    return item ? { ...tr, label: nameOf(item.name, moveLanguage) } : tr;
-  }), [timelineTracks, clipLinks, clipFacts, moveLanguage]);
+  /* the library's transitions made of a clip's own way out and the next one's way in, by their presets' names */
+  const cutPresets = React.useMemo(() => {
+    const byName = new Map<string, LibraryItem>();
+    for (const item of libraryIndex?.items ?? []) {
+      if (item.cat !== 'transition' || item.kind !== 'motion' || item.lap) continue;
+      for (const p of Object.values(item.motion ?? {})) if (p?.name && !byName.has(p.name)) byName.set(p.name, item);
+    }
+    return byName;
+  }, [libraryIndex]);
+  const filmTransitions = React.useMemo(() => {
+    const model = editModelOf(timelineTracks, clipLinks);
+    const found = findTransitions(model, clipFacts).map((tr) => {
+      const item = tr.move ? itemByCid(`transition/move-${tr.move}`) ?? builtInItem(`${BUILT_IN}/transitions/move-${tr.move}`) ?? builtInItem(`${BUILT_IN}/motions/move-${tr.move}`) : null;
+      return item ? { ...tr, label: nameOf(item.name, moveLanguage) } : tr;
+    });
+    const styles = new Map((film.film?.tracks ?? []).flatMap((tr) => tr.clips.map((c) => [c.id, c.style] as const)));
+    const taken = new Set(found.flatMap((tr) => [tr.a, tr.b]));
+    const fixed = presetCuts(model, (id) => presetsOn(styles.get(id)), (name) => cutPresets.has(name))
+      .filter((tr) => !taken.has(tr.a) || !taken.has(tr.b))
+      .map((tr) => { const item = cutPresets.get(tr.move ?? ''); return item ? { ...tr, label: nameOf(item.name, moveLanguage) } : tr; });
+    return [...found, ...fixed];
+  }, [timelineTracks, clipLinks, clipFacts, moveLanguage, film.film, cutPresets]);
   /* the heads of transitions on one track folded away on the timeline: each shown by its mark on the main track */
   const foldedHeads = React.useMemo(() => headsOf(editModelOf(timelineTracks, clipLinks), filmTransitions), [timelineTracks, clipLinks, filmTransitions]);
   const [pickedTransition, setPickedTransition] = React.useState<string | null>(null);
@@ -1262,6 +1280,16 @@ export function ProjectView({ projectId, onProject }: {
     } else {
       const tr = filmTransitions.find((x) => x.key === ask.key);
       if (!tr) return t('plugin.cut.transitions.none');
+      /* one of the clips' own ways out and in (presetCuts): taken off them; its length is the library's */
+      if (tr.fixed) {
+        if (ask.kind !== 'remove') return null;
+        const edits = ([[tr.a, 'out'], [tr.b, 'in']] as const).flatMap(([id, slot]) => {
+          const was = filmClipOf(id)?.style ?? '';
+          const next = withPreset(was, slot, null);
+          return next !== was ? [{ clip: id, prop: 'style', value: next || null }] : [];
+        });
+        return edits.length ? edit([{ op: 'props', edits } as Op], 'plugin.cut.history.stepTransitionRemove') : null;
+      }
       plan = ask.kind === 'remove' ? planRemoveTransition(model, clipFacts, tr, opts) : planResizeTransition(model, clipFacts, tr, ask.durationMs, opts);
       label = ask.kind === 'remove' ? 'plugin.cut.history.stepTransitionRemove' : 'plugin.cut.history.stepTransitionResize';
     }

@@ -173,6 +173,11 @@ export interface MarkerLaneView {
 }
 /** The info strip at the top of a clip (name + length, 12 px words). */
 const INFO_H = 17;
+/** A transition's mark: a see-through violet block over the frames it takes, its words white with a shadow so they
+    read on any picture under it. */
+const TRANSITION_FILL = 'linear-gradient(180deg, rgba(190,172,255,.46) 0%, rgba(140,116,255,.36) 100%)';
+const TRANSITION_INK = '#fff';
+const TRANSITION_MIN_W = 22;
 /**
  * While scrubbing, how often the time is told upward: each frame (the editor seeks the picture there and writes the
  * timecode, and renders the rest of itself a few times a second, see ProjectView's scrubPreview). The line itself
@@ -4118,20 +4123,24 @@ export const Timeline = React.memo(function Timeline({
         {/* Promptcut's app: a join's own few-frame fade (Auto Cut's, against clicks) is no transition to show */}
         {near && (transitions ?? []).filter((tr) => track.blocks.some((b) => b.clipId === tr.on) && !(APP && tr.endMs - tr.startMs < 100)).map((tr) => {
           const span = transitionDrag?.key === tr.key ? transitionSpan(tr, transitionDrag.durationMs) : tr;
-          const x = Math.round(span.startMs * pxPerMs);
-          const w = Math.max(10, Math.round(span.endMs * pxPerMs) - x);
+          /* never thinner than TRANSITION_MIN_W: a short one at a wide zoom grows back from where it ends, over its own clip */
+          const right = Math.round(span.endMs * pxPerMs);
+          const w = Math.max(TRANSITION_MIN_W, right - Math.round(span.startMs * pxPerMs));
+          const x = right - w;
           const on = pickedTransition === tr.key;
           const len = ((span.endMs - span.startMs) / 1000).toFixed(2);
-          const top = Math.max(INFO_H + 1, Math.round(h / 2) - 8);
+          /* drawn as Premiere draws one: a block the clip's full height over the frames it takes, its name on it */
+          const name = tr.label ?? t(`plugin.cut.transitions.${tr.kind}`);
           return (
             <div key={`tr:${tr.key}`} role="button" tabIndex={-1} data-transition={tr.kind} data-transition-picked={on ? '1' : '0'}
-              title={t('plugin.cut.transitions.mark').replace('{kind}', tr.label ?? t(`plugin.cut.transitions.${tr.kind}`)).replace('{s}', len)}
-              className="absolute z-[13] flex items-center justify-center overflow-hidden rounded-[4px] text-[12px] font-medium leading-none"
+              title={t('plugin.cut.transitions.mark').replace('{kind}', name).replace('{s}', len)}
+              className="absolute z-[13] flex flex-col items-start justify-center gap-[3px] overflow-hidden rounded-[4px] text-[12px] font-semibold leading-none"
               style={{
-                left: x, width: w, top, height: 16,
-                background: on ? 'var(--accent)' : 'rgba(255,255,255,0.88)',
-                color: on ? 'var(--on-accent)' : '#1b1e25',
-                boxShadow: on ? '0 0 0 1px rgba(255,255,255,.9), 0 1px 4px rgba(0,0,0,.35)' : '0 1px 3px rgba(0,0,0,.35)',
+                left: x, width: w, top: CLIP_INSET_Y, height: h - 2 * CLIP_INSET_Y,
+                background: on ? 'var(--accent)' : TRANSITION_FILL,
+                color: on ? 'var(--on-accent)' : TRANSITION_INK,
+                boxShadow: on ? 'inset 0 0 0 1.5px rgba(255,255,255,.95), 0 1px 6px rgba(0,0,0,.45)' : 'inset 0 0 0 1.5px rgba(214,204,255,.9), 0 1px 4px rgba(0,0,0,.35)',
+                textShadow: on ? undefined : '0 1px 2px rgba(0,0,0,.75)',
                 cursor: 'pointer',
               }}
               onPointerDown={(e) => { e.stopPropagation(); if (e.button !== 0 || track.locked) return; setSelected([]); onPickTransition?.(tr.key); }}
@@ -4143,13 +4152,18 @@ export const Timeline = React.memo(function Timeline({
                 setMenu({ x: e.clientX, y: e.clientY, blocks: [], lane: track.lane, atMs: tr.cutMs, transition: tr });
               }}
             >
-              {/* the two ramps crossing */}
-              <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 16" preserveAspectRatio="none">
-                <path d="M0 15 L100 1" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.2" vectorEffect="non-scaling-stroke" fill="none" />
-                <path d="M0 1 L100 15" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.2" vectorEffect="non-scaling-stroke" fill="none" />
+              {/* the outgoing shot ramping down as the incoming one ramps up */}
+              <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+                <path d="M0 0 L100 100 L0 100 Z" fill="#000" fillOpacity="0.12" />
+                <path d="M0 0 L100 100" stroke="#fff" strokeOpacity="0.7" strokeWidth="1" vectorEffect="non-scaling-stroke" fill="none" />
               </svg>
-              {w > 70 ? <span className="relative truncate px-1.5">{tr.label ?? t(`plugin.cut.transitions.${tr.kind}`)}</span> : null}
-              {!track.locked && onTransition ? (['start', 'end'] as const).map((side) => (
+              {w >= 44 ? (
+                <span className="relative min-w-0 max-w-full truncate px-1.5">{name}</span>
+              ) : (
+                <span aria-hidden className="relative self-center text-[11px] font-bold">⧓</span>
+              )}
+              {w >= 44 && h >= 40 ? <span className="relative px-1.5 text-[11px] font-medium tabular-nums opacity-85">{len}s</span> : null}
+              {!track.locked && onTransition && !tr.fixed ? (['start', 'end'] as const).map((side) => (
                 <span key={side} role="presentation" data-transition-edge={side}
                   className="absolute inset-y-0 w-[6px] cursor-ew-resize"
                   style={side === 'start' ? { left: 0 } : { right: 0 }}

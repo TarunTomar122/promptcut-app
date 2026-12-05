@@ -106,6 +106,8 @@ export interface FilmTransition {
   rest?: string;
   /** What it is called, when not its kind's name (a move's). */
   label?: string;
+  /** A library transition made of the two clips' own way out and way in (presetCuts): shown and taken off, not resized. */
+  fixed?: boolean;
 }
 
 /** What the timeline asks of the editor: a transition put on a cut, made longer or shorter, or taken away. */
@@ -193,6 +195,35 @@ export function findTransitions(model: EditModel, facts: FactsOf): FilmTransitio
   const linkOf = new Map(clips.map(({ clip }) => [clip.id, clip.link]));
   const pictures = out.filter((x) => facts(x.a)?.picture);
   return out.filter((x) => facts(x.a)?.picture || !pictures.some((p) => linkOf.get(p.a) && linkOf.get(p.a) === linkOf.get(x.a) && linkOf.get(p.b) && linkOf.get(p.b) === linkOf.get(x.b)));
+}
+
+/**
+ * The cuts whose clips go out and come in by a library transition of their own ways (lib/clip-motion withPreset: the
+ * outgoing clip's `motion-out-…`, the incoming one's `motion-in-…`, end to end on one track): a transition each, as
+ * long as the two ways together, drawn on the outgoing clip's row. `isCut` says which preset names are a transition's.
+ */
+export function presetCuts(
+  model: EditModel, presetsOf: (id: string) => Partial<Record<'in' | 'out', { name: string; secs: number }>>, isCut: (name: string) => boolean,
+): FilmTransition[] {
+  const out: FilmTransition[] = [];
+  for (const track of model) {
+    if (track.role === 'audio' || track.captions) continue;
+    const clips = [...track.clips].sort((x, y) => x.startMs - y.startMs);
+    for (let i = 1; i < clips.length; i++) {
+      const a = clips[i - 1]!, b = clips[i]!;
+      if (Math.abs(a.endMs - b.startMs) > EPS) continue;
+      const away = presetsOf(a.id).out, into = presetsOf(b.id).in;
+      const wayOut = away && isCut(away.name) ? away : undefined;
+      const wayIn = into && isCut(into.name) ? into : undefined;
+      if (!wayOut && !wayIn) continue;
+      out.push({
+        key: `preset:${a.id}|${b.id}`, kind: 'move', a: a.id, b: b.id, on: a.id, cutMs: a.endMs, fixed: true,
+        startMs: a.endMs - Math.round((wayOut?.secs ?? 0) * 1000), endMs: b.startMs + Math.round((wayIn?.secs ?? 0) * 1000),
+        move: (wayIn ?? wayOut)!.name,
+      });
+    }
+  }
+  return out;
 }
 
 /**

@@ -108,3 +108,17 @@ test('the pack an inspector puts back: one not in the library, Promptcut\'s firs
   assert.equal(packToAdd(items, (i) => Boolean(i.by)), null);
   assert.equal(packToAdd([{ group: 'in', by: undefined }], () => false), null);
 });
+
+test("a library transition of two clips' own ways out and in is found on their cut, as long as both ways", async () => {
+  const { presetCuts } = await import('./transitions.ts');
+  const blurIn = { name: 'motion-in-blur', body: 'from { filter: blur(22px) }', secs: 0.35, ease: 'ease-out' };
+  const blurOut = { name: 'motion-out-blur', body: 'to { filter: blur(22px) }', secs: 0.35, ease: 'ease-in' };
+  const styles: Record<string, string> = { a: withPreset('', 'out', blurOut), b: withPreset('', 'in', blurIn), c: withPreset('', 'in', fade) };
+  const model = [{ index: 0, role: 'video' as const, clips: [
+    { id: 'a', startMs: 0, endMs: 2000, inMs: 0, speed: 1 }, { id: 'b', startMs: 2000, endMs: 4000, inMs: 0, speed: 1 },
+    { id: 'c', startMs: 4000, endMs: 6000, inMs: 0, speed: 1 },
+  ] }] as never;
+  const found = presetCuts(model, (id) => presetsOn(styles[id]), (name) => name.endsWith('-blur'));
+  assert.equal(found.length, 1, "a clip's own motion that is no transition's is not one");
+  assert.deepEqual({ a: found[0]!.a, b: found[0]!.b, start: found[0]!.startMs, end: found[0]!.endMs, fixed: found[0]!.fixed }, { a: 'a', b: 'b', start: 1650, end: 2350, fixed: true });
+});
