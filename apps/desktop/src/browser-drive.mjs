@@ -317,6 +317,22 @@ export function driverOf(contents) {
     return dbg.sendCommand(method, params);
   }
 
+  /**
+   * A part of what the tab shows (`rect`, in CSS pixels of the visible page), drawn by the page through the protocol at
+   * `scale` (the picture is the part's size times it): for when the window can't give its own picture of the tab.
+   * @param {{ x: number, y: number, width: number, height: number }} rect @param {number} scale @param {'jpeg' | 'png'} format
+   */
+  async function drawn_(rect, scale, format) {
+    const metrics = await cdp('Page.getLayoutMetrics').catch(() => null);
+    const at = metrics?.cssVisualViewport ?? { pageX: 0, pageY: 0 };
+    const shot = await cdp('Page.captureScreenshot', {
+      format, ...(format === 'jpeg' ? { quality: 82 } : {}), fromSurface: true,
+      clip: { x: rect.x + (at.pageX || 0), y: rect.y + (at.pageY || 0), width: rect.width, height: rect.height, scale },
+    }).catch((error) => { throw new Error(`The page could not be drawn: ${error?.message ?? error}. Wait for it to load, then try again.`); });
+    if (!shot?.data) throw new Error('The page has not been drawn yet. Wait for it to load, then try again.');
+    return /** @type {string} */ (shot.data);
+  }
+
   /** One of the isolated world's functions, with its arguments. */
   async function page(/** @type {string} */ fn, /** @type {any} */ args = {}) {
     if (contents.isDestroyed()) throw new Error('The tab is gone.');
@@ -382,23 +398,31 @@ export function driverOf(contents) {
      */
     async screenshot({ hidden = false } = {}) {
       const size = await page('view');
-      const image = await contents.capturePage(undefined, { stayHidden: hidden, stayAwake: true });
-      if (!image || image.isEmpty()) throw new Error('The page has not been drawn yet. Wait for it to load, then try again.');
-      const width = Math.max(1, Number(size?.width) || image.getSize().width);
-      const height = Math.max(1, Number(size?.height) || image.getSize().height);
+      /* the window's own picture of the tab; when the window has none to give (out of sight, not composited: "Current
+         display surface not available for capture"), the page draws one itself through the protocol */
+      const image = await contents.capturePage(undefined, { stayHidden: hidden, stayAwake: true }).catch(() => null);
+      const width = Math.max(1, Number(size?.width) || image?.getSize().width || 1);
+      const height = Math.max(1, Number(size?.height) || image?.getSize().height || 1);
       const fit = Math.min(1, SHOT_MOST / Math.max(width, height));
       const w = Math.max(1, Math.round(width * fit)), h = Math.max(1, Math.round(height * fit));
-      const out = image.resize({ width: w, height: h, quality: 'good' });
-      return { data: out.toJPEG(82).toString('base64'), mimeType: 'image/jpeg', width: w, height: h, scale: 1 / fit };
+      if (image && !image.isEmpty()) {
+        const out = image.resize({ width: w, height: h, quality: 'good' });
+        return { data: out.toJPEG(82).toString('base64'), mimeType: 'image/jpeg', width: w, height: h, scale: 1 / fit };
+      }
+      const drawn = await drawn_({ x: 0, y: 0, width, height }, fit, 'jpeg');
+      return { data: drawn, mimeType: 'image/jpeg', width: w, height: h, scale: 1 / fit };
     },
 
     /** @param {{ hidden: boolean, selector?: string, ref?: string }} options */
     async capture({ hidden, selector, ref }) {
       const rect = selector || ref ? await page('captureRect', { selector, ref }) : undefined;
       if (rect === null) throw new Error('No visible element matches this selector or ref.');
-      const image = await contents.capturePage(rect, { stayHidden: hidden, stayAwake: true });
-      if (image.isEmpty()) throw new Error('The page has not been drawn yet.');
-      return image.toPNG();
+      const image = await contents.capturePage(rect, { stayHidden: hidden, stayAwake: true }).catch(() => null);
+      if (image && !image.isEmpty()) return image.toPNG();
+      /* drawn by the page itself (see screenshot), at the screen's own sharpness */
+      const box = rect ?? await page('view').then((v) => ({ x: 0, y: 0, width: Number(v?.width) || 1, height: Number(v?.height) || 1 }));
+      const dpr = await cdp('Runtime.evaluate', { expression: 'devicePixelRatio', returnByValue: true }).then((x) => Number(x?.result?.value) || 1).catch(() => 1);
+      return Buffer.from(await drawn_(box, dpr, 'png'), 'base64');
     },
 
     /** Done with the page: the protocol let go. */
