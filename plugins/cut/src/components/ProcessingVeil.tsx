@@ -46,9 +46,10 @@ export function RunStatus({ run, onUndo }: { run: AutoRun; onUndo?: (() => void)
   );
 }
 
-export function ProcessingVeil({ run }: { run: AutoRun }) {
-  /* its first moment: the timeline held, nothing shown (most small changes are done by then) */
-  if (run.quiet) {
+export function ProcessingVeil({ run, live = false }: { run: AutoRun; live?: boolean }) {
+  /* its first moment, or the edit drawn on the timeline as it is made (LiveEditLayer, said in the toolbar): the timeline
+     held, nothing over it */
+  if (run.quiet || (live && run.blocking)) {
     return run.blocking ? <div className={styles.hold} data-processing-veil="" onPointerDownCapture={(e) => { e.preventDefault(); e.stopPropagation(); }} /> : null;
   }
   /* said in the toolbar (RunStatus); a long step in the background also runs a hairline along the timeline's top edge */

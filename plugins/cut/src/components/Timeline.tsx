@@ -759,6 +759,8 @@ export interface TimelineProps {
   rulerMenu?: (atMs: number) => ContextMenuEntry[];
   /** Drawn on each row, over its clips (the clips' markers). */
   trackOverlay?: (track: TimelineTrack, pxPerMs: number, seekMarker: (ms: number) => void) => React.ReactNode;
+  /** Drawn over the rows in film time (the edit Auto is making, LiveEditLayer): each row with its top and height. */
+  liveLayer?: ((geo: { pxPerMs: number; rows: readonly (TimelineTrack & { top: number; height: number })[] }) => React.ReactNode) | null;
   /** More times a drag snaps to (the markers), ms. */
   snapPointsMs?: readonly number[];
   /** A track's head edge dragged (a height, `done` at the end) or double-clicked (null: its own height). */
@@ -1087,6 +1089,7 @@ export const Timeline = React.memo(function Timeline({
   captionsOpen,
   rulerMenu,
   trackOverlay,
+  liveLayer = null,
   snapPointsMs,
   onResizeTrack,
   onReplaceDrop,
@@ -5226,6 +5229,7 @@ export const Timeline = React.memo(function Timeline({
                 {drag.preview?.tip && !drag.preview.landed ? (
                   <GestureLabel tip={drag.preview.tip} left={Math.round(drag.preview.tip.atMs * pxPerMs)} top={trackSlotTop(tracks, drag.preview.tip.lane, padTop)} />
                 ) : null}
+                {liveLayer ? liveLayer({ pxPerMs, rows: tracks.map((tr, i) => ({ ...tr, top: trackSlotTop(tracks, i, padTop), height: rowH(tr) })) }) : null}
                 {marquee ? (
                   <div
                     className="pointer-events-none absolute z-20 rounded-[2px] border"

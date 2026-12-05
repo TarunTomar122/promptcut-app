@@ -235,6 +235,16 @@ async function stage(progress, step, perform, said = {}) {
   }
 }
 
+/* The edit as it is made, told to the timeline (it draws it: lib/live-edit): the words heard, `[start, end, text]`, and
+   the cuts, `[start, end, reason, words]`, in seconds of the clip from its in point, rounded to centiseconds. */
+const r2 = (t) => Math.round(t * 100) / 100;
+const liveWords = (words) => words.map((w) => [r2(w.start), r2(w.end), String(w.text ?? '').trim()]);
+const liveCuts = (removed) => removed.map((c) => [r2(c.start), r2(c.end), c.reason ?? '', String(c.text ?? '').slice(0, 40)]);
+/** At most this many words in one event: a long take's whole transcript is sent once, in parts. */
+const WORDS_AT_ONCE = 4000;
+/** Which look it is (a bundled one by its id, from its preset or its LUT's file name), for the timeline to name it. */
+const lookId = (look) => look?.preset ?? /\/promptcut-([a-z0-9-]+)-[0-9a-f]{8}\.cube$/.exec(look?.path ?? '')?.[1] ?? /\/([a-z0-9-]+)\.cube$/.exec(look?.path ?? '')?.[1] ?? 'custom';
+
 async function analyze(selection, modules, { verify, force, preview, progress, signal, onHeard }) {
   const { root, film, original, saved } = selection;
   if (original.reverse || film.clipSpeed(original) !== 1 || original.disabled) {
@@ -258,22 +268,28 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
   const reuse = canCut && cachedPlan && !force
     && (cachedPlan.verified || (!verify && cachedPlan.preview === Boolean(preview)));
   /* the take's length told either way: the time left follows it */
-  if (!analyzeAudio) progress({ step: 'transcribe', status: 'skipped', reason: needsWords ? 'cached' : 'disabled', length: duration });
+  const live = { src: original.src, from: r2(from) };
+  if (!analyzeAudio) progress({ step: 'transcribe', status: 'skipped', reason: needsWords ? 'cached' : 'disabled', length: duration, ...live,
+    ...(cache?.words?.length ? { words: liveWords(cache.words.slice(0, WORDS_AT_ONCE)) } : {}) });
   return withScratch(async (tmp) => {
     const read = () => readSpeech(file, from, duration, tmp, signal);
     let speech;
     const words = analyzeAudio ? await stage(progress, 'transcribe', async () => {
-      progress({ step: 'transcribe', status: 'running', length: duration, fraction: 0, message: `Getting the sound of your ${clock(duration)} take` });
+      progress({ step: 'transcribe', status: 'running', length: duration, fraction: 0, message: `Getting the sound of your ${clock(duration)} take`, ...live });
       speech = await read();
-      progress({ step: 'transcribe', status: 'running', length: duration, fraction: 0, message: `0:00 of ${clock(duration)} heard` });
+      progress({ step: 'transcribe', status: 'running', length: duration, fraction: 0, message: `0:00 of ${clock(duration)} heard`, ...live });
+      let told = 0;
       /* heard a piece at a time: the person sees how far it has got and what it heard last */
       const heard = await transcribe(speech.pcm, tmp, signal, { quiet: speech.quiet, key: signature, keep: join(root, '.promptcut', 'cache', 'heard'),
         onPiece: async ({ heard: at, length, words: so }) => {
           /* the cut of what is heard so far on the timeline, while the rest is heard */
           const drafted = at < length && onHeard ? await onHeard({ words: so, heard: at, length, from, media, quiet: speech.quiet }) : null;
+          /* the words heard since the last piece, for the timeline to set down as they are heard */
+          const fresh = so.slice(told, told + WORDS_AT_ONCE);
+          told += fresh.length;
           progress({ step: 'transcribe', status: 'running', length, fraction: Math.min(1, at / length),
             message: drafted ? `Cut up to ${clock(at)} of ${clock(length)}: press play to watch it while the rest is heard` : `${clock(at)} of ${clock(length)} heard`,
-            ...(so.length ? { said: so.slice(-8).map((w) => w.text).join(' ') } : {}) });
+            ...(so.length ? { said: so.slice(-8).map((w) => w.text).join(' ') } : {}), ...live, heard: r2(at), words: liveWords(fresh), fromWord: told - fresh.length });
         } });
       progress({ step: 'transcribe', status: 'running', length: duration, fraction: 1, message: 'Listening again where words were missed' });
       return recoverSkipped(speech.pcm, heard, speech.quiet, tmp, signal);
@@ -290,8 +306,8 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
     let plan = canCut && reuse ? cachedPlan.plan : cutPlan(duration, []);
     let checked = canCut && reuse ? cachedPlan.verify : noVerification();
     if (!canCut || reuse) {
-      progress({ step: 'plan', status: 'skipped', reason: reuse ? 'cached' : 'disabled' });
-      progress({ step: 'verify', status: 'skipped', reason: reuse ? 'cached' : 'disabled' });
+      progress({ step: 'plan', status: 'skipped', reason: reuse ? 'cached' : 'disabled', ...(reuse ? { cuts: liveCuts(plan.removed) } : {}) });
+      progress({ step: 'verify', status: 'skipped', reason: reuse ? 'cached' : 'disabled', ...(reuse ? { cuts: liveCuts(plan.removed) } : {}) });
     } else {
       let frames;
       await stage(progress, 'plan', async () => {
@@ -300,10 +316,14 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
         plan = force && cachedPlan ? cachedPlan.plan : planCuts(words, duration, { pace, quiet: speech.quiet, hush: speech.hush, energy: verify || preview ? speech.energy : undefined, frames,
           retakeRanges: retakesOn ? [...retakeRanges, ...restartRanges(words, { agent: retakeRanges })] : [] });
       }, { message: `Choosing ${pace} cuts${retakeRanges?.length ? ` and keeping your best of ${retakeRanges.length} repeated takes` : ''}` });
+      /* the words of a take heard before (none were sent while hearing), then the cuts chosen */
+      if (!analyzeAudio && words?.length > WORDS_AT_ONCE) progress({ step: 'transcribe', status: 'skipped', ...live, words: liveWords(words.slice(WORDS_AT_ONCE, WORDS_AT_ONCE * 2)), fromWord: WORDS_AT_ONCE });
+      progress({ step: 'plan', status: 'done', cuts: liveCuts(plan.removed) });
       if (verify && plan.removed.length) {
         const result = await stage(progress, 'verify', () => verifyPlan(plan, words, { ...speech, frames, fades: film.clipFade(original) ?? [0, 0] }, tmp, signal),
           { message: `Listening to each of ${plan.removed.length} cuts for clipped words` });
         ({ plan, verify: checked } = result);
+        progress({ step: 'verify', status: 'done', cuts: liveCuts(plan.removed) });
       } else {
         progress({ step: 'verify', status: 'skipped', reason: verify ? 'no-cuts' : 'disabled' });
       }
@@ -644,13 +664,13 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     throw error;
   }
   async function finish() {
-  const analyzed = await analyze(selection, modules, { verify: input.verify !== false, progress, signal, onHeard });
+  const analyzed = await analyze(selection, modules, { verify: input.verify !== false, progress, signal, onHeard: input.drafts === true ? onHeard : null });
   const previousCuts = [...(saved?.report?.restored_cuts ?? []), ...(saved?.report?.removed ?? [])];
   const keep = Array.isArray(modules.cuts.keep) ? keepIntervals(modules.cuts.keep, previousCuts) : null;
   const prepared = withKept(analyzed, keep);
   if (keep) modules.cuts.keep = keepIntervals(keep, prepared.report.restored_cuts ?? []);
   let style = modules.mirror.on ? mirrored(film, original.style) : original.style;
-  if (modules.look.on) style = await stage(progress, 'look', () => lookStyle(root, style, modules.look, look));
+  if (modules.look.on) style = await stage(progress, 'look', () => lookStyle(root, style, modules.look, look), { look: lookId(modules.look) });
   else progress({ step: 'look', status: 'skipped', reason: 'disabled' });
   let captions = null;
   /* the same cut and the same caption settings: the captions there now are kept as they are (a word the person fixed

@@ -1,0 +1,102 @@
+/* The edit drawn as Auto makes it (LiveEditLayer). The app's tokens, so it reads in light and dark alike. */
+.layer { position: absolute; inset: 0; z-index: 25; pointer-events: none; overflow: visible; }
+
+/* heard: the take lit up to where it has got, its leading edge a glowing line */
+.heard {
+  position: absolute; border-radius: 4px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent, #00bec8) 16%, transparent));
+  box-shadow: inset -2px 0 0 var(--accent, #00bec8), 6px 0 18px -4px color-mix(in srgb, var(--accent, #00bec8) 70%, transparent);
+  transition-property: width; transition-timing-function: linear;
+}
+.word {
+  position: absolute; transform: translateX(-2px); padding: 1px 6px; border-radius: 6px; white-space: nowrap;
+  font-size: 11px; font-weight: 600; line-height: 16px; color: #fff; background: color-mix(in srgb, var(--accent, #00bec8) 85%, #000 15%);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 30%); animation: wordIn 2.6s cubic-bezier(.2,.8,.2,1) both;
+}
+@keyframes wordIn {
+  0% { opacity: 0; transform: translate(-2px, 8px) scale(.85); }
+  12% { opacity: 1; transform: translate(-2px, 0) scale(1); }
+  70% { opacity: 1; transform: translate(-2px, -2px); }
+  100% { opacity: 0; transform: translate(-2px, -10px); }
+}
+
+/* a cut: snipped (opens from its middle), struck through in red; a kept one lets go; landed, it closes up */
+.cut {
+  position: absolute; border-radius: 3px; transform-origin: center;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--err, #f2665f) 55%, transparent) 0 3px, color-mix(in srgb, var(--err, #f2665f) 18%, transparent) 3px 7px);
+  box-shadow: inset 0 0 0 1.5px var(--err, #f2665f);
+  animation: snip .32s cubic-bezier(.2,.9,.25,1.2) both;
+}
+@keyframes snip { from { opacity: 0; transform: scaleY(.3); } to { opacity: 1; transform: none; } }
+.kept { animation: keep .9s ease-out both; }
+@keyframes keep {
+  0% { opacity: 1; box-shadow: inset 0 0 0 1.5px var(--err, #f2665f); }
+  35% { opacity: 1; background: color-mix(in srgb, var(--ok, #3ccf8e) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--ok, #3ccf8e); }
+  100% { opacity: 0; background: transparent; box-shadow: inset 0 0 0 1.5px var(--ok, #3ccf8e); }
+}
+/* the edit shown: where each cut closed up, a flash on its seam */
+.seam {
+  position: absolute; width: 3px; border-radius: 2px; background: #fff;
+  box-shadow: 0 0 0 1px var(--err, #f2665f), 0 0 14px 3px color-mix(in srgb, var(--err, #f2665f) 80%, transparent);
+  animation: seam .9s cubic-bezier(.2,.7,.3,1) both;
+}
+@keyframes seam { 0% { opacity: 0; transform: scaleY(.4); } 18% { opacity: 1; transform: scaleY(1.08); } 100% { opacity: 0; transform: none; } }
+
+/* captions: set down one after another along the top of the clip, on a strip of their own */
+.capStrip {
+  position: absolute; border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, rgb(10 10 14 / 72%), rgb(10 10 14 / 45%));
+  animation: fadeIn .25s ease-out both;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.cue {
+  position: absolute; display: flex; align-items: center; overflow: hidden; border-radius: 4px; padding: 0 4px; box-sizing: border-box;
+  background: color-mix(in srgb, #8b7cf6 88%, transparent); box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+  animation: cueIn .28s cubic-bezier(.2,.9,.3,1.25) both;
+}
+.cue i { font-style: normal; font-size: 10px; font-weight: 600; line-height: 1; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+@keyframes cueIn { from { opacity: 0; transform: translateY(-6px) scale(.8); } to { opacity: 1; transform: none; } }
+
+/* the look washing across the picture */
+.wash {
+  position: absolute; border-radius: 4px; mix-blend-mode: soft-light;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tint) 75%, transparent), color-mix(in srgb, var(--tint) 55%, transparent));
+}
+.washIn { animation: washIn 1.2s cubic-bezier(.4,0,.2,1) both; }
+@keyframes washIn { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* the sound: a light running along its rows */
+.sound {
+  position: absolute; border-radius: 4px; overflow: hidden;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--ok, #3ccf8e) 30%, transparent) 50%, transparent 100%) no-repeat;
+  background-size: 30% 100%; animation: soundRun 1.1s cubic-bezier(.45,.05,.35,1) infinite;
+}
+@keyframes soundRun { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+
+.fade { animation: fadeOut .5s ease-out both !important; }
+@keyframes fadeOut { to { opacity: 0; } }
+
+/* the editor's cursor and what it is doing */
+.cursor {
+  position: absolute; left: 0; top: 0; z-index: 2; display: flex; align-items: flex-start; gap: 4px; will-change: transform;
+  transition-property: transform; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 40%));
+}
+.arrow { flex: none; margin-top: -2px; }
+/* near the clip's end, what it says goes to the left of the cursor (never cut off by the timeline's edge) */
+.flip .label { position: absolute; right: 100%; margin-right: 6px; }
+.arrow path { fill: #fff; stroke: #111; stroke-width: 1.2; stroke-linejoin: round; }
+.snip { flex: none; margin: -9px 0 0 -9px; animation: snipTool .3s ease-out both; }
+.snip circle, .snip path { fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; }
+.snip circle { fill: color-mix(in srgb, var(--err, #f2665f) 70%, transparent); }
+@keyframes snipTool { 0% { transform: rotate(-18deg) scale(1.15); } 60% { transform: rotate(8deg); } 100% { transform: none; } }
+.label {
+  margin-top: 10px; padding: 3px 8px; border-radius: 7px; white-space: nowrap;
+  font-size: 11.5px; font-weight: 600; line-height: 15px; color: #fff; background: var(--accent, #00bec8);
+  animation: labelIn .2s ease-out both;
+}
+@keyframes labelIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cursor, .heard { transition-duration: 0ms !important; }
+  .word, .cut, .cue, .washIn, .sound, .snip, .label { animation-duration: 1ms !important; }
+}

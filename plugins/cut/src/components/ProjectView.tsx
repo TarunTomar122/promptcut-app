@@ -47,6 +47,8 @@ import { TemplatePicker } from './TemplatePicker';
 import { organizeTracks } from '../lib/organize-tracks';
 import { useAgentWorking } from '../lib/agent-working';
 import { startWork, useAutoRun } from '../lib/auto-run';
+import { useLiveEdit } from '../lib/live-edit';
+import { LiveEditLayer } from './LiveEditLayer';
 import { ProcessingVeil, RunStatus, runIsStatus } from './ProcessingVeil';
 import {
   ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H,
@@ -4142,11 +4144,22 @@ export function ProjectView({ projectId, onProject }: {
      the playback keys and anything typed in a field (the chat) still go */
   const autoRun = useAutoRun(projectId);
   const autoBlocking = Boolean(autoRun?.blocking);
+  /* the edit drawn on the timeline as Auto makes it, in place of a card over it (said in the toolbar meanwhile) */
+  const { live: liveEdit, clear: clearLive } = useLiveEdit(projectId);
+  const livePlaying = Boolean(liveEdit && !(liveEdit.ended && liveEdit.ended.status !== 'done'));
+  React.useEffect(() => { if (liveEdit?.ended && liveEdit.ended.status !== 'done') clearLive(); }, [liveEdit?.ended, clearLive]);
+  const liveLayer = React.useMemo(() => (liveEdit && livePlaying
+    ? (geo: { pxPerMs: number; rows: readonly (TimelineTrack & { top: number; height: number })[] }) => <LiveEditLayer live={liveEdit} rows={geo.rows} pxPerMs={geo.pxPerMs} onDone={clearLive} />
+    : null), [liveEdit, livePlaying, clearLive]);
+  /* the run that drew its edit stays said in the toolbar to its end (its voice cleaned after the edit landed), never the card */
+  const [liveRun, setLiveRun] = React.useState(false);
+  React.useEffect(() => { if (liveLayer) setLiveRun(true); else if (!autoRun) setLiveRun(false); }, [liveLayer, autoRun]);
+  const liveShown = Boolean((liveLayer || liveRun) && autoRun && !autoRun.quiet && autoRun.blocking);
   /* work that leaves the timeline free, and what it just set: said in the timeline toolbar's status place, with an Undo
      while what it set is still the step an undo takes back (nothing edited since) */
   const lastStep = film.steps.done.at(-1);
   const runUndoes = Boolean(autoRun?.undoLabel && lastStep && lastStep.label === autoRun.undoLabel && Date.now() - lastStep.at < 20_000);
-  const runStatus = runIsStatus(autoRun)
+  const runStatus = runIsStatus(autoRun) || (liveShown && autoRun)
     ? <RunStatus run={autoRun} onUndo={runUndoes ? () => { stepHistory('undo'); autoRun.dismiss?.(); } : null} />
     : null;
   React.useEffect(() => {
@@ -5652,10 +5665,11 @@ export function ProjectView({ projectId, onProject }: {
               <InBlock id="timeline">
               <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-timeline
                 onPointerDownCapture={() => { dismissLibraryPreview.current(); if (pickedMedia) pickMedia(null); }}>
-                {autoRun ? <ProcessingVeil run={autoRun} /> : null}
+                {autoRun ? <ProcessingVeil run={autoRun} live={liveShown} /> : null}
                 {(film.film || previewError) && <div className="absolute inset-0 flex min-h-0 min-w-0 flex-col" data-timeline-scope="main"
                   style={timelineMetersShown ? { right: AUDIO_METERS_WIDTH } : undefined}>
                   <Timeline
+                    liveLayer={liveLayer}
                     keepMainOnResize={own.places.timeline?.size != null || own.free != null}
                     emptyMenuItem={timelineMeterItem}
                     blockMenuExtra={timelineMenuExtra}
