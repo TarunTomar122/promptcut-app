@@ -49,6 +49,7 @@ import { useAgentWorking } from '../lib/agent-working';
 import { startWork, useAutoRun } from '../lib/auto-run';
 import { useLiveEdit } from '../lib/live-edit';
 import { LiveEditLayer } from './LiveEditLayer';
+import { EditShowLayer } from './EditShowLayer';
 import { ProcessingVeil, RunStatus, runIsStatus } from './ProcessingVeil';
 import {
   ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H,
@@ -308,9 +309,12 @@ export function ProjectView({ projectId, onProject }: {
   /* the film with every edit made here, at once: an edit begun before the one before it was drawn (a color typed,
      then a stroke added with the same click) starts from it, not from the film before it */
   const filmRef = React.useRef<Film | null>(initial?.value ?? null);
+  /* a change written from outside (the chat, music, B-roll, a run) shown: counted, for the timeline to play it (EditShowLayer) */
+  const [outsideSeq, setOutsideSeq] = React.useState(0);
   const film = useFilm(projectId, initial, React.useCallback((value: Film, kind: 'edit' | 'server', head?: string, presented?: boolean) => {
     const before = filmRef.current;
     filmRef.current = value;
+    if (kind === 'server' && before && before !== value) setOutsideSeq((n) => n + 1);
     if (!presented) preview.current?.update(value, head);
     if (kind === 'server') {
       const found = droppedOverrides(lastServerDoc.current as unknown as FilmDoc, value as unknown as FilmDoc);
@@ -4148,13 +4152,19 @@ export function ProjectView({ projectId, onProject }: {
   const { live: liveEdit, clear: clearLive } = useLiveEdit(projectId);
   const livePlaying = Boolean(liveEdit && !(liveEdit.ended && liveEdit.ended.status !== 'done'));
   React.useEffect(() => { if (liveEdit?.ended && liveEdit.ended.status !== 'done') clearLive(); }, [liveEdit?.ended, clearLive]);
-  const liveLayer = React.useMemo(() => (liveEdit && livePlaying
-    ? (geo: { pxPerMs: number; rows: readonly (TimelineTrack & { top: number; height: number })[] }) => <LiveEditLayer live={liveEdit} rows={geo.rows} pxPerMs={geo.pxPerMs} onDone={clearLive} />
-    : null), [liveEdit, livePlaying, clearLive]);
+  const liveDrawing = Boolean(liveEdit && livePlaying);
   /* the run that drew its edit stays said in the toolbar to its end (its voice cleaned after the edit landed), never the card */
   const [liveRun, setLiveRun] = React.useState(false);
-  React.useEffect(() => { if (liveLayer) setLiveRun(true); else if (!autoRun) setLiveRun(false); }, [liveLayer, autoRun]);
-  const liveShown = Boolean((liveLayer || liveRun) && autoRun && !autoRun.quiet && autoRun.blocking);
+  React.useEffect(() => { if (liveDrawing) setLiveRun(true); else if (!autoRun) setLiveRun(false); }, [liveDrawing, autoRun]);
+  const liveShown = Boolean((liveDrawing || liveRun) && autoRun && !autoRun.quiet && autoRun.blocking);
+  /* over the timeline's rows: Auto's cut as it is made, and any change from outside as it lands (not one Auto's cut draws) */
+  const showQuiet = Boolean(liveEdit) || liveRun;
+  const liveLayer = React.useCallback((geo: { pxPerMs: number; rows: readonly (TimelineTrack & { top: number; height: number })[] }) => (
+    <>
+      {liveEdit && livePlaying ? <LiveEditLayer live={liveEdit} rows={geo.rows} pxPerMs={geo.pxPerMs} onDone={clearLive} /> : null}
+      <EditShowLayer rows={geo.rows} pxPerMs={geo.pxPerMs} seq={outsideSeq} quiet={showQuiet} />
+    </>
+  ), [liveEdit, livePlaying, clearLive, outsideSeq, showQuiet]);
   /* work that leaves the timeline free, and what it just set: said in the timeline toolbar's status place, with an Undo
      while what it set is still the step an undo takes back (nothing edited since) */
   const lastStep = film.steps.done.at(-1);

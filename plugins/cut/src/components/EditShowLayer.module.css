@@ -1,0 +1,48 @@
+/* A change from outside shown as it is made (EditShowLayer); the cursor and its label are LiveEditLayer's. */
+
+/* a new clip dropping into its place: lit in the accent, then let go */
+.drop {
+  position: absolute; border-radius: 4px; box-sizing: border-box;
+  background: color-mix(in srgb, var(--accent, #00bec8) 26%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent, #00bec8), 0 6px 18px -4px color-mix(in srgb, var(--accent, #00bec8) 70%, transparent);
+  animation: drop 1.15s cubic-bezier(.2,.8,.25,1) both;
+}
+@keyframes drop {
+  0% { opacity: 0; transform: translateY(-16px) scale(.96); }
+  22% { opacity: 1; transform: translateY(0) scale(1); }
+  30% { transform: translateY(1px) scaleY(.97); }
+  40% { transform: none; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* a clip taken out: struck through in red, then closed up */
+.gone {
+  position: absolute; border-radius: 4px; transform-origin: left center;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--err, #f2665f) 55%, transparent) 0 3px, color-mix(in srgb, var(--err, #f2665f) 18%, transparent) 3px 7px);
+  box-shadow: inset 0 0 0 1.5px var(--err, #f2665f);
+  animation: gone 1.05s cubic-bezier(.5,0,.3,1) both;
+}
+@keyframes gone {
+  0% { opacity: 0; transform: scaleY(.4); }
+  20% { opacity: 1; transform: none; }
+  55% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: scaleX(0); }
+}
+
+/* a clip moved or trimmed: its outline where it was, sliding to where it is */
+.ghost {
+  position: absolute; border-radius: 4px; transform-origin: left top; box-sizing: border-box;
+  border: 1.5px dashed var(--accent, #00bec8); background: color-mix(in srgb, var(--accent, #00bec8) 12%, transparent);
+  animation: slide 1.1s cubic-bezier(.4,0,.2,1) both;
+}
+@keyframes slide {
+  0% { opacity: 0; transform: none; }
+  15% { opacity: 1; transform: none; }
+  65% { opacity: 1; transform: translate(var(--dx), var(--dy)) scaleX(var(--sx)); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scaleX(var(--sx)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drop, .gone, .ghost { animation-duration: 1ms !important; }
+}
