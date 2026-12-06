@@ -7,7 +7,6 @@
  *
  * Reads no Electron module, so `node --test` can use it.
  */
-import { LEGACY_SERVICE_HOST } from 'promptcut/kernel/brand-compat';
 import { createHash } from 'node:crypto';
 
 /** The person's own key's API, as Pi names it. */
@@ -51,6 +50,23 @@ export const IMAGE_BUDGET = 32 * 1024 * 1024;
 const REQUEST_HEADROOM = 1024 * 1024;
 /** A model service refusing a request as too large: HTTP 413, as services and the proxies before them say it. */
 export const TOO_LARGE = /^\s*413\b|request entity too large|payload too large|request_too_large|request too large/i;
+
+/**
+ * A request's messages with the person's saved rules (promptcut/learnings learningsNote) in its system message, as a
+ * section of their own after the others (Pi joins a system message's sections with blank lines): only in what goes to
+ * the model, never in the session's transcript, which keeps the system prompt it was given. The same list when there
+ * are none, or no system message leads it.
+ * @param {any[]} messages @param {string} note
+ */
+export function withSystemPreferences(messages, note) {
+  const block = (note ?? '').trim();
+  const first = messages[0];
+  if (!block || first?.role !== 'system') return messages;
+  const system = first.sections && typeof first.sections === 'object'
+    ? { ...first, sections: { ...first.sections, standing_preferences: block } }
+    : { ...first, content: typeof first.content === 'string' && first.content ? `${first.content}\n\n${block}` : block };
+  return [system, ...messages.slice(1)];
+}
 
 /**
  * Claude Code's published strategy: leave history intact until a request exceeds a size/count limit, then remove
@@ -287,7 +303,6 @@ export function contextUsed(message, model) {
 
 /** Where each service the person's own key may be for is topped up, by its address. */
 const BILLING = [
-  { host: new RegExp(`(^|\\.)${LEGACY_SERVICE_HOST.replaceAll('.', '\\.')}$`), name: 'Promptcut' },
   { host: /(^|\.)openai\.com$/, name: 'OpenAI', url: 'https://platform.openai.com/settings/organization/billing' },
   { host: /(^|\.)anthropic\.com$/, name: 'Anthropic', url: 'https://console.anthropic.com/settings/billing' },
   { host: /(^|\.)openrouter\.ai$/, name: 'OpenRouter', url: 'https://openrouter.ai/settings/credits' },

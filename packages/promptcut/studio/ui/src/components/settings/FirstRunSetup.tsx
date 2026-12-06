@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Link2, Music2, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
+import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Link2, Film, FolderOpen, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
 import { usePlugins } from '@/lib/plugins';
 import { call } from '@/api';
 import { useHostAgents } from '@/lib/host-agents';
@@ -7,7 +7,8 @@ import type { HostFfmpegStatus, StudioHost } from '@/lib/host';
 import { sizeText } from '@/lib/local-models';
 import styles from './FirstRunSetup.module.css';
 
-type Speech = { name: string; bytes: number; ready: boolean; received?: number; installed?: boolean; error?: string };
+type Speech = { missingTool: true } | { missingTool?: false; name: string; bytes: number; ready: boolean; received?: number; installed?: boolean; error?: string };
+type SetupReadiness = 'waiting' | 'ready' | 'without-speech';
 type Onboarding = NonNullable<StudioHost['onboarding']>;
 const TIPS = [
   [FolderOpen, 'Start a video', 'Drop footage on the home page, pick a template, or paste a reel or YouTube video to make yours like it.'],
@@ -33,7 +34,7 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
   const [step, setStep] = React.useState(resume ? 1 : 0);
   const [saving, setSaving] = React.useState(false);
   const [saveFailed, setSaveFailed] = React.useState(false);
-  const [canContinue, setCanContinue] = React.useState(false);
+  const [readiness, setReadiness] = React.useState<SetupReadiness>('waiting');
   const dialog = React.useRef<HTMLDialogElement>(null);
   const heading = React.useRef<HTMLHeadingElement>(null);
   const titleId = React.useId();
@@ -57,6 +58,7 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
   }
 
   const next = step === 0 ? () => setStep(1) : step === 1 ? () => setStep(2) : () => void finish();
+  const continueLabel = readiness === 'without-speech' ? 'Continue without speech' : 'Continue';
   return (
     <dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
@@ -87,7 +89,7 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
             {step === 1 && <>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>Set up Promptcut</h1>
               <p className={styles.lede}>A few things it needs, downloaded once. Everything runs on this Mac.</p>
-              <Requirements host={host} onAgents={onAgents} onReady={setCanContinue} gifs={resume} />
+              <Requirements host={host} onAgents={onAgents} onReady={setReadiness} />
             </>}
             {step === 2 && <>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>The basics</h1>
@@ -99,10 +101,10 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
             </>}
           </div>
           <footer className={styles.actions}>
-            <span className={styles.footNote}>{step === 1 && !canContinue ? 'Waiting for the speech model…' : `Step ${step + 1} of ${STEPS.length}`}</span>
-            {step > 0 ? <button className={styles.secondary} onClick={() => setStep(step - 1)} disabled={saving}>Back</button> : null}
-            <button className={styles.primary} onClick={next} disabled={saving || (step === 1 && !canContinue)}>
-              {step === 0 ? 'Get started' : step === 1 ? 'Continue' : saving ? 'Saving…' : 'Start editing'}
+            <span className={styles.footNote}>{`Step ${step + 1} of ${STEPS.length}`}</span>
+            {step > 0 ? <button className={styles.secondary} onClick={() => { setReadiness('waiting'); setStep(step - 1); }} disabled={saving}>Back</button> : null}
+            <button className={styles.primary} onClick={next} disabled={saving || (step === 1 && readiness === 'waiting')}>
+              {step === 0 ? 'Get started' : step === 1 ? continueLabel : saving ? 'Saving…' : 'Start editing'}
             </button>
           </footer>
         </section>
@@ -111,16 +113,16 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
   );
 }
 
-function Requirements({ host, onAgents, onReady, gifs }: {
-  host: Onboarding; onAgents: () => void; onReady: (ready: boolean) => void;
-  /** the optional GIF service: offered in Settings' setup, not on a first run */
-  gifs: boolean;
+function Requirements({ host, onAgents, onReady }: {
+  host: Onboarding; onAgents: () => void; onReady: (readiness: SetupReadiness) => void;
 }) {
   const agents = useHostAgents();
   const chat = agents?.filter((agent) => agent.id === 'claude' || agent.id === 'codex');
   const readyAgents = chat?.filter((agent) => agent.status === 'ready' && agent.account && !agent.problem && !agent.connectionIssue) ?? [];
   const checking = !chat || chat.some((agent) => agent.status === 'checking');
-  const [speech, setSpeech] = React.useState<Speech | null>(null);
+  const [speechStatus, setSpeech] = React.useState<Speech | null>(null);
+  const missingTool = speechStatus?.missingTool === true;
+  const speech = speechStatus?.missingTool ? null : speechStatus;
   const [problem, setProblem] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   const request = React.useRef(0);
@@ -159,8 +161,10 @@ function Requirements({ host, onAgents, onReady, gifs }: {
     setSending(false);
   }
 
-  const ready = Boolean(speech?.ready) && !problem && ffmpeg === true;
-  React.useEffect(() => onReady(ready), [ready, onReady]);
+  /* speech is optional to begin: whenever it isn't ready (no tool, no model yet, a download running or failed, offline),
+     setup can go on without it, and transcription says so where it's needed */
+  const readiness: SetupReadiness = ffmpeg !== true ? 'waiting' : speech?.ready ? 'ready' : 'without-speech';
+  React.useEffect(() => onReady(readiness), [readiness, onReady]);
   const ffmpegProgress = typeof ffmpeg === 'object' && ffmpeg?.state === 'downloading' ? ffmpeg.progress : null;
   return (
     <>
@@ -168,15 +172,16 @@ function Requirements({ host, onAgents, onReady, gifs }: {
         <div className={styles.row}>
           <Mic size={18} aria-hidden />
           <div className={styles.detail}>
-            <strong>Speech model</strong>
+            <strong>{missingTool ? 'Speech tool missing' : 'Speech model'}</strong>
             <span role="status">
-              {problem ? 'Couldn’t check the speech model.' : speech?.error ? 'Download failed.' : !speech ? 'Checking…'
+              {problem ? 'Couldn’t check the speech model.' : missingTool ? <>Run <code>brew install whisper-cpp</code> in Terminal to enable transcription.</>
+                : speech?.error ? 'Download failed.' : !speech ? 'Checking…'
                 : downloading ? `${speech.name} · ${speech.received === 0 ? '0 MB' : sizeText(speech.received!)} of ${sizeText(speech.bytes)}`
                   : speech.ready ? speech.name : `${speech.name} · ${speech.installed ? 'Off' : sizeText(speech.bytes)}`}
             </span>
             {downloading && <progress aria-label="Speech model download" value={speech.received} max={speech.bytes} />}
           </div>
-          {problem ? <button onClick={() => void readSpeech()}>Retry</button> : speech?.ready ? <Ready /> : speech && !downloading
+          {problem || missingTool ? <button onClick={() => void readSpeech()}>Retry</button> : speech?.ready ? <Ready /> : speech && !downloading
             ? <button disabled={sending} onClick={() => void download()}>{sending ? 'Starting…' : speech.installed ? 'Turn on' : speech.error ? 'Retry' : 'Download'}</button> : null}
         </div>
         {showFfmpeg && <div className={styles.row}>
@@ -198,8 +203,6 @@ function Requirements({ host, onAgents, onReady, gifs }: {
           {readyAgents.length ? <Ready /> : checking ? <Loader2 size={16} className={styles.spin} aria-label="Checking" /> : <button onClick={onAgents}>Connect</button>}
         </div>
         <LinkDownloader />
-        <LibraryDownload />
-        {gifs ? <ReactionGifs /> : null}
       </div>
     </>
   );
@@ -240,90 +243,6 @@ function LinkDownloader() {
   );
 }
 
-type LibraryState = { bytes: number; ready: boolean; received?: number; error?: string; packs: { name: string; kind: string; files: number; installed: boolean }[] };
-
-/**
- * Promptcut's music and archive footage (server/library-setup.mjs): downloaded once into the person's Library, the
- * packs they have already left as they are. Optional: setup goes on without it.
- */
-function LibraryDownload() {
-  const [state, setState] = React.useState<LibraryState | null>(null);
-  const [problem, setProblem] = React.useState(false);
-  const [sending, setSending] = React.useState(false);
-  const read = React.useCallback(async (method: 'GET' | 'POST' = 'GET') => {
-    try { setState(await call<LibraryState>('library-setup', { method, cache: 'no-store' })); setProblem(false); } catch { setProblem(true); }
-  }, []);
-  const downloading = state?.received !== undefined;
-  React.useEffect(() => {
-    void read();
-    if (!downloading) return undefined;
-    const timer = window.setInterval(() => void read(), 1000);
-    return () => window.clearInterval(timer);
-  }, [downloading, read]);
-  const tracks = state?.packs.filter((p) => p.kind === 'music').reduce((n, p) => n + p.files, 0) ?? 0;
-  const shots = state?.packs.filter((p) => p.kind === 'footage').reduce((n, p) => n + p.files, 0) ?? 0;
-  const what = `${tracks} tracks, ${shots} archive shots`;
-  return (
-    <div className={styles.row}>
-      <Music2 size={18} aria-hidden />
-      <div className={styles.detail}>
-        <strong>Music & footage</strong>
-        <span role="status">
-          {problem ? 'Couldn’t reach Promptcut’s library.' : !state ? 'Checking…' : state.error && !downloading ? state.error
-            : downloading ? `${sizeText(state.received ?? 0)} of ${sizeText(state.bytes)}`
-              : state.ready ? `${what} in your Library` : `${what} · ${sizeText(state.bytes)} · optional`}
-        </span>
-        {downloading && state ? <progress aria-label="Music and footage download" value={state.received} max={state.bytes} /> : null}
-      </div>
-      {problem ? <button onClick={() => void read()}>Retry</button> : state?.ready ? <Ready /> : state && !downloading
-        ? <button disabled={sending} onClick={() => { setSending(true); void read('POST').finally(() => setSending(false)); }}>{sending ? 'Starting…' : state.error ? 'Retry' : 'Download'}</button> : null}
-    </div>
-  );
-}
-
 function Ready() {
   return <span className={styles.ready} aria-label="Ready" role="img"><Check size={13} strokeWidth={2.6} aria-hidden />Ready</span>;
-}
-
-/**
- * Optional: a GIF service for B-roll reactions (memes). Without one, the B-roll kit shows a still instead. A free GIPHY
- * key, pasted here, is kept as Settings keeps any service's key (providers' `key`).
- */
-function ReactionGifs() {
-  const [state, setState] = React.useState<{ ready: boolean; keysUrl: string } | null>(null);
-  const [key, setKey] = React.useState('');
-  const [saving, setSaving] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
-  React.useEffect(() => {
-    let live = true;
-    void call<{ providers?: { id: string; last4?: string | null; keysUrl?: string }[] }>('providers').then((got) => {
-      const gifs = (got.providers ?? []).filter((p) => p.id === 'giphy' || p.id === 'klipy');
-      const giphy = gifs.find((p) => p.id === 'giphy');
-      if (live) setState({ ready: gifs.some((p) => p.last4), keysUrl: giphy?.keysUrl ?? 'https://developers.giphy.com/dashboard/' });
-    }).catch(() => { if (live) setState(null); });
-    return () => { live = false; };
-  }, []);
-  if (!state) return null;
-  const save = async () => {
-    setSaving(true); setFailed(false);
-    try { await call('providers/giphy/key', { method: 'PUT', json: { key: key.trim() } }); setState({ ...state, ready: true }); }
-    catch { setFailed(true); }
-    setSaving(false);
-  };
-  return (
-    <div className={styles.row}>
-      <Laugh size={18} aria-hidden />
-      <div className={styles.detail}>
-        <strong>Reaction GIFs <em className={styles.optional}>optional</em></strong>
-        {state.ready ? <span role="status">GIPHY</span> : (
-          <span className={styles.keyLine}>
-            <input aria-label="GIPHY key" placeholder="Paste a free GIPHY key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} />
-            <a href={state.keysUrl} target="_blank" rel="noreferrer">Get one</a>
-          </span>
-        )}
-        {failed ? <span role="alert">That key didn’t save.</span> : null}
-      </div>
-      {state.ready ? <Ready /> : <button disabled={!key.trim() || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>}
-    </div>
-  );
 }
