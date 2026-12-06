@@ -1,34 +1,54 @@
 'use client';
 
 /**
- * The conversation column of an empty project, before anything has been said, in its middle: what to do next, then
- * the requests a creator makes first, each a click that puts its words in the message box.
+ * A new chat, before anything has been said: the beaver and one line in the middle of the column, and just over the
+ * message box two things a creator asks first, the rest behind "More ideas". A click puts an idea's words in the
+ * message box, to send or change.
  */
 import React from 'react';
+import { ChevronDown, Captions, Images, Music, Scissors, Smartphone, Type, type LucideIcon } from 'lucide-react';
 import { useT } from '@/i18n';
+import beaver from './beaver-wave.webp';
 
-/** Things a creator asks first, once the footage is cut: a click puts the words in the message box, to send or change. */
-const PROMPTS = [
-  'Add B-roll where it helps the story',
-  'Add background music under my voice',
-  'Write a YouTube title, description and chapters',
-  'Make a 60-second vertical short from the best part',
+/** What a creator asks once the footage is cut: the first two always in view. */
+const IDEAS: { id: string; Icon: LucideIcon }[] = [
+  { id: 'broll', Icon: Images },
+  { id: 'music', Icon: Music },
+  { id: 'title', Icon: Type },
+  { id: 'short', Icon: Smartphone },
+  { id: 'captions', Icon: Captions },
+  { id: 'tighten', Icon: Scissors },
 ];
+const SHOWN = 2;
 
 export function ProjectStarters({ onPrompt }: { onPrompt?: (text: string) => void }) {
   const t = useT();
+  const [more, setMore] = React.useState(false);
+  const ideas = more ? IDEAS : IDEAS.slice(0, SHOWN);
   return (
-    <div className="mx-auto flex w-full max-w-[380px] flex-col items-stretch py-2" data-project-starters="">
-      <h2 className="text-center text-[17px] font-semibold tracking-[-0.01em] text-[var(--text)]">{t('starter.title')}</h2>
-      <p className="mt-1.5 text-center text-[13px] leading-[19px] text-[var(--text-muted)]">{t('starter.subtitle')}</p>
+    <div className="flex min-h-0 flex-1 flex-col" data-project-starters="">
+      <div className="flex min-h-[120px] flex-1 flex-col items-center justify-center gap-3 px-2 text-center">
+        <img src={beaver} alt="" width={58} height={59} draggable={false} className="h-[58px] w-auto select-none" />
+        <h2 className="promptcut-display text-[26px] leading-[28px] text-[var(--text)]">{t('starter.title')}</h2>
+      </div>
       {onPrompt ? (
-        <div className="mt-5 flex flex-col gap-2" data-starter-prompts="">
-          {PROMPTS.map((text) => (
-            <button key={text} type="button" onClick={() => onPrompt(text)}
-              className="flex min-h-[40px] items-center gap-2.5 rounded-[10px] border border-[var(--border)] bg-[var(--bg-field)] px-3.5 py-2 text-left text-[13px] leading-[18px] text-[var(--text)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]">
-              <span aria-hidden className="text-[var(--accent)]">→</span>{text}
+        <div className="shrink-0 pt-2" data-starter-prompts="">
+          <div className="grid grid-cols-2 gap-1.5">
+            {ideas.map(({ id, Icon }) => (
+              <button key={id} type="button" data-idea={id} onClick={() => onPrompt(t(`starter.ideas.${id}.prompt`))}
+                className="flex h-9 min-w-0 items-center gap-2 rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--bg-raised)] px-2.5 text-left text-[13px] leading-5 text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]">
+                <Icon size={14} strokeWidth={1.8} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
+                <span className="min-w-0 truncate">{t(`starter.ideas.${id}.label`)}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex justify-end pt-1">
+            <button type="button" aria-expanded={more} onClick={() => setMore((value) => !value)} data-more-ideas=""
+              className="flex h-7 items-center gap-1 rounded-[var(--r-md)] px-1.5 text-[12.5px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+              {t(more ? 'starter.fewer' : 'starter.more')}
+              <ChevronDown size={13} aria-hidden className={`transition-transform ${more ? 'rotate-180' : ''}`} />
             </button>
-          ))}
+          </div>
         </div>
       ) : null}
     </div>
