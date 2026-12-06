@@ -890,16 +890,13 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const pick = node.via ? pickFor(providers, node.make, node.via, node.model)
       : choice ? { via: choice.via, ...(choice.model ? { model: choice.model } : {}) } : {};
     const say = { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') };
-    const account = providers?.providers.find(provider=>provider.id==='promptcut');
-    let resumed = false;
-    const recovery = choice?.via === 'promptcut' ? {scope:JSON.stringify([account?.account ?? '',account?.last4 ?? '']),onResumed:()=>{resumed=true;}} : undefined;
     /* two or four at once: one after another, each a version of its own (a clip asked again is made anew) */
     const count = node.opts?.count ?? 1;
     /* how long it took, kept to measure the progress of the next run with this model */
     const timed = async (run: ReturnType<typeof makeRequest>) => {
       const started = Date.now();
-      const ok = await startRun(projectId, folder, id, run, pick, inputsKey(node, inputs), say, boardId, recovery);
-      if (ok && choice && !resumed) keepModelTime(choice.via, choice.model, (Date.now() - started) / 1000);
+      const ok = await startRun(projectId, folder, id, run, pick, inputsKey(node, inputs), say, boardId);
+      if (ok && choice) keepModelTime(choice.via, choice.model, (Date.now() - started) / 1000);
       return ok;
     };
     if (count < 2) return timed(request);
@@ -910,7 +907,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
         if (node.make === 'video') again.args.force = 'true';
         const ok = await timed(again);
         made ||= ok;
-        if (!ok || resumed) break;
+        if (!ok) break;
       }
       return made;
     })();

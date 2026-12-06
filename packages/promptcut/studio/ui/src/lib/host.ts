@@ -547,7 +547,7 @@ export type StudioCommand =
   | { type: 'settings'; section?: 'agents' | 'providers' }
   /* the app's chat shows the plugins' window (the installed, Discover, or a skill's page) or the projects window's
      examples (an example's page); none: the examples */
-  | { type: 'show-examples'; open?: CommunityItem };
+  | { type: 'show-skill'; name: string };
 
 export interface HostWorkbench {
   projectId: string;
@@ -561,10 +561,6 @@ export interface HostWorkbench {
  * `discover`, Promptcut's skills to install (an empty project's "More skills"); or `examples`, the examples to start
  * from (its "Start from an example").
  */
-export type CommunityItem = { kind: 'skill'; name: string } | { kind: 'example'; id: string } | { kind: 'discover' } | { kind: 'plugins' } | { kind: 'examples' }
-  /* the Community's plugins or skills: what the person has of them, then what there is to add */
-  | { kind: 'community'; tab: 'plugins' | 'skills' };
-
 const hostOfPage = (): StudioHost | null => (globalThis as { promptcutHost?: StudioHost }).promptcutHost ?? null;
 /**
  * The app Studio is embedded in, read as Studio's modules start and again as its page starts (applyStudioHost): a page

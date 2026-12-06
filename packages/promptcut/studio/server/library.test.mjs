@@ -5,8 +5,7 @@ import { promisify } from 'node:util';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bundledLut, builtInRoot, libraryFavorites, libraryFile, libraryIndex, libraryVoices, refreshCommunity, resolveLibraryId, setLibraryFavorites, voiceKey } from './library.mjs';
-import { LICENSES } from './community-library.mjs';
+import { bundledLut, builtInRoot, libraryFavorites, libraryFile, libraryIndex, setLibraryFavorites } from './library.mjs';
 import { findInLibrary, previewOf, searchLibrary } from '../../src/library-search.mjs';
 import { takeSaved } from './saved.mjs';
 
@@ -35,7 +34,7 @@ test('bundled music, LUTs and B-roll have local files, previews and library grou
   for (const item of [...music, ...looks, ...broll]) {
     assert.ok(index.groups[item.cat].some((g) => g.id === item.group));
     assert.equal(item.by, undefined, 'bundled items are already installed');
-    assert.ok(LICENSES.includes(item.license));
+    assert.ok(['CC0-1.0', 'CC-BY-4.0', 'MIT', 'OFL-1.1'].includes(item.license));
     assert.ok(previewOf(item));
   }
   for (const item of music) {
@@ -115,28 +114,16 @@ test('only files inside the library are given out', () => {
   assert.equal(libraryFile(null), null);
 });
 
-/** The Community's things here, read from a Community of the test's own (fake-community.mjs). */
-async function community() {
-  const { serveCommunity, published, officialPacks, useFakeCommunity } = await import('../fake-community.mjs');
-  const served = await serveCommunity({ pub: published(officialPacks()) });
-  const restore = useFakeCommunity(served.url);
-  await refreshCommunity();
-  return { place: (/** @type {string} */ cid) => /** @type {string} */ (resolveLibraryId(cid)), close: async () => { restore(); await served.close(); } };
-}
-
 test('a page of the library is taken into a project as a copy under saved/promptcut/, a sound into assets/', async () => {
   const root = mkdtempSync(join(tmpdir(), 'pc-library-project-'));
-  const { place, close } = await community();
-  try {
-    const taken = await takeSaved(root, `promptcut/${place('effect/snow')}`);
-    assert.ok('clip' in taken);
-    assert.match(taken.clip.src, /^saved\/promptcut\/[\w.-]+\/snow\.html$/);
-    assert.ok(existsSync(join(root, taken.clip.src)));
-    const sound = /** @type {{ path: string }} */ (await takeSaved(root, `promptcut/${place('sound/whoosh')}`));
-    assert.match(sound.path, /^assets\/[^/]+\.m4a$/);
-    assert.equal(readFileSync(join(root, sound.path), 'utf8'), 'sound whoosh');
-    await assert.rejects(() => takeSaved(root, 'promptcut/../package.json'));
-  } finally { await close(); }
+  const taken = await takeSaved(root, 'promptcut/effects/aurora');
+  assert.ok('clip' in taken);
+  assert.match(taken.clip.src, /^saved\/promptcut\/[\w.-]+\/aurora\.html$/);
+  assert.ok(existsSync(join(root, taken.clip.src)));
+  const sound = /** @type {{ path: string }} */ (await takeSaved(root, 'promptcut/music/mta.m4a'));
+  assert.match(sound.path, /^assets\/[^/]+\.m4a$/);
+  assert.deepEqual(readFileSync(join(root, sound.path)), readFileSync(join(builtInRoot(), 'music/mta.m4a')));
+  await assert.rejects(() => takeSaved(root, 'promptcut/../package.json'));
 });
 
 test('a project\'s copy of the line of words follows the library\'s; another thing\'s copy is kept as it is', async () => {
@@ -147,13 +134,10 @@ test('a project\'s copy of the line of words follows the library\'s; another thi
   writeFileSync(page, 'an older text page');
   await takeSaved(root, 'promptcut/text/text');
   assert.equal(readFileSync(page, 'utf8'), now, 'written again as the library has it');
-  const { place, close } = await community();
-  try {
-    const snow = join(root, /** @type {{ clip: { src: string } }} */ (await takeSaved(root, `promptcut/${place('effect/snow')}`)).clip.src);
-    writeFileSync(snow, 'changed here');
-    await takeSaved(root, `promptcut/${place('effect/snow')}`);
-    assert.equal(readFileSync(snow, 'utf8'), 'changed here', 'kept');
-  } finally { await close(); }
+  const snow = join(root, /** @type {{ clip: { src: string } }} */ (await takeSaved(root, 'promptcut/effects/aurora')).clip.src);
+  writeFileSync(snow, 'changed here');
+  await takeSaved(root, 'promptcut/effects/aurora');
+  assert.equal(readFileSync(snow, 'utf8'), 'changed here', 'kept');
 });
 
 test('the starred things are kept in the shared prefs, those of the library only, each once', () => {
@@ -206,38 +190,5 @@ test('skill favorites survive saving and reading without a catalog or the projec
   } finally {
     if (before === undefined) delete process.env.PROMPTCUT_SHARED_HOME; else process.env.PROMPTCUT_SHARED_HOME = before;
     rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('the voices are the voice-over services\' own, each once, said as `promptcut get tts` takes them; a star can be on one', async () => {
-  const { providers, voices } = /** @type {{ providers: any[], voices: any[] }} */ (libraryVoices());
-  assert.deepEqual(providers.map((p) => p.id), ['elevenlabs', 'inworld', 'cartesia']);
-  assert.ok(providers.every((p) => p.models.length && p.models.every((/** @type {any} */ m) => m.id && m.name)));
-  const seen = new Set();
-  for (const v of voices) {
-    const key = voiceKey(v);
-    assert.ok(!seen.has(key), `${key} twice`);
-    seen.add(key);
-    assert.ok(providers.some((p) => p.id === v.provider), `${key}: no such service`);
-    assert.ok(v.id && v.name, `${key}: an id and a name`);
-    assert.ok([null, 'm', 'f', 'n'].includes(v.gender) && [null, 'young', 'middle', 'old'].includes(v.age), `${key}: gender, age`);
-    assert.ok(Array.isArray(v.tags));
-    assert.equal(typeof v.featured, 'boolean', `${key}: featured or not`);
-    assert.ok(v.uses === null || v.uses >= 0, `${key}: uses`);
-    if (v.sample) assert.match(v.sample, new RegExp(`^voices/${v.provider}/[\\w.-]+\\.${v.provider === 'doubao' ? '(mp3|wav|m4a)' : 'm4a'}$`));
-  }
-  for (const p of providers) assert.ok(voices.some((v) => v.provider === p.id), `${p.id} has voices`);
-  /* ElevenLabs: its own voices and its library's featured ones, picked, first */
-  const eleven = voices.filter((v) => v.provider === 'elevenlabs');
-  assert.ok(eleven.length > 300 && eleven.filter((v) => v.featured).length >= 50);
-  assert.ok(eleven.findIndex((v) => !v.featured) > eleven.findLastIndex((v) => v.featured));
-  const home = mkdtempSync(join(tmpdir(), 'pc-voices-'));
-  const was = process.env.PROMPTCUT_SHARED_HOME;
-  process.env.PROMPTCUT_SHARED_HOME = home;
-  try {
-    assert.deepEqual(setLibraryFavorites([voiceKey(voices[0]), 'voice:nobody/none']), [voiceKey(voices[0])]);
-    assert.deepEqual(libraryFavorites(), [voiceKey(voices[0])]);
-  } finally {
-    if (was === undefined) delete process.env.PROMPTCUT_SHARED_HOME; else process.env.PROMPTCUT_SHARED_HOME = was;
   }
 });
