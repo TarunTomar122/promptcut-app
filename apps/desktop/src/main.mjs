@@ -1218,9 +1218,18 @@ async function start() {
       return given;
     } });
   }
-  /* the person's saved rules (learnings-ipc.mjs): in the app's own data, for every project; told to every agent */
-  const LEARNINGS = join(DATA, 'learnings');
-  const learnings = registerLearningsIpc(ipcMain, { trusted: fromPage, dir: LEARNINGS, tell: broadcast, log });
+  /* the person's saved rules (learnings-ipc.mjs): in the app's own data, for every project, told to every agent with
+     each message; where they are kept no agent is told. Each agent session proposes rules in an inbox of its own. A
+     page sees the proposals of the project its tab shows */
+  const learnings = registerLearningsIpc(ipcMain, {
+    trusted: fromPage, dir: join(DATA, 'learnings'), inboxRoot: join(DATA, 'learnings-inbox'), tell: broadcast, log,
+    projectOf: async (/** @type {import('electron').WebContents} */ sender) => {
+      const projectId = tabs?.get(tabOf(sender) ?? '')?.projectId;
+      if (!projectId) return null;
+      const { projects } = await studioApi(ALL_PROJECTS);
+      return projects.find((p) => p.id === projectId && !projectGone(projects, p.id))?.path ?? null;
+    },
+  });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
     learnings,
@@ -1242,8 +1251,6 @@ async function start() {
     fallbackDir: ffmpegHere,
     env: {
       PROMPTCUT_HOME: readEnv('PROMPTCUT_HOME', env),
-      /* where `promptcut learn` leaves a rule it proposes */
-      PROMPTCUT_LEARNINGS: LEARNINGS,
       ...(readEnv('PROMPTCUT_INSTALL_DIR', env) ? { PROMPTCUT_INSTALL_DIR: readEnv('PROMPTCUT_INSTALL_DIR', env) } : {}),
       ...(readEnv('PROMPTCUT_API_URL', env) ? { PROMPTCUT_API_URL: readEnv('PROMPTCUT_API_URL', env) } : {}),
       ...(readEnv('PROMPTCUT_LIBRARY', env) ? { PROMPTCUT_LIBRARY: readEnv('PROMPTCUT_LIBRARY', env) } : {}),

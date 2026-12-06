@@ -16,6 +16,7 @@ import { ProjectConversation, TurnRevertContext, TurnUndoContext, primeStoredTra
 import { ConversationMenuProvider, type ConversationTarget } from '@/components/ConversationMenu';
 import { LearningsDialog } from '@/components/LearningsDialog';
 import { LearningsOpenContext } from '@/components/LearningProposalCard';
+import { setLearningsConversation } from '@/lib/learnings';
 import type { ProjectVersion } from '@/components/project-version';
 import { ProjectStarters } from '@/components/ProjectStarters';
 import { HomeChat } from '@/components/HomeChat';
@@ -1356,6 +1357,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const [learningsOpen, setLearningsOpen] = React.useState(false);
   const openLearnings = React.useMemo(() => (app.learnings ? () => setLearningsOpen(true) : null), []);
   const closeLearnings = React.useCallback(() => setLearningsOpen(false), []);
+  /* the proposals listed are the conversation shown's (the app keeps each to its project and conversation) */
+  React.useEffect(() => { setLearningsConversation(sessionId); }, [sessionId]);
   const workbench = React.useSyncExternalStore(app.onWorkbench, app.workbench);
   const editorHidden = Boolean(workbench?.hidden);
   const toggleEditor = workbench?.projectId === project.id && (workbench.current || editorHidden) && app.setEditorHidden
