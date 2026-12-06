@@ -7,9 +7,15 @@
  * Used by SkillPage (skills, others' plugins), PluginsPane (Promptcut's plugins, packs) and ExamplesGallery (films).
  */
 import * as React from 'react';
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Play, ScrollText, type LucideIcon } from 'lucide-react';
-import { useT } from '@/i18n';
+import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Heart, Link2, Play, ScrollText, UserRound, type LucideIcon } from 'lucide-react';
+import { useLanguage, useT } from '@/i18n';
+import { setLiked, setSaved, useSocial } from '@/lib/community-social';
+import { useCommunityService } from '@/lib/community-service';
+import { usePublicMaker } from '@/lib/community-profiles';
+import { makerName } from '@/lib/library';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { useSocialSaid } from './CommunitySocial';
+import { useToast, Toast } from '../Toast';
 import styles from './WorkPage.module.css';
 
 export { styles as workStyles };
@@ -118,6 +124,94 @@ export function WorkMore({ items, label }: { items: readonly ContextMenuEntry[];
   );
 }
 
+/**
+ * Liking and saving it, as Figma's page has them beside its main button: the heart with how many like it, the
+ * bookmark. Nothing for a service with no Community.
+ */
+export function WorkSocial({ entry, compact = false }: { entry: string; /** the bar's: the heart alone */ compact?: boolean }) {
+  const t = useT();
+  const social = useSocial();
+  const said = useSocialSaid();
+  const service = useCommunityService();
+  const [note, setNote] = React.useState<string | null>(null);
+  if (service === 'unavailable') return null;
+  const liked = social.liked.has(entry);
+  const saved = social.saved.includes(entry);
+  const likes = social.counts[entry]?.likes ?? 0;
+  const language = useLanguage();
+  const act = (run: () => Promise<void>) => { setNote(null); void run().catch((e) => setNote(said(e))); };
+  return (
+    <>
+      <button type="button" className={styles.square} aria-pressed={liked} data-like="" data-social-like={liked ? 'on' : 'off'}
+        aria-label={t(liked ? 'social.liked' : 'social.like')} title={t(liked ? 'social.liked' : 'social.like')} onClick={() => act(() => setLiked(entry, !liked))}>
+        <Heart key={String(liked)} size={17} strokeWidth={2} fill={liked ? 'currentColor' : 'none'} aria-hidden />
+        {likes ? <span>{compactCount(likes, language)}</span> : null}
+      </button>
+      {compact ? null : (
+        <button type="button" className={styles.square} aria-pressed={saved} data-save="" data-social-save={saved ? 'on' : 'off'}
+          aria-label={t(saved ? 'social.saved' : 'social.save')} title={t(saved ? 'social.saved' : 'social.save')} onClick={() => act(() => setSaved(entry, !saved))}>
+          <Bookmark key={String(saved)} size={17} strokeWidth={2} fill={saved ? 'currentColor' : 'none'} aria-hidden />
+        </button>
+      )}
+      {note ? <span role="status" className="basis-full text-[12.5px] text-[var(--text-muted)]">{note}</span> : null}
+    </>
+  );
+}
+
+/** 1.2K, 3.4M (1547, 1.5万 in Chinese): a count as a card or a head says it, in the page's language. */
+export function compactCount(n: number, language?: string): string {
+  return new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+}
+
+/** Read-only count for cards and details, with its unit available on hover and to assistive technology. */
+export function WorkCount({ kind, value }: { kind: 'likes' | 'installs'; value: number | null }) {
+  const t = useT();
+  const language = useLanguage();
+  const likes = kind === 'likes';
+  const label = value === null
+    ? t(likes ? 'communityHome.statLikesUnavailable' : 'communityHome.statInstallsUnavailable')
+    : t(likes ? 'communityHome.statLikesTip' : 'assetDrawer.installs').replace('{n}', value.toLocaleString(language));
+  const Icon = likes ? Heart : UserRound;
+  if (value === null) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums" role="img" aria-label={label}
+      title={label} data-work-count={kind}>
+      <Icon size={12} strokeWidth={1.8} aria-hidden />{compactCount(value, language)}
+    </span>
+  );
+}
+
+/** Someone's picture: their own when their Community page has one, else their mark (`fallback`). */
+export function MakerPicture({ name, size = 24, avatar, fallback }: { name: string; size?: number; avatar?: string | null; fallback: React.ReactNode }) {
+  const maker = usePublicMaker(avatar === undefined ? name : '');
+  const src = avatar === undefined ? maker?.avatar : avatar;
+  const [failed, setFailed] = React.useState<string | null>(null);
+  if (!src || src === failed) return <>{fallback}</>;
+  return <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(src)} className="shrink-0 rounded-full bg-[var(--bg-field)] object-cover" style={{ width: size, height: size }} />;
+}
+
+/** The author and a link to their profile. */
+export function WorkMaker({ name, shown, mark, onOpen, after }: {
+  name: string; /** their name as it is said (a GitHub owner's own capitals) */ shown?: string | undefined;
+  mark: React.ReactNode; onOpen?: (() => void) | undefined; after?: React.ReactNode;
+}) {
+  const profile = usePublicMaker(name);
+  const body = (
+    <>
+      <MakerPicture name={name} size={24} avatar={profile?.avatar ?? null} fallback={mark} />
+      <span className="truncate">{profile?.displayName || shown || makerName(name)}</span>
+    </>
+  );
+  return (
+    <div className="flex min-w-0 items-center gap-2" data-work-maker={name}>
+      {onOpen ? <button type="button" onClick={onOpen} className="inline-flex min-w-0 items-center gap-2 rounded-full text-[14px] font-medium text-[var(--text)] hover:underline hover:underline-offset-4">{body}</button>
+        : <span className="inline-flex min-w-0 items-center gap-2 text-[14px] font-medium text-[var(--text)]">{body}</span>}
+      {after}
+    </div>
+  );
+}
+
+/** One of the details column's blocks: its heading, then what is in it. */
 export function SideBlock({ title, children, data }: { title?: string; children: React.ReactNode; data?: string }) {
   return (
     <section className={styles.block} data-side-block={data}>
@@ -164,6 +258,41 @@ export function HostList({ hosts }: { hosts: readonly string[] }) {
   return <ul className={styles.hosts}>{hosts.map((h) => <li key={h}>{h}</li>)}</ul>;
 }
 
+/* the share marks of the places a link is shared to */
+const X_MARK = <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M17.75 3h3.07l-6.7 7.66L22 21h-6.17l-4.83-6.32L5.47 21H2.4l7.17-8.2L2 3h6.33l4.37 5.77L17.75 3Zm-1.08 16.17h1.7L7.4 4.74H5.58l11.09 14.43Z" /></svg>;
+const FACEBOOK_MARK = <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M12 2a10 10 0 0 0-1.56 19.88v-7H7.9V12h2.54V9.8c0-2.5 1.49-3.89 3.78-3.89 1.09 0 2.24.2 2.24.2v2.46h-1.26c-1.24 0-1.63.77-1.63 1.56V12h2.78l-.44 2.89h-2.34v7A10 10 0 0 0 12 2Z" /></svg>;
+const THREADS_MARK = <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M17.4 11.2a7 7 0 0 0-.27-.12c-.16-2.92-1.75-4.6-4.43-4.61h-.04c-1.6 0-2.94.69-3.76 1.93l1.47 1.01c.62-.93 1.58-1.13 2.29-1.13h.03c.88 0 1.55.26 1.98.76.31.37.52.87.62 1.51a11 11 0 0 0-2.5-.12c-2.5.14-4.12 1.6-4.01 3.64.06 1.03.57 1.92 1.45 2.5.74.49 1.7.73 2.69.67 1.31-.07 2.34-.57 3.05-1.48.54-.69.88-1.58 1.04-2.71.62.38 1.09.88 1.34 1.48.43 1.02.46 2.7-.91 4.07-1.2 1.2-2.64 1.72-4.82 1.73-2.42-.02-4.25-.8-5.44-2.3-1.11-1.42-1.69-3.46-1.71-6.08.02-2.62.6-4.66 1.71-6.07 1.19-1.51 3.02-2.29 5.44-2.31 2.44.02 4.3.8 5.53 2.33.6.75 1.06 1.69 1.36 2.79l1.72-.46c-.37-1.36-.94-2.53-1.71-3.49C17.69 2.82 15.4 1.84 12.45 1.82h-.01c-2.94.02-5.2 1-6.71 2.92-1.35 1.71-2.04 4.09-2.07 7.07v.02c.03 2.98.72 5.36 2.07 7.07 1.51 1.92 3.77 2.9 6.71 2.92h.01c2.61-.02 4.46-.7 5.98-2.23 1.99-1.99 1.93-4.48 1.28-6.02-.47-1.1-1.36-1.99-2.58-2.57Zm-4.5 4.23c-1.09.06-2.23-.43-2.28-1.48-.04-.78.55-1.65 2.34-1.75l.61-.02c.65 0 1.27.06 1.83.18-.21 2.6-1.42 3.01-2.5 3.07Z" /></svg>;
+const LINKEDIN_MARK = <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28ZM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13ZM7.12 20.45H3.56V9h3.56v11.45ZM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0Z" /></svg>;
+
+/** Sharing its page: its link copied, or it posted where people are (X, Facebook, Threads, LinkedIn). */
+export function ShareRow({ url, title }: { url: string; title: string }) {
+  const t = useT();
+  const toast = useToast();
+  const u = encodeURIComponent(url), words = encodeURIComponent(title);
+  const places: Array<{ key: string; label: string; href: string; mark: React.ReactNode }> = [
+    { key: 'x', label: 'X', href: `https://x.com/intent/post?url=${u}&text=${words}`, mark: X_MARK },
+    { key: 'facebook', label: 'Facebook', href: `https://www.facebook.com/sharer/sharer.php?u=${u}`, mark: FACEBOOK_MARK },
+    { key: 'threads', label: 'Threads', href: `https://www.threads.net/intent/post?text=${words}%20${u}`, mark: THREADS_MARK },
+    { key: 'linkedin', label: 'LinkedIn', href: `https://www.linkedin.com/sharing/share-offsite/?url=${u}`, mark: LINKEDIN_MARK },
+  ];
+  return (
+    <div className={styles.share} data-share="">
+      <button type="button" aria-label={t('work.copyLink')} title={t('work.copyLink')}
+        onClick={() => { void navigator.clipboard.writeText(url).then(() => toast.show(t('work.linkCopied')), () => {}); }}>
+        <Link2 size={16} strokeWidth={2} aria-hidden />
+      </button>
+      {places.map((p) => <a key={p.key} href={p.href} target="_blank" rel="noreferrer" aria-label={p.label} title={p.label}>{p.mark}</a>)}
+      <Toast toast={toast.current} />
+    </div>
+  );
+}
+
+/** A quiet line at the details' foot (Report): its icon and words. */
+export function QuietLink({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" {...props} className={styles.quiet}>{children}</button>;
+}
+
+/** What a gallery shows: a picture, or a film that plays by itself, quiet and over again. */
 export interface MediaItem { key: string; kind: 'image' | 'video'; src: string; poster?: string | undefined; fit?: 'cover' | 'contain' }
 
 /**
@@ -234,6 +363,17 @@ export function InstructionsPaper({ title, text }: { title: string; text: string
 }
 
 /** A pack's things as its picture: the first large, four more beside it; its way to all of them in a corner. */
+export function PackMosaic({ pictures, all, onAll }: { pictures: readonly React.ReactNode[]; all: string; onAll: () => void }) {
+  const five = pictures.slice(0, 5);
+  return (
+    <div className={styles.mosaic} data-pack-mosaic="" style={five.length < 5 ? { gridTemplateColumns: five.length <= 1 ? '1fr' : five.length === 2 ? '1fr 1fr' : '2fr 1fr' } : undefined}>
+      {five.map((p, i) => <div key={i}>{p}</div>)}
+      <button type="button" className={styles.mosaicAll} onClick={onAll}>{all}<ChevronRight size={14} aria-hidden /></button>
+    </div>
+  );
+}
+
+/** One of Promptcut's plugins with no pictures yet: its mark large on its own colours, what it does in chips under it. */
 export function PluginPoster({ mark, glow, points }: { mark: React.ReactNode; glow: React.ReactNode; points: readonly string[] }) {
   return (
     <div className={styles.poster} data-plugin-poster="">

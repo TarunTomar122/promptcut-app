@@ -4,7 +4,7 @@
  * The cards above the composer and in the conversation that ask the person to decide: one shell, one set of
  * buttons.
  *
- * Background and border follow the composer (they sit together), radius 12, the menus' shadow.
+ * Background and border follow the composer (they sit together), radius 12, the same shadow as the model menu.
  * Buttons have one height (28) and three weights: primary (filled), secondary (outlined), quiet (text only).
  * Choice rows are shared by question and permission cards: one choice per row, a number key cap on the left,
  * pressing the number picks it, as in Claude Code's menus.
@@ -56,7 +56,7 @@ export function ComposerCard({
     <div
       {...(role ? { role } : {})}
       style={{ background: COMPOSER_SURFACE }}
-      className={`relative rounded-[var(--r-lg)] border border-[var(--border-strong)] px-3.5 shadow-[var(--shadow-md)] ${collapsed ? 'py-2' : 'pb-3 pt-3'} ${className}`}
+      className={`relative rounded-[12px] border border-[var(--border)] px-3.5 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.35)] ${collapsed ? 'py-2' : 'pb-3 pt-3'} ${className}`}
     >
       <div className={`absolute right-2 flex items-center gap-0.5 ${collapsed ? 'top-1.5' : 'top-2'}`}>
         {collapse ? (
@@ -109,10 +109,10 @@ export function CardActions({ children, className = '' }: { children: React.Reac
 type Weight = 'primary' | 'secondary' | 'quiet' | 'danger';
 
 const WEIGHT: Record<Weight, string> = {
-  primary: 'bg-[var(--primary)] text-[var(--on-primary)] hover:bg-[var(--primary-hover)] active:bg-[var(--primary-pressed)]',
+  primary: 'bg-[var(--primary)] text-[var(--on-primary)] hover:bg-[var(--primary-hover)]',
   secondary: 'text-[var(--text)] ring-1 ring-inset ring-[var(--border-strong)] hover:bg-[var(--bg-hover)]',
   quiet: 'text-[var(--text-muted)] hover:text-[var(--text)]',
-  danger: 'bg-[var(--err)] text-[var(--on-err)] hover:brightness-110',
+  danger: 'bg-[var(--err)] text-white hover:brightness-110',
 };
 
 export const CardButton = React.forwardRef<
@@ -124,7 +124,7 @@ export const CardButton = React.forwardRef<
       {...props}
       ref={ref}
       type={type}
-      className={`inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[var(--r-md)] px-3 text-[12.5px] font-medium outline-none transition focus-visible:shadow-[var(--focus-ring)] disabled:pointer-events-none disabled:opacity-50 ${WEIGHT[weight]} ${className}`}
+      className={`inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[12px] font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-[var(--text)]/30 disabled:pointer-events-none disabled:opacity-50 ${WEIGHT[weight]} ${className}`}
     />
   );
 });
@@ -149,19 +149,19 @@ export function ChoiceRow({
   const body = (
     <>
       {index != null ? (
-        <span className="mt-[1px] flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-[var(--r-xs)] border border-[var(--border-strong)] px-1 text-[11px] tabular-nums text-[var(--text-muted)]">
+        <span className="mt-[1px] flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-[5px] border border-[var(--border)] px-1 text-[10.5px] tabular-nums text-[var(--text-faint)]">
           {index}
         </span>
       ) : null}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-[13px] leading-snug text-[var(--text)]">{label}</span>
-        {description ? <span className="mt-0.5 text-[12px] leading-snug text-[var(--text-muted)]">{description}</span> : null}
+        {description ? <span className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-faint)]">{description}</span> : null}
       </span>
-      {selected ? <span aria-hidden className="mt-[1px] shrink-0 text-[12px] text-[var(--accent)]">✓</span> : null}
+      {selected ? <span aria-hidden className="mt-[1px] shrink-0 text-[12px] text-[var(--text)]">✓</span> : null}
     </>
   );
   const shell = 'flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left';
-  if (!onPick) return <div className={`${shell} ${selected ? 'bg-[var(--bg-selected)]' : 'opacity-70'}`}>{body}</div>;
+  if (!onPick) return <div className={`${shell} ${selected ? 'bg-[var(--bg-hover)]' : 'opacity-70'}`}>{body}</div>;
   return (
     <button type="button" onClick={onPick} className={`${shell} outline-none transition hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]`}>
       {body}

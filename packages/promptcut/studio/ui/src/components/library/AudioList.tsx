@@ -2,7 +2,7 @@
  * The library's sounds and music as the assets drawer lists them: a sound a row (its tile in its group's colors with
  * its group's mark, its name, length and waveform), a piece of music a card (its cover, else one drawn, its name, mood
  * and length),
- * and one player under the viewer for what was clicked: play and pause, how far it has
+ * and one player under the viewer for what was clicked (a voice's sample too, VoicesPane): play and pause, how far it has
  * played, dragged to any moment. Rows and cards keep their size under the pointer: their buttons are always there, only
  * shown on it, a star and a "+" of one size.
  */
@@ -19,7 +19,9 @@ import { keyAction } from '@/lib/keymap-store';
 import { useMediaImage } from '@/lib/media-queue';
 import { PANE_BAR, PANE_BTN, PANE_ICON } from '../dock-pane-bar';
 import { isTextField, isTypingTarget } from '../typing-target';
+import { voicePalette, voicePaletteLook } from '@/lib/library-voices';
 import artwork from './AudioArtwork.module.css';
+import { VoiceOrbCanvas } from './VoiceOrbCanvas';
 
 /** each group of sounds its mark on its tile */
 const MARKS: Record<string, LucideIcon> = {
@@ -195,30 +197,34 @@ export function Wave({ item, played, className = 'h-4' }: { item: LibraryItem; p
 }
 
 /** A cover in the viewer, independent of the transport beneath it. */
-export function AudioArtwork({ target, item, name, playing, progress = 0 }: {
+export function AudioArtwork({ target, item, voice, name, playing, progress = 0, readLevel }: {
   target: HTMLDivElement;
-  item: LibraryItem;
+  item?: LibraryItem;
+  voice?: Parameters<typeof voicePalette>[0];
   name: string;
   playing: boolean;
   progress?: number;
+  readLevel?: () => number;
 }) {
   const t = useT();
-  const kind = item.cat === 'music' ? 'music' : 'sound';
-  const cover = useMediaImage(kind === 'music' && item.cover ? libraryUrl(item.cover) : null, true, 'visible');
-  const Mark = kind === 'music' ? Music2 : MARKS[item.group ?? ''] ?? AudioWaveform;
-  const look = kind === 'music' ? coverLook(item) : soundLook(item);
+  const kind = item?.cat === 'music' ? 'music' : item ? 'sound' : 'voice';
+  const cover = useMediaImage(kind === 'music' && item?.cover ? libraryUrl(item.cover) : null, true, 'visible');
+  const Mark = kind === 'music' ? Music2 : MARKS[item?.group ?? ''] ?? AudioWaveform;
+  const look = item ? (kind === 'music' ? coverLook(item) : soundLook(item)) : undefined;
+  const palette = React.useMemo(() => voice ? voicePalette(voice) : null, [voice]);
+  const lighting = palette ? { '--voice-glow': palette.spots[1].color } as React.CSSProperties : undefined;
   return createPortal(
-    <div className={artwork.surface} data-library-audio-cover={kind} data-playing={playing}>
+    <div className={artwork.surface} style={lighting} data-library-audio-cover={kind} data-playing={playing}>
       <div className={artwork.content}>
-        <div className={`${artwork.art} ${kind === 'sound' ? artwork.sound : ''}`} style={look} aria-hidden="true">
-          {cover ? <img src={cover} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+        <div className={`${artwork.art} ${kind === 'voice' ? artwork.orb : kind === 'sound' ? artwork.sound : ''}`} style={look} aria-hidden="true">
+          {palette ? <VoiceOrbCanvas palette={palette} playing={playing} readLevel={readLevel}><span data-voice-avatar-base="" className={artwork.fallback} style={voicePaletteLook(palette)} /></VoiceOrbCanvas> : cover ? <img src={cover} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
             : <Mark size={48} strokeWidth={1.55} />}
         </div>
         <div className="min-w-0 max-w-full text-center">
           <div className="truncate text-[15px] font-semibold leading-tight">{name}</div>
           <div className="mt-1 text-[12px] text-[var(--text-muted)]">{t(`assetDrawer.cat_${kind}`)}</div>
         </div>
-        {kind === 'sound' ? <Wave item={item} played={progress} className="h-5" /> : null}
+        {item && kind === 'sound' ? <Wave item={item} played={progress} className="h-5" /> : null}
       </div>
     </div>, target,
   );

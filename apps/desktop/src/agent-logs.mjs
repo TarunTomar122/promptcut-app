@@ -21,7 +21,6 @@
  *
  * Reads no Electron module, so `node --test` can use it.
  */
-import { stripPreferences } from 'promptcut/learnings';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -167,8 +166,7 @@ export function spanReceiver(file) {
               }
             }
           }
-          /* written without the person's saved rules (an agent's instructions hold them): promptcut/learnings */
-          if (kept.length) appendFileSync(file, `${kept.map((line) => JSON.stringify(stripPreferences(JSON.parse(line)))).join('\n')}\n`);
+          if (kept.length) appendFileSync(file, `${kept.join('\n')}\n`);
         }
       } catch { /* not understood: nothing kept */ }
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -463,13 +461,10 @@ export function agentLogCalls({ agent, sessionId, log, from = 0, to = Infinity }
   const dir = typeof log?.dir === 'string' && log.agent === agent ? log.dir : null;
   if (!dir || !existsSync(dir)) return null;
   const opts = { sessionId, from, to };
-  /* the requests as read, without the person's saved rules: Qwen Code and CodeBuddy write these logs themselves (in
-     the app's own data, never a project), so what is read from them is redacted (promptcut/learnings) */
-  const read = (/** @type {string} */ file, /** @type {any[]} */ calls) => ({ file, calls: stripPreferences(calls) });
   switch (agent) {
-    case 'qwen': return read(dir, qwenCalls(dir, opts));
-    case 'codebuddy': return read(join(dir, 'index.jsonl'), codebuddyCalls(dir, opts));
-    case 'opencode': return read(join(dir, 'spans.jsonl'), opencodeCalls(join(dir, 'spans.jsonl'), opts));
+    case 'qwen': return { file: dir, calls: qwenCalls(dir, opts) };
+    case 'codebuddy': return { file: join(dir, 'index.jsonl'), calls: codebuddyCalls(dir, opts) };
+    case 'opencode': return { file: join(dir, 'spans.jsonl'), calls: opencodeCalls(join(dir, 'spans.jsonl'), opts) };
     default: return null;
   }
 }

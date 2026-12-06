@@ -34,7 +34,7 @@ export function FileChangesList({ changes, onUndo, undone = false }: { changes: 
   const keepPlace = () => thread?.skipNextPin();
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-[var(--r-lg)] border border-[var(--border)] bg-[var(--bg-raised)]">
+    <div className="min-w-0 overflow-hidden rounded-[10px] border border-[var(--border)]">
       {shown.map((change, i) => (
         <FileRow key={change.path} change={change} first={i === 0} onToggle={keepPlace} />
       ))}

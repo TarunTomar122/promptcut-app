@@ -1,7 +1,6 @@
 import { test } from 'node:test';
-import { learningsNote } from 'promptcut/learnings';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -183,27 +182,4 @@ test('a turn reads its requests from the log its agent was started with, named b
   assert.equal(agentLogCalls({ agent: 'gemini', sessionId: 's-12345678', log: { agent: 'gemini', dir: switches.log.dir } }), null, 'nor one of an agent the app no longer has');
   assert.equal(agentRecordCalls({ agent: 'qwen', sessionId: 's-12345678', log: { agent: 'qwen', none: 'own' } }), null);
   assert.deepEqual(readdirSync(join(base, 'qwen')).length, 1);
-});
-
-test('Developer mode\'s logs keep no saved rules: the spans the app writes, and the requests read from any agent\'s log', async () => {
-  const note = learningsNote([{ text: 'zebra captions always' }]);
-  /* OpenCode: what the app's receiver writes */
-  const dir = temp('opencode-rules');
-  const file = join(dir, 'spans.jsonl');
-  const receiver = await spanReceiver(file);
-  try {
-    const prompt = [{ role: 'system', content: `You are opencode.${note}` }, { role: 'user', content: [{ type: 'text', text: 'Make a title' }] }];
-    assert.equal(await post(receiver.url, exportOf([otlpSpan('ai.streamText.doStream', 2, { 'session.id': 'ses_1', 'ai.prompt.messages': JSON.stringify(prompt), 'ai.response.text': 'Done.' })])), 200);
-  } finally { receiver.close(); }
-  const written = readFileSync(file, 'utf8');
-  assert.ok(written.includes('Make a title') && !written.includes('zebra'), 'not in the spans written');
-  /* Qwen Code writes its own log: read through agentLogCalls, the rules are left out */
-  const qdir = temp('qwen-rules');
-  writeFileSync(join(qdir, 'openai-1.json'), JSON.stringify({ timestamp: at(2), context: { sessionId: 's1', promptId: 's1########1' }, system: {}, error: null,
-    request: { model: 'q', messages: [{ role: 'system', content: `You are Qwen Code.${note}` }, { role: 'user', content: 'Make a title' }] },
-    response: { choices: [{ message: { role: 'assistant', content: 'Done.' }, finish_reason: 'stop' }] } }));
-  const read = agentLogCalls({ agent: 'qwen', sessionId: 's1', log: { agent: 'qwen', dir: qdir } });
-  assert.equal(read.calls.length, 1);
-  assert.equal(read.calls[0].systemPrompt, 'You are Qwen Code.');
-  assert.ok(!JSON.stringify(read.calls).includes('zebra'));
 });

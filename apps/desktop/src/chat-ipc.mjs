@@ -35,7 +35,6 @@ import { PROJECT_DIR } from 'promptcut/kernel/project-folder';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
 import { chatDir, deleteConversation, describePaths, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
-import { stripPreferences } from 'promptcut/learnings';
 import { changes, dropHold, holdDir, snapshot, turnBefore } from './file-changes.mjs';
 
 /** a turn's requests are those its agent's record has from a moment before it began to a moment after it ended */
@@ -44,15 +43,9 @@ const RECORD_MARGIN_MS = 1000;
 /**
  * A log with no model requests, of a turn of an agent whose record (or log, `opened.log`) is read: its requests from
  * there, read now, whole (`callsWhole`) and without their pictures' bytes. The log as it was when there is none to
- * read. `prompt`: the turn's first event, when the read was only what is new (it does not have it). Whatever it gives,
- * read from the log or from the record, comes without the person's saved rules (stripPreferences): a log written before
- * they were kept out of logs, or an agent's own record, may hold them.
+ * read. `prompt`: the turn's first event, when the read was only what is new (it does not have it).
  */
 export async function withAgentRecord(found, prompt = null) {
-  return stripPreferences(await withRecordCalls(found, prompt));
-}
-
-async function withRecordCalls(found, prompt) {
   if (!found || 'same' in found || found.at.calls > 0) return found;
   const first = prompt ?? found.events.find((e) => e.kind === 'prompt');
   const done = [...found.events].reverse().find((e) => e.kind === 'done');
@@ -135,10 +128,9 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   handle('desktop:chat:ref-image', async ({ project: path, turnId, n, bytes }) => saveRefImage(await project(path), turnId, n, bytes));
   handle('desktop:chat:attachment', async ({ project: path, name, bytes }) => saveAttachment(await project(path), name, bytes));
   handle('desktop:chat:paths', async ({ paths }) => describePaths(paths));
-  /* read from turn logs, so as the logs' readers: without the person's saved rules */
-  handle('desktop:chat:unsaved', async ({ project: path, except }) => stripPreferences(unsavedTurns(await project(path), {
+  handle('desktop:chat:unsaved', async ({ project: path, except }) => unsavedTurns(await project(path), {
     except: Array.isArray(except) ? except.filter((id) => typeof id === 'string') : [],
-  })));
+  }));
   handle('desktop:chat:log', async ({ project: path, turnId, since }) => {
     const dir = await project(path);
     const at = since && ['events', 'calls', 'callsFile'].every((key) => Number.isFinite(since[key])) ? since : null;

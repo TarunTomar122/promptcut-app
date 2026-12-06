@@ -18,7 +18,7 @@ import type { ProjectFile as WorkspaceResource } from 'promptcut/studio';
 import { Tooltip } from 'promptcut/studio/ui';
 import { CARD_H, MAKE_MEDIA, type CanvasNode, type GroupColor } from '../lib/canvas';
 import { fileCardWidth, modelTime, numberOf, useBoard, type BoardNode, type CutNode, type FileNode, type FrameNode, type MakeNode, type NoteNode, type UploadStatus } from './board';
-import { ActionBar, CutPanel, NotePanel } from './panels';
+import { ActionBar, CutPanel, MakePanel, NotePanel } from './panels';
 import { DocSheet, DocView, FormatBar, saveText, useDoc } from './doc';
 import { MENU, MENU_ROW } from './menu-style';
 import { SoundCard } from './sound';
@@ -658,6 +658,7 @@ export function MakeNodeView({ id, data, selected }: NodeProps<MakeNode>) {
   return (
     <div className="h-full w-full">
       <ActionBar id={id} file={file} empty={media === 'audio' ? undefined : media} />
+      <MakePanel id={id} data={data} />
       <Frame id={id} selected={selected} icon={Icon} title={data.title ?? (data.preset ? t(`plugin.canvas.canvas.presets.names.${data.preset}`) : t(`plugin.canvas.canvas.titles.${data.make}`).replace('{n}', String(n)))} meta={meta} by={data.by} onRename={rename}
         aspect={file ? aspectOf(file) : media === 'audio' ? undefined : ratioAspect(ratio)}
         ins={media !== 'audio'}

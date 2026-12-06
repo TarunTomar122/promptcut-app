@@ -6,11 +6,11 @@
  * or a gradient, one made with AI (those made before kept to go back to).
  */
 import React from 'react';
-import { Ban, Check, ImagePlus, Image as ImageIcon, LayoutTemplate, Plus, Smile, Type, Upload } from 'lucide-react';
+import { Ban, Check, ImagePlus, Image as ImageIcon, LayoutTemplate, Plus, Smile, Sparkles, Type, Upload } from 'lucide-react';
 import { useLanguage, useT } from 'promptcut/studio/react';
 import { nameOf, posterUrl, type LibraryItem } from 'promptcut/studio';
 import { COVER_COLORS, libraryLookPage, lookPoster, TextStyleSample, type CoverLook, type CoverLooks } from '@promptcut/film/page';
-import { CoverLookPreview, type CoverPictureView } from './CoverAi';
+import { COVER_PICTURE_STYLES, CoverLookPreview, type CoverMakeAsk, type CoverPictureView } from './CoverAi';
 import { coverClock } from './CoverChrome';
 
 export type CoverTab = 'look' | 'text' | 'sticker' | 'picture';
@@ -20,7 +20,7 @@ const RAIL_ICON: Record<CoverTab, React.ComponentType<{ size?: number; strokeWid
 export type CoverWords = 'title' | 'subtitle' | 'body';
 export type { CoverPictureView };
 
-/** What the Picture tab does: the film's shots, a picture of this computer, a color, and previous pictures. */
+/** What the Picture tab does: the film's shots, a picture of this computer, a color, one made with AI. */
 export interface CoverPictureActions {
   /** a moment in each of the film's shots (seconds), and its picture */
   shots: readonly { at: number; src: string | null }[];
@@ -29,6 +29,11 @@ export interface CoverPictureActions {
   onMoment: (seconds: number) => void;
   onLocal: (file: File) => void;
   onColor: (css: string) => void;
+  /** a picture made with AI, in the cover's shape (`ratio`); `from` the cover's picture when it has one (not a color) */
+  onMake: (ask: CoverMakeAsk) => void;
+  ratio: string;
+  hasPicture: boolean;
+  making: boolean;
   /** pictures made for the covers before, the newest first, how each is drawn small, and one put back */
   made: readonly string[];
   thumbOf: (path: string) => string;
@@ -215,12 +220,21 @@ function Things({ items, disabled, onAdd, language, contain = false, columns }: 
   );
 }
 
-/** The Picture tab: the film's shots, a picture of this computer, a color, and previous pictures. */
+/** The Picture tab: the film's shots, a picture of this computer, a color, one made with AI. */
 function PictureTab({ actions, disabled }: { actions: CoverPictureActions; disabled: boolean }) {
   const t = useT();
   const input = React.useRef<HTMLInputElement>(null);
   const [over, setOver] = React.useState(false);
+  const [words, setWords] = React.useState('');
+  const [fromPicture, setFromPicture] = React.useState(true);
+  const [keepSubject, setKeepSubject] = React.useState(false);
+  const [styles, setStyles] = React.useState<readonly string[]>([]);
   const pictureOf = (files: FileList | null) => [...(files ?? [])].find((f) => f.type.startsWith('image/')) ?? null;
+  const styled = [words.trim(), ...styles.map((s) => t(`plugin.cut.covers.style_${s}`))].filter(Boolean).join(t('plugin.cut.covers.listJoin'));
+  const chip = (on: boolean, label: string, onClick: () => void, off = false) => (
+    <button type="button" aria-pressed={on} disabled={off} onClick={onClick}
+      className={`h-7 rounded-full px-2.5 text-[11.5px] transition disabled:opacity-40 ${on ? 'bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-[var(--accent)] shadow-[inset_0_0_0_1px_var(--accent)]' : 'bg-[var(--bg-field)] text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{label}</button>
+  );
   return (
     <div className="flex flex-col gap-6">
       {actions.shots.length ? (
@@ -265,7 +279,24 @@ function PictureTab({ actions, disabled }: { actions: CoverPictureActions; disab
           ))}
         </div>
       </section>
-      <section data-cover-previous-pictures="">
+      <section data-cover-ai-make="">
+        <Heading aside={<span className="text-[11px] tabular-nums text-[var(--text-faint)]">{actions.ratio}</span>}>{t('plugin.cut.covers.line_ai')}</Heading>
+        <div className="rounded-[10px] bg-[var(--bg-field)] ring-1 ring-[var(--border)] focus-within:ring-[var(--accent)]">
+          <textarea value={words} onChange={(e) => setWords(e.target.value)} rows={3} placeholder={t('plugin.cut.covers.aiMakePlaceholder')}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && styled && !actions.making) actions.onMake({ words: styled, fromPicture: fromPicture && actions.hasPicture && !keepSubject, keepSubject: keepSubject && actions.hasPicture }); }}
+            className="block w-full resize-none bg-transparent px-3 pt-2.5 text-[12.5px] leading-relaxed text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]" />
+          <div className="flex flex-wrap gap-1.5 px-2.5 pb-2.5 pt-1">
+            {chip(fromPicture && actions.hasPicture && !keepSubject, t('plugin.cut.covers.aiFromPicture'), () => { setFromPicture(!fromPicture); setKeepSubject(false); }, !actions.hasPicture)}
+            {chip(keepSubject && actions.hasPicture, t('plugin.cut.covers.aiKeepSubject'), () => setKeepSubject(!keepSubject), !actions.hasPicture)}
+            {COVER_PICTURE_STYLES.map((s) => chip(styles.includes(s), t(`plugin.cut.covers.style_${s}`), () => setStyles((was) => (was.includes(s) ? was.filter((x) => x !== s) : [...was, s]))))}
+          </div>
+        </div>
+        <button type="button" disabled={disabled || actions.making || !styled} data-cover-ai-make-go=""
+          onClick={() => actions.onMake({ words: styled, fromPicture: fromPicture && actions.hasPicture && !keepSubject, keepSubject: keepSubject && actions.hasPicture })}
+          className="mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[9px] bg-[var(--accent)] text-[12.5px] font-semibold text-black transition hover:brightness-110 disabled:opacity-45">
+          {actions.making ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-black/70 border-t-transparent" /> : <Sparkles size={14} />}
+          {actions.making ? t('plugin.cut.covers.makingPicture') : t('plugin.cut.covers.makeGo')}
+        </button>
         {actions.made.length ? (
           <>
             <div className="mt-4"><Heading>{t('plugin.cut.covers.aiMade')}</Heading></div>

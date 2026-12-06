@@ -23,7 +23,6 @@
  *                      film is in (plugins/film/server/parts.mjs; compound.mjs PARTS, COVERS)
  */
 export * from './film-doc.mjs';
-export { cssList } from './clip-motion.mjs';
 export { alike, clipsById, filmDiff, unitsOf } from './film-diff.mjs';
 export { EditError, applyOps, studioKind, trackKind } from '../server/ops.mjs';
 export { EMPTY_FILM, changeProjectFilm, editProjectFilm, readProjectFilm, restoreProjectFilmText, settleProjectFilm } from '../server/film.mjs';

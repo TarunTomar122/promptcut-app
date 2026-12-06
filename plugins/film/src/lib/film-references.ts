@@ -69,8 +69,8 @@ const CLIP_MARK: Record<string, { icon: string; tone: string }> = {
   music: { icon: 'music', tone: 'var(--clip-audio)' },
   caption: { icon: 'captions', tone: 'var(--clip-text)' },
 };
-/* things in the picture are lit in the stage's selection blue; times in amber, apart from the playhead's colours */
-const PICTURE = '#4c97ea';
+/* things in the picture are lit in the stage's selection teal; times in amber, apart from the playhead's colours */
+const PICTURE = '#0fa596';
 const TIME = '#d48a1f';
 
 /**
