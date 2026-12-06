@@ -29,7 +29,7 @@ test('it holds nothing of any one kind of work: no plugin\'s file, command or na
       assert.ok(!prompt.includes(word), `${where}: ${word}`);
     }
     assert.deepEqual([...new Set(prompt.match(/`promptcut[^`]*`/g))].sort(), [
-      ...(where === 'terminal' ? ['`promptcut <command> --help`', '`promptcut open <folder>`'] : []), '`promptcut skill <name>`',
+      ...(where === 'terminal' ? ['`promptcut <command> --help`', '`promptcut open <folder>`'] : ['`promptcut learn "<the rule>"`']), '`promptcut skill <name>`',
     ].sort());
   }
 });

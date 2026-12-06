@@ -36,6 +36,7 @@ import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { readPreferences, registerChatIpc } from './chat-ipc.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
+import { registerLearningsIpc } from './learnings-ipc.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
 import { createPromptcutAgent } from './promptcut-agent.mjs';
@@ -1217,8 +1218,12 @@ async function start() {
       return given;
     } });
   }
+  /* the person's saved rules (learnings-ipc.mjs): in the app's own data, for every project; told to every agent */
+  const LEARNINGS = join(DATA, 'learnings');
+  const learnings = registerLearningsIpc(ipcMain, { trusted: fromPage, dir: LEARNINGS, tell: broadcast, log });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
+    learnings,
     log,
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
@@ -1237,6 +1242,8 @@ async function start() {
     fallbackDir: ffmpegHere,
     env: {
       PROMPTCUT_HOME: readEnv('PROMPTCUT_HOME', env),
+      /* where `promptcut learn` leaves a rule it proposes */
+      PROMPTCUT_LEARNINGS: LEARNINGS,
       ...(readEnv('PROMPTCUT_INSTALL_DIR', env) ? { PROMPTCUT_INSTALL_DIR: readEnv('PROMPTCUT_INSTALL_DIR', env) } : {}),
       ...(readEnv('PROMPTCUT_API_URL', env) ? { PROMPTCUT_API_URL: readEnv('PROMPTCUT_API_URL', env) } : {}),
       ...(readEnv('PROMPTCUT_LIBRARY', env) ? { PROMPTCUT_LIBRARY: readEnv('PROMPTCUT_LIBRARY', env) } : {}),

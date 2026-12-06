@@ -146,6 +146,16 @@ contextBridge.exposeInMainWorld('promptcutNative', {
     discard: (id) => ipcRenderer.invoke('desktop:skills:discard', { id }),
     reveal: () => ipcRenderer.invoke('desktop:skills:reveal'),
   },
+  /* the person's saved rules, for every project and agent (learnings-ipc.mjs) */
+  learnings: {
+    list: () => ipcRenderer.invoke('desktop:learnings:list'),
+    add: (text) => ipcRenderer.invoke('desktop:learnings:add', { text }),
+    edit: (id, text) => ipcRenderer.invoke('desktop:learnings:edit', { id, text }),
+    remove: (id) => ipcRenderer.invoke('desktop:learnings:remove', { id }),
+    save: (id, text) => ipcRenderer.invoke('desktop:learnings:save', { id, text }),
+    dismiss: (id) => ipcRenderer.invoke('desktop:learnings:dismiss', { id }),
+    onChange: on('desktop:learnings'),
+  },
   /* the app's own preferences (Settings → Developer) */
   prefs: {
     get: () => ipcRenderer.invoke('desktop:prefs'),
