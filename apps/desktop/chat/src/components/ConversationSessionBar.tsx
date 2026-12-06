@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Archive, ArchiveRestore, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookMarked, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
 import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@promptcut/shared';
 import { Popover, keepFocus } from './Popover';
 import { Tooltip } from './Tooltip';
@@ -59,7 +59,7 @@ function TitleInput({ initial, placeholder, className, onDone }: {
   );
 }
 
-const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-medium';
+const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-[550]';
 /* a menu line's words, cut short when too long */
 const LABEL = 'min-w-0 flex-1 truncate';
 
@@ -76,7 +76,7 @@ export const NewChatIcon = Plus;
  * of the window, and the assets over the chat or above it: the app's, the same for every editor, so an editor's Layout
  * menu places its own panels only).
  */
-export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor }: {
+export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor, onLearnings }: {
   sessionId: string; title: string; pinned: boolean; unread: boolean; running: boolean;
   /** archived: its menu puts it back */
   archived?: boolean;
@@ -96,6 +96,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
   onPlace?: (next: ChatPlacement, openAssets?: boolean) => void;
   editorHidden?: boolean;
   onToggleEditor?: () => void;
+  /** the person's saved rules, for every agent and project (LearningsDialog) */
+  onLearnings?: () => void;
 }) {
   const t = useT();
   const [editing, setEditing] = React.useState(false);
@@ -137,6 +139,7 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
     ...place,
     ...(onToggleEditor ? [{ id: 'editor', icon: <EditorIcon aria-hidden />, label: t(editorHidden ? 'projectMenu.showEditor' : 'projectMenu.hideEditor'), shortcut: 'H',
       run: () => { onToggleEditor(); moreButton.current?.focus(); } }] : []),
+    ...(onLearnings ? [{ id: 'learnings', icon: <BookMarked aria-hidden />, label: t('learnings.menu'), shortcut: 'L', run: onLearnings, before: true }] : []),
     ...(onArchive ? [archived
       ? { id: 'archive', icon: <ArchiveRestore aria-hidden />, label: t('projectMenu.unarchive'), shortcut: 'A', run: () => onArchive(sessionId, false), before: true }
       : { id: 'archive', icon: <Archive aria-hidden />, label: t('projectMenu.archive'), shortcut: 'A', run: () => onArchive(sessionId, true), before: true,
@@ -156,7 +159,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
             }
           }}
           className={`flex h-[26px] min-w-0 max-w-full items-center rounded-md px-2 text-[var(--text)] outline-none hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] ${editing ? 'invisible' : ''}`}>
-          <span className={TITLE_TEXT}>{title || placeholder}</span>
+          {/* its own name, from its first message; until it has one, the placeholder, faint */}
+          <span className={`${TITLE_TEXT} ${title ? '' : 'font-normal text-[var(--text-faint)]'}`}>{title || placeholder}</span>
         </button>
         {editing && <TitleInput initial={title} placeholder={placeholder}
           onDone={(next, restoreFocus) => {

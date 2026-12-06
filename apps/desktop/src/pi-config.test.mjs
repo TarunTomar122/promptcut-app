@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, retryNotice, stopReason, toolCall, toolContent, withSystemPreferences } from './pi-config.mjs';
 
 /** One of the person's own models, as the roster's harness gives it. */
 const own = (id, over = {}) => ({ id, name: id.toUpperCase(), api: 'openai-completions', baseUrl: `https://${id}.test/v1`, keyEnv: `K_${id}`, model: `${id}-model`, levels: ['auto'], effort: 'auto', ...over });
@@ -237,4 +237,20 @@ test('Cloudflare and model gateway timeouts show a short message while diagnosti
     assert.equal(e.details, errorMessage);
     return true;
   });
+});
+
+test("the person's saved rules go in a request's system message, as a section of their own; none: the same list", () => {
+  const messages = [
+    { role: 'system', content: '', sections: { preamble: 'You are the editor.', cwd: '<cwd>\n/p\n</cwd>' } },
+    { role: 'user', content: [{ type: 'text', text: 'Make the captions' }] },
+  ];
+  assert.equal(withSystemPreferences(messages, ''), messages);
+  const told = withSystemPreferences(messages, '\n\n<standing_preferences>\nNOTE\n</standing_preferences>');
+  assert.deepEqual(Object.keys(told[0].sections), ['preamble', 'cwd', 'standing_preferences']);
+  assert.equal(told[0].sections.standing_preferences, '<standing_preferences>\nNOTE\n</standing_preferences>');
+  assert.equal(told[1], messages[1], 'the person\'s message is not touched');
+  assert.equal(Object.keys(messages[0].sections).length, 2, 'the list given is not changed');
+  assert.equal(withSystemPreferences([{ role: 'system', content: 'Forced.' }], 'X')[0].content, 'Forced.\n\nX', 'a forced prompt: after it');
+  const noSystem = [{ role: 'user', content: 'hi' }];
+  assert.equal(withSystemPreferences(noSystem, 'X'), noSystem);
 });

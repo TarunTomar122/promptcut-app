@@ -30,7 +30,7 @@ export function Markdown({ text, muted = false }: { text: string; muted?: boolea
   const blocks = useMarkdownBlocks(text);
   if (!blocks.length) return null;
   return (
-    <div className={`flex min-w-0 flex-col gap-2 text-[14px] leading-[1.65] ${muted ? 'text-[var(--text-faint)]' : 'text-[var(--text)]'}`}>
+    <div className={`flex min-w-0 flex-col gap-2 text-[14px] leading-[22px] ${muted ? 'text-[var(--text-faint)]' : 'text-[var(--text)]'}`}>
       {blocks.map((block, index) => <MarkdownRow key={index} block={block} />)}
     </div>
   );

@@ -2,8 +2,10 @@
 
 Studio's editor (`studio/ui/dist`) bundles:
 
-- **Inter** by Rasmus Andersson, via `@fontsource-variable/inter`: SIL Open Font License 1.1
-  (https://openfontlicense.org).
+- **Geist** by The Geist Project Authors (https://github.com/vercel/geist-font, the variable web font of release
+  v1.9.2) and **Instrument Serif** by The Instrument Serif Project Authors
+  (https://github.com/Instrument/instrument-serif): SIL Open Font License 1.1 (https://openfontlicense.org). Each
+  font's license is beside it in `studio/ui/src/assets/fonts/`.
 - **React** and **React DOM**: MIT License, © Meta Platforms, Inc. and affiliates.
 - **Lucide** icons (`lucide-react`): ISC License, © Lucide Contributors.
 - **Simple Icons** social brand marks: CC0 1.0 Universal (https://github.com/simple-icons/simple-icons).
@@ -56,7 +58,3 @@ The library's semantic search (`src/library-semantic.mjs`) fetches on first use,
 are made with, **multilingual-e5-small** by Liang Wang et al., Microsoft (MIT License), as the int8 ONNX export of
 Xenova/multilingual-e5-small; it runs it in **ONNX Runtime Web** (`onnxruntime-web`, MIT License, © Microsoft
 Corporation), fetched likewise.
-
-Promptcut's line of words (`library/text/text`) draws with two typefaces under the **SIL Open Font License 1.1**:
-**Smiley Sans** (得意黑, © atelierAnchor) and **ZCOOL KuaiLe** (站酷快乐体, © The ZCOOL KuaiLe Project Authors); each font's license is beside it in
-`library/text/text/files/fonts/`.

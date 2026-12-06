@@ -398,7 +398,7 @@
           }
         },
         "site": {
-          "description": "Its website as people know it, shown on its page: a host and maybe a path, no scheme (elevenlabs.io, brave.com/search/api).",
+          "description": "Its website as people know it, shown on its page: a host and maybe a path, no scheme (example.com/api).",
           "type": "string",
           "pattern": "^[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:/[A-Za-z0-9._~/-]*)?$"
         },
@@ -865,11 +865,16 @@
             "pattern": "^(?!.*(^|/)\\.\\.(/|$))[\\w./-]{1,200}\\.(mjs|js)(#[A-Za-z_$][\\w$]*)?$"
           },
           "command": {
-            "description": "A word promptcut <word> runs it by too, while its plugin is on (the film's look). Never a word of Promptcut's own; of two plugins on that say the same, the first in their order has it.",
-            "$ref": "#/$defs/name"
+            "description": "One or two words that run the action directly while its plugin is on. The first word cannot be a kernel command.",
+            "type": "string",
+            "pattern": "^(?=[^ ]{1,64}( |$))[a-z0-9]+(?:-[a-z0-9]+)*(?: (?=[^ ]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*)?$"
           },
           "default": {
             "description": "promptcut <plugin> with no action named runs it.",
+            "const": true
+          },
+          "whole": {
+            "description": "An action that makes or remakes an entire film. Offered as a command or button.",
             "const": true
           }
         },
