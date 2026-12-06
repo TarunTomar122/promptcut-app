@@ -1139,7 +1139,10 @@
             "properties": {
               "source": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Only index this project-relative video path" },
               "agent": { "type": "boolean", "description": "Ask the person's agent to describe frames (default true)" },
-              "background": { "type": "boolean", "description": "Start indexing in a separate process and return the progress log path" }
+              "background": { "type": "boolean", "description": "Start indexing in a separate process and return the job ID and progress log" },
+              "status": { "type": "boolean", "description": "List background jobs and their results, including undescribed shots" },
+              "stop": { "type": "boolean", "description": "Stop active background jobs in this project" },
+              "job": { "type": "string", "pattern": "^index-job-[A-Za-z0-9]{6}$", "description": "Limit --status or --stop to one job ID" }
             },
             "additionalProperties": false
           },

@@ -1,8 +1,6 @@
-import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, open, realpath, rm, stat } from 'node:fs/promises';
+import { mkdir, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { bringIn, HttpError, PROMPTCUT_BIN } from 'promptcut/plugin-server';
-import { nodeProgram } from 'promptcut/node-program';
+import { bringIn, HttpError } from 'promptcut/plugin-server';
 import { projectAround } from 'promptcut/kernel/project-folder';
 import { applyModules, getModules, inspectPlan } from './edit.mjs';
 import { importLook } from './layers.mjs';
@@ -15,7 +13,7 @@ import { makeLikeVideo } from './like-video/index.mjs';
 import { findFootage } from './footage.mjs';
 import { footageIndex } from './footage-index.mjs';
 import { makeMoments } from './moments.mjs';
-import { recordingCache } from './recordings.mjs';
+import { footageJobs, runFootageJob, startFootageJob } from './footage-jobs.mjs';
 
 const answer = (data) => ({ ok: true, data, lines: [JSON.stringify(data)] });
 const progressTo = (say) => ({ step, status, reason, message }) => say(`autocut ${step}: ${status}${reason || message ? ` (${reason ?? message})` : ''}`);
@@ -97,25 +95,15 @@ function recordingAction(run) {
   });
 }
 
-export const localFootage = recordingAction(async (root, { background, ...input }, options) => {
-  if (!background) return footageIndex(root, input, options);
-  const dir = await mkdtemp(join(await recordingCache(root), 'index-job-'));
-  const log = join(dir, 'progress.log');
-  try {
-    const file = await open(log, 'wx', 0o600);
-    try {
-      const node = nodeProgram();
-      const child = spawn(node.command, [node.file(PROMPTCUT_BIN), 'footage', 'index', '--json', JSON.stringify(input)], {
-        cwd: root, env: { ...node.env, PROMPTCUT_PLUGIN: 'autocut' },
-        detached: true, stdio: ['ignore', file.fd, file.fd],
-      });
-      await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
-      child.unref();
-    } finally { await file.close(); }
-    return { status: 'indexing', progress: relative(root, log) };
-  } catch (error) {
-    await rm(dir, { force: true, recursive: true });
-    throw error;
+export const localFootage = recordingAction(async (root, { background, status, stop, job, ...input }, options) => {
+  if ([background, status, stop].filter(Boolean).length > 1 || (job && !status && !stop))
+    throw new HttpError(400, 'Use one of --background, --status or --stop. --job limits status or stop to one job.');
+  if (status || stop) {
+    if (Object.keys(input).length) throw new HttpError(400, 'Use --job to select a background job.');
+    return footageJobs(root, { stop, job });
   }
+  if (background) return startFootageJob(root, input);
+  const worker = process.env.PROMPTCUT_FOOTAGE_JOB;
+  return worker ? runFootageJob(root, worker, input, options) : footageIndex(root, input, options);
 });
 export const moments = recordingAction(makeMoments);
