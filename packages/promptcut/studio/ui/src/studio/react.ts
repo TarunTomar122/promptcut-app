@@ -69,14 +69,16 @@ export function useBlock(owner: string, id: string): { slot: HTMLElement; shown:
 
 /**
  * The services the person has and the models each makes, as they change (`useProviders`); the models on this computer
- * (`useLocalModels`); a keyboard action's keys, as a hint says them
+ * (`useLocalModels`); the voices to speak with (`useLibraryVoices`); a keyboard action's keys, as a hint says them
  * (`useKeyHint`).
  */
 export { useProviders } from '@/lib/providers';
 /** What a run would cost before it runs, asked again as the run changes (lib/quote): what a Make button says. */
 export { useMediaQuote } from '@/lib/quote';
 export { useLocalModels } from '@/lib/local-models';
+export { useLibraryVoices } from '@/lib/library-voices';
 /** The person's own voices (My voices: recordings kept on this computer), each with whether it is ready. */
+export { usePrivateVoices } from '@/lib/private-voices';
 export { useKeyHint } from '@/lib/keymap-store';
 /**
  * A project's video played as the page can (`useVideoPlayback`: its playable copy made when the browser cannot decode

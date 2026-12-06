@@ -23,8 +23,8 @@ export type PluginsLine = 'mine' | 'featured' |
   | 'me' | 'studio'
   /* an article being written (library/ArticleWritePage: Publish ▾ Article); a film being published, by its project (library/FilmPublishPage) */
   | 'write' | `film-publish:${string}` | `code-publish:${string}`
-  /* the desktop page's own places: Promptcut's guides, the makers (library/CommunityHome) */
-  | 'tutorials' | 'creators';
+  /* the desktop page's own places: Promptcut's guides, the model leaderboard, the makers (library/CommunityHome) */
+  | 'tutorials' | 'benchmark' | 'creators';
 export interface PluginsWindowState { open: boolean; line: PluginsLine; page: string | null; query?: string; /** the place's sub-level (a kind of plugin, a category of skill) */ sub?: string | null }
 
 /** The Community's kinds of plugins. The services and the models on this computer are Settings' (Settings › Services). */
@@ -49,9 +49,16 @@ let state: PluginsWindowState = { open: false, line: FIRST_LINE, page: null };
 const listeners = new Set<() => void>();
 const set = (next: PluginsWindowState) => { state = next; for (const l of listeners) l(); };
 
+/**
+ * Studio in a browser has no Community (it is the edit and the canvas alone): every way into it says what the desktop
+ * app adds instead (shell/top-bar sets how, opening components/DesktopDialog).
+ */
+let desktopOffer: (() => void) | null = null;
+export function setDesktopOffer(fn: (() => void) | null): void { desktopOffer = fn; }
+
 /** Open the window: on a list, and on a page in it (none: the list); `query`: what its search starts with. */
 export function openPlugins(how: { line?: PluginsLine | string; page?: string | null; query?: string; sub?: string | null } = {}): void {
-  if (!studioHost) return;
+  if (!studioHost) { desktopOffer?.(); return; }
   set({ open: true, line: how.line ? named(how.line) : how.page ? state.line : FIRST_LINE, page: how.page ?? null, ...(how.query ? { query: how.query } : {}), sub: how.sub ?? null });
 }
 export function closePlugins(): void { set({ ...state, open: false, page: null }); }

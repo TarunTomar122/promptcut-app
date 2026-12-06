@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { AudioLines, Box, ChevronLeft, Clock, FileX2, Film, Heart, Image as ImageIcon, Mountain, PenLine, Plus, Search, Trash2, Upload, UserRound, X } from 'lucide-react';
+import { AudioLines, Box, ChevronLeft, Clock, FileX2, Film, Heart, Image as ImageIcon, Mountain, PenLine, Plus, Search, Sparkles, Trash2, Upload, UserRound, X } from 'lucide-react';
 import { useT } from 'promptcut/studio/react';
 import { EFFECTS, EFFECT_GROUPS, STYLES, STYLE_GROUPS, libraryKept, noteUsed, toggleFavorite, type LibraryItem, type LibraryKind } from '../lib/canvas-library';
 import { canvasApi, type CanvasCharacter, type CanvasMade, type SubjectKind } from '../lib/canvas-api';
@@ -310,13 +310,14 @@ export function useSubjects(): CanvasCharacter[] | null {
  * new one is made from a few words (its pictures made on the board, a group to keep as a subject once made), or brought
  * from pictures of the computer or of the Assets.
  */
-export function CharacterLibrary({ projectId, forNode, assets, onUse, onImport, onClose }: {
+export function CharacterLibrary({ projectId, forNode, assets, onUse, onGenerate, onImport, onClose }: {
   projectId: string;
   /** opened from a node's panel: a character picked goes into it */
   forNode: boolean;
   /** the project's pictures, to make one of */
   assets: Array<{ path: string; name: string; url: string }>;
   onUse: (character: CanvasCharacter) => void;
+  onGenerate: (name: string, about: string, kind: SubjectKind) => void;
   /** pictures of the computer brought into the project: their paths */
   onImport: () => Promise<string[]>;
   onClose: () => void;
@@ -327,7 +328,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onImport, 
   const [kind, setKind] = React.useState<SubjectKind>('person');
   const [query, setQuery] = React.useState('');
   const [picked, setPicked] = React.useState<string | null>(null);
-  const [step, setStep] = React.useState<null | 'menu' | 'import' | 'name' | 'edit'>(null);
+  const [step, setStep] = React.useState<null | 'menu' | 'import' | 'generate' | 'name' | 'edit'>(null);
   const [name, setName] = React.useState('');
   const [about, setAbout] = React.useState('');
   const [chosen, setChosen] = React.useState<string[]>([]);
@@ -347,7 +348,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onImport, 
   const field = 'w-full rounded-[10px] bg-[var(--cv-chip)] px-3 py-2 text-[13px] text-[var(--cv-ink)] outline-none ring-1 ring-transparent focus:ring-[var(--cv-ring)] placeholder:text-[var(--cv-ink-3)]';
   const primary = 'flex h-9 items-center gap-1.5 rounded-full bg-[var(--cv-invert)] px-4 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:opacity-40';
   const secondary = 'flex h-9 items-center gap-1.5 rounded-full bg-[var(--cv-chip)] px-4 text-[13px] text-[var(--cv-ink)] transition hover:bg-[var(--cv-float-hover)] disabled:opacity-40';
-  if (step === 'name' || step === 'edit') {
+  if (step === 'generate' || step === 'name' || step === 'edit') {
     const editing = step === 'edit' && current;
     return (
       <CanvasModal label={t('plugin.canvas.canvas.characters.title')} onClose={onClose}>
@@ -355,7 +356,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onImport, 
           <button type="button" aria-label={t('plugin.canvas.canvas.menu.back')} onClick={() => { setStep(null); setError(null); }} className="flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--cv-ink-2)] hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]"><ChevronLeft size={16} /></button>
         </div>
         <div className="mx-auto flex w-[min(560px,90%)] flex-1 flex-col justify-center gap-4 pb-16">
-          <div className="text-[22px] font-semibold">{t(step === 'edit' ? 'plugin.canvas.canvas.characters.edit' : 'plugin.canvas.canvas.characters.nameTitle')}</div>
+          <div className="text-[22px] font-semibold">{t(step === 'generate' ? 'plugin.canvas.canvas.characters.newTitle' : step === 'edit' ? 'plugin.canvas.canvas.characters.edit' : 'plugin.canvas.canvas.characters.nameTitle')}</div>
           {step === 'name' ? (
             <div className="flex gap-2 overflow-x-auto pb-1">
               {chosen.map((path) => { const a = assets.find((x) => x.path === path); return a ? <img key={path} src={a.url} alt="" className="h-24 w-24 shrink-0 rounded-[10px] object-cover" /> : null; })}
@@ -375,7 +376,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onImport, 
           </div>
           <input autoFocus value={editing ? name || current!.name : name} onChange={(event) => setName(event.target.value)} placeholder={t('plugin.canvas.canvas.characters.name')} className={field} />
           <textarea value={editing && !about ? current!.about ?? '' : about} onChange={(event) => setAbout(event.target.value)} rows={5}
-            placeholder={t('plugin.canvas.canvas.characters.aboutHint')} className={`${field} resize-none leading-relaxed`} />
+            placeholder={t(step === 'generate' ? `plugin.canvas.canvas.subjects.describe.${kind}` : 'plugin.canvas.canvas.characters.aboutHint')} className={`${field} resize-none leading-relaxed`} />
           {error ? <div className="text-[12px] text-red-500">{error}</div> : null}
           <div className="flex items-center gap-2">
             {editing ? (
@@ -384,7 +385,11 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onImport, 
               </button>
             ) : null}
             <span className="flex-1" />
-            {step === 'edit' ? (
+            {step === 'generate' ? (
+              <button type="button" className={primary} disabled={!name.trim() || !about.trim()} onClick={() => { onGenerate(name.trim(), about.trim(), kind); onClose(); }}>
+                <Sparkles size={14} />{t('plugin.canvas.canvas.characters.generate')}
+              </button>
+            ) : step === 'edit' ? (
               <button type="button" className={primary} onClick={() => {
                 void canvasApi.updateCanvasCharacter(current!.id, { ...(name.trim() ? { name: name.trim() } : {}), kind, about: about || current!.about || '' })
                   .then(() => { setStep(null); setName(''); setAbout(''); load(); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
@@ -462,6 +467,7 @@ export function CharacterLibrary({ projectId, forNode, assets, onUse, onImport, 
               {step === 'menu' ? (
                 /* the popup menu (globals.css .pc-menu) */
                 <div className={`pc-menu absolute bottom-11 w-[200px] ${current ? 'left-0' : 'left-1/2 -translate-x-1/2'}`}>
+                  <button type="button" className="pc-menu-item" onClick={() => { setName(''); setAbout(''); setStep('generate'); }}><span className="pc-menu-icon"><Sparkles /></span>{t('plugin.canvas.canvas.characters.generateNew')}</button>
                   <button type="button" className="pc-menu-item" onClick={() => { void onImport().then((paths) => { if (paths.length) { setChosen(paths); setName(''); setAbout(''); setStep('name'); } else setStep(null); }); }}><span className="pc-menu-icon"><Upload /></span>{t('plugin.canvas.canvas.characters.fromComputer')}</button>
                   <button type="button" className="pc-menu-item" onClick={() => { setChosen([]); setStep('import'); }}><span className="pc-menu-icon"><ImageIcon /></span>{t('plugin.canvas.canvas.characters.fromAssets')}</button>
                 </div>

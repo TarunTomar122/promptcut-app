@@ -3917,6 +3917,11 @@ export const Timeline = React.memo(function Timeline({
                         {width > 96 ? t('plugin.cut.timeline.streamChip').replace('{n}', String(block.stream)) : block.stream}
                       </span>
                     ) : null}
+                    {(speeding || block.speed != null && block.speed !== 1) && width > 34 ? (
+                      <span data-clip-speed="" className="shrink-0 rounded-[3px] bg-black/35 px-1 text-[12px] font-semibold leading-[14px] tabular-nums text-white/90">
+                        {speedText(roundSpeed(speeding ? thumbSpeed : block.speed ?? 1))}
+                      </span>
+                    ) : null}
                     {/* a name every clip of its track repeats (one file cut in pieces) is left to the hover title */}
                     {/* too narrow for a word: no stray letter, the hover title says it */}
                     {nameless || width < 30 ? null : (
@@ -3928,12 +3933,6 @@ export const Timeline = React.memo(function Timeline({
                       /* its length: 12 px, 85% white (≥ 4.5:1 on every clip color, lib/timeline-look) */
                       <span data-clip-length="" className="shrink-0 text-[12px] leading-none tabular-nums" style={{ color: CLIP_DETAIL_COLOR }}>
                         {block.noLength ? t('plugin.cut.timeline.noLength') : `${(lengthMs / 1000).toFixed(lengthMs < 1000 ? 2 : 1)}s`}
-                      </span>
-                    ) : null}
-                    {/* the speed handles on: the speed they set, as it is now */}
-                    {speeding && width > 96 ? (
-                      <span data-clip-speed="" className="shrink-0 text-[12px] font-medium leading-none tabular-nums text-white/90">
-                        {speedText(roundSpeed(thumbSpeed))}
                       </span>
                     ) : null}
                   </span>

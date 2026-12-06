@@ -16,6 +16,7 @@
  * (`Frame`, `Wiring`, below) are given as they are, the wiring still naming the edit's library panes (the film plugin's
  * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
+import { askToConnect } from '@/lib/service-connect';
 import { openPlugins } from '@/lib/plugins-window';
 import { api, type MediaMade } from '@/api';
 import { studioHost, type StudioCommand, type StudioRef } from '@/lib/host';
@@ -176,6 +177,15 @@ export function openSettings(section: SettingsSection = 'general'): void {
 }
 
 /**
+ * Connect a service: Settings → Services opens with its card, where its key is pasted or its account signed in to
+ * (`promptcut` for the person's Promptcut account, which runs models with credits). What a model menu's greyed line asks.
+ */
+export function connectService(provider: string): void {
+  askToConnect(provider);
+  openSettings('models');
+}
+
+/**
  * Open the Community, on one of its places (`plugins`, with `sub` one kind of them: `services`, the services that
  * make media with the person's own key; `models`, the models that run on this computer). In Studio in a browser it
  * says what the desktop app adds instead.
@@ -333,6 +343,8 @@ export { normalizeWavePeaks } from '@/lib/waveform-columns';
 /** A file dragged between Studio's panes (the library, a workbench) or from the computer, and what is said of it. */
 export * from '@/lib/resource-drag';
 /** The voices to speak with, as the library lists them: who each is, a sample of it, its language and its look. */
+export { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices, type VoiceAccess, type VoiceSpeech } from '@/lib/library-voices';
+export type { PrivateVoice } from '@/lib/private-voices';
 /** A video the page cannot decode (`cannotDecode`), and its playable copy made (`prepareVideoCopy`). */
 export { cannotDecode, prepareVideoCopy } from '@/lib/video-playback';
 
@@ -435,13 +447,17 @@ export type SavedTaken = Awaited<ReturnType<typeof api.takeSaved>>;
  * `libraryItemByFolder`), its name in the person's language (`nameOf`), its files (`libraryUrl`, `pageUrl`, `posterUrl`,
  * `previewUrl`, `templatePreviewUrl`), a drag of it (`libraryDragItem`), what the person added (`inLibrary`, `setAdded`;
  * `useLibraryAdded`); `BUILT_IN`, where Saved names it; the text component and its first words (`TEXT_COMPONENT`,
- * `defaultTextWords`). The library drawer's: what a workbench does with a thing of it (`LibraryActions`).
+ * `defaultTextWords`). The library drawer's: what a workbench does with a thing of it (`LibraryActions`), and making a
+ * thing with a model from it (asset-generation: `GenerationActions`, a slot's state, its prompt and file).
  */
 export {
   BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, inLibrary, itemByCid, libraryDragItem, libraryItemByFolder, libraryUrl, nameOf, pageUrl,
   posterUrl, previewUrl, setAdded, templatePreviewUrl, type LibraryItem,
 } from '@/lib/library';
 export type { LibraryActions } from '@/components/library/LibraryDrawer';
+export {
+  GENERATION_VERBS, generationDesign, generationFile, generationPrompt, type GenerationActions, type GenerationInput, type GenerationStatus,
+} from '@/lib/asset-generation';
 
 /*
  * What the editor's places take (studio/parts: what a plugin's page module fills as it is activated), and what such a

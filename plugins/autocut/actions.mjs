@@ -84,3 +84,15 @@ export const launch = (input, context) => action(() => makeLaunchFilm(context.pr
 export const likeVideo = (input, context) => action(() => makeLikeVideo(context.project ?? context.cwd, input, { progress: progressTo(context.say) }));
 
 export const footage = (input, context) => action(() => findFootage(context.project ?? context.cwd, { ...input, progress: progressTo(context.say) }));
+
+function timelineEdit(mode) {
+  return (input, context) => action(async () => {
+    if (!context.project) throw new HttpError(400, 'Run this from the film project.');
+    const { editTimeline } = await import('./timeline-edits.mjs');
+    return editTimeline(context.project, mode, input, { progress: progressTo(context.say) });
+  });
+}
+
+export const punchIn = timelineEdit('punch-in');
+export const screenZoom = timelineEdit('screen-zoom');
+export const speedLoading = timelineEdit('speed-loading');

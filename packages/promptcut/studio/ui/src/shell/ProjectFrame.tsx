@@ -380,10 +380,7 @@ export function useProjectFrame(projectId: string) {
        shows one, `highlight`); a plugin's by the workbenches it is a thing of (studio/hub) */
     if (command.type === 'show-reference') {
       const own = studioRefOf(command.reference);
-      if (own) {
-        const target = commandOfOwn(own);
-        if (target) appCommand.current(target);
-      } else revealReference(command.reference);
+      if (own) appCommand.current(commandOfOwn(own)); else revealReference(command.reference);
       return;
     }
     if (command.type === 'highlight-reference') {
@@ -395,7 +392,7 @@ export function useProjectFrame(projectId: string) {
     if (command.type === 'draft-references') { draftReferences(command.references); return; }
     const link = linkOfCommand(command);
     if (link) { openLink.current(link); return; }
-    if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'setup' : command.section ?? 'agents'); return; }
+    if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
     if (command.type === 'show-examples') {
       /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page */
       const open = command.open;

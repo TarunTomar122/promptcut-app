@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Link2, Music2, Film, FolderOpen, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
+import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Link2, Music2, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
 import { usePlugins } from '@/lib/plugins';
 import { call } from '@/api';
 import { useHostAgents } from '@/lib/host-agents';
@@ -87,7 +87,7 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
             {step === 1 && <>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>Set up Promptcut</h1>
               <p className={styles.lede}>A few things it needs, downloaded once. Everything runs on this Mac.</p>
-              <Requirements host={host} onAgents={onAgents} onReady={setCanContinue} />
+              <Requirements host={host} onAgents={onAgents} onReady={setCanContinue} gifs={resume} />
             </>}
             {step === 2 && <>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>The basics</h1>
@@ -111,8 +111,10 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
   );
 }
 
-function Requirements({ host, onAgents, onReady }: {
+function Requirements({ host, onAgents, onReady, gifs }: {
   host: Onboarding; onAgents: () => void; onReady: (ready: boolean) => void;
+  /** the optional GIF service: offered in Settings' setup, not on a first run */
+  gifs: boolean;
 }) {
   const agents = useHostAgents();
   const chat = agents?.filter((agent) => agent.id === 'claude' || agent.id === 'codex');
@@ -197,6 +199,7 @@ function Requirements({ host, onAgents, onReady }: {
         </div>
         <LinkDownloader />
         <LibraryDownload />
+        {gifs ? <ReactionGifs /> : null}
       </div>
     </>
   );
@@ -280,4 +283,47 @@ function LibraryDownload() {
 
 function Ready() {
   return <span className={styles.ready} aria-label="Ready" role="img"><Check size={13} strokeWidth={2.6} aria-hidden />Ready</span>;
+}
+
+/**
+ * Optional: a GIF service for B-roll reactions (memes). Without one, the B-roll kit shows a still instead. A free GIPHY
+ * key, pasted here, is kept as Settings keeps any service's key (providers' `key`).
+ */
+function ReactionGifs() {
+  const [state, setState] = React.useState<{ ready: boolean; keysUrl: string } | null>(null);
+  const [key, setKey] = React.useState('');
+  const [saving, setSaving] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    let live = true;
+    void call<{ providers?: { id: string; last4?: string | null; keysUrl?: string }[] }>('providers').then((got) => {
+      const gifs = (got.providers ?? []).filter((p) => p.id === 'giphy' || p.id === 'klipy');
+      const giphy = gifs.find((p) => p.id === 'giphy');
+      if (live) setState({ ready: gifs.some((p) => p.last4), keysUrl: giphy?.keysUrl ?? 'https://developers.giphy.com/dashboard/' });
+    }).catch(() => { if (live) setState(null); });
+    return () => { live = false; };
+  }, []);
+  if (!state) return null;
+  const save = async () => {
+    setSaving(true); setFailed(false);
+    try { await call('providers/giphy/key', { method: 'PUT', json: { key: key.trim() } }); setState({ ...state, ready: true }); }
+    catch { setFailed(true); }
+    setSaving(false);
+  };
+  return (
+    <div className={styles.row}>
+      <Laugh size={18} aria-hidden />
+      <div className={styles.detail}>
+        <strong>Reaction GIFs <em className={styles.optional}>optional</em></strong>
+        {state.ready ? <span role="status">GIPHY</span> : (
+          <span className={styles.keyLine}>
+            <input aria-label="GIPHY key" placeholder="Paste a free GIPHY key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} />
+            <a href={state.keysUrl} target="_blank" rel="noreferrer">Get one</a>
+          </span>
+        )}
+        {failed ? <span role="alert">That key didn’t save.</span> : null}
+      </div>
+      {state.ready ? <Ready /> : <button disabled={!key.trim() || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>}
+    </div>
+  );
 }

@@ -12,7 +12,7 @@ import { useCurrentAccount } from '@/lib/community-profiles';
 import { useCommunitySearch } from '@/lib/community-search';
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Blocks, Bookmark, Clapperboard, GraduationCap, Import, LibraryBig, Plus, Rss, Sparkles, Upload, Users } from 'lucide-react';
+import { Blocks, Bookmark, Clapperboard, GraduationCap, Import, LibraryBig, Plus, Rss, Sparkles, Trophy, Upload, Users } from 'lucide-react';
 import { KindIcon } from './feature-kinds';
 import { CategoryIcon } from './library/icons';
 import { useLanguage, useT } from '@/i18n';
@@ -110,7 +110,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
     const shown = line === 'assets' || line.startsWith('kind:') ? 'assets' : line;
     const names: Record<string, string> = {
       mine: t('communityHome.saved'), tutorials: t('communityHome.tutorials'), examples: t('communityHome.examples'),
-      skills: t('assetDrawer.tab_skills'), plugins: t('assetDrawer.tab_plugins'),
+      skills: t('assetDrawer.tab_skills'), plugins: t('assetDrawer.tab_plugins'), benchmark: t('communityHome.benchmark'),
       'kind:template': t('communityHome.templates'), assets: t('communityHome.assets'), 'kind:music': t('communityHome.music'),
       creators: t('communityHome.creators'), sources: t('assetDrawer.sourcesManage'),
     };
@@ -157,7 +157,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
             chip('tutorials', <GraduationCap {...mark} />), chip('examples', <Clapperboard {...mark} />),
             chip('plugins', <Blocks {...mark} />), chip('skills', <KindIcon kind="skills" size={mark.size} />),
             /* 素材 opens its page, its kinds the tabs over it, as 插件 and 技能 (River: no menu under it) */
-            chip('assets', <CategoryIcon id="media" on={false} size={mark.size} />), chip('creators', <Users {...mark} />),
+            chip('assets', <CategoryIcon id="media" on={false} size={mark.size} />), chip('creators', <Users {...mark} />), chip('benchmark', <Trophy {...mark} />),
           ] : []}
           trailing={line === 'mine' || line === 'sources' ? (
             <button type="button" className="flex h-9 items-center gap-2 rounded-[8px] border border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-3.5 text-[13px] text-[var(--text)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]" aria-haspopup="menu" data-community-add
@@ -192,6 +192,7 @@ export function PluginsWindow({ projectId, onWorkbenchOn, onShowWorkbench }: { p
             {place('skills', <KindIcon kind="skills" />, t('assetDrawer.tab_skills'))}
             {place('assets', <LibraryBig {...ICON} />, t('assetDrawer.tab_assets'), line === 'assets' || line.startsWith('kind:'))}
             {place('creators', <Users {...ICON} />, t('communityHome.creators'))}
+            {place('benchmark', <Trophy {...ICON} />, t('communityHome.benchmark'))}
           </LargeDialogGroup>
           {/* sharing what one made; adding what is elsewhere */}
           <div className="mt-auto flex flex-col gap-0.5 border-t border-[var(--border)] pt-3">
