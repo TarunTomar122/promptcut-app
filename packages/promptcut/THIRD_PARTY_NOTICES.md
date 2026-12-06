@@ -2,10 +2,8 @@
 
 Studio's editor (`studio/ui/dist`) bundles:
 
-- **Geist** by The Geist Project Authors (https://github.com/vercel/geist-font, the variable web font of release
-  v1.9.2) and **Instrument Serif** by The Instrument Serif Project Authors
-  (https://github.com/Instrument/instrument-serif): SIL Open Font License 1.1 (https://openfontlicense.org). Each
-  font's license is beside it in `studio/ui/src/assets/fonts/`.
+- **Inter** by Rasmus Andersson, via `@fontsource-variable/inter`: SIL Open Font License 1.1
+  (https://openfontlicense.org).
 - **React** and **React DOM**: MIT License, © Meta Platforms, Inc. and affiliates.
 - **Lucide** icons (`lucide-react`): ISC License, © Lucide Contributors.
 - **Simple Icons** social brand marks: CC0 1.0 Universal (https://github.com/simple-icons/simple-icons).

@@ -113,7 +113,7 @@ function DesktopCard() {
     <>
       <button type="button" data-projects-desktop="" onClick={() => setOpen(true)}
         className="promptcut-brand-button flex w-full flex-col items-start gap-1.5 rounded-[12px] p-3 text-left"
-        style={BRAND_FILL}>
+        style={{ ...BRAND_FILL, background: 'linear-gradient(135deg, var(--brand-wind-from), var(--brand-wind-to))' }}>
         <span className="flex items-center gap-1.5 text-[13px] font-semibold"><MonitorDown size={15} strokeWidth={2.1} aria-hidden />{t('nav.desktopGet')}</span>
         <span className="text-[11.5px] leading-[16px]" style={{ opacity: 0.8 }}>{t('desktop.webLimited')}</span>
       </button>

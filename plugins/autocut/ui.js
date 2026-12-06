@@ -202,11 +202,11 @@ const svg = (name, size = 16) => `<svg width="${size}" height="${size}" viewBox=
 const CSS = `
 * { box-sizing: border-box; scrollbar-width: none; } ::-webkit-scrollbar { display: none; }
 :host { display: block !important; position: relative !important; flex: 1 1 auto; min-width: 0; min-height: 0; height: 100% !important; width: 100%;
-  font: 13px/1.45 var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif); letter-spacing: -0.003em; color: var(--text); -webkit-font-smoothing: antialiased;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: antialiased;
   --r: 10px; --line: color-mix(in srgb, var(--border) 85%, transparent); --soft: color-mix(in srgb, var(--text) 5%, transparent);
-  /* secondary words: never dimmer than the theme's muted text */
-  --text-2: var(--text-muted); --text-1: color-mix(in srgb, var(--text) 92%, var(--bg-raised, #191d23));
-  --on: var(--switch-on, var(--accent)); --picked: var(--bg-selected, color-mix(in srgb, var(--accent) 16%, transparent)); }
+  /* secondary words: never dimmer than the theme's muted text (#adadad on the dark panels) */
+  --text-2: var(--text-muted); --text-1: color-mix(in srgb, var(--text) 92%, var(--bg-raised, #202020));
+  --on: var(--switch-on, var(--accent)); --picked: color-mix(in srgb, var(--accent) 16%, transparent); }
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
