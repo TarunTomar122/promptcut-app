@@ -29,7 +29,7 @@ test('it holds nothing of any one kind of work: no plugin\'s file, command or na
       assert.ok(!prompt.includes(word), `${where}: ${word}`);
     }
     assert.deepEqual([...new Set(prompt.match(/`promptcut[^`]*`/g))].sort(), [
-      ...(where === 'terminal' ? ['`promptcut <command> --help`', '`promptcut open <folder>`'] : []), '`promptcut skill <name>`',
+      ...(where === 'terminal' ? ['`promptcut <command> --help`', '`promptcut open <folder>`'] : ['`promptcut learn "<the rule>"`']), '`promptcut skill <name>`',
     ].sort());
   }
 });
@@ -52,16 +52,16 @@ test('in the app it says how the person points at Studio and how to point back; 
   for (const where of ['terminal', 'app']) assert.ok(!/#t=|xywh|#s\d/.test(systemPrompt(where)), `${where}: the film's links are the film skill's`);
 });
 
-test("`promptcut --help` in the app leaves out what is never run there: opening Studio", () => {
+test("`promptcut --help` in the app leaves out what is never run there: opening Studio and updating it", () => {
   const cli = fileURLToPath(new URL('../bin/promptcut.mjs', import.meta.url));
   const help = (agent) => spawnSync(process.execPath, [cli, '--help'], {
     encoding: 'utf8', env: { ...process.env, PROMPTCUT_AGENT: agent, PROMPTCUT_RUN: 'promptcut', PROMPTCUT_NO_UPDATE_CHECK: '1' },
   }).stdout;
   const app = help('app:c1'), terminal = help('');
-  assert.ok(terminal.includes('promptcut open'));
-  assert.ok(!app.includes('promptcut open'));
-  assert.ok(!terminal.includes('promptcut update'));
-  assert.ok(!terminal.includes('promptcut publish'));
+  for (const command of ['promptcut open', 'promptcut update']) {
+    assert.ok(terminal.includes(command), `terminal: ${command}`);
+    assert.ok(!app.includes(command), `app: ${command}`);
+  }
   for (const text of [app, terminal]) {
     /* the film's and the media's words, theirs while a plugin on uses them (their actions' `command`) */
     assert.match(text, /promptcut look \[target\] +look at the film \(the film's\)/);
