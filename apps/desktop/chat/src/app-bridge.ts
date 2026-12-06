@@ -150,11 +150,41 @@ interface AppBridge {
     discard(id: string): Promise<unknown>;
     reveal(): Promise<unknown>;
   };
+  /** the person's saved rules, given to every agent in every project (apps/desktop/src/learnings-ipc.mjs); absent in an
+      app from before them */
+  learnings?: LearningsBridge;
   /** Settings → Developer: `logs`, each turn shows its full log; `changes`, what it changed in the files, under its reply */
   developer: { get(): Promise<DeveloperPrefs>; onChange(listener: (prefs: DeveloperPrefs) => void): () => void };
 }
 
 export interface DeveloperPrefs { logs: boolean; changes: boolean }
+
+/** One of the person's saved rules, in the order saved. */
+export interface LearningRule { id: string; text: string; at: number }
+/** Which proposal (a `[[learn: …]]` line of a turn's reply: lib/learning-markers): its conversation, turn, place. */
+export interface LearningProposalRef { conversation: string; turnId: string; index: number }
+/** A proposal the person answered: saved (in these words) or dismissed. */
+export interface LearningHandled extends LearningProposalRef { action: 'saved' | 'dismissed'; text: string; at: number }
+/** Every rule, and the answered proposals of the conversation asked for. `error`: the saved rules could not be read,
+    and nothing is changed until the person starts fresh. */
+export interface Learnings { rules: LearningRule[]; handled: LearningHandled[]; error?: 'unreadable' }
+/** Why a change was refused: no words, over 300 characters, 50 kept already, kept already, not one here (or answered
+    already), the file cannot be read, or the disk refused the write. */
+export type LearningError = 'empty' | 'long' | 'full' | 'duplicate' | 'missing' | 'unreadable' | 'write';
+export type LearningOutcome = { ok: true; learnings: Learnings } | { ok: false; error: LearningError; learnings: Learnings };
+export interface LearningsBridge {
+  list(conversation?: string | null): Promise<Learnings>;
+  add(text: string): Promise<LearningOutcome>;
+  edit(id: string, text: string): Promise<LearningOutcome>;
+  remove(id: string): Promise<LearningOutcome>;
+  /** a proposal saved as a rule in the words given, or dismissed: only in a conversation of this page's project */
+  save(proposal: LearningProposalRef, text: string): Promise<LearningOutcome>;
+  dismiss(proposal: LearningProposalRef, text: string): Promise<LearningOutcome>;
+  /** Start fresh: the unreadable file moved aside (never deleted), nothing kept from then on */
+  reset(): Promise<{ ok: boolean; movedTo?: string }>;
+  /** the rules changed: told the rules; the rest is listed again */
+  onChange(listener: (changed: { rules: LearningRule[] }) => void): () => void;
+}
 
 /** One of Promptcut's skills: the project's, the person's own, or official (promptcut/src/skills.mjs). */
 export interface SkillInfo {
