@@ -150,11 +150,33 @@ interface AppBridge {
     discard(id: string): Promise<unknown>;
     reveal(): Promise<unknown>;
   };
+  /** the person's saved rules, given to every agent in every project (apps/desktop/src/learnings-ipc.mjs); absent in an
+      app from before them */
+  learnings?: LearningsBridge;
   /** Settings → Developer: `logs`, each turn shows its full log; `changes`, what it changed in the files, under its reply */
   developer: { get(): Promise<DeveloperPrefs>; onChange(listener: (prefs: DeveloperPrefs) => void): () => void };
 }
 
 export interface DeveloperPrefs { logs: boolean; changes: boolean }
+
+/** One of the person's saved rules, in the order saved. */
+export interface LearningRule { id: string; text: string; at: number }
+/** A rule an agent proposed in a turn (`promptcut learn`), shown under that turn's reply until saved or dismissed. */
+export interface LearningProposal { id: string; text: string; turnId: string; at: number }
+export interface Learnings { rules: LearningRule[]; proposals: LearningProposal[] }
+/** Why a change was refused: no words, over 300 characters, 50 kept already, kept already, or gone. */
+export type LearningError = 'empty' | 'long' | 'full' | 'duplicate' | 'missing';
+export type LearningOutcome = { ok: true; learnings: Learnings } | { ok: false; error: LearningError; learnings: Learnings };
+export interface LearningsBridge {
+  list(): Promise<Learnings>;
+  add(text: string): Promise<LearningOutcome>;
+  edit(id: string, text: string): Promise<LearningOutcome>;
+  remove(id: string): Promise<LearningOutcome>;
+  /** a proposal saved as a rule, in the words given */
+  save(id: string, text: string): Promise<LearningOutcome>;
+  dismiss(id: string): Promise<LearningOutcome>;
+  onChange(listener: (learnings: Learnings) => void): () => void;
+}
 
 /** One of Promptcut's skills: the project's, the person's own, or official (promptcut/src/skills.mjs). */
 export interface SkillInfo {
