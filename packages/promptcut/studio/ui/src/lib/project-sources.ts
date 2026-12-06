@@ -11,13 +11,10 @@
  *   GET  /api/skills?project=<id>   → { skills } (the project's, the person's own, the official ones)
  *   POST /api/projects/:id/locate { path } → { project }
  */
-import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import { refreshPlugins, type PluginTab, type Profile } from './plugins.ts';
-import type { Featured } from './community-featured.ts';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
 
 /** A file a plugin keeps of an example (its board…): the plugin, its workbench, its path in the example, what it holds. */
-export interface ExampleKept { plugin: string; workbench: string; path: string; content: unknown }
 
 /** A folder under the home folder, and whether it is a project (one Studio has, or one holding a film: src/project-folder.mjs). */
 export type BrowseFolder = { name: string; path: string; project: boolean };
@@ -55,14 +52,6 @@ export const makerOf = (skill: { uid: string; repository?: string }) => /^https:
 export const communityOf = (skill: { uid: string; source: string; core?: true }) => skill.source === 'official' && !skill.core && ownerOf(skill) !== 'promptcut';
 
 /** One of the person's own read as the community's review will (src/publish-cli.mjs publishCheck). */
-export type PublishCheck = {
-  name: string; kind: 'skill' | 'workbench'; version: string | null; network: string[]; scripts: number; program: boolean; element: boolean;
-  missing: Array<'description' | 'title' | 'version' | 'license'>;
-  findings: Array<{ severity: 'high' | 'medium' | 'low'; rule: string; file: string; line?: number; quote: string }>;
-  ready: boolean;
-};
-
-/** a skill a project can be made with (promptcut/src/skills.mjs): the project's own, the person's, or official */
 export type SkillEntry = {
   /** whose it is and its name, `owner/name` (promptcut/src/skills.mjs SKILL_UID): how it is told apart, shared and searched */
   uid: string;
@@ -134,24 +123,6 @@ export type SkillEntry = {
   plugin?: string;
 };
 /** an example film's part, as its index names it (`S2-Hook`), from and to in seconds */
-export type ExampleSegment = { title: string; from: number; to: number };
-export type Example = {
-  id: string; title: string; description: string; poster: string | null; video: string | null; duration: number | null; url: string;
-  category: string | null; segments: ExampleSegment[];
-  /** its publisher in the Community (`promptcut`: Promptcut's own) */
-  owner?: string;
-  /** someone shared it from Promptcut: `owner` is their name in the Community, not a GitHub login */
-  shared?: true;
-  /** its title and description in every language, as the Community translated them (lib/community-words) */
-  words?: import('./community-words').Words;
-};
-/** The Community's news (studio/server/examples.mjs readNews): its words by language, English always there. */
-export type News = {
-  id: string; title: Record<string, string>; text: Record<string, string>; image: string | null;
-  /** an https address, or `promptcut://community/<line>` */
-  link: string | null; from: string; until: string | null;
-};
-
 export class SourceError extends Error {
   readonly status: number;
   readonly code: string | null;
@@ -174,15 +145,11 @@ async function call<T>(path: string, method = 'GET', json?: unknown, timeout?: n
 }
 
 /* what the galleries read last: shown at once when one opens, and asked for again behind it */
-const seen: { examples: Example[] | null; featured: Featured | null; skills: Map<string, SkillEntry[]>; catalog: string | null } = { examples: null, featured: null, skills: new Map(), catalog: null };
+const seen: { skills: Map<string, SkillEntry[]>; catalog: string | null } = { skills: new Map(), catalog: null };
 const skillReads = new Map<string, number>();
 /* the read of each list started last: one overtaken by a later read answers with that one's, never with what was seen before */
 const skillReading = new Map<string, Promise<SkillEntry[]>>();
 /** The examples read last, or null. */
-export const seenExamples = (): Example[] | null => seen.examples;
-/** The Community's shelves read last, or null. */
-export const seenFeatured = (): Featured | null => seen.featured;
-/** When Discover's index was last read (ISO time), as the skills read last say; null: never. */
 export const seenCatalog = (): string | null => seen.catalog;
 /** The skills read last for a project (else for no project: the official ones and the person's own), or null. */
 /** What was last seen of the skills is let go: a plugin turned on or off changes which are on. */
@@ -224,26 +191,6 @@ export const sourcesApi = {
   startFetch: (url: string) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url }).then((r) => r.job),
   fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`).then((r) => r.job),
   cancelFetch: (id: string) => call<object>(`projects/fetch/${encodeURIComponent(id)}`, 'DELETE'),
-  news: () => call<{ news: News[] }>('news').then((r) => r.news, () => [] as News[]),
-  examples: () => call<{ examples: Example[] }>('examples').then((r) => (seen.examples = r.examples), () => seen.examples ?? []),
-  /** the shelves the Community opens on and the makers it puts forward (studio/server/examples.mjs listFeatured) */
-  featured: () => call<{ featured: Featured }>('community/featured').then((r) => (seen.featured = r.featured), () => seen.featured ?? { shelves: [], makers: [] }),
-  /** an example's folder on this computer, fetched when needed (for an agent to read how it is made) */
-  exampleFolder: (id: string) => call<{ folder: string }>(`examples/${encodeURIComponent(id)}/folder`, 'POST').then((r) => r.folder),
-  /** an example's canvas, the steps it was made with (null: it has none), fetched with its folder */
-  /** what plugins keep of an example beside its pages (a board…): each plugin's file of it, as the file holds it */
-  exampleKept: (id: string) => call<{ kept: ExampleKept[] }>(`examples/${encodeURIComponent(id)}/kept`).then((r) => r.kept),
-  /** the film an example renders to, to play on its page: its address here, or null when it has none (fetched with its folder) */
-  exampleVideo: (id: string) => call<{ path: string | null }>(`examples/${encodeURIComponent(id)}/video`)
-    .then((r) => (r.path ? `/api/examples/${encodeURIComponent(id)}/files/${r.path.split('/').map(encodeURIComponent).join('/')}` : null)),
-  /** an example's description, the README.md at its top (null: it has none), fetched with its folder; its pictures are its files */
-  exampleReadme: (id: string) => call<{ readme: { path: string; text: string } | null }>(`examples/${encodeURIComponent(id)}/readme`).then((r) => r.readme),
-  /** its 说明 in `language` when it was written in it too (README.zh-CN.md), else its own; which languages it was written in */
-  exampleReadmeIn: (id: string, language: string | null) => call<{ readme: { path: string; text: string; language?: string } | null; languages?: string[] }>(
-    `examples/${encodeURIComponent(id)}/readme${language ? `?lang=${encodeURIComponent(language)}` : ''}`,
-  ),
-  /** where an example's file is fetched from here (a picture its description shows) */
-  exampleFileUrl: (id: string, path: string) => `/api/examples/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
   skills: (projectId?: string | null) => {
     const key = projectId ?? '', revision = (skillReads.get(key) ?? 0) + 1;
     skillReads.set(key, revision);
@@ -313,15 +260,6 @@ export const sourcesApi = {
   /** a plugin's program for a project, started when it is not running: the address its surface shows. A SourceError with status 403 until the person lets it run. */
   startPlugin: async (uid: string, projectId: string): Promise<string> =>
     (await call<{ url: string }>(`skills/${encodeURIComponent(uid)}/start?project=${encodeURIComponent(projectId)}`, 'POST')).url,
-  /** one of Discover's installed (downloaded, at the version it shows) or uninstalled; whoever lists skills reads them again */
-  /** the other community indexes the person added, read after Promptcut's own (Discover is read again after a change) */
-  communitySources: () => call<{ sources: string[] }>('community/sources').then((r) => r.sources),
-  setCommunitySources: (sources: string[]) => call<{ sources: string[] }>('community/sources', 'PUT', { sources }).then((r) => r.sources),
-  /** how many use each community item, by uid (none when unknown) */
-  communityStats: () => call<{ stats: Record<string, { installs: number }> }>('community/stats').then((r) => r.stats, () => ({} as Record<string, { installs: number }>)),
-  /** one of the person's own read as the community's review will */
-  publishCheck: (uid: string) => call<PublishCheck>(`skills/${encodeURIComponent(uid)}/publish`, 'POST', {}),
-  /** it read in their repository, compared with theirs here, and its listing made */
   /** a skill as a person reviews it before letting it in: its SKILL.md whole and its files */
   skillText: (uid: string, projectId?: string | null) =>
     call<{ text: string; files: Array<{ path: string; size: number }>; more: number }>(`skills/${encodeURIComponent(uid)}/text${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`),
@@ -341,7 +279,7 @@ export const sourcesApi = {
     window.dispatchEvent(new Event(SKILLS_CHANGED));
   },
   /** asked as Studio opens, so a gallery opened later shows its examples and skills at once */
-  preload: () => { void sourcesApi.examples(); void sourcesApi.featured(); void sourcesApi.skills(null); },
+  preload: () => { void sourcesApi.skills(null); },
   locate: (id: string, path: string) => call<{ project: { id: string } }>(`projects/${encodeURIComponent(id)}/locate`, 'POST', { path }).then((r) => r.project),
 };
 
@@ -466,16 +404,4 @@ export function followFetch(
     return stopped ? null : job;
   })();
   return { stop: () => { stopped = true; }, done };
-}
-
-const COLLAPSE_KEY = 'promptcut.projects.examplesCollapsed';
-/** Whether the person folded the examples away (kept in this browser). */
-export function examplesCollapsed(storage: Pick<Storage, 'getItem'> | null): boolean {
-  try { return (storage && readKeptValue(storage, COLLAPSE_KEY)) === '1'; } catch { return false; }
-}
-export function setExamplesCollapsed(storage: Pick<Storage, 'setItem' | 'removeItem'> | null, collapsed: boolean): void {
-  try {
-    if (collapsed) storage?.setItem(COLLAPSE_KEY, '1');
-    else storage?.removeItem(COLLAPSE_KEY);
-  } catch { /* not kept */ }
 }

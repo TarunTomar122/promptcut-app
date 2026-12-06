@@ -12,7 +12,6 @@
 import { readKeptValue, currentBrandId, currentIdRecord } from 'promptcut/kernel/brand-compat';
 import { create } from 'zustand';
 import { isAgentId as isAgent } from '../../../src/agent-definitions.mjs';
-import { orderedModels } from '../../../src/promptcut-models.mjs';
 import {
   desktopBridge,
   type LocalAgentId,
@@ -139,29 +138,8 @@ export function agentOptions(state: Pick<LocalAgentStore, 'options' | 'roster'> 
         return { ...o, name: o.name ?? o.id, ...(valid ? { currentValue: value } : {}) };
       })];
   }
-  if (agent === 'promptcut') {
-    const settings = state.roster?.find((a) => a.id === 'promptcut')?.promptcut;
-    if (settings) {
-      const models = settings.models.filter((m) => m.shown);
-      if (!models.length) return undefined;
-      const available = models.filter((m) => m.available);
-      const model = available.find((m) => m.id === state.prefs?.promptcut?.model) ?? available.find((m) => m.id === settings.model) ?? available[0];
-      const options: ConfigOptions = [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model?.id, options: models.map((m) => ({ value: m.id, name: m.name, disabled: !m.available })) }];
-      if (model?.levels && model.levels.length > 1) options.push({ id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: model.effort,
-        options: model.levels.map((level) => ({ value: level, name: EFFORT_NAMES[level] ?? level })) });
-      return options;
-    }
-  }
   if (agent !== 'byok') {
-    let options = state.options[agent];
-    if (agent === 'promptcut' && options) {
-      const settings = state.roster?.find((a) => a.id === 'promptcut')?.promptcut;
-      options = options.map((o) => {
-        if (o.category !== 'model') return o;
-        const choices = orderedModels(o.options ?? [], settings ?? {}, (m) => m.value);
-        return { ...o, options: choices, currentValue: choices.some((c) => c.value === o.currentValue) ? o.currentValue : choices.find((c) => c.value === settings?.model)?.value ?? choices[0]?.value };
-      });
-    }
+    const options = state.options[agent];
     const model = options?.find((o) => o.category === 'model');
     const picked = model && state.prefs?.[agent]?.[model.id];
     // Until the new model answers, none of the previous model's effort/speed/context options belong in its menu.
@@ -292,7 +270,7 @@ export const useLocalAgents = create<LocalAgentStore>((set, get) => ({
     }
     /* the own key's are known from Settings (agentOptions); a failed probe is not tried again on every render, each
        try being a whole session of the agent's */
-    if (agent === 'byok' || agent === 'promptcut' && get().roster?.some((a) => a.id === agent && a.promptcut) || probing.has(agent)) return;
+    if (agent === 'byok' || probing.has(agent)) return;
     if (!get().roster?.some((a) => a.id === agent && a.shown && a.status === 'ready')) return;
     const model = probeModel(get(), agent);
     const currentKey = () => probeKey(agent, probeModel(get(), agent), get().roster?.find((a) => a.id === agent));
