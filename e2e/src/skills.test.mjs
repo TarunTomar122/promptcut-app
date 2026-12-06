@@ -391,7 +391,10 @@ test("a cover's format is what its bytes are, and a cover chosen before goes whe
 test("Promptcut's own skills: in order, each listed after the system prompt, printed with the command as run here, never in the library", async () => {
   const manual = promptSkills(mkdtempSync(join(tmpdir(), 'pc-prompt-skills-')));
   const core = coreSkills();
-  assert.deepEqual(core.map((s) => s.uid), ['promptcut/film', 'promptcut/media', 'promptcut/canvas', 'promptcut/autocut'], 'in the order they are listed');
+  assert.deepEqual(core.map((s) => s.uid), [
+    'promptcut/film', 'promptcut/media', 'promptcut/canvas', 'promptcut/autocut', 'promptcut/best-moments', 'promptcut/footage-search',
+    'promptcut/punch-in', 'promptcut/screen-zoom', 'promptcut/speed-loading',
+  ], 'in the order they are listed');
   for (const s of core) {
     assert.ok(s.shown?.title.en && s.shown.summary.en, `${s.name} has a title and a summary for people`);
     const name = `- \`${s.name}\`${s.requires ? ` (after ${s.requires.map((n) => `\`${n}\``).join(', ')})` : ''}: ${s.description}`;

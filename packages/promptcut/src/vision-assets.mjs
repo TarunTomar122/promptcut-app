@@ -43,13 +43,14 @@ export function visionModelStatus() {
     ]),
   );
 }
-export async function visionModel(name) {
+export async function visionModel(name, { download = true } = {}) {
   const model = Object.hasOwn(VISION_MODELS, name) ? VISION_MODELS[name] : null;
   if (!model) throw new Error('Unknown vision model');
   const local = join(bundled, name);
   if (model.bundled && (await valid(local, model.sha256))) return local;
   const file = join(studioHomeDir(), 'cache', 'vision', '1', name);
   if (await valid(file, model.sha256)) return file;
+  if (!download) throw new Error(`Local vision model is unavailable: ${name}`);
   if (!loading.has(file))
     loading.set(
       file,
