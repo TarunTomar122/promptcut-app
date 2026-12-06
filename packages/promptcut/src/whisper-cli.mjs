@@ -26,7 +26,8 @@ export function whisperModel() {
 }
 
 export async function findWhisperCli() {
-  for (const command of ['whisper-cli', '/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli']) {
+  for (const command of [appEnv.PROMPTCUT_WHISPER_CLI, 'whisper-cli', '/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli']) {
+    if (!command) continue;
     try {
       await exec(command, ['--help'], { timeout: 3000, windowsHide: true });
       return command;

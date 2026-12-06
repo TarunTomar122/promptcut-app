@@ -18,7 +18,7 @@ import * as React from 'react';
 export type SideSpot =
   | { page: 'projects'; folder: string | null; bin: boolean }
   | { page: 'library'; place: string | null; at: string; item?: string | null }
-  | { page: 'plugins'; item: string | null; sub: string | null }
+  | { page: 'community'; line: string; item: string | null; sub: string | null }
   | { page: 'chat'; project: string; session: string | null };
 type Page = Exclude<SideSpot['page'], 'chat'>;
 
@@ -44,12 +44,9 @@ function read(): Kept {
   try {
     const raw = readKeptValue(localStorage, KEY);
     if (raw === null) return memory;
-    const kept = JSON.parse(raw) as Omit<Partial<Kept>, 'entries'> & { entries?: Array<SideSpot | { page: 'community' }> };
+    const kept = JSON.parse(raw) as Partial<Kept>;
     if (!Array.isArray(kept.entries) || typeof kept.index !== 'number') return memory;
-    const entries = kept.entries.map((spot) => (spot.page === 'community'
-      ? { page: 'plugins' as const, item: null, sub: null }
-      : spot));
-    return { entries, index: Math.min(kept.index, kept.entries.length - 1), settling: Number(kept.settling) || 0, arrive: kept.arrive ?? null };
+    return { entries: kept.entries, index: Math.min(kept.index, kept.entries.length - 1), settling: Number(kept.settling) || 0, arrive: kept.arrive ?? null };
   } catch { return memory; }
 }
 function write(next: Kept): void {
@@ -110,7 +107,7 @@ function go(by: number): void {
   write({ ...kept, index: kept.index + by, settling: now + SETTLE_MS, arrive: null });
   const apply = appliers.get(spot.page);
   /* the Community is always there to be told; another page is told when it is the one shown, else shown and told */
-  if (apply && (spot.page === 'plugins' || from?.page === spot.page)) { apply(spot); return; }
+  if (apply && (spot.page === 'community' || from?.page === spot.page)) { apply(spot); return; }
   pendingSpot = spot;
   host?.show(spot.page);
   if (apply) apply(spot);

@@ -46,6 +46,7 @@ export const canvasApi = {
   useCanvasTemplate: (id: string, template: string) => canvas.post<{ nodes: unknown; edges: unknown }>(`${p(id)}/templates/${one(template)}`),
   removeCanvasTemplate: (template: string) => canvas.delete<Record<string, never>>(`templates/${one(template)}`),
   /** an example's board laid down on this project's: its files copied into assets/examples/<id>/, its board naming them */
+  exampleCanvasInto: (id: string, example: string) => canvas.post<{ nodes: unknown; edges: unknown }>(`${p(id)}/examples/${one(example)}`),
   /** what its server code tells the project's pages: `{ changed: true }`, an agent changed the board shown */
   events: (projectId: string, on: (data: unknown) => void) => canvas.events(projectId, on),
 };
