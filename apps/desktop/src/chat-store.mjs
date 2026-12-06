@@ -3,8 +3,7 @@
  * whatever the window's address. Two parts, each its own folder (a project's export takes or leaves each one):
  *
  * the conversations, `.promptcut/chat/`:
- *   sessions.json          the conversations (the session bar's list), the one shown last, and the project's Plan first
- *                          when it is not the default (`planFirst`: chat/src/lib/plan-first.ts)
+ *   sessions.json          the conversations (the session bar's list) and the one shown last
  *   turns/<turn>.json      each finished turn: what was asked and how it ended, and what the chat shows of it
  *   agent/                 the app's own agent's sessions (pi-agent.mjs), so a conversation goes on where it stopped
  *
@@ -84,15 +83,11 @@ function readJson(file, fallback) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
-/** Plan first as it is kept: `always` or `never`; the default (`big`) is not written */
-const keptPlanFirst = (value) => (value === 'always' || value === 'never' ? value : undefined);
-
 /** The navigation needs only this small index, even for a project with many large transcripts. */
 export function readSessions(project) {
   const kept = readJson(join(chatDir(project), 'sessions.json'), {}) ?? {};
   const sessions = Array.isArray(kept.sessions) ? kept.sessions.filter((s) => s && typeof s.id === 'string').map(currentConversation) : [];
-  const planFirst = keptPlanFirst(kept.planFirst);
-  return { sessions, last: typeof kept.last === 'string' ? kept.last : null, ...(planFirst ? { planFirst } : {}) };
+  return { sessions, last: typeof kept.last === 'string' ? kept.last : null };
 }
 
 /** The project's conversations and finished turns, as the chat shows them. */
@@ -109,12 +104,10 @@ export function loadChat(project) {
   return { ...readSessions(project), turns };
 }
 
-/** `planFirst` not given: the one kept stays (the app changes the list without knowing it); `big` takes it away. */
-export function saveSessions(project, { sessions, last, planFirst }) {
+export function saveSessions(project, { sessions, last }) {
   const dir = chatDir(project);
   mkdirSync(dir, { recursive: true });
-  const mode = keptPlanFirst(planFirst === undefined ? readJson(join(dir, 'sessions.json'), {})?.planFirst : planFirst);
-  writeAtomic(join(dir, 'sessions.json'), `${JSON.stringify({ version: 1, last: typeof last === 'string' ? last : null, ...(mode ? { planFirst: mode } : {}), sessions: Array.isArray(sessions) ? sessions : [] }, null, 1)}\n`);
+  writeAtomic(join(dir, 'sessions.json'), `${JSON.stringify({ version: 1, last: typeof last === 'string' ? last : null, sessions: Array.isArray(sessions) ? sessions : [] }, null, 1)}\n`);
 }
 
 export function saveTurn(project, entry) {

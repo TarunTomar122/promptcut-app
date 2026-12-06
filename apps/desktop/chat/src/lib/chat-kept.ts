@@ -4,9 +4,8 @@
  */
 import type { ProjectChat, SavedTurn } from '@/lib/chat-store';
 import type { ProjectSessionItem } from '@/lib/project-sessions';
-import { planFirstOf } from './plan-first.ts';
 
-export function joinKept(chat: ProjectChat, kept: { sessions?: unknown; last?: unknown; turns?: unknown; planFirst?: unknown } | null | undefined): void {
+export function joinKept(chat: ProjectChat, kept: { sessions?: unknown; last?: unknown; turns?: unknown } | null | undefined): void {
   const sessions = new Set(chat.sessions.map((s) => s.id));
   const keptSessions = (Array.isArray(kept?.sessions) ? kept.sessions : []) as ProjectSessionItem[];
   chat.sessions = [...chat.sessions, ...keptSessions.filter((s) => {
@@ -22,6 +21,4 @@ export function joinKept(chat: ProjectChat, kept: { sessions?: unknown; last?: u
     return true;
   }), ...chat.turns];
   chat.last ??= typeof kept?.last === 'string' ? kept.last : null;
-  /* Plan first: the kept one, unless this launch set another than the default */
-  if (chat.planFirst === 'big') chat.planFirst = planFirstOf(kept?.planFirst);
 }
