@@ -81,8 +81,8 @@ async function screenFile(dir, name, { audio = false, seconds = 10 } = {}) {
     '-t', String(seconds), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, name)]);
 }
 
-test('cover-fit screen zoom fills the stage and removal preserves a manual animation in the same list', async (t) => {
-  const { dir, env, call, read } = await fixture(t, [{ clips: [{ id: 'screen', src: 'desktop.mp4', time: [0, 10], style: 'object-fit: cover' }] }], { w: 200, h: 360 });
+test('cover-fit screen zoom fills the stage while leaving the opening unzoomed', async (t) => {
+  const { dir, call, read } = await fixture(t, [{ clips: [{ id: 'screen', src: 'desktop.mp4', time: [0, 10], style: 'object-fit: cover' }] }], { w: 200, h: 360 });
   await screenFile(dir, 'desktop.mp4');
   const first = await call('screen-zoom', { note: "Zoom into what I'm doing on screen" });
   assert.deepEqual(first.clips, ['screen']);
@@ -111,11 +111,19 @@ test('cover-fit screen zoom fills the stage and removal preserves a manual anima
     assert.ok(active.left <= 0 && active.top <= 0 && active.right >= 200 && active.bottom >= 360, JSON.stringify(active));
   } finally { await viewer.close(); }
   assert.equal((await call('screen-zoom', { clipId: 'screen' })).revision, next.revision);
+});
+
+test('removing screen zoom keeps a manual animation in the same CSS list', async (t) => {
+  const name = 'pc-screen-zoom-test';
   const manual = 'my-fade 2s cubic-bezier(.2, .3, .4, 1) both';
-  const animate = await read();
+  const { dir, env, read } = await fixture(t, [{ clips: [{
+    id: 'screen', src: 'desktop.mp4', time: [0, 10],
+    style: `object-fit: cover; animation: ${name} 10s ease-in-out both, ${manual}`,
+    attrs: { 'data-pc-screen-zoom': JSON.stringify({ name, duration: 10, scale: 1.5 }) },
+  }] }]);
   await film.changeProjectFilm(dir, (value) => {
-    value.tracks[0].clips[0].style += `, ${manual}`;
-    value.keyframes['my-fade'] = '0% { opacity: .7; } 100% { opacity: 1; }';
+    value.keyframes = { [name]: '0% { scale: 1; } 100% { scale: 1.5; }',
+      'my-fade': '0% { opacity: .7; } 100% { opacity: 1; }' };
     return { value };
   });
   const { stdout } = await exec(process.execPath, [PROMPTCUT_BIN, 'screen-zoom', 'Remove the zoom', '--clip-id', 'screen'],
@@ -124,7 +132,7 @@ test('cover-fit screen zoom fills the stage and removal preserves a manual anima
   const removed = (await read()).doc;
   assert.deepEqual(Object.keys(removed.keyframes), ['my-fade']);
   assert.equal(removed.tracks[0].clips[0].style, `object-fit: cover; animation: ${manual}`);
-  assert.equal(animate.doc.tracks[0].clips[0].time[1], removed.tracks[0].clips[0].time[1]);
+  assert.deepEqual(removed.tracks[0].clips[0].time, [0, 10]);
 });
 
 test('speed through the install keeps timed words at 1× and shifts later clips and captions once', async (t) => {
