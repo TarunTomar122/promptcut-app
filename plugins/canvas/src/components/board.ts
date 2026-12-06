@@ -6,11 +6,12 @@
 import { readKeptValue } from 'promptcut/kernel/brand-compat';
 import React from 'react';
 import type { Edge, Node } from '@xyflow/react';
+import type { RedrawStart } from './redraw';
 import { AUDIO_W, CARD_H, CUT_W, FILE_W, MAKE_MEDIA, NOTE_H, NOTE_W, cardWidth, makeSize, readCanvasDoc, withVersion, type CanvasDoc, type CanvasNode, type GroupColor, type MakeKind, type MediaOf, type ModelSpec, receiptOf } from '../lib/canvas';
 import type { CatalogModel, MediaSources, Pays, ProjectFile as WorkspaceResource, ProvidersState, Way } from 'promptcut/studio';
 import { keyOf, makerName, madeWithOf, modelsOf, resolvePick, wayOf } from 'promptcut/studio';
 import { pendingCanvasMedia } from '../lib/canvas-media-recovery';
-import { canvasApi } from '../lib/canvas-api';
+import { canvasApi, type CanvasCharacter } from '../lib/canvas-api';
 import { makeMedia } from 'promptcut/studio';
 
 export type UploadStatus = { name: string; kind: WorkspaceResource['kind']; progress: number };
@@ -227,7 +228,7 @@ export function tidyGroup(list: BoardNode[], group: string): BoardNode[] {
  * connected that service, and what the model makes
  */
 /** a picture's own tools, each in a window over the board */
-export type PictureTool = 'crop' | 'adjust';
+export type PictureTool = 'expand' | 'crop' | 'adjust' | 'light';
 export type AssistKind = 'prompt' | 'ideas' | 'shots' | 'text';
 
 /**
@@ -418,11 +419,15 @@ export interface Board {
   resize: (id: string, size: { w: number; h: number }) => void;
   /** a node of a kind made from this one: beside it on the right, wired from it (with what it starts with) */
   /** a node made from this one, wired from it: its id */
+  spawn: (id: string, kind: SpawnKind, data?: Partial<MakeData>) => string;
   /** a picture's own tool opened over the board: widen, crop and turn, color, light */
   openTool: (id: string, path: string, tool: PictureTool) => void;
   /** a picture made again at each of these shapes, in a group beside it, made at once */
+  sizes: (id: string, ratios: string[]) => void;
   /** a product's set of pictures (each a preset: main shot, detail, in use, ad, features), in a group beside it, made at once */
+  productSet: (id: string, presets: string[]) => void;
   /** a picture parted into its subject (cut out) and the background without it */
+  layers: (id: string, path: string) => void;
   /** the agent reading a picture into words, on a text node beside it: its prompt, ideas, a shot list, its text to edit */
   assist: (id: string, path: string, kind: AssistKind) => void;
   /** files made from a node on this computer (its picture's cells, a frame of its clip): into the project, beside it */
@@ -436,6 +441,7 @@ export interface Board {
   /** a clip worked on this computer: a part of it (asks where), its sound, cropped to a shape; beside it, wired from it */
   clipTool: (id: string, path: string, op: 'trim' | 'audio' | 'crop', ratio?: string) => void;
   /** a clip tool done by a model opened for a clip: what it asks, then the clip made beside it */
+  clipAI: (id: string, path: string, tool: import('../lib/canvas-clip').ClipToolKey) => void;
   /** a clip's shots, a still where each begins, in a group beside it */
   shots: (id: string, path: string) => void;
   /** the agent reading a clip (its shots) into words beside it: a shot list, or a prompt to make it again */
@@ -496,7 +502,10 @@ export interface Board {
   /** a group's pictures, or a picture, kept as a character; a library opened (for a node: what is picked goes into it) */
   keepCharacter: (id: string) => void;
   /** a subject wired into a node: its main picture, named as it is (what @its name in the node's words means) */
+  useSubject: (id: string, subject: CanvasCharacter) => void;
+  openLibrary: (which: 'characters' | 'styles' | 'effects', node?: string) => void;
   /** what a node is shot with, picked: words wired into it */
+  openCamera: (node: string) => void;
   openSettings: () => void;
   /** the services the person has and the models of each kind (`promptcut/studio` lib/models), for the model menu */
   providers?: ProvidersState | null;
@@ -505,6 +514,7 @@ export interface Board {
   /** what is in a group laid out again in rows, clear of each other */
   tidy: (group: string) => void;
   /** a picture changed in part (brushed or drawn on, then said what to): the editor opened on it */
+  redraw: (id: string, path: string, start?: RedrawStart) => void;
   /** a text node's words written by the person's agent from what they ask and what is wired in (in the app with a chat); why not, if not */
   write?: (id: string, ask: string, attachments: string[]) => Promise<string | null>;
   /** whether a text node is being written by the agent now (since when), and its writing stopped */

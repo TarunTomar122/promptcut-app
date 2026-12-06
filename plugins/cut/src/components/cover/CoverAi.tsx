@@ -7,6 +7,11 @@
 import React from 'react';
 import { receiptOf } from 'promptcut/make';
 
+/** The words a picture made for a cover is asked with: Promptcut's own, in English (every model reads it), then the person's. */
+export const COVER_PICTURE_LEAD = 'A striking video cover picture: a bold clear composition with one focal point, high contrast and rich light, readable at a small size, and no words, letters or logos anywhere in it. ';
+export const COVER_REDRAW_LEAD = 'Redraw the reference picture as a striking video cover picture: keep its people and main subject recognizable, a bold clear composition with one focal point, high contrast and rich light, readable at a small size, and no words, letters or logos anywhere in it. ';
+export const COVER_BACKGROUND_LEAD = 'A background for a video cover, with empty room in the middle for a person placed over it later: a bold clear scene, rich light, no people, and no words, letters or logos anywhere in it. ';
+
 /** What a service made, by its receipt: the file, as the project names it. */
 export function madePath(text: string): string {
   const r = receiptOf<{ src?: string; images?: { src?: string }[] }>(text);
@@ -14,6 +19,12 @@ export function madePath(text: string): string {
   if (!made) throw new Error('no picture');
   return made;
 }
+
+/** How a picture is asked for: the words, made from the cover's picture or not, the person kept and only the background new. */
+export interface CoverMakeAsk { words: string; fromPicture: boolean; keepSubject: boolean }
+
+/** The styles a picture can be asked in, said after the person's words. */
+export const COVER_PICTURE_STYLES = ['sharper', 'cinematic', 'anime', 'render3d', 'illustration', 'film'] as const;
 
 /** A template's words and colors: its text slots by their selector, its colors by their custom property. */
 export type LookSlot = { name: string; type: string; at?: string; var?: string };

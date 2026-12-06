@@ -1,7 +1,7 @@
 /**
  * The assets drawer's library (in the app's panel, over the chat, its composer under it), laid out as an editor's
  * library is: the categories along the top — the media (the project's and Saved, the media pane as it was), the
- * recording from the microphone (RecordPane), the captions a caption
+ * voices to speak a voice-over in or a recording from the microphone (VoicesPane, RecordPane), the captions a caption
  * track is made with (CaptionsPane), then Promptcut's own templates, sounds, music, text, stickers, filters, effects and
  * transitions (lib/library),
  * then the tabs plugins bring (plugin-tabs) — and down the left the starred ones and the library's own,
@@ -50,7 +50,13 @@ import { usePart } from '@/studio/parts';
 import { hideItems, setPackName, useHiddenItems, useLibraryArrangement, usePackNames } from './arrangement';
 import { Tooltip } from '../Tooltip';
 import { RecordPane, type Recorder } from '../RecordPane';
+import { useLibraryVoices, type SpeakVoice } from '@/lib/library-voices';
 import { useOtherProjects } from '@/lib/other-projects';
+import { MY_VOICES } from '@/lib/private-voices';
+import { providerName } from '@/lib/providers';
+import { STARRED, VoicesPane, type VoiceSample } from './VoicesPane';
+import { GENERATABLE, type GenerationActions } from '@/lib/asset-generation';
+import { GenerationPane } from './GenerationPane';
 import { packEntry, useSocial } from '@/lib/community-social';
 
 type OwnCategory = 'media' | 'voice' | 'captions' | 'cover' | 'coverPicture' | LibraryCategory;
@@ -68,7 +74,6 @@ export const CATEGORIES: OwnCategory[] = ['media', 'voice', 'captions', 'cover',
 /** What a cover is made with (the cover studio's library), its own two first: its looks and its picture. */
 const COVER_CATEGORIES: string[] = ['cover', 'text', 'sticker', 'coverPicture'];
 /** The voice-over's line that records from the microphone. */
-const STARRED = '★';
 const RECORD = 'record';
 /** the media's other projects, a section of the rail (its lines `other:<id>`) */
 const OTHER_PROJECTS = 'other-projects';
@@ -127,6 +132,7 @@ const NEW_TEXT = 'new';
 /* a namespace of the side bar shown whole: Promptcut's own things of the category, or those got from the Community */
 const OFFICIAL_ALL = '@official';
 const COMMUNITY_ALL = '@community';
+const GENERATE = '@generate';
 /* everything of the category in the person's library (Promptcut's own, the Community's got), and what the Community has
    of it that they have not got yet (`@get`, or one of its packs: `@get:<pack>`) */
 const HAVE = '@have';
@@ -174,6 +180,7 @@ export interface LibraryActions {
   add: (item: LibraryItem) => void;
   /** A click: tried in the viewer (null: no longer). */
   tryOut: (item: LibraryItem | null) => void;
+  generation?: GenerationActions;
 }
 
 
@@ -184,7 +191,7 @@ export interface LibraryActions {
  */
 export const footInset = (under: number, beside: number): number => (under > beside ? Math.round((under + beside) / 2 - 14) : beside + 10);
 
-export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, recorder, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false, newPackRef, onView, onPicked, searchEnd }: {
+export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, speak, recorder, onServices, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false, newPackRef, onView, onPicked, searchEnd }: {
   /** in the Library: a thing double-clicked opened in the asset viewer (components/viewer), among those shown with it */
   onView?: (list: Viewed[], at: number) => void;
   /** in the Library: a thing picked (a click), for its preview at the page's right */
@@ -218,8 +225,12 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   captions?: CaptionsActions;
   /** a cover is open (the cover studio): its looks and its picture, and only what a cover is made with beside them */
   covers?: CoversActions;
+  /** words spoken in a voice of the library, put on the film at the playhead (VoicesPane): null, or why not */
+  speak?: SpeakVoice;
   /** recording from the microphone, the workbench's own so it goes on while another category is shown (RecordPane) */
   recorder?: Recorder;
+  /** Settings › Services: where a voice's service is connected */
+  onServices: () => void;
   /** the project shown, for its own skills */
   projectId?: string | null;
   /** its folder on this computer, told to a plugin's tab */
@@ -251,7 +262,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const categoryName = useCategoryName(tabs);
   /* Promptcut's app: a few tabs until the person arranges their own (lib/app-mode) */
   const categories = arrangedCategories(withTabs(CATEGORIES, tabs), arranged ?? (inPromptcutApp() ? { order: [], off: [...APP_CATEGORIES_OFF] } : null))
-    .filter((c) => c.on && c.id !== 'captions' && !(inPromptcutApp() && APP_CATEGORIES_HIDDEN.includes(c.id)) && (c.id !== 'voice' || recorder) && (covers ? COVER_CATEGORIES.includes(c.id) : c.id !== 'cover' && c.id !== 'coverPicture'))
+    .filter((c) => c.on && c.id !== 'captions' && !(inPromptcutApp() && APP_CATEGORIES_HIDDEN.includes(c.id)) && (c.id !== 'voice' || speak) && (covers ? COVER_CATEGORIES.includes(c.id) : c.id !== 'cover' && c.id !== 'coverPicture'))
     .sort((a, b) => (covers ? COVER_CATEGORIES.indexOf(a.id) - COVER_CATEGORIES.indexOf(b.id) : Number(b.id === MODULES) - Number(a.id === MODULES))).map((c) => c.id);
   /* Promptcut: its Modules (Auto Cut's tab) come first and, in its app, are what the drawer opens on until another is picked */
   const [shownCat, setCat] = React.useState<Category>(() => (studioHost?.panel && !SHOWN.picked && !only && !browse && !covers && categories.includes(MODULES) ? MODULES : SHOWN.cat));
@@ -259,7 +270,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const cat: Category = only ?? (categories.includes(shownCat) ? shownCat : categories.includes('media') ? 'media' : categories[0] ?? 'media');
   /* the plugin whose tab is shown */
   const tab = tabs.find((p) => p.id === cat);
-  const [group, setGroup] = React.useState<string>(() => { const g = firstLine(only ?? SHOWN.cat); return browse && g === NEW_TEXT ? '' : g; });
+  const [group, setGroup] = React.useState<string>(() => { const g = firstLine(only ?? SHOWN.cat); return browse && (g === NEW_TEXT || g === GENERATE) ? '' : g; });
   /* the line picked in this category, by its key (the media's is the media pane's: `mediaScope`) */
   const [lineKey, setLineKey] = React.useState<string | undefined>(SHOWN.line[only ?? SHOWN.cat]);
   const [presets, , dropPreset] = useSavedLooks();
@@ -272,7 +283,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   tryOut.current = actions.tryOut;
   const player = usePlayer<LibraryItem>(onDownloadFailed);
   /* the voices: the services' (each a line), the person's own, the starred; one heard plays over the picture */
+  const voices = useLibraryVoices();
   const favorites = useLibraryFavorites();
+  const voicePlayer = usePlayer<VoiceSample>(onDownloadFailed, (sample) => sample.voice.sample ?? sample.id, true);
   const recording = recorder?.state === 'recording';
   const [hoverVisual, setHoverVisual] = React.useState<string | null>(null);
   const hovering = React.useRef<{ id: string; timer: number } | null>(null);
@@ -309,18 +322,19 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     intent.current += 1;
     stopHover();
     player.close();
+    voicePlayer.close();
     setPicked(null);
     tryOut.current(null);
-  }, [player.close, stopHover]);
+  }, [player.close, voicePlayer.close, stopHover]);
   React.useLayoutEffect(() => {
     dismissRef.current = () => {
       stopHover();
-      if (!picked && !tried && !player.item) return false;
+      if (!picked && !tried && !player.item && !voicePlayer.item) return false;
       closePreview();
       return true;
     };
     return () => { dismissRef.current = () => false; };
-  }, [dismissRef, closePreview, stopHover, picked, tried, player.item]);
+  }, [dismissRef, closePreview, stopHover, picked, tried, player.item, voicePlayer.item]);
   /* the voice-over opened while recording: on the recording */
   const show = (next: Category) => {
     SHOWN.cat = next; SHOWN.picked = true; setCat(next); setGroup(next === 'voice' && recording ? RECORD : firstLine(next)); setLineKey(SHOWN.line[next]); setQuery(''); setSource(''); closePreview();
@@ -621,7 +635,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the media's files (this project's, a folder of the person's), unless one of its namespaces is shown (`group`) */
   const ownShown = !ownLines && (current.kind === 'project' || current.kind === 'folder' || current.kind === 'view') && !(cat === 'media' && group !== '');
   /* a namespace shown whole (or the text's looks or templates, Promptcut's): no line in it lit */
-  const wholeShown = group === STARRED || group === HAVE || getting || group.startsWith(SRC) || group === OFFICIAL_ALL || group === COMMUNITY_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
+  const wholeShown = group === STARRED || group === GENERATE || group === HAVE || getting || group.startsWith(SRC) || group === OFFICIAL_ALL || group === COMMUNITY_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
   const lineOn = (line: Line) => !(q && !ownShown) && (cat === 'media'
     ? (line.kind === 'pack' ? group === line.group : group === '' && line.key === current.key)
     : line.key === current.key && !(sectioned && wholeShown));
@@ -641,28 +655,43 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     /** its maker took it out of the Community: said on its line (it still works, no longer updates) */ retired?: boolean;
     /** said under the pointer after a moment (its name, whose, how many) */ tip?: string };
   const railPick = (id: string): RailNode => ({ key: id || 'all', name: '', on: group === id && !(q && id !== RECORD), onPick: () => pickGroup(id) });
+  const generationCategory = !browse && actions.generation && GENERATABLE.find((value) => value === cat);
+  const generationNode = { ...railPick(GENERATE), name: t('assetGeneration.title') };
   const ofLine = (line: Line): RailNode => ({ key: line.key, name: line.name, on: lineOn(line), onPick: () => pickLine(line), line });
+  /* the voice-over's own: the person's (recording, then their voices cloned), the starred, the services */
+  const inMine = cat === 'voice' && (group === MY_VOICES || group === RECORD);
   /* a category's namespaces: Promptcut's own (shown only when it has some), then the Community's (always: the way to
      get more); each box shows all it holds, its lines below it one pack each */
   /* nothing is built in (0.5.0): Promptcut's own are @promptcut's packs among the Community's */
   const spaces: RailNode[] = [
     { ...railPick(COMMUNITY_ALL), key: 'community', name: t('assetDrawer.railCommunity'), children: communityPacks.map(ofLine) },
   ];
-  const nodes: RailNode[] = cat === 'cover' ? [
+  const nodes: RailNode[] = cat === 'voice' ? [
+    { ...railPick(STARRED), name: t('assetDrawer.favorites') },
+    ...(generationCategory ? [generationNode] : []),
+    { key: 'mine', name: t('assetDrawer.railMine'), on: inMine && !q, onPick: () => pickGroup(MY_VOICES) },
+    { key: 'services', name: t('assetDrawer.railServices'), children: [
+      { ...railPick(''), name: t('assetDrawer.all') },
+      ...(voices?.providers ?? []).map((s) => ({ ...railPick(s.id), name: providerName(s, lang) })),
+    ] },
+  ] : cat === 'cover' ? [
     { ...railPick(''), name: t('covers.allLooks') },
     ...(covers?.looks?.categories ?? []).map((c) => ({ ...railPick(c.id), name: nameOf(c.name, lang) })),
   ] : cat === 'coverPicture' ? [
     { ...railPick('film'), name: t('covers.fromFilm') },
     { ...railPick('local'), name: t('covers.fromLocal') },
     { ...railPick('color'), name: t('covers.fromColor') },
+    { ...railPick('ai'), name: t('covers.fromAi') },
   ] : cat === 'captions' ? [
     { ...railPick('speech'), name: t('assetDrawer.captionsFromSpeech') },
+    ...(generationCategory ? [generationNode] : []),
     { ...railPick('file'), name: t('assetDrawer.captionsFromFile') },
     { ...railPick('hand'), name: t('assetDrawer.captionsByHand') },
   ] : [
     /* the same order in every category: (the text's new line), 收藏, (the text's 我的: its looks saved), 官方, 社区 */
     ...head.filter((l) => l.kind === 'new').map(ofLine),
     { ...railPick(STARRED), name: t('assetDrawer.favorites') },
+    ...(generationCategory ? [generationNode] : []),
     ...head.filter((l) => l.kind === 'presets').map((l) => ({ ...ofLine(l), name: t('assetDrawer.railMine') })),
     ...spaces,
   ];
@@ -725,6 +754,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const [notice, setNotice] = React.useState('');
   /* square cards for the looks (and the person's), wide ones for the templates */
   const textSquare = cat === 'text' && (sectionOf(group) === ART || group === PRESETS || group === NEW_TEXT);
+  const askMusic = studioHost?.ask;
   const groupName = (id: string) => own.find((g) => g.id === id)?.name ?? '';
   const dragProps = (item: LibraryItem) => ({ onDragStart: dragOf(item, nameOf(item.name, lang)), onDragEnd: () => clearResourceDrag() });
   /* a long list (thousands of sounds) is drawn a page at a time, from its top again when what it lists changes */
@@ -807,6 +837,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     { ...railPick(STARRED), name: t('assetDrawer.favorites') },
     ...(cat === 'media' && !browse && libraryLine ? [{ ...ofLine(libraryLine), name: t('assetDrawer.railLibrary') }] : []),
     ...(otherLines.length ? [{ key: OTHER_PROJECTS, name: t('assetDrawer.otherProjects'), children: otherLines.map(ofLine) }] : []),
+    ...(generationCategory ? [generationNode] : []),
   ];
   /* the packs, every one a line however it came (Promptcut's, others' from the Community, the person's own), in the
      order the person dragged them to (Promptcut's, others', their own until then); kept by a key the shelf keeps */
@@ -1208,6 +1239,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <AudioArtwork target={previewPicture} item={player.item} name={nameOf(player.item.name, lang)} playing={player.playing}
           progress={player.duration > 0 ? Math.min(1, player.time / player.duration) : 0} />
       ) : null}
+      {isShown && previewPicture && voicePlayer.item ? (
+        <AudioArtwork target={previewPicture} voice={voicePlayer.item.voice} name={voicePlayer.item.voice.name} playing={voicePlayer.playing} readLevel={voicePlayer.readLevel} />
+      ) : null}
       {/* the categories, as high as the inspector's tabs beside it (40 px) so their lines meet; they keep their own
           spacing however wide the panel is, and more than fit scroll sideways (a wheel too), fading at the edge while
           the line under them runs whole; a button at the end takes them to their last (») and back to their first («),
@@ -1237,7 +1271,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 <CategoryMark id={id} tabs={tabs} on={cat === id} size={20} />
                 {id === 'voice' && recording ? <span data-recording="" className="absolute -right-[3px] -top-[1px] h-[7px] w-[7px] animate-pulse rounded-full bg-[var(--err)]" aria-hidden /> : null}
               </span>
-              {(id === 'voice' ? t('assetDrawer.voiceRecord') : categoryName(id))}
+              {categoryName(id)}
             </button>
           ))}
           </div>
@@ -1295,10 +1329,23 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         </div>
         )}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>
-          {cat === 'voice' ? (recorder ? <RecordPane recorder={recorder} compact /> : null)
-            : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions && CaptionsPane ? <CaptionsPane actions={captions} source={group} /> : null)
+          {group === GENERATE && generationCategory && actions.generation ? (
+            <GenerationPane key={generationCategory} category={generationCategory} actions={actions.generation} />
+          ) : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions && CaptionsPane ? <CaptionsPane actions={captions} source={group} /> : null)
             : cat === 'cover' || cat === 'coverPicture' ? (covers && CoversPane ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group} /> : null)
             : (
+            <>
+              {/* the person's own voice-over: recording at the top, then cloning their voice (and those cloned) */}
+              {inMine ? (
+                <div className="min-h-0 flex-1 overflow-y-auto pb-4" data-voice-mine="">
+                  <h3 className="px-3 pb-2 pt-3 text-[12px] font-semibold text-[var(--text)]">{t('assetDrawer.voiceRecord')}</h3>
+                  {recorder ? <RecordPane recorder={recorder} compact /> : null}
+                  <h3 className="px-3 pb-2 pt-5 text-[12px] font-semibold text-[var(--text)]">{t('assetDrawer.mineClone')}</h3>
+                  <VoicesPane group={MY_VOICES} query="" favorites={favorites} onServices={onServices} onAll={() => pickGroup('')} speak={speak}
+                    onMyVoices={() => pickGroup(MY_VOICES)} projectId={projectId}
+                    player={voicePlayer} previewBar={previewBar} picked={picked} onPick={(id) => { setPicked(id); onPreviewStart(); }} onClosePreview={closePreview} />
+                </div>
+              ) : (
             <>
               {chipRow}
               {/* a page has its own way back instead */}
@@ -1314,6 +1361,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 </label>
                 {searchEnd}
               </div>
+              {cat === 'voice' ? <VoicesPane group={group} query={query} favorites={favorites} onServices={onServices} onAll={() => pickGroup('')} speak={speak}
+                  onMyVoices={() => pickGroup(MY_VOICES)} projectId={projectId}
+                  player={voicePlayer} previewBar={previewBar} picked={picked} onPick={(id) => { setPicked(id); onPreviewStart(); }} onClosePreview={closePreview} /> : (
+              <>
               {/* a click on nothing lets the picked thing go */}
               <div
                 ref={list}
@@ -1351,7 +1402,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                     /* nothing got from the Community yet: the way to get some, its kind's page there */
                     : group === COMMUNITY_ALL ? <Empty icon="community" text={t('assetDrawer.communityNone').replace('{kind}', kindName)}
                         action={t('assetDrawer.getMore')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
-                    : cat === 'music' ? <Empty icon="music" text={t('assetDrawer.musicSoon')} />
+                    : cat === 'music' ? <Empty icon="music" text={t('assetDrawer.musicSoon')} action={askMusic ? t('assetDrawer.musicMake') : undefined}
+                        onAction={() => askMusic?.({ text: t('assetDrawer.musicAsk'), refs: [] })} />
                         : null
                 ) : cat === 'sound' ? (
                   <div className="flex flex-col gap-0.5">
@@ -1393,6 +1445,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               </div>
               <MiniPlayer target={previewBar} player={player} name={player.item ? nameOf(player.item.name, lang) : ''} />
               {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
+              </>
+              )}
+            </>
+              )}
             </>
           )}
         </div>
