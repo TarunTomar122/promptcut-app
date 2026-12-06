@@ -1,5 +1,6 @@
-/* Promptcut's home (HomeStart): a serif headline over one prompt and quick starts; the first time a few library videos
-   tilted around it, tall; with videos of one's own, short and plain (data-returning). Under the person's videos, the
+/* Promptcut's home (HomeStart): a serif headline over one prompt and quick starts; the first time the page's own start
+   (the beaver, the headline at the left, a place to drop footage beside the prompt); with videos of one's own, short
+   and centred (data-returning). Under the person's videos, the
    library of videos to copy (HomeLibrary). Calm like the editor: the morning sky's glow at the top, the theme's colours. */
 @font-face { font-family: 'Instrument Serif'; src: url('../assets/fonts/instrument-serif.ttf') format('truetype'); font-display: swap; }
 
@@ -17,6 +18,11 @@
 .home[data-returning] .hero { padding: 52px 0 28px; }
 .home[data-returning] .glow { height: 300px; top: -60px; }
 .home[data-returning] .title { font-size: 36px; margin-bottom: 22px; }
+.home[data-returning] .chips { margin-top: 16px; }
+/* the library, under the person's videos */
+.below { padding-top: 36px; padding-bottom: 40px; }
+
+.title { font-size: 36px; margin-bottom: 22px; }
 .home[data-returning] .chips { margin-top: 16px; }
 /* the library, under the person's videos */
 .below { padding-top: 36px; padding-bottom: 40px; }
@@ -82,7 +88,37 @@
 }
 .chips button svg { color: var(--text-muted); }
 .chips button:hover { background: var(--bg-hover); border-color: var(--border-strong); }
-.hint { margin: 16px 0 0; font-size: 12px; line-height: 16px; color: var(--text-faint); }
+/* the prompt and what is beside it: alone and centred once there are videos */
+.start { display: flex; flex-direction: column; align-items: center; width: 100%; }
+.startMain { display: flex; flex-direction: column; align-items: center; width: 100%; min-width: 0; }
+
+/* the first time (no video yet): the page's own start, not a centred greeting. The beaver and the headline at the
+   left, the prompt under them, and beside the prompt a place to drop footage */
+.home:not([data-returning]) .hero { align-items: stretch; text-align: left; width: min(980px, 100%); margin: 0 auto; padding: 72px 0 64px; }
+.home:not([data-returning]) .glow { left: 30%; }
+.lead { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; }
+.lead .title { margin: 0; }
+.mark { flex: none; width: 44px; height: 44px; border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .28); }
+.home:not([data-returning]) .start { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); align-items: stretch; gap: 16px; }
+.home:not([data-returning]) .startMain { align-items: stretch; }
+.home:not([data-returning]) .prompt { width: 100%; flex: 1; }
+.home:not([data-returning]) .prompt textarea { flex: 1; min-height: 84px; }
+.home:not([data-returning]) .chips { justify-content: flex-start; margin-top: 16px; }
+.drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 196px; padding: 16px;
+  border: 1.5px dashed var(--border-strong); border-radius: var(--r-xl); background: color-mix(in srgb, var(--bg-raised) 55%, transparent);
+  color: var(--text-muted); font: inherit; font-size: 12.5px; cursor: pointer; transition: border-color .15s, background .15s, color .15s;
+}
+.drop b { font-size: 14px; font-weight: 550; color: var(--text); }
+.dropMark { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 8px; border-radius: 50%; background: var(--bg-field); color: var(--text); }
+.drop:hover:not(:disabled), .home[data-over] .drop { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.drop:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+.drop:disabled { cursor: default; opacity: .6; }
+@container (max-width: 720px) {
+  .home:not([data-returning]) .start { grid-template-columns: minmax(0, 1fr); }
+  .drop { min-height: 96px; flex-direction: row; gap: 10px; }
+  .dropMark { margin-bottom: 0; }
+}
 
 .library { padding: 0; }
 .libHead { display: flex; align-items: center; justify-content: flex-start; gap: 8px 24px; flex-wrap: wrap; margin-bottom: 16px; }

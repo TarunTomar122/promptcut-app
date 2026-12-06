@@ -886,7 +886,8 @@ export function ProjectsView({
                 {entries.map(renderEntry)}
               </div>
             )}
-            {!entries.length && inPage && firstStarts && !folderId && !query ? firstStarts : !entries.length ? (
+            {/* the home with no video yet: its start above (HomeStart) is the way in, so nothing more is said here */}
+            {!entries.length && inPage && !folderId && !query ? firstStarts ?? null : !entries.length ? (
               <div className={styles.empty}>
                 <FolderOpen size={36} strokeWidth={1} />
                 <span>{t(query ? 'library.noMatches' : 'projectBrowser.empty')}</span>

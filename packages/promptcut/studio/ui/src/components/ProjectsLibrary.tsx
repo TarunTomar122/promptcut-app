@@ -36,7 +36,7 @@ import resourceStyles from './ProjectsView.module.css';
 import { RecycleBinView } from './RecycleBinView';
 import { ProjectsSidebar } from './ProjectsSidebar';
 import { SidePageBar, SidePageFrame, SidePageHead } from './SidePage';
-import { NewProjectButton, ProjectStarts, type ProjectStartWays } from './ProjectStarts';
+import { NewProjectButton, type ProjectStartWays } from './ProjectStarts';
 import sideStyles from './ProjectsSidebar.module.css';
 import { openOn } from '@/lib/workbench-start';
 import { sideHistory } from '@/lib/side-history';
@@ -519,7 +519,7 @@ export function ProjectsPopover({
   const folderHeld = pendingFolder ? (folderCounts(lib.projects, lib.folders)[pendingFolder.id] ?? 0) : 0;
 
   /* in the desktop sidebar's page: the page's frame (components/SidePage), whose bar the projects draw (ProjectsView);
-     the ways to start are New's menu at the bar's end, and the cards of the empty page (ProjectStarts) */
+     the ways to start are New's menu at the bar's end, and the home's own start (HomeStart) */
   const framed = (node: React.ReactNode) => !embedded ? node : (
     <SidePageFrame kind="projects" data={{ 'data-projects-page': '' }}>{node}</SidePageFrame>
   );
@@ -558,7 +558,7 @@ export function ProjectsPopover({
               </header>}
               {lib.loaded ? (
               <ProjectsView
-                {...(embedded ? { firstStarts: <ProjectStarts {...ways} />, barEnd: <NewProjectButton {...ways} />, onFolder: setFolderShown } : {})}
+                {...(embedded ? { barEnd: <NewProjectButton {...ways} />, onFolder: setFolderShown } : {})}
                 shown={view === 'projects'}
                 onBin={() => setView('recycle')}
                   display={display} onDisplay={setDisplay} navigation={projectNavigation}
