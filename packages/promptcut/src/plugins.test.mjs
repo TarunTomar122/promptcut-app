@@ -11,7 +11,6 @@ import { CATEGORIES, PLUGINS, inPersonsOrder, pluginOfSkill, pluginSkillDir, plu
 import { offeredSkills, promptSkills, setSkillOn } from './skills.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 
-const AUTOCUT_SKILLS = ['autocut', 'best-moments', 'footage-search', 'punch-in', 'screen-zoom', 'speed-loading'];
 const home = () => mkdtempSync(join(tmpdir(), 'pc-plugins-'));
 const where = (h) => ({ home: h, mine: join(h, 'mine'), official: join(h, 'official') });
 
@@ -56,12 +55,12 @@ test('an agent is given the skills the plugins on bring and require, each after 
   const h = home();
   const names = () => offeredSkills(where(h)).given.map((s) => s.name);
   /* as made: the cut and the canvas on; the film and the media are theirs to need */
-  assert.deepEqual(names(), ['film', 'media', 'canvas', ...AUTOCUT_SKILLS]);
+  assert.deepEqual(names(), ['film', 'media', 'canvas', 'autocut', 'best-moments', 'footage-search']);
   assert.equal(pluginsOffLine(h), null, 'all there are to turn on are on');
   assert.match(promptSkills(h), /^- `canvas` \(after `media`\):/m);
   /* the skills each in a line, and no more */
   const [given] = promptSkills(h).split('\n\n');
-  assert.deepEqual(given.trim().split('\n').map((line) => /^- `([a-z-]+)`( \(after [^)]+\))?: \S/.exec(line)?.[1]), ['film', 'media', 'canvas', ...AUTOCUT_SKILLS], 'each in a line, and no more');
+  assert.deepEqual(given.trim().split('\n').map((line) => /^- `([a-z-]+)`( \(after [^)]+\))?: \S/.exec(line)?.[1]), ['film', 'media', 'canvas', 'autocut', 'best-moments', 'footage-search'], 'each in a line, and no more');
   /* the canvas alone: no film to write, so the agent is not told how one is */
   setPluginOn('autocut', false, h);
   setPluginOn('cut', false, h);
@@ -81,32 +80,32 @@ test('a skill of Promptcut\'s own has no switch of its own: the plugin it goes w
   setSkillOn('promptcut/media', false, h);
   setSkillOn('promptcut/canvas', false, h);
   assert.match(promptSkills(h), /^- `media`:/m);
-  assert.deepEqual(names(), ['film', 'media', 'canvas', ...AUTOCUT_SKILLS]);
+  assert.deepEqual(names(), ['film', 'media', 'canvas', 'autocut', 'best-moments', 'footage-search']);
   /* the cut is a plugin like any other, and brings no skill: the film's is its library's, there while anything on
      needs it, as the media's is while the canvas is; a library goes first, as what the others build on */
   assert.throws(() => setPluginOn('media', false, h), /is a library/);
   setPluginOn('canvas', false, h);
-  assert.deepEqual(names(), ['film', 'media', ...AUTOCUT_SKILLS], 'the cut needs the media too');
+  assert.deepEqual(names(), ['film', 'media', 'autocut', 'best-moments', 'footage-search'], 'the cut needs the media too');
 });
 
-test('Promptcut comes with the cut, the canvas and the browser, the connectors and the two libraries they build on', async () => {
+test('Promptcut comes with the cut, the canvas and the browser, the connectors, the services, and the two libraries they build on', async () => {
   const { coreSkills } = await import('./skills.mjs');
   /* a library has no switch: what is listed for the person is what can be turned; the cut, the canvas and the browser
      are on from the start, a connector is Promptcut's for the person to install, as a service is */
   const CONNECTORS = ['dropbox', 'frameio', 'notion', 'adobe', 'canva', 'vimeo'];
   /* the services, in the order Settings lists them: a service is a plugin that brings one (Settings › Services shows
      it, src/service-manifest.mjs), so off as a plugin */
-  assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', true], ...CONNECTORS.map((id) => [id, false]), ['autocut', true]]);
+  const SERVICES = ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'keenable', 'giphy', 'klipy'];
+  assert.deepEqual(PLUGINS.filter((p) => !p.library).map((p) => [p.id, p.on]), [['cut', true], ['canvas', true], ['browser', true], ...CONNECTORS.map((id) => [id, false]), ...SERVICES.map((id) => [id, false]), ['autocut', true]]);
   assert.deepEqual(PLUGINS.filter((p) => p.mcpServers).map((p) => p.id), CONNECTORS, 'a connector is a plugin with MCP servers, and only one');
-  assert.deepEqual(PLUGINS.filter((p) => p.service).map((p) => p.id), [], 'a service is a plugin with a service, and only one');
-  assert.deepEqual(PLUGINS.filter((p) => p.service?.comesWith).map((p) => p.id), [], 'no bundled provider services');
+  assert.deepEqual(PLUGINS.filter((p) => p.service).map((p) => p.id), SERVICES, 'a service is a plugin with a service, and only one');
+  assert.deepEqual(PLUGINS.filter((p) => p.service?.comesWith).map((p) => p.id), ['elevenlabs', 'openai', 'google'], 'the ones that come with Promptcut');
   assert.deepEqual(PLUGINS.filter((p) => p.library).map((p) => p.id), ['film', 'media']);
   assert.equal(PLUGINS.some((p) => p.soon), false, 'nothing listed that is not made: the Community lists what can be got');
   /* the film's and the media's skills are their libraries': each there while a plugin on needs it */
-  assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['media', 'media'], ['canvas', 'canvas'], ...AUTOCUT_SKILLS.map((name) => [name, 'autocut'])]);
+  assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['media', 'media'], ['canvas', 'canvas'], ['autocut', 'autocut'], ['best-moments', 'autocut'], ['footage-search', 'autocut']]);
   assert.deepEqual(PLUGINS.map((p) => [p.id, p.skills, p.requires]),
-    [['film', ['film'], []], ['cut', [], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['browser', [], []],
-      ...CONNECTORS.map((id) => [id, [], []]), ['autocut', AUTOCUT_SKILLS, ['film']]]);
+    [['film', ['film'], []], ['cut', [], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['browser', [], []], ...CONNECTORS.map((id) => [id, [], []]), ...SERVICES.map((id) => [id, [], []]), ['autocut', ['autocut', 'best-moments', 'footage-search'], ['film']]]);
 });
 
 test('a plugin is a folder whose plugin.json has a title in Promptcut\'s part; they are listed in their order; its skills are its skills/ folder\'s', () => {
@@ -155,7 +154,9 @@ test('an official plugin is one folder: each skill it names is in its skills/<na
   assert.deepEqual(coreSkills().map((s) => [s.name, s.uid, s.folder]), [
     ['film', 'promptcut/film', pluginSkillDir('film', 'film')], ['media', 'promptcut/media', pluginSkillDir('media', 'media')],
     ['canvas', 'promptcut/canvas', pluginSkillDir('canvas', 'canvas')],
-    ...AUTOCUT_SKILLS.map((name) => [name, `promptcut/${name}`, pluginSkillDir('autocut', name)]),
+    ['autocut', 'promptcut/autocut', pluginSkillDir('autocut', 'autocut')],
+    ['best-moments', 'promptcut/best-moments', pluginSkillDir('autocut', 'best-moments')],
+    ['footage-search', 'promptcut/footage-search', pluginSkillDir('autocut', 'footage-search')],
   ]);
   /* a skill is no plugin of its own: the plugin's element and commands are the plugin's, not its skill's */
   for (const s of coreSkills()) assert.deepEqual([s.element, s.commands, s.scripts], [undefined, undefined, []], s.name);
@@ -287,8 +288,8 @@ test('Promptcut\'s editors have their page words in every language', () => {
   assert.equal(editors.length, 2);
   for (const p of editors) {
     for (const lang of ['en']) {
-      assert.ok(p.examples?.[lang]?.length, `${p.id} ${lang} examples`);
-      assert.ok(p.showcase?.highlights?.[lang]?.length, `${p.id} ${lang} highlights`);
+      assert.equal(p.examples?.[lang]?.length, 3, `${p.id} ${lang} examples`);
+      assert.equal(p.showcase?.highlights?.[lang]?.length, 4, `${p.id} ${lang} highlights`);
     }
   }
 });

@@ -1,0 +1,14 @@
+{
+  "name": "@promptcut/klipy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test klipy.test.mjs"
+  },
+  "peerDependencies": {
+    "promptcut": "workspace:*"
+  },
+  "devDependencies": {
+    "promptcut": "workspace:*"
+  }
+}
