@@ -52,7 +52,7 @@ test('Detach audio on two selected videos takes the sound off both, each linked 
     await videos.nth(0).click({ position: { x: 20, y: 10 } });
     await videos.nth(1).click({ position: { x: 20, y: 10 }, modifiers: ['Control'] });
     await videos.nth(1).click({ button: 'right', position: { x: 20, y: 10 } });
-    const detach = page.getByRole('menuitem', { name: /^Detach audio/ });
+    const detach = page.getByRole('menuitem', { name: /^Separate sound/ });
     await detach.waitFor({ state: 'visible', timeout: 5_000 });
     assert.notEqual(await detach.getAttribute('aria-disabled'), 'true', 'Detach audio can be chosen');
     await detach.click();

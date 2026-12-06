@@ -5326,15 +5326,17 @@ export const Timeline = React.memo(function Timeline({
             scrollRef={scrollRef}
           >
             <div className="absolute inset-y-0 left-0 w-[1.5px] -translate-x-1/2 bg-[var(--tl-playhead)]" />
-            {/* its tab on the ruler says the time (`2:22`), a flag from the line to its right, so it is whole at the
-                film's start too; the tab is what is grabbed to scrub (30 × 20 at least, from 6 px left of the line) */}
+            {/* what is grabbed to scrub: 24 × 20 centred on the line, as it always was (the ruler beside it stays the
+                ruler's: a click or a ⌘-click there is not the playhead's) */}
             <span
               role="presentation"
               onPointerDown={playable ? startScrub : undefined}
               data-zoom-keep=""
-              data-playhead-tab=""
-              className={`absolute top-0 left-0 flex h-[20px] min-w-[30px] -translate-x-[7px] items-start pl-[6px] ${playable ? 'pointer-events-auto cursor-col-resize' : ''}`}
-            >
+              className={`absolute top-0 left-0 h-[20px] w-[24px] -translate-x-1/2 ${playable ? 'pointer-events-auto cursor-col-resize' : ''}`}
+            />
+            {/* its tab on the ruler says the time (`2:22`): a flag from the line to its right, so it is whole at the
+                film's start too. Only said, never pressed */}
+            <span data-zoom-keep="" data-playhead-tab="" className="pointer-events-none absolute top-0 left-0 flex h-[20px] -translate-x-px items-start">
               <span className={`mt-px rounded-[4px] rounded-bl-none px-[5px] text-[10.5px] font-semibold leading-[15px] tabular-nums text-[var(--tl-playhead-ink)] ${scrubbing ? 'bg-[var(--primary-hover)]' : 'bg-[var(--tl-playhead)]'}`}>
                 <LiveText clock={clock} timeMs={scrubMs ?? markerDragMs ?? timeMs} format={clockTime} />
               </span>

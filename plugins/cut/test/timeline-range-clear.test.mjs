@@ -102,7 +102,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     assert.deepEqual(jobs[0]?.range, [1, 3]);
 
     await page.getByRole('button', { name: 'Export', exact: true }).click();
-    await dialog.getByRole('button', { name: /^Whole film/ }).click();
+    await dialog.getByRole('button', { name: /^Whole video/ }).click();
     await submit.click();
     await dialog.waitFor({ state: 'detached' });
     assert.equal(jobs.length, 2);

@@ -98,7 +98,7 @@ test('the offline Library lists and previews bundled music, LUT looks and B-roll
   await warm.locator('button').filter({ has: page.locator('svg.lucide-plus') }).click();
   const savedLookResponse = await savedLook;
   assert.ok(savedLookResponse.ok(), await savedLookResponse.text());
-  await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Adjust', exact: true }).click();
+  await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Color', exact: true }).click();
   await page.locator('[data-inspector-workspace]').getByText('Warm Film', { exact: true }).waitFor();
   assert.match(await readFile(join(root, 'film.html'), 'utf8'), /--pc-lut:.*bundled-golden-room-85-/);
 

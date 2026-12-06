@@ -173,7 +173,7 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
     const options = launcher.locator('[data-mode-option]');
     const modes = () => options.evaluateAll(rows => rows.map(row => row.getAttribute('data-mode-option')));
     const selectedTab = (mode) => page.locator(`[data-workbench-tab="${mode}"][aria-selected="true"]`);
-    const history = page.getByRole('button', { name: 'Version history', exact: true });
+    const history = page.getByRole('button', { name: 'History', exact: true });
     await history.waitFor();
 
     await add.click();
@@ -324,7 +324,7 @@ test('Cut playback statistics are configured in Developer and visible only while
 
 test('auto-save is set from version history and persists when it is reopened', { timeout: 60_000 }, async () => {
   await withWorkspace(async (page) => {
-    const button = page.getByRole('button', { name: 'Version history', exact: true }).first();
+    const button = page.getByRole('button', { name: 'History', exact: true }).first();
     const history = page.getByRole('dialog', { name: 'Version history', exact: true });
     const autoSave = history.getByRole('switch', { name: 'Auto-save versions' });
     const ready = () => history.locator('button[role="switch"]:not(:disabled)').waitFor();
@@ -381,7 +381,7 @@ test('export progress stays in the title bar as the workspace changes', { timeou
 test('Canvas hides layout and version history while keeping saved layouts', { timeout: 60_000 }, async () => {
   await withWorkspace(async (page) => {
     const toolbar = page.locator('[data-titlebar]');
-    const history = toolbar.getByRole('button', { name: 'Version history', exact: true });
+    const history = toolbar.getByRole('button', { name: 'History', exact: true });
     await history.waitFor();
     await showWorkbench(page, 'canvas');
     const canvas = { ...await profile(page, 'canvas'), tree: { panel: 'canvas' } };

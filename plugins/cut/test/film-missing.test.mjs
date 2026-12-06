@@ -386,7 +386,7 @@ test('film.html deleted for good: the notice stays, the history lists its versio
   assert.ok(await notice(page).isVisible(), 'still said');
   assert.equal(new URL(page.url()).pathname, address, 'the project is still open');
   /* the history opens, with the version saved before */
-  await page.getByRole('button', { name: 'Version history' }).first().click();
+  await page.getByRole('button', { name: 'History' }).first().click();
   await page.getByText('Kept cut', { exact: true }).first().click();
   await page.getByRole('button', { name: 'Restore this version' }).click();
   /* only film.html comes back: it says so, and does so */

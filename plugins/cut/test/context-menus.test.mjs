@@ -75,7 +75,7 @@ test('a click only selects; a right click gives the whole menu, Reference first,
     assert.equal(await video.locator('[data-speed-handle] *, [data-trim] *, [data-fade-handle]').count(), 0, 'nothing drawn on its edges');
     await video.click({ button: 'right', position: { x: 20, y: 10 } });
     await until(async () => (await menu())?.some((row) => row.startsWith('speed|✓')), 'Speed is checked in the menu');
-    await page.getByRole('menuitem', { name: /^Copy attributes/ }).click();
+    await page.getByRole('menuitem', { name: /^Copy settings/ }).click();
     await page.getByText(/^Attributes copied:/).waitFor({ state: 'visible' });
 
     /* a layer's row in the Layers panel and the layer on the picture: one menu, the layer selected */

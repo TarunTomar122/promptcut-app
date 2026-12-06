@@ -49,7 +49,7 @@ test('the timeline context menu organizes tracks in one undoable edit', { timeou
       ['ctxmenu-refer', 'ctxmenu-enter-compound']);
     await page.keyboard.press('Escape');
 
-    const organize = page.getByRole('menuitem', { name: 'Organize tracks', exact: true });
+    const organize = page.getByRole('menuitem', { name: 'Tidy tracks', exact: true });
     const timeline = page.locator('[data-timeline]');
     await timeline.locator('[data-lane-type="visual"]').first().click({ button: 'right' });
     await organize.waitFor({ state: 'visible' });

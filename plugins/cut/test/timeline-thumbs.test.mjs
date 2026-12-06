@@ -132,7 +132,7 @@ test('a compound clip shows its mixed audio and opens from its menu or a double-
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
 
     const compound = page.locator('[data-block-id]').filter({ has: page.locator('[data-clip-compound]') });
-    await compound.getByRole('img', { name: 'Compound clip' }).waitFor();
+    await compound.getByRole('img', { name: 'Group' }).waitFor();
     assert.match(await compound.getAttribute('title'), /Double-click to open/);
     const band = compound.locator('[data-audio-band="on"]');
     const wave = band.locator('canvas');
@@ -148,7 +148,7 @@ test('a compound clip shows its mixed audio and opens from its menu or a double-
 
     const back = page.locator('[data-compound-back]');
     await compound.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open compound clip' }).click();
+    await page.getByRole('menuitem', { name: 'Open group' }).click();
     await back.waitFor();
     await page.locator('[data-block-title="music.wav"]').waitFor();
     await back.click();
