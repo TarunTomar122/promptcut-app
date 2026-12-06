@@ -40,6 +40,8 @@ export function LearningsDialog({ open, onClose }: { open: boolean; onClose: () 
   if (!open || !state) return null;
   const rules = state.rules;
   const full = rules.length >= LEARNINGS_MAX;
+  /* the saved rules could not be read: shown as such, nothing to change until they can */
+  const unreadable = state.error === 'unreadable';
   const add = async () => {
     if (!adding.trim()) return;
     const why = await learnings.add(adding);
@@ -54,10 +56,11 @@ export function LearningsDialog({ open, onClose }: { open: boolean; onClose: () 
         className="relative flex max-h-[min(640px,calc(100vh-48px))] w-[min(460px,calc(100vw-24px))] flex-col rounded-[14px] border border-[var(--border-strong)] bg-[var(--bg-raised)] p-5 shadow-[0_24px_64px_rgba(0,0,0,0.4)]">
         <div className="mb-1 flex items-center gap-2">
           <h2 id="learnings-title" className="min-w-0 flex-1 text-[15px] font-semibold text-[var(--text)]">{t('learnings.title')}</h2>
-          <span className="text-[12px] tabular-nums text-[var(--text-faint)]">{t('learnings.count').replace('{n}', String(rules.length)).replace('{max}', String(LEARNINGS_MAX))}</span>
+          {unreadable ? null : <span className="text-[12px] tabular-nums text-[var(--text-faint)]">{t('learnings.count').replace('{n}', String(rules.length)).replace('{max}', String(LEARNINGS_MAX))}</span>}
           <button type="button" onMouseDown={keepFocus} onClick={onClose} aria-label={t('learnings.done')} className={ICON}><X size={15} /></button>
         </div>
         <p className="mb-3 text-[12.5px] leading-relaxed text-[var(--text-muted)]">{t('learnings.description')}</p>
+        {unreadable ? <p role="alert" data-learnings-unreadable className="mb-3 rounded-[10px] border border-[var(--err)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--err)]">{t('learnings.errors.unreadable')}</p> : null}
 
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           {rules.length ? (
@@ -67,7 +70,7 @@ export function LearningsDialog({ open, onClose }: { open: boolean; onClose: () 
                   onEdit={() => setEditing(rule.id)} onDone={() => setEditing(null)} />
               ))}
             </ul>
-          ) : (
+          ) : unreadable ? null : (
             <p data-learnings-empty className="rounded-[10px] border border-dashed border-[var(--border)] px-3 py-4 text-center text-[12.5px] text-[var(--text-faint)]">{t('learnings.empty')}</p>
           )}
         </div>
@@ -75,15 +78,15 @@ export function LearningsDialog({ open, onClose }: { open: boolean; onClose: () 
         <div className="mt-3">
           <label htmlFor="learnings-add" className="mb-1 block text-[12px] text-[var(--text-faint)]">{t('learnings.add')}</label>
           <div className="flex items-start gap-2">
-            <textarea id="learnings-add" ref={addRef} rows={1} value={adding} maxLength={LEARNING_CHARS} disabled={full}
+            <textarea id="learnings-add" ref={addRef} rows={1} value={adding} maxLength={LEARNING_CHARS} disabled={full || unreadable}
               placeholder={t('learnings.addPlaceholder')} spellCheck={false}
               style={{ fieldSizing: 'content' } as React.CSSProperties}
               onChange={(e) => { setAdding(e.target.value.replace(/\n/g, ' ')); setError(null); }}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void add(); } }}
               className={`${FIELD} min-w-0 flex-1`} />
-            <CardButton weight="primary" disabled={!adding.trim() || full} onClick={() => void add()} className="mt-[3px]">{t('learnings.save')}</CardButton>
+            <CardButton weight="primary" disabled={!adding.trim() || full || unreadable} onClick={() => void add()} className="mt-[3px]">{t('learnings.save')}</CardButton>
           </div>
-          {error || full ? <p role="alert" className="mt-1 text-[12px] text-[var(--err)]">{error ?? t('learnings.errors.full')}</p> : null}
+          {!unreadable && (error || full) ? <p role="alert" className="mt-1 text-[12px] text-[var(--err)]">{error ?? t('learnings.errors.full')}</p> : null}
         </div>
       </div>
     </div>,

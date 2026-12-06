@@ -170,10 +170,12 @@ export function agentProblem(entry, step, e, turnId = null) {
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
  *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean,
- *           learnings?: { note: () => string, claim: (agent: string, turnId: string) => unknown } | null }} opts
+ *           learnings?: { note: () => string, inbox: (key: string) => string, close: (inbox: string | null | undefined) => void,
+ *             begin: (inbox: string, turnId: string) => void, claim: (inbox: string, turn: { turnId: string, project: string, conversation?: string | null }) => unknown } | null }} opts
  * `learnings` (learnings-ipc.mjs): the person's saved rules, told after the words of each message of a conversation
- * (`note`), and what an agent proposed (`promptcut learn`) taken as its turn ends (`claim`), by the name its session's
- * commands carry (PROMPTCUT_AGENT).
+ * (`note`) in the request alone (the turn's log keeps the person's words as they wrote them); each session an inbox of
+ * its own for what its agent proposes (`promptcut learn`: PROMPTCUT_LEARNINGS), each turn marked in it as it starts
+ * (`begin`) and its proposals taken as it ends (`claim`), for its project and conversation.
  */
 export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, learnings = null }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
@@ -236,6 +238,14 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     entry.session.close();
     sessions.delete(key);
     if (entry.running > 0) onWorking(working());
+    learnings?.close(entry.inbox);
+  };
+  /** what a message's log keeps: the person's words, without the rules told after them (nor in the request's _meta) */
+  const withoutNote = (/** @type {any} */ sent, /** @type {string} */ note) => {
+    const prompt = note ? sent.prompt.map((b) => (b?.type === 'text' && typeof b.text === 'string' ? { ...b, text: b.text.split(note).join('') } : b)) : sent.prompt;
+    if (!sent._meta?.promptcut?.preferences) return { ...sent, prompt };
+    const { preferences: _preferences, ...promptcut } = sent._meta.promptcut;
+    return { ...sent, prompt, _meta: { ...sent._meta, promptcut } };
   };
 
   handle('desktop:local-agents:list', () => listAgents());
@@ -300,8 +310,11 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     /* its name to Studio, by the chat's conversation: the `promptcut` commands it runs say so, and Studio tells it
        once what the person changed while it worked (promptcut's studio/client.mjs agentName); a rule it proposes
        (`promptcut learn`) carries it too */
-    const named = `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}`;
-    const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now(), named };
+    const conversation = typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : null;
+    const named = `app:${conversation ?? key}`;
+    /* its own inbox for the rules it proposes: the only place of the learnings it is told */
+    const inbox = learnings?.inbox(key) ?? null;
+    const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now(), conversation, inbox };
     try {
       entry.session = new AgentSession({
         agent,
@@ -309,7 +322,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         resume,
         binDir,
         fallbackDir,
-        env: { ...env, PROMPTCUT_AGENT: named },
+        env: { ...env, PROMPTCUT_AGENT: named, ...(inbox ? { PROMPTCUT_LEARNINGS: inbox } : {}) },
         logDir: logDir(),
         skills: skillsFor(agent, event.sender),
         harness: await harnessFor(agent),
@@ -341,10 +354,13 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           send(entry, key, { kind: 'exit', ...info });
           sessions.delete(key);
           if (entry.running > 0) onWorking(working());
+          /* a turn running still takes its proposals as it ends, then lets the inbox go */
+          else learnings?.close(entry.inbox);
         },
         onSend: (sent) => {
           const file = entry.turn && !entry.turn.done ? entry.turn.file : entry.adopted;
-          file?.write('sent', { ...sent, prompt: loggedBlocks(cwd, sent.prompt) });
+          const kept = withoutNote(sent, entry.turn?.note ?? '');
+          file?.write('sent', { ...kept, prompt: loggedBlocks(cwd, kept.prompt) });
         },
       });
       sessions.set(key, entry);
@@ -381,8 +397,15 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     }
     const file = meta ? openLog(entry.cwd, meta.turnId, (e) => log(`turn log ${meta.turnId}: ${e.message}\n`)) : null;
     const turn = meta ? { meta, log: [], done: null, file, stopRequested: false, stopTimer: null } : null;
-    /* the person's saved rules after their words, in every conversation (learnings-ipc.mjs) */
-    const text = String(opts?.text ?? '') + (learnings?.note() ?? '');
+    const text = String(opts?.text ?? '');
+    /* the person's saved rules, told after their words in every conversation (learnings-ipc.mjs): in the request only.
+       The app's own agent is given them apart (`_meta`), and adds them to the request it sends its model, so they are
+       in neither its transcript nor its model log; the others have them after the message's words, and the turn's
+       log keeps the words alone (withoutNote) */
+    const note = learnings?.note() ?? '';
+    const apart = HARNESS_AGENTS.includes(entry.agent) && Boolean(meta?.turnId);
+    if (turn) turn.note = note;
+    if (meta?.turnId && entry.inbox) learnings?.begin(entry.inbox, meta.turnId);
     /* an agent that takes no pictures is given none: the text names each one's file, which it can open itself */
     const images = entry.info?.promptCapabilities?.image ? imageBlocks(opts?.images) : [];
     entry.between = [];
@@ -399,8 +422,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     /* the error as the agent sent it (ACP's code, message and data), for the turn log */
     let raw = null;
     try {
-      const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text }, ...images];
-      const stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, recover });
+      const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text: apart ? text : text + note }, ...images];
+      const stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, recover, ...(apart && note ? { preferences: note } : {}) });
       result = { ok: true, stopReason: turn?.stopRequested ? 'cancelled' : stopReason };
     } catch (e) {
       if (turn?.stopRequested) {
@@ -438,8 +461,11 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       entry.turnEnded = Date.now();
       /* its skills changed while it worked: closed now its turn is over (refreshSkills) */
       if (entry.stale) setTimeout(() => { if (sessions.get(key) === entry && !(entry.running > 0)) close(key); }, STALE_CLOSE_MS);
-      /* the rules its agent proposed in this turn, shown under its reply for the person to save or not */
-      learnings?.claim(entry.named, meta.turnId);
+      /* the rules its agent proposed in this turn, shown under its reply (its project, its conversation) to save or not */
+      if (entry.inbox) {
+        learnings?.claim(entry.inbox, { turnId: meta.turnId, project: entry.cwd, conversation: entry.conversation });
+        if (sessions.get(key) !== entry) learnings?.close(entry.inbox);
+      }
       void keepAgentRecord({ agent: entry.agent, sessionId: entry.info?.sessionId, cwd: entry.cwd, turnId: meta.turnId, from, to: entry.turnEnded, agentLog: entry.session.opened?.log, log });
       /* the page that asked may be gone (reloaded): say it on the channel too */
       if (!entry.sender.isDestroyed()) entry.sender.send('desktop:local-agents:event', { key, kind: 'done', turnId: meta.turnId, ...result });
