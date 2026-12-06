@@ -47,10 +47,6 @@ import { claudeEnvFile, promptcutCommand } from './promptcut-command.mjs';
 import { outOfBalance } from './pi-config.mjs';
 import { AGENT_DEFINITIONS } from './agent-definitions.mjs';
 import { systemPrompt } from 'promptcut/system-prompt';
-import { learningsNote } from 'promptcut/learnings';
-
-/** the block that says the person has no saved preferences now */
-const NO_PREFERENCES = learningsNote([], { none: true });
 
 const require = createRequire(import.meta.url);
 
@@ -214,18 +210,12 @@ export const INSTRUCTIONS = agentInstructions();
  * (`_meta.systemPrompt.append`), Codex as its developer instructions (CODEX_CONFIG), any other in the session's first
  * message. The app's few lines (agentInstructions), then the person's saved rules (`preferences`, learningsNote): never
  * in a message of theirs, so neither an agent repeating the message nor anything that keeps it holds them. Read as the
- * session starts: rules changed later reach the session before its next turn (local-agents-ipc.mjs preferencesNow:
- * told again, or the session started again), and a conversation taken up again that was told other ones.
+ * session starts, and only then: a rule changed later reaches the sessions started after it (a new chat; one taken up
+ * again, for an agent that rebuilds its system instructions as it starts); an open session is never started again.
  * @param {string | null} command @param {string} [preferences]
  */
 export function sessionInstructions(command = null, preferences = '') {
   return `${agentInstructions(command)}${preferences}`;
-}
-
-/** What an agent told its instructions in its first message is told when its conversation is taken up again after the
-    person changed their rules: the rules now, or that there are none now. */
-export function retoldPreferences(/** @type {string} */ preferences) {
-  return preferences ? `The person's saved preferences changed.${preferences}` : `The person's saved preferences changed.${NO_PREFERENCES}`;
 }
 
 /**
@@ -1292,7 +1282,7 @@ export class AgentSession {
    *           onQuestion?: (ask: { message: string, toolCallId: string | null, questions: any[] }) => Promise<Record<string, { label?: string, text?: string }> | null>,
    *           onExit?: (info: { code: number | null, stderr: string }) => void,
    *           onSend?: (sent: { prompt: any[], _meta?: any }) => void, stallMs?: number, answerOnly?: boolean, forget?: boolean,
-   *           preferences?: string, preferencesChanged?: boolean }} opts
+   *           preferences?: string }} opts
    * `onSend` hears each message as it goes to the agent, whole (the app's words before the first one's, for an agent
    * told them there); `opened`, once started, says what it was started and opened with.
    * `skills`: the session has its maker's skills and MCP servers, Promptcut's skills, and of the person's own only those
@@ -1305,8 +1295,6 @@ export class AgentSession {
    * an agent that can delete a session deletes it as it closes, Codex archiving it).
    * `preferences`: the person's saved rules as the agent is told them (promptcut/learnings learningsNote), read as the
    * session starts and given with its system instructions, never with a message of the person's (sessionInstructions).
-   * `preferencesChanged`: a conversation taken up again that was told other rules than these (local-agents-ipc.mjs
-   * keeps which): an agent told its instructions in its first message is told the rules again.
    * `logDir` (Developer mode): an agent whose own record lacks what its model got is started with its own logging
    * switch, writing under this folder (agent-logs.mjs); `opened.log` says where.
    */
@@ -1420,10 +1408,6 @@ export class AgentSession {
     }
     /* the others have no place for it: the session's first message carries it */
     this.instructions = harness || this.spec.systemPrompt ? null : instructions;
-    /* told its instructions in its first message (no place of its own for them): the rules can be told again there */
-    this.firstMessageKind = !(harness || this.spec.systemPrompt);
-    this.run = run;
-    this.initialPending = Boolean(this.instructions);
 
     const script = harness ? onDisk(fileURLToPath(new URL('./pi-agent.mjs', import.meta.url))) : native ? null : adapterScript(this.spec.adapter);
     this.child = native
@@ -1511,10 +1495,7 @@ export class AgentSession {
     this.deletable = Boolean(caps.sessionCapabilities?.delete);
     /* an agent on the protocol's older model and mode lists: the same choices, as config options */
     this.legacy = !session.configOptions && Boolean(session.models || session.modes);
-    /* taken up again: its instructions it has, unless the rules changed since, which one told them in its first message
-       is told again (none now, if none) */
-    if (resumed) this.instructions = this.instructions && this.opts.preferencesChanged ? retoldPreferences(this.opts.preferences ?? '') : null;
-    if (resumed) this.initialPending = false;
+    if (resumed) this.instructions = null;
     this.info = {
       sessionId: session.sessionId,
       resumed,
@@ -1549,19 +1530,6 @@ export class AgentSession {
   }
 
   /**
-   * The person's saved rules changed while this session is open. One told its instructions in its first message is told
-   * them with its next message (all its instructions, when it has had none yet; else the rules now, or that there are
-   * none now): true. Any other has them in instructions fixed as it started (false): it is started again instead
-   * (local-agents-ipc.mjs).
-   * @param {string} preferences
-   */
-  retell(preferences) {
-    if (!this.firstMessageKind) return false;
-    this.instructions = this.initialPending ? sessionInstructions(this.run, preferences) : retoldPreferences(preferences);
-    return true;
-  }
-
-  /**
    * Send a message; resolves with the stopReason when the turn ends. Everything on the way comes from onUpdate.
    * `turnId`: the app's own agent writes each request to its model in that turn's log (chat-store.mjs).
    */
@@ -1578,7 +1546,6 @@ export class AgentSession {
     ].join(' ') });
     const prompt = [...told, ...blocks];
     this.instructions = null;
-    this.initialPending = false;
     /* the message exactly as the agent gets it, for the turn log */
     this.opts.onSend?.({ prompt, ...meta });
     this.refused = null;

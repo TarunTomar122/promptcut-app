@@ -306,21 +306,17 @@ const blockId = (/** @type {string} */ body) => `pc-${createHash('sha256').updat
 /**
  * What the agent is told of the rules with its system instructions, as a session starts (never with the person's
  * message): the person's standing preferences, in the order they were saved, which a message of theirs overrides. Empty
- * when there are none, unless `none` (a session taken up again after the rules changed: it is told they are gone). At
- * most LEARNINGS_MAX rules of LEARNING_CHARS each: never more than about 20 KB, so it is always given whole. Its opening
+ * when there are none. At most LEARNINGS_MAX rules of LEARNING_CHARS each: never more than about 20 KB, so it is always given whole. Its opening
  * tag carries the id its words give it (`<standing_preferences id="pc-…">`).
- * @param {ReadonlyArray<{ text: string }>} rules @param {{ none?: boolean }} [opts]
+ * @param {ReadonlyArray<{ text: string }>} rules
  */
-export function learningsNote(rules, { none = false } = {}) {
+export function learningsNote(rules) {
   const lines = rules.slice(0, LEARNINGS_MAX).map((r) => checkText(r.text)).flatMap((c) => (c.ok ? [`- ${escaped(c.text)}`] : []));
-  if (!lines.length && !none) return '';
+  if (!lines.length) return '';
   const body = `${NOTE_HEAD} Follow them in every turn without being asked. Where a message of the person's says otherwise, the message wins.
-${lines.length ? lines.join('\n') : '- None now: any given before no longer apply.'}`;
+${lines.join('\n')}`;
   return `\n\n<${NOTE_TAG} id="${blockId(body)}">\n${body}\n</${NOTE_TAG}>`;
 }
-
-/** Which rules a note tells (a short hash; '' for none): a session told another version is told the ones now. */
-export const preferencesVersion = (/** @type {string} */ note) => (note ? createHash('sha256').update(note).digest('hex').slice(0, 16) : '');
 
 /* a block as learningsNote writes it: as text, and inside a JSON string (its newlines \n, its quotes \"); taken out only
    when its id is its words' */

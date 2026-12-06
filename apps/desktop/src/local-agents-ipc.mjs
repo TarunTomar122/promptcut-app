@@ -181,14 +181,12 @@ export function agentProblem(entry, step, e, turnId = null) {
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
  *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean,
- *           learnings?: { note: () => string, version: () => string, told: { get: (conversation: string) => string | undefined, set: (conversation: string, version: string) => void } } | null }} opts
- * `learnings` (learnings-ipc.mjs): the person's saved rules as the agent is told them (`note`), read as each session
+ *           learnings?: { note: () => string } | null }} opts
+ * `learnings` (learnings-ipc.mjs): the person's saved rules as the agent is told them (`note`), read only as a session
  * starts and given with its system instructions (agents.mjs sessionInstructions), never with a message of the person's.
- * Which rules each conversation was told is kept by their `version` (`told`, by agent and its own session id), and
- * compared before every turn and as a conversation is taken up again: changed, an agent told them in its first message
- * is told them again, any other is started again on its conversation (preferencesNow). Whatever an agent says or
- * echoes is passed on, and written, without them (stripPreferences; what it repeats of the person's message, put
- * together first: user_message_chunk).
+ * A rule changed later reaches the sessions started after it (a new chat; one taken up again): an open session is
+ * never started again for it. Whatever an agent says or echoes is passed on, and written, without them
+ * (stripPreferences; what it repeats of the person's message, put together first: user_message_chunk).
  */
 export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, learnings = null }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
@@ -278,49 +276,6 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     if (entry.running > 0) onWorking(working());
   };
 
-  /**
-   * Before a turn: the session was told other saved rules than the person's now (they saved, changed or deleted one
-   * since), so it is given these. One told its instructions in its first message is told them with this turn's message
-   * (AgentSession.retell). Any other (Claude Code, Codex, the app's own agent: their instructions are fixed as they start)
-   * is started again on its conversation, the options it had (its model, effort) put back. Null at once when ready (the
-   * turn starts without waiting, as before); else a promise of null, or of an answer to give instead of the turn when it
-   * could not be started again.
-   */
-  const preferencesNow = (key, entry) => {
-    if (!learnings || entry.running > 0 || !entry.sessionOf) return null;
-    const version = learnings.version();
-    if (entry.version === version) return null;
-    const preferences = learnings.note();
-    const remember = (sessionId) => { entry.version = version; if (sessionId) learnings.told.set(`${entry.agent}:${sessionId}`, version); };
-    if (entry.session.retell(preferences)) { remember(entry.info?.sessionId); return null; }
-    return startAgain(key, entry, { version, preferences, remember });
-  };
-  /** preferencesNow for an agent whose instructions are fixed as it starts: started again on its conversation */
-  const startAgain = async (key, entry, { preferences, remember }) => {
-    const before = entry.session;
-    const kept = entry.info?.configOptions ?? [];
-    const next = entry.sessionOf({ resumeId: entry.info?.sessionId ?? null, preferences, preferencesChanged: false });
-    entry.session = next;
-    before.close();
-    try {
-      const info = await next.start();
-      let config = info.configOptions ?? [];
-      /* the options it had, the model first (it decides which others there are) */
-      for (const option of [...kept].sort((a, b) => Number(b.category === 'model') - Number(a.category === 'model'))) {
-        const now = config.find((o) => o.id === option.id);
-        if (!now || option.currentValue === undefined || now.currentValue === option.currentValue) continue;
-        const set = await next.setConfigOption(option.id, option.currentValue).catch(() => null);
-        config = set?.configOptions ?? config.map((o) => (o.id === option.id ? { ...o, currentValue: option.currentValue } : o));
-      }
-      entry.info = { ...info, configOptions: config };
-      remember(info.sessionId);
-      return null;
-    } catch (e) {
-      close(key);
-      return { ok: false, error: e instanceof Error ? e.message : String(e), sessionClosed: true };
-    }
-  };
-
   handle('desktop:local-agents:list', () => listAgents());
 
   handle('desktop:local-agents:sign-in', (_event, opts) => {
@@ -381,18 +336,13 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const key = randomUUID();
     const pending = new Map();
     const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now() };
-    let harnessNow;
-    /**
-     * A session of this conversation's agent, with the person's saved rules as they are now (`preferences`); its
-     * process's end heard only while it is the conversation's session (one started again in its place is not).
-     */
-    const sessionOf = ({ resumeId, preferences, preferencesChanged }) => {
-      const self = new AgentSession({
+    try {
+      entry.session = new AgentSession({
         agent,
         cwd,
-        resume: resumeId,
-        preferences,
-        preferencesChanged,
+        resume,
+        /* the person's saved rules as they are now, with its system instructions: read only as a session starts */
+        preferences: learnings?.note() ?? '',
         binDir,
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `promptcut` commands it runs say so, and Studio tells it
@@ -400,9 +350,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         env: { ...env, PROMPTCUT_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
         logDir: logDir(),
         skills: skillsFor(agent, event.sender),
-        harness: harnessNow,
+        harness: await harnessFor(agent),
         onUpdate: (update) => {
-          if (entry.session !== self) return;
           if (entry.info && update.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {
             entry.info.configOptions = update.configOptions;
           }
@@ -425,8 +374,6 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           noticeAsking(entry, requestId);
         }),
         onExit: (info) => {
-          /* one started again in its place (preferencesNow): its end is nobody's concern */
-          if (entry.session !== self) return;
           /* ended by itself (not closed here), and not well: a problem */
           if (sessions.get(key) === entry && info.code) noteProblem(entry, 'exit', new Error(`${AGENTS[agent]?.label ?? agent}'s process ended with code ${info.code}.`), entry.turn && !entry.turn.done ? entry.turn.meta?.turnId : null);
           send(entry, key, { kind: 'exit', ...info });
@@ -434,29 +381,14 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           if (entry.running > 0) onWorking(working());
         },
         onSend: (sent) => {
-          if (entry.session !== self) return;
           const file = entry.turn && !entry.turn.done ? entry.turn.file : entry.adopted;
           file?.write('sent', { ...sent, prompt: loggedBlocks(cwd, sent.prompt) });
         },
       });
-      return self;
-    };
-    entry.sessionOf = sessionOf;
-    try {
-      harnessNow = await harnessFor(agent);
-      /* the person's saved rules now, with its system instructions; a conversation taken up again that was told other
-         ones (or none known, when there are some now) is told them again */
-      const preferences = learnings?.note() ?? '';
-      const version = learnings?.version() ?? '';
-      const toldBefore = resume ? learnings?.told.get(`${agent}:${resume}`) : undefined;
-      const preferencesChanged = Boolean(resume && learnings) && (toldBefore === undefined ? Boolean(preferences) : toldBefore !== version);
-      entry.session = sessionOf({ resumeId: resume, preferences, preferencesChanged });
-      entry.version = version;
       sessions.set(key, entry);
       event.sender.once('destroyed', () => close(key));
       const info = await entry.session.start();
       entry.info = info;
-      if (info?.sessionId) learnings?.told.set(`${agent}:${info.sessionId}`, entry.version);
       return { ok: true, key, info: { ...info, authMethods: [], mcp: false } };
     } catch (e) {
       const result = { ok: false, error: e instanceof Error ? e.message : String(e), ...(e?.code ? { code: String(e.code) } : {}) };
@@ -484,12 +416,6 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const recover = recovering && !meta?.handoff;
     if (recovering && entry.running > 0) {
       return { ok: false, error: 'This agent cannot resume the task in its current state.' };
-    }
-    /* the person's saved rules changed since this session was told them: it has the ones now before this turn starts */
-    const refreshing = preferencesNow(key, entry);
-    if (refreshing) {
-      const refused = await refreshing;
-      if (refused) return refused;
     }
     const file = meta ? openLog(entry.cwd, meta.turnId, (e) => log(`turn log ${meta.turnId}: ${e.message}\n`)) : null;
     const turn = meta ? { meta, log: [], done: null, file, stopRequested: false, stopTimer: null } : null;

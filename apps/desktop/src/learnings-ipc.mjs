@@ -16,23 +16,16 @@
  *   desktop:learnings:reset    → { ok, learnings, movedTo? }   Start fresh: an unreadable file moved aside, never deleted
  *   told on `desktop:learnings` ({ rules }) after each change, to every page
  *
- * The rules reach the agents with their system instructions as each session starts (agents.mjs sessionInstructions).
- * Which ones each conversation was told is kept by their version (`told`, in `<dir>/told.json`, by agent and its own
- * session id): before each turn, and as a conversation is taken up again, the version now is compared with it, and a
- * session told other rules is given these (local-agents-ipc.mjs preferencesNow).
+ * The rules reach the agents with their system instructions as each session starts, and only then (agents.mjs
+ * sessionInstructions): a change applies to the chats started after it; an open session is never started again for it.
  *
  * Save and dismiss need a conversation, and one of the project the sender's tab shows (`projectOf`, then that project's
  * chat record: `hasConversation`), never one the page merely names. `error`: 'empty', 'long', 'full', 'duplicate',
  * 'missing', 'unreadable' (nothing is written until the person starts fresh), 'write' (the disk refused; nothing changed).
  * Reads no Electron module, so `node --test` can use it.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { readSessions } from './chat-store.mjs';
-import { LearningsUnreadable, addRule, dismissProposal, editRule, learningsFor, learningsNote, preferencesVersion, readLearnings, removeRule, saveProposal, startFresh } from 'promptcut/learnings';
-
-/** the conversations whose rules' version is kept, the newest */
-const TOLD_MAX = 2000;
+import { LearningsUnreadable, addRule, dismissProposal, editRule, learningsFor, learningsNote, readLearnings, removeRule, saveProposal, startFresh } from 'promptcut/learnings';
 
 /** Whether `conversation` is one of the project's, as its chat record has it. */
 const inChatRecord = (/** @type {string} */ project, /** @type {string} */ conversation) => readSessions(project).sessions.some((s) => s.id === conversation);
@@ -86,40 +79,8 @@ export function registerLearningsIpc(ipcMain, { trusted, dir, tell, projectOf, h
     if (done.ok && done.movedTo) { log(`learnings: the unreadable file was moved to ${done.movedTo}\n`); tell('desktop:learnings', { rules: [] }); }
     return done;
   });
-  /* which rules each conversation was told, by agent and its own session id: kept in the app's data (never a project),
-     the newest TOLD_MAX */
-  const toldFile = join(dir, 'told.json');
-  /** @type {Map<string, string> | null} */
-  let told = null;
-  const toldNow = () => {
-    if (told) return told;
-    try {
-      const raw = JSON.parse(readFileSync(toldFile, 'utf8'));
-      told = new Map(Object.entries(raw && typeof raw === 'object' ? raw : {}).filter(([, v]) => typeof v === 'string'));
-    } catch { told = new Map(); }
-    return told;
-  };
-  const note = () => { try { return learningsNote(readLearnings(dir).rules); } catch { return ''; } };
   return {
-    /** what a session's agent is told of the rules with its instructions; empty when there are none (or unreadable) */
-    note,
-    /** which rules those are (preferencesVersion; '' for none) */
-    version: () => preferencesVersion(note()),
-    told: {
-      get: (/** @type {string} */ conversation) => toldNow().get(conversation),
-      set: (/** @type {string} */ conversation, /** @type {string} */ version) => {
-        const map = toldNow();
-        if (map.get(conversation) === version) return;
-        map.delete(conversation);
-        map.set(conversation, version);
-        while (map.size > TOLD_MAX) map.delete(map.keys().next().value);
-        try {
-          mkdirSync(dir, { recursive: true });
-          const tmp = `${toldFile}.${process.pid}.tmp`;
-          writeFileSync(tmp, JSON.stringify(Object.fromEntries(map)));
-          renameSync(tmp, toldFile);
-        } catch (e) { log(`learnings: ${e.message}\n`); }
-      },
-    },
+    /** what a session's agent is told of the rules with its instructions, as it starts; empty when there are none (or unreadable) */
+    note: () => { try { return learningsNote(readLearnings(dir).rules); } catch { return ''; } },
   };
 }

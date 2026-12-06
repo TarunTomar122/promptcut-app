@@ -509,6 +509,7 @@ export const enUS = {
     menu: 'Learnings',
     title: 'Learnings',
     description: 'Rules every agent follows, in every project. What you say in a message comes first.',
+    appliesTo: 'Changes apply to new chats.',
     empty: 'No rules yet. When you ask for the same thing twice, the agent can offer to save it here.',
     add: 'Add a rule',
     addPlaceholder: 'Captions always lowercase',

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   LEARNINGS_MAX, LEARNING_CHARS, addRule, checkText, cleanText, dismissProposal, editRule, learningsFor, learningsNote,
-  readLearnings, removeRule, saveProposal, startFresh, useIo, stripPreferences, preferencesVersion,
+  readLearnings, removeRule, saveProposal, startFresh, useIo, stripPreferences,
 } from './learnings.mjs';
 
 const fresh = (t) => {
@@ -205,14 +205,6 @@ test('a rules file of an earlier shape (with proposals) is read, not unreadable;
   assert.throws(() => readLearnings(dir), (e) => e.code === 'unreadable');
 });
 
-test('a session taken up again after the rules changed is told when there are none now', () => {
-  assert.equal(learningsNote([]), '');
-  const none = learningsNote([], { none: true });
-  assert.match(none, /<standing_preferences id="pc-[0-9a-f]{16}">[\s\S]*None now: any given before no longer apply\.\n<\/standing_preferences>$/);
-  assert.equal(stripPreferences(`intro${none}`), 'intro', 'taken out like any other');
-  assert.ok(!learningsNote([{ text: 'a' }], { none: true }).includes('None now'));
-});
-
 test('only a block exactly as the app wrote it is taken out: one a person writes, quotes or changes stays as it is', () => {
   const note = learningsNote([{ text: 'zebra captions' }]);
   assert.equal(stripPreferences(`see${note}`), 'see');
@@ -229,7 +221,4 @@ test('only a block exactly as the app wrote it is taken out: one a person writes
   /* each set of rules gives its block its own id, the same each time */
   assert.equal(learningsNote([{ text: 'zebra captions' }]), note);
   assert.notEqual(learningsNote([{ text: 'other' }]).match(/id="([^"]+)"/)[1], note.match(/id="([^"]+)"/)[1]);
-  assert.equal(preferencesVersion(''), '');
-  assert.equal(preferencesVersion(note), preferencesVersion(learningsNote([{ text: 'zebra captions' }])));
-  assert.notEqual(preferencesVersion(note), preferencesVersion(learningsNote([{ text: 'other' }])));
 });
