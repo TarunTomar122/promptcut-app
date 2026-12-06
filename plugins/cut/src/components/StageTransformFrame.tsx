@@ -14,9 +14,9 @@
  * `data-layer-handle`), a crop's in crop mode (`data-crop-kind` / `data-crop-handle`) and several clips' together
  * (`data-group-kind` / `data-group-handle`); one pointer press is routed by the set it lands on.
  */
-/** The stage's "this one" color, the accent's teal at one shade for both themes (the picture is not themed): the frame,
+/** The stage's "this one" color, the accent's blue at one middle shade for both themes (the picture is not themed): the frame,
  * picked layers and linked outlines are drawn in it. */
-export const FRAME_COLOR = '#0fa596';
+export const FRAME_COLOR = '#4c97ea';
 
 export type FrameCorner = 'nw' | 'ne' | 'se' | 'sw';
 export type FrameEdge = 'n' | 'e' | 's' | 'w';
@@ -145,7 +145,7 @@ export function StageTransformFrame({
             height: h,
             /* a border on something a pixel or two big would cover it: outline it from outside instead */
             ...(w < 3 || h < 3 ? { boxShadow: `0 0 0 1px ${FRAME_COLOR}` } : { border: `1px solid ${FRAME_COLOR}` }),
-            background: moving ? 'rgba(15,165,150,.06)' : 'transparent',
+            background: moving ? 'rgba(76,151,234,.06)' : 'transparent',
           }}
         />
         {edges ? EDGES.filter((edge) => edges !== 'sides' || edge === 'e' || edge === 'w').map((edge) => (

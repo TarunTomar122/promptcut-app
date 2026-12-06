@@ -286,7 +286,8 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       trigger={
         <Tooltip label={t('composer.model')}>
           <button type="button" onMouseDown={keepFocus}
-            className={triggerClassName ? `group max-w-full ${triggerClassName}` : 'group inline-flex h-8 max-w-full items-center rounded-full px-2 text-[12.5px] font-medium transition hover:bg-[var(--bg-hover)]'}>
+            data-model-chip=""
+            className={triggerClassName ? `group max-w-full ${triggerClassName}` : 'group inline-flex h-7 max-w-full items-center gap-1 rounded-full pl-2 pr-1.5 text-[12.5px] font-medium transition hover:bg-[var(--bg-hover)] aria-expanded:bg-[var(--bg-hover)]'}>
             <span className="inline-flex min-w-0 max-w-[190px] items-center gap-1.5 truncate whitespace-nowrap">
               <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>
               <span className={triggerClassName ? 'truncate' : 'truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
@@ -294,7 +295,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
               </span>
               {ready(agent) && triggerEffort ? <span className="text-[var(--text-muted)] transition group-hover:text-[var(--text-muted)]">{triggerEffort}</span> : null}
             </span>
-            {triggerClassName ? <ChevronDown size={13} className="shrink-0" /> : null}
+            <ChevronDown size={13} className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-faint)] transition group-hover:text-[var(--text-muted)]'} />
           </button>
         </Tooltip>
       }

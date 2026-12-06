@@ -1,7 +1,7 @@
 /** Project browser: sidebar folders, history, path, and direct file selection. */
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import { DropStart } from './DropStart';
-import { HomeStart } from './HomeStart';
+import { HomeLibrary, HomeStart } from './HomeStart';
 import startStyles from './DropStart.module.css';
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -778,11 +778,12 @@ export function ProjectsView({
           >
             {/* The top-level project actions stay above the list and its filter. */}
             {/* Promptcut: drop footage, pick a recipe, and the editor opens already cutting it */}
-            {/* Promptcut's home: a greeting, two big photo cards to start from (a new video; made like a reel or a YouTube
-                video the person loves), the templates as picture cards, then the projects, the latest first */}
+            {/* Promptcut's home: the start (a headline, one prompt, quick starts), then the person's own videos, the
+                latest first, and under them the library of videos to copy (HomeLibrary, after the list). With no video
+                yet the start is the whole page; with some it is short, so "Your videos" comes up into view */}
             {inPage && !folderId && !query ? <>
-              <HomeStart />
-              <h2 className={`${styles.homeTitle} ${styles.recentTitle}`}>Recent</h2>
+              <HomeStart returning={!bareHome} />
+              {bareHome ? null : <h2 className={`${styles.homeTitle} ${styles.recentTitle} ${styles.yourVideos}`} data-your-videos="">Your videos</h2>}
             </> : !folderId && !query ? <div className={styles.homeSection}><div className={startStyles.startRow}><DropStart /></div></div> : null}
             {!inPage && !folderId ? (
               <div className={styles.starts}>
@@ -897,6 +898,7 @@ export function ProjectsView({
                 ) : null}
               </div>
             ) : null}
+            {inPage && !folderId && !query ? <HomeLibrary /> : null}
             {marquee ? <div className={styles.marquee} style={marquee} /> : null}
           </div>
           {inPage ? null : <footer className={styles.status} aria-live="polite">

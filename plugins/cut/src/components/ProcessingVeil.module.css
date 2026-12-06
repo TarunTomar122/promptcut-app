@@ -10,7 +10,7 @@
 .sweep {
   position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(100deg, transparent 0%, transparent 30%,
-    color-mix(in srgb, var(--accent, #00bec8) 14%, transparent) 50%, transparent 70%, transparent 100%);
+    color-mix(in srgb, var(--accent, #9cc9f7) 14%, transparent) 50%, transparent 70%, transparent 100%);
   background-size: 60% 100%; background-repeat: no-repeat;
   animation: sweep 2.4s cubic-bezier(.45, .05, .35, 1) infinite;
 }
@@ -27,8 +27,8 @@
 .stage { color: var(--text-faint, #8d8d94); }
 .said { font-size: 12px; font-style: italic; color: var(--text-faint, #8d8d94); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar { position: relative; height: 3px; margin: 4px 0 2px; border-radius: 3px; overflow: hidden; background: var(--bg-pressed, rgb(255 255 255 / 12%)); }
-.barFill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent, #00bec8); transition: width .8s ease; }
-.barIdle { position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, var(--accent, #00bec8), transparent); animation: edgeRun 1.8s cubic-bezier(.45, .05, .35, 1) infinite; }
+.barFill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent, #9cc9f7); transition: width .8s ease; }
+.barIdle { position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, var(--accent, #9cc9f7), transparent); animation: edgeRun 1.8s cubic-bezier(.45, .05, .35, 1) infinite; }
 .why { font-size: 11.5px; line-height: 1.45; color: var(--text-faint, #8d8d94); }
 .foot { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 .lock { min-width: 0; font-size: 11.5px; color: var(--text-faint, #8d8d94); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -37,13 +37,13 @@
   font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; color: var(--text, #f0f0f0); background: var(--bg-field, rgb(255 255 255 / 8%));
 }
 .stop:hover:not(:disabled) { color: var(--err, #f2665f); border-color: color-mix(in srgb, var(--err, #f2665f) 45%, transparent); background: color-mix(in srgb, var(--err, #f2665f) 12%, transparent); }
-.stop:focus-visible, .inlineButton:focus-visible { outline: 2px solid var(--accent, #00bec8); outline-offset: 1px; }
+.stop:focus-visible, .inlineButton:focus-visible { outline: 2px solid var(--accent, #9cc9f7); outline-offset: 1px; }
 .stop:disabled, .inlineButton:disabled { opacity: .55; cursor: default; }
 
 /* working: one small ring, the same on the card and in the toolbar */
 .spinner {
   flex: none; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box;
-  border: 2px solid color-mix(in srgb, var(--accent, #00bec8) 22%, transparent); border-top-color: var(--accent, #00bec8); border-right-color: var(--accent, #00bec8);
+  border: 2px solid color-mix(in srgb, var(--accent, #9cc9f7) 22%, transparent); border-top-color: var(--accent, #9cc9f7); border-right-color: var(--accent, #9cc9f7);
   animation: spin .7s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -69,7 +69,7 @@
 .edge { position: absolute; left: 0; right: 0; top: 0; z-index: 60; height: 2px; overflow: hidden; pointer-events: none; }
 .edge::after {
   content: ''; position: absolute; top: 0; bottom: 0; width: 35%;
-  background: linear-gradient(90deg, transparent, var(--accent, #00bec8), transparent);
+  background: linear-gradient(90deg, transparent, var(--accent, #9cc9f7), transparent);
   animation: edgeRun 1.8s cubic-bezier(.45, .05, .35, 1) infinite;
 }
 @keyframes edgeRun { from { left: -35%; } to { left: 100%; } }
