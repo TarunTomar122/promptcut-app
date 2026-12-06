@@ -35,7 +35,7 @@ import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici';
 import { agentSessionsDir, openLog } from './chat-store.mjs';
 import { connectorTools } from './pi-connectors.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
-import { IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isModelConnectionError, withPreferences, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isModelConnectionError, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /* stdout is the protocol's: anything else Pi or a library prints goes to stderr */
 console.log = console.info = console.warn = console.debug = (...args) => process.stderr.write(`${args.map(String).join(' ')}\n`);
@@ -181,9 +181,6 @@ async function open(client, cwd, resumeId, mcpServers = []) {
   /* the connectors given (connectors.mjs doors): their tools Pi's (pi-connectors.mjs); one that changes things is asked
      of the person at the door, as for every agent */
   const connectors = await connectorTools(mcpServers, { log: (line) => process.stderr.write(`${line}\n`) });
-  /* the person's saved rules for the turn running (its prompt's `_meta.promptcut.preferences`): added to each request
-     after the turn's log has its context, so neither the transcript nor the log keeps them */
-  const told = { preferences: '' };
   const resourceLoader = new DefaultResourceLoader({
     cwd, agentDir: config.agentDir, settingsManager, noExtensions: true, noPromptTemplates: true, noThemes: true,
     /* Promptcut's skills, and no other Pi would find (in the project, or its own folders), listed in the order named */
@@ -243,12 +240,6 @@ async function open(client, cwd, resumeId, mcpServers = []) {
             imageContext: { keptBytes: imagesSent, removed: imagesRemoved, pruned: imagesPruned, reason: imagePruneReason } };
         });
       } },
-      { name: 'promptcut-preferences', hidden: true, factory: (pi) => {
-        pi.on('context_with_system', (event) => {
-          const messages = withPreferences(event.messages, told.preferences);
-          return messages === event.messages ? undefined : { messages };
-        });
-      } },
       { name: 'promptcut-ask', hidden: true, factory: (pi) => pi.registerTool(askTool(client, () => sessionId, (waiting) => { awaitingAnswer = waiting; })) },
       { name: 'promptcut-connectors', hidden: true, factory: (pi) => { for (const tool of connectors.tools) pi.registerTool(tool); } },
     ],
@@ -276,7 +267,7 @@ async function open(client, cwd, resumeId, mcpServers = []) {
   const now = ownOf(session.model);
   const onModel = now.id ?? startModel;
   const levels = byId.get(onModel)?.levels ?? ['auto'];
-  const entry = { session, connectors, transport, told, log: null, answer: null, overflow: null, modelConnection: null, retries: 0, model: onModel,
+  const entry = { session, connectors, transport, log: null, answer: null, overflow: null, modelConnection: null, retries: 0, model: onModel,
     effort: now.thinking && levels.includes(session.thinkingLevel) ? session.thinkingLevel : !now.thinking && levels.includes('auto') ? 'auto' : byId.get(onModel)?.effort ?? 'auto' };
   /* a conversation taken up again on a model no longer set up: on the one a session starts on */
   if (!now.id) await use(entry, onModel, entry.effort);
@@ -486,7 +477,6 @@ const connection = new acp.AgentSideConnection((client) => ({
     const { session } = entry;
     const meta = params._meta?.promptcut ?? {};
     entry.log = typeof meta.turnId === 'string' && typeof meta.cwd === 'string' ? modelLog(meta.cwd, meta.turnId) : null;
-    entry.told.preferences = typeof meta.preferences === 'string' ? meta.preferences.slice(0, 32_000) : '';
     entry.answer = null;
     entry.overflow = null;
     entry.modelConnection = null;
@@ -507,7 +497,6 @@ const connection = new acp.AgentSideConnection((client) => ({
       clearInterval(progress);
       entry.log?.end();
       entry.log = null;
-      entry.told.preferences = '';
     }
   }),
   setSessionConfigOption: said(async (params) => {
