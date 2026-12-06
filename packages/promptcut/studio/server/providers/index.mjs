@@ -2,9 +2,6 @@
 /**
  * Which provider serves each verb of `promptcut get`, and the API of Studio's Settings → Services.
  *
- * A person's own key for ElevenLabs, Inworld, Cartesia, OpenAI, Google (the Gemini API), fal.ai, OpenRouter, Groq, Microsoft Azure (Azure AI Speech), Pexels,
- * Pixabay, Brave Search, Tavily or Promptcut pays that service directly for what it can do. Each makes a kind of media with the model the person chose for
- * it (the provider's first unless they did). Keenable also works with no key: connected with one click, a key lifts its limits.
  * Who serves a verb: `--via <provider>` on the command, else what the kind of media is made with now (catalog.mjs
  * `defaultOf`): the model the person chose, run with their own key when they have one for its maker, else with their
  * Promptcut credits; with no choice, Promptcut's recommended model. A choice the person made is never changed.
@@ -134,13 +131,13 @@ async function named(id, verb, settings, strict) {
   const fail = (/** @type {string} */ why) => { if (strict) throw new Error(why); return null; };
   if (!provider) return fail(`There is no provider "${id}": use ${OWN.map((p) => p.id).join(', ')}.`);
   if (provider.ready && !provider.verbs.includes(verb)) {
-    return fail(`No local model for ${verb} is installed and on: the person installs one in Studio (the Promptcut logo at the top left opens Settings → Services → Local services).`);
+    return fail(`No local model for ${verb} is installed and on. Install the speech model in Setup for transcription, or use Canvas to set up background removal.`);
   }
   if (!provider.verbs.includes(verb)) return fail(`${provider.name} does not do ${verb}.`);
   if (!providerKey(provider, settings)) {
     return fail(provider.keyless
-      ? `${provider.name} is not connected: connect it in Studio (the Promptcut logo at the top left opens Settings → Services), no key needed${provider.id === 'promptcut' ? '' : `, or set ${provider.env}`}.`
-      : `There is no ${provider.name} key: add one in Studio (the Promptcut logo at the top left opens Settings → Services) or set ${provider.env}.`);
+      ? `${provider.name} is not connected: connect it first, no key needed${provider.id === 'promptcut' ? '' : `, or set ${provider.env}`}.`
+      : `There is no ${provider.name} key: set ${provider.env} in Studio’s launch environment.`);
   }
   return provider;
 }
@@ -207,7 +204,7 @@ export function chosenModel(settings, provider, verb) {
 export const madeNowWith = (verb, settings) => defaultOf(OWN, settings, kindOf(verb));
 
 /**
- * The way a model named by its key runs now (`--model elevenlabs/eleven_v4` with no `--via`): who runs it and its id
+ * The way a model named by its key runs now (`--model example/model` with no `--via`): who runs it and its id
  * there. null: `model` is no model's key for this kind of media; `{ via: null }`: it is, but none of its ways is ready.
  * @param {string} verb @param {string} model @param {ProviderSettings} settings
  */

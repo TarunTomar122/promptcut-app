@@ -50,9 +50,6 @@ const faceTask = () =>
     throw error;
   }));
 
-/** The bundled face model, shared with frame analysis. */
-export async function faceLandmarks(frame) { return (await faceTask()).detect(frame).faceLandmarks; }
-
 /** Shared directly with the compositor worker: masks no longer cross a second worker boundary every frame. */
 export async function analyzeFrame({ frame, src, time, settings, preview = false }, progress = () => {}) {
   const beauty = hasBeauty(settings);
