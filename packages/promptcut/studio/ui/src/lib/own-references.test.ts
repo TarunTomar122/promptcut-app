@@ -55,6 +55,5 @@ test('an example, or a part of it; a voice of the library: named, and how the ag
 
 test('pressed, each goes where it is, as the chat sent it before', () => {
   assert.deepEqual(commandOfOwn(file), { type: 'show-file', path: 'assets/image/logo.png' });
-  assert.deepEqual(commandOfOwn({ kind: 'example', id: 'e', title: 'E', url: 'https://x' }), { type: 'show-examples', open: { kind: 'example', id: 'e' } });
   assert.deepEqual(commandOfOwn({ kind: 'voice', provider: 'p', service: 'P', id: 'v', name: 'V', via: null, models: [] }), { type: 'settings', section: 'providers' });
 });

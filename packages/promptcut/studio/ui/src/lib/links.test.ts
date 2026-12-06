@@ -11,7 +11,7 @@ test('a link is a path in the project and what in it; an address, a path from th
   assert.deepEqual(parseLink('.promptcut/board.json#n%201'), { path: '.promptcut/board.json', fragment: 'n 1' });
   /* a % that is not an escape is the path's own */
   assert.deepEqual(parseLink('assets/100%.mp4'), { path: 'assets/100%.mp4', fragment: null });
-  for (const none of ['', '  ', '#s3', 'https://promptcut.dev/reel.html#s3', 'mailto:a@b.c', '/etc/passwd', '\\\\share\\a.mp4', '../other/reel.html', 'assets/../../x', 'C:/reel.html', 'a\nb']) {
+  for (const none of ['', '  ', '#s3', 'https://example.test/reel.html#s3', 'mailto:a@b.c', '/etc/passwd', '\\\\share\\a.mp4', '../other/reel.html', 'assets/../../x', 'C:/reel.html', 'a\nb']) {
     assert.equal(parseLink(none), null, JSON.stringify(none));
   }
 });
@@ -61,7 +61,7 @@ test('a link goes to the workbench that shows its file, told the link; a file no
   assert.deepEqual(routeLink('.promptcut/board.json#n1', CLAIMS, ON), { workbench: 'canvas', link: '.promptcut/board.json#n1' });
   assert.deepEqual(routeLink('assets/a.mp4', CLAIMS, ON), { file: 'assets/a.mp4' });
   assert.deepEqual(routeLink('reel.html#s3', CLAIMS, ['canvas']), { file: 'reel.html' });
-  assert.equal(routeLink('https://promptcut.dev', CLAIMS, ON), null);
+  assert.equal(routeLink('https://example.test', CLAIMS, ON), null);
 });
 
 

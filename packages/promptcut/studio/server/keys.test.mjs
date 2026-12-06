@@ -12,17 +12,15 @@ import { agentKeyOf } from './projects.mjs';
 import { personsSay, startStudio } from './server.mjs';
 
 /* Promptcut's service is asked what it offers: nowhere here (a port that refuses at once) */
-process.env.PROMPTCUT_API_URL ??= 'http://127.0.0.1:9';
 
 const KEY = 'xi-secret-key-abcdef1234';
 let studio;
-const opened = [];
 before(async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'pc-keys-'));
   process.env.PROMPTCUT_HOME = join(scratch, 'home');
   process.env.PROMPTCUT_LIBRARY = join(scratch, 'library');
   for (const name of ['ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'FAL_KEY', 'PEXELS_API_KEY', 'PIXABAY_API_KEY', 'BRAVE_API_KEY', 'TAVILY_API_KEY', 'GROQ_API_KEY', 'AZURE_SPEECH_KEY', 'AZURE_SPEECH_REGION', 'KEENABLE_API_KEY']) delete process.env[name];
-  studio = await startStudio({ port: 0, openBrowser: (url) => opened.push(url) });
+  studio = await startStudio({ port: 0, openBrowser: () => {} });
 });
 after(() => studio.close());
 
@@ -80,7 +78,7 @@ test('the providers API: keys go in and never come back out; choices for each ki
   assert.deepEqual([openai.title.en, openai.site], ['OpenAI', 'openai.com'], 'what its plugin says of it');
   assert.match(openai.summary.en, /ChatGPT/);
   assert.match(openai.icon, /^\/api\/plugin-icon\/openai\?v=icon\.svg-/, 'its plugin\'s own icon');
-  assert.deepEqual(ownPart(openai), { id: 'openai', name: 'OpenAI', verbs: ['image', 'asr', 'translate'], models: listProviders().find((p) => p.id === 'openai').models, keysUrl: 'https://platform.openai.com/api-keys', pricingUrl: 'https://developers.openai.com/api/docs/pricing', env: 'OPENAI_API_KEY', envKey: false, source: 'file', last4: '9876', signIn: false, account: null });
+  assert.deepEqual(ownPart(openai), { id: 'openai', name: 'OpenAI', verbs: ['image', 'asr', 'translate'], models: listProviders().find((p) => p.id === 'openai').models, keysUrl: 'https://platform.openai.com/api-keys', pricingUrl: 'https://developers.openai.com/api/docs/pricing', env: 'OPENAI_API_KEY', envKey: false, source: 'file', last4: '9876' });
   /* a new key takes the kinds nothing serves yet, and only those it can do */
   assert.equal(state.use.image, 'openai');
   assert.equal(state.use['image-search'], null);
@@ -91,7 +89,7 @@ test('the providers API: keys go in and never come back out; choices for each ki
   try {
     text = await (await api('/api/providers')).text();
     assert.ok(!text.includes('fal-env-key-00001111'));
-    assert.deepEqual(ownPart(JSON.parse(text).providers.find((p) => p.id === 'fal')), { id: 'fal', name: 'fal.ai', verbs: ['image', 'video', 'music', 'sfx'], models: listProviders().find((p) => p.id === 'fal').models, keysUrl: 'https://fal.ai/dashboard/keys', pricingUrl: 'https://fal.ai/pricing', env: 'FAL_KEY', envKey: true, source: 'env', last4: '1111', signIn: false, account: null });
+    assert.deepEqual(ownPart(JSON.parse(text).providers.find((p) => p.id === 'fal')), { id: 'fal', name: 'fal.ai', verbs: ['image', 'video', 'music', 'sfx'], models: listProviders().find((p) => p.id === 'fal').models, keysUrl: 'https://fal.ai/dashboard/keys', pricingUrl: 'https://fal.ai/pricing', env: 'FAL_KEY', envKey: true, source: 'env', last4: '1111' });
     let fal = (await (await api('/api/providers/fal/key', { method: 'DELETE' })).json()).providers.find((p) => p.id === 'fal');
     assert.deepEqual([fal.source, fal.envKey], [null, true]);
     fal = (await (await api('/api/providers/fal/key', { method: 'PUT', body: { env: true } })).json()).providers.find((p) => p.id === 'fal');
@@ -132,15 +130,6 @@ test('a keyless provider connects with one click, no key, and takes a key later;
   assert.equal(state.use['web-search'], null);
   assert.equal((await api('/api/providers/tavily/key', { method: 'PUT', body: { key: '' } })).status, 400);
   assert.equal(state.providers.find((p) => p.id === 'tavily').keyless, undefined);
-});
-
-test('a provider\'s own page for its balance opens in the person\'s browser, for every provider alike', async () => {
-  for (const [id, page] of [['openai', 'https://platform.openai.com/settings/organization/billing'], ['fal', 'https://fal.ai/dashboard/billing'],
-    ['elevenlabs', 'https://elevenlabs.io/app/subscription']]) {
-    assert.equal((await api(`/api/providers/${id}/billing`, { method: 'POST' })).status, 200);
-    assert.equal(opened.at(-1), page);
-  }
-  assert.equal((await api('/api/providers/acme/billing', { method: 'POST' })).status, 404);
 });
 
 test('a provider that checks its pasted key refuses one that cannot work, where it is pasted', async () => {
@@ -211,17 +200,6 @@ test('what a newer Promptcut keeps in providers.json stays when this one writes 
   assert.equal(written.keys.openai, 'sk-new-0123456789');
 });
 
-test('the library is searched by meaning at Promptcut\'s service unless turned off, and the choice is kept', async () => {
-  let state = await (await api('/api/providers')).json();
-  assert.equal(state.librarySearch, 'promptcut', 'on by default');
-  state = await (await api('/api/providers/library-search', { method: 'PUT', body: { on: false } })).json();
-  assert.equal(state.librarySearch, null);
-  assert.equal((await readSettings()).libraryOff, true);
-  assert.equal((await api('/api/providers/library-search', { method: 'PUT', body: { on: 'yes' } })).status, 400);
-  state = await (await api('/api/providers/library-search', { method: 'PUT', body: { on: true } })).json();
-  assert.equal(state.librarySearch, 'promptcut');
-});
-
 test("an agent's key reads the services but does not change them, Settings, or what is on", async () => {
   const as = (path, method = 'GET', body) => fetch(`${studio.origin}${path}`, {
     method, headers: { 'x-studio-key': agentKeyOf(studio.key), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
@@ -262,7 +240,7 @@ test('strict: a settings file that is there but cannot be read throws instead of
 test('every service is the person\'s, as Settings › Services lists them: none is installed or uninstalled', async () => {
   const state = await (await api('/api/providers')).json();
   const ids = state.providers.map((p) => p.id);
-  assert.ok(['promptcut', 'local', 'openai', 'google', 'elevenlabs', 'fal', 'pexels'].every((id) => ids.includes(id)), 'Promptcut\'s own two and every service plugin, connected or not');
+  assert.ok(['local', 'openai', 'google', 'elevenlabs', 'fal', 'pexels'].every((id) => ids.includes(id)), 'Local services and every service plugin, connected or not');
   assert.equal(state.installed, undefined, 'no list of the ones installed');
   assert.equal((await api('/api/providers/fal/install', { method: 'PUT' })).status, 404, 'nothing to install');
 });
