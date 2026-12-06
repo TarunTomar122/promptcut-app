@@ -29,6 +29,7 @@ export interface RosterAgent {
   /** The detected native executable; bundled app updates may change it without a settings change. */
   path?: string | null;
   catalog?: HostAgentCatalog;
+  promptcut?: { order: string[]; hidden: string[]; defaultOrder: string[]; model?: string; models: Array<{ id: string; name: string; shown: boolean; available: boolean; levels?: string[]; effort?: string }> };
   error?: string;
   /** Whose sign-in it uses, when the agent tells (no key or token). */
   account?: { method: string; email?: string; org?: string; plan?: string };

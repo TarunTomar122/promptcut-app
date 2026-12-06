@@ -11,6 +11,7 @@ import { runFile, startStudio } from './server.mjs';
 import { running } from '../client.mjs';
 
 /* Promptcut's service is asked what it offers: nowhere here (a port that refuses at once) */
+process.env.PROMPTCUT_API_URL ??= 'http://127.0.0.1:9';
 
 const VOICE_KEY = 'xi-sealed-voice-key-0123456789';
 const SERVICE_KEY = 'own-service-key-abcdef';

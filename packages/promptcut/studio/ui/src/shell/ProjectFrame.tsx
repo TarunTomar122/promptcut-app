@@ -20,7 +20,7 @@ import { batchMap } from '@/lib/batch-map';
 import { decodes, type PlayCheck } from '@/lib/decodes';
 import { studioHost, type StudioCommand } from '@/lib/host';
 import { linkOfCommand, parseLink, routeLink } from '@/lib/links';
-import { commandOfOwn, referenceOf, studioRefOf } from '@/lib/own-references';
+import { commandOfOwn, exampleFolder, referenceOf, studioRefOf } from '@/lib/own-references';
 import type { Reference } from '@/lib/references';
 import { mediaFetch } from '@/lib/media-queue';
 import { mediaProbeTargets } from '@/lib/media-probes';
@@ -38,7 +38,7 @@ import { usePublishFrame, wiringStore } from './frame';
 import { Arrangement } from './arrangement';
 import { LayoutOver, useLayout } from './layout';
 import { LibraryPlace, useLibraryShown } from './library';
-import { openPlugins } from '@/lib/plugins-window';
+import { EXAMPLE_PAGE, openPlugins } from '@/lib/plugins-window';
 import { useProjectRead } from './project-read';
 import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, InPanesPlace, useWorkbenchShown } from './workbenches';
@@ -380,8 +380,7 @@ export function useProjectFrame(projectId: string) {
        shows one, `highlight`); a plugin's by the workbenches it is a thing of (studio/hub) */
     if (command.type === 'show-reference') {
       const own = studioRefOf(command.reference);
-      if (!own) revealReference(command.reference);
-      else { const target = commandOfOwn(own); if (target) appCommand.current(target); }
+      if (own) appCommand.current(commandOfOwn(own)); else revealReference(command.reference);
       return;
     }
     if (command.type === 'highlight-reference') {
@@ -394,8 +393,12 @@ export function useProjectFrame(projectId: string) {
     const link = linkOfCommand(command);
     if (link) { openLink.current(link); return; }
     if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'models' : command.section ?? 'agents'); return; }
-    if (command.type === 'show-skill') {
-      openPlugins({ page: command.name });
+    if (command.type === 'show-examples') {
+      /* the Community window: on Discover, on its skills ("More skills"), on a skill's page, on its example films or one's page */
+      const open = command.open;
+      if (open?.kind === 'plugins' || open?.kind === 'discover' || open?.kind === 'skill' || open?.kind === 'community') {
+        openPlugins(open.kind === 'skill' ? { page: open.name } : open.kind === 'discover' ? { line: 'kind:skills' } : open.kind === 'community' ? { line: open.tab } : {});
+      } else openPlugins({ line: 'examples', ...(open?.kind === 'example' ? { page: `${EXAMPLE_PAGE}${open.id}` } : {}) });
       return;
     }
     tellCommand(command);
@@ -422,7 +425,14 @@ export function useProjectFrame(projectId: string) {
         });
       },
       frame: (reference) => (studioRefOf(reference) ? null : frameOf(reference)),
-      complete: (references) => Promise.all(references.map((reference) => studioRefOf(reference) ? reference : completeReference(reference))),
+      /* an example's folder is fetched as its message is sent (where its files are read) */
+      complete: (references) => Promise.all(references.map(async (reference) => {
+        const own = studioRefOf(reference);
+        if (own?.kind !== 'example') return own ? reference : completeReference(reference);
+        if (own.folder) return reference;
+        const folder = await exampleFolder(own.id).catch(() => undefined);
+        return folder ? { ...referenceOf({ ...own, folder }), ...(reference.image ? { image: reference.image } : {}) } : reference;
+      })),
     });
   }, []);
   React.useEffect(() => {
