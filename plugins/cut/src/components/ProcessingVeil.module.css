@@ -42,9 +42,9 @@
 
 /* working: one small ring, the same on the card and in the toolbar */
 .spinner {
-  flex: none; width: 11px; height: 11px; border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, var(--accent, #00bec8) 28%, transparent); border-top-color: var(--accent, #00bec8);
-  animation: spin .8s linear infinite;
+  flex: none; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, var(--accent, #00bec8) 22%, transparent); border-top-color: var(--accent, #00bec8); border-right-color: var(--accent, #00bec8);
+  animation: spin .7s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 

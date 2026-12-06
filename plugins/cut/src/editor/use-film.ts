@@ -114,7 +114,10 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     if (!force && latest.rev === candidateRef.current?.rev) return 'current';
     if (brokenRev.current) { brokenRev.current = null; setBroken(null); setError(null); }
     const next = { value: latest.value, rev: latest.rev };
-    if (presentOnDraw && !recover) {
+    /* a timeline with nothing on it has no picture to keep in step with: the new film shows on it at once (a first
+       edit of a dozen new videos is long to draw), the preview drawing it after */
+    const shownEmpty = Boolean(ref.current) && ref.current!.value.tracks.every((track) => !track.clips.length);
+    if (presentOnDraw && !recover && !shownEmpty) {
       prepare({ ...next, head: filmHead(latest.text), before: ref.current });
       return 'current';
     }

@@ -829,10 +829,11 @@ export default class PromptcutModules extends HTMLElement {
     if (this.isConnected && s.transcript) this.draw();
   }
 
-  /* the person's frame through every look: asked again when the clip or the mirror changes */
+  /* the person's frame through every look: asked again when the clip or the mirror changes. With several clips and
+     none picked (a reel), the film's first clip shows them (the server's previewSource) */
   async loadStills() {
     const s = this.state;
-    if (s.problem || !s.loaded || !s.draft) return;
+    if (s.problem === 'empty' || !s.loaded || !s.draft) return;
     const mirror = Boolean(s.draft.mirror?.on);
     const key = `${s.clipId ?? ''}|${mirror}`;
     if (s.stillsKey === key) return;
