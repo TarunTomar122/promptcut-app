@@ -32,9 +32,9 @@ const clean = (text: string): string => text.replace(/\s+/g, ' ').trim().replace
 /**
  * For each line, whether it is a plain paragraph line at the reply's top level: not in a fenced code block (nor its
  * fences), not a quotation's or a list item's line, nor one that carries a quotation or a list item on (Markdown's lazy
- * continuation: the lines after it up to a blank line). A plan's block is found the same way (lib/plan-markers).
+ * continuation: the lines after it up to a blank line).
  */
-export function topLevel(lines: readonly string[]): boolean[] {
+function topLevel(lines: readonly string[]): boolean[] {
   let fence: string | null = null;
   let carried = false;
   return lines.map((line) => {

@@ -226,6 +226,18 @@ export function workspaceChatWidth(width: number, preferred: number, min = 340, 
   return Math.max(Math.min(preferred, width - studioMin), Math.min(min, width));
 }
 
+/**
+ * The gap between the page's panes (px), and between them and the window's edges: each pane is a rounded surface on
+ * the window's ground (--bg-app), which shows in the gaps. The seams that size the panes are in the gaps.
+ */
+export const PANE_GAP = 6;
+/** The least the picture (the main block) keeps beside the library's pane: under it the library goes below the work. */
+export const VIEWER_KEEP = 480;
+/** The least the library's pane beside the work is narrowed to, so the picture keeps its share. */
+export const LIBRARY_LEAST = 240;
+/** The width the picture is to keep in a window `width` wide: half of it, and never under VIEWER_KEEP. */
+export const viewerKeep = (width: number) => Math.max(VIEWER_KEEP, Math.round(width / 2));
+
 /** Geometry for the independent library. A narrow window temporarily uses the bottom without overwriting its dock. */
 export function workspaceGeometry(layout: WorkspaceLayout, viewport: WorkspaceViewport, chatWidth = 0) {
   const origin = viewport.left ?? 0, top = viewport.top ?? 32;
@@ -235,18 +247,24 @@ export function workspaceGeometry(layout: WorkspaceLayout, viewport: WorkspaceVi
   const right = layout.chat && layout.chatSide === 'right' ? chat : 0;
   const room = Math.max(0, width - left - right);
   const requested = layout.libraryDock;
-  /* beside the work only while the work keeps room for the picture and its timeline (640 px): else below it */
-  const dock = (requested === 'left' || requested === 'right') && room - Math.min(layout.assetsWidth, Math.max(0, room - 320)) < 640 ? 'bottom' : requested;
-  const libraryWidth = Math.min(layout.assetsWidth, Math.max(0, room - 320));
+  /* beside the work the picture comes first: the library narrows (to LIBRARY_LEAST) before the picture goes under its
+     share of the window (viewerKeep), and goes below the work only when the picture would not keep VIEWER_KEEP even so */
+  /* the gaps beside the work with the library there: at the window's edge (or the chat), between the two, and at the work's other side */
+  const g = PANE_GAP, gaps = 3 * g;
+  const libraryWidth = Math.min(Math.max(0, room - gaps), Math.max(Math.min(LIBRARY_LEAST, layout.assetsWidth), Math.min(layout.assetsWidth, room - gaps - viewerKeep(viewport.width))));
+  const dock = (requested === 'left' || requested === 'right') && room - gaps - libraryWidth < VIEWER_KEEP ? 'bottom' : requested;
   /* room kept for the workbench: more with a block open above or below its main one (the edit's timeline) */
   const workHeight = Object.values(layout.blocks).some((p) => p.open && (p.edge === 'top' || p.edge === 'bottom')) ? 360 : 240;
   const libraryHeight = Math.min(layout.libraryHeight, Math.max(0, height - workHeight));
   const independent = layout.assets && requested !== 'chat' && requested !== 'top';
-  const w = dock === 'bottom' ? room : libraryWidth;
-  const h = dock === 'bottom' ? libraryHeight : height;
+  const w = dock === 'bottom' ? Math.max(0, room - 2 * g) : libraryWidth;
+  const h = dock === 'bottom' ? libraryHeight : Math.max(0, height - g);
+  /* a gap at each side of the work and under it (the chat's column keeps its own from the window's edge), and one more
+     between the work and the library */
   return {
     dock, responsive: dock !== requested,
-    library: { left: origin + (dock === 'right' ? width - right - w : left), top: dock === 'bottom' ? top + height - h : top, width: w, height: h },
-    inset: { left: origin + left + (independent && dock === 'left' ? w + 1 : 0), right: right + (independent && dock === 'right' ? w + 1 : 0), bottom: independent && dock === 'bottom' ? h + 1 : 0 },
+    /* inside the window in one too small for the gaps too */
+    library: { left: Math.max(0, Math.min(origin + (dock === 'right' ? width - right - w - g : left + g), origin + width - w)), top: dock === 'bottom' ? Math.max(top, top + height - h - g) : top, width: w, height: h },
+    inset: { left: origin + left + g + (independent && dock === 'left' ? w + g : 0), right: right + g + (independent && dock === 'right' ? w + g : 0), bottom: g + (independent && dock === 'bottom' ? h + g : 0) },
   };
 }

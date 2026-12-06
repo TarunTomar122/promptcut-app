@@ -21,7 +21,7 @@ import { useStudioPlugins } from '@/lib/plugins';
 import { useWorkspaceDraft, useWorkspaceLayouts } from '@/lib/use-workspaces';
 import { defaultDockTree, dockFrames, panelMinimum, visibleDockPanels, type DockRect } from '@/lib/workspace-dock';
 import { dockedSizes, type BlockRoom, type DrawnBlock } from '@/lib/workspace-preview';
-import { centerOf, defaultWorkspace, ownOf, pageOf, workspaceChatWidth, workspaceGeometry, type ArrangementSpec, type BlockPlace, type BlockSpec, type WorkspaceLayout } from '@/lib/workspaces';
+import { centerOf, defaultWorkspace, ownOf, PANE_GAP, pageOf, viewerKeep, workspaceChatWidth, workspaceGeometry, type ArrangementSpec, type BlockPlace, type BlockSpec, type WorkspaceLayout } from '@/lib/workspaces';
 import { ProjectLayoutMenu } from '@/components/ProjectLayoutMenu';
 import { WorkspaceEditor, WorkspaceSeams } from '@/components/WorkspaceEditor';
 import type { useProjectFrame } from './ProjectFrame';
@@ -140,10 +140,21 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   const seamLabel = React.useCallback((block: BlockSpec) => t('layout.resizeBlock').replace('{name}', blockTitle(block, language)), [t, language]);
   const sizesOf = React.useCallback((spec: ArrangementSpec, layout: WorkspaceLayout, room: BlockRoom, free: Readonly<Partial<Record<string, DockRect>>> | null) =>
     dockedSizes(spec, layout, room, free, (owner) => sizers.get(owner), seamLabel), [sizers, seamLabel]);
-  const amongDrawn = useSame(React.useMemo(() => sizesOf(amongSpec, amongPrefs, blockRoom, amongFree?.panels ?? null), [sizesOf, amongSpec, amongPrefs, blockRoom, amongFree]));
+  /* the library's pane open beside the work (not in the chat's column, not below the work, the panels docked): a block
+     the row is too short for is drawn in its place (the edit's inspector while something is picked), so the picture
+     keeps its share of the window */
+  const libraryBeside = !amongPrefs.tree && amongPrefs.assets && !(hostAssets && (amongPrefs.libraryDock === 'chat' || amongPrefs.libraryDock === 'top'))
+    && (amongDock.dock === 'left' || amongDock.dock === 'right') ? amongDock.library.width : 0;
+  const pictureKeep = viewerKeep(windowSize.width);
+  const amongRoom = React.useMemo<BlockRoom>(() => (libraryBeside ? { ...blockRoom, library: { width: libraryBeside, keep: pictureKeep } } : blockRoom), [blockRoom, libraryBeside, pictureKeep]);
+  const amongDrawn = useSame(React.useMemo(() => sizesOf(amongSpec, amongPrefs, amongRoom, amongFree?.panels ?? null), [sizesOf, amongSpec, amongPrefs, amongRoom, amongFree]));
   /* the arrangement among the panels as its workbenches read it (shell/frame): its blocks, their places, the room they
      share and their boxes where the panels float */
-  const arrangement = React.useMemo(() => ({ spec: amongSpec, layout: amongPrefs, room: blockRoom, free: amongFree?.panels ?? null }), [amongSpec, amongPrefs, blockRoom, amongFree]);
+  const arrangement = React.useMemo(() => ({ spec: amongSpec, layout: amongPrefs, room: amongRoom, free: amongFree?.panels ?? null }), [amongSpec, amongPrefs, amongRoom, amongFree]);
+  /* where a block drawn in the library's place goes (the pane's own element for it, components/WorkspaceLibraryPane),
+     and the block that is there now (told by shell/arrangement; null: none, the library shows) */
+  const [libraryCover, setLibraryCover] = React.useState<HTMLElement | null>(null);
+  const [coveringLibrary, setCoveringLibrary] = React.useState<string | null>(null);
   const workspaceLayout: WorkspaceLayout = { ...workspacePrefs, chat: hostPanel?.open ?? workspacePrefs.chat,
     chatWidth: hostPanel?.preferredWidth ?? workspacePrefs.chatWidth };
   const restoringHost = React.useRef(false);
@@ -235,8 +246,9 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   }, [editorHidden, workspaceLeft, viewport.top, viewport.width, viewport.height]);
   React.useEffect(() => () => studioHost?.panel?.setBounds?.(null), []);
   const chatWidth = hostPanel?.width ?? 0;
-  const chatLibraryRect = { left: workspacePrefs.chatSide === 'right' ? viewport.width - chatWidth : viewport.left,
-    top: viewport.top, width: chatWidth, height: viewport.height - viewport.top };
+  /* the chat's own pane in its column: the column less its gap at the window's edge and under it (the app draws the chat so) */
+  const chatLibraryRect = { left: workspacePrefs.chatSide === 'right' ? viewport.width - chatWidth : viewport.left + PANE_GAP,
+    top: viewport.top, width: Math.max(0, chatWidth - PANE_GAP), height: Math.max(0, viewport.height - viewport.top - PANE_GAP) };
   /* the library in the app's chat column (an app that has one keeps it there): over the chat, only its composer showing
      (`chat`), or above it, the column split in two (`top`, its height the library's, the chat keeping at least 240) */
   const inColumn = hostAssets && (workspacePrefs.libraryDock === 'chat' || workspacePrefs.libraryDock === 'top') ? workspacePrefs.libraryDock : null;
@@ -244,7 +256,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   const independentLibrary = !inColumn;
   const libraryOpen = independentLibrary ? assetsPaneOpen : Boolean(hostAssets?.open);
   /* above the chat, open: the app is told how much of the column's top it takes, the chat below it */
-  const assetsTop = inColumn === 'top' && libraryOpen ? topHeight : 0;
+  const assetsTop = inColumn === 'top' && libraryOpen ? topHeight + PANE_GAP : 0;
   React.useLayoutEffect(() => { hostPanel?.setAssetsTop(assetsTop); }, [assetsTop, Boolean(hostPanel)]); // eslint-disable-line react-hooks/exhaustive-deps
   const openLibrary = (open: boolean) => { updateWorkspace({ assets: open }); hostAssets?.setOpen(open); };
 
@@ -286,7 +298,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     /* in the chat's column: the side it is on (its line toward the work, as the column's own) */
     ...(inColumn ? { side: workspacePrefs.chatSide } : {}),
     rect: inColumn === 'top' ? { ...chatLibraryRect, height: topHeight } : inColumn ? chatLibraryRect : dockGeometry.library,
-    under: inColumn === 'chat' ? hostAssets?.bottom ?? 0 : 0, beside: inColumn === 'chat' ? hostAssets?.beside ?? 0 : 0,
+    under: inColumn === 'chat' ? Math.max(0, (hostAssets?.bottom ?? 0) - PANE_GAP) : 0, beside: inColumn === 'chat' ? hostAssets?.beside ?? 0 : 0,
     /* the seam that sizes the column, beside the library (the column's own is under it, or below it) */
     seam: !editorHidden && inColumn && hostAssets?.open && hostPanel ? { label: hostPanel.label, width: hostPanel.width,
       bottom: inColumn === 'chat' ? hostAssets.bottom : viewport.height - viewport.top - topHeight, side: workspacePrefs.chatSide } : null,
@@ -302,6 +314,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     workspaceMode, workspacePrefs, shownSpec, workspaceLayout: useSame(workspaceLayout), workspaceViewport, workspaceLeft, workspaceStorageFailed,
     layoutDraft: rearranged, layoutEditing, updateWorkspace, placeBlock, openBlock, previewSizes,
     amongFree, keptFree, freeGeometry, amongDock, keptDocks, places, blockBox, arrangement, amongDrawn, setBlockRoom, drawnIn,
+    libraryCover, setLibraryCover, coveringLibrary, setCoveringLibrary,
     chat, chatThere, editorHidden, libraryPane,
     applyWorkspace: does.applyWorkspace, resetWorkspace: does.resetWorkspace, beginLayoutEdit: does.beginLayoutEdit,
     cancelLayoutEdit: does.cancelLayoutEdit, finishLayoutEdit: does.finishLayoutEdit, resetLayoutEdit: does.resetLayoutEdit, openLibrary: does.openLibrary, setPanelWidth: does.setPanelWidth,

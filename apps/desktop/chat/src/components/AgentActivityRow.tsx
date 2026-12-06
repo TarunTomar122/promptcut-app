@@ -1,6 +1,6 @@
 'use client';
 
-import { shownReply } from '@/lib/plan-markers';
+import { withoutLearnMarkers } from '@/lib/learning-markers';
 import * as React from 'react';
 import {
   AudioLines, Captions, ChevronDown, CornerDownRight, ChevronRight, Circle, CircleCheck, CircleDot, Clapperboard, Ear, Eye, FilePen, FileSearch,
@@ -181,9 +181,8 @@ const AgentActivityRow = React.memo(function AgentActivityRow({
   if (item.kind === 'text') {
     /* Agent text is markdown. As plain text, `**bold**`, `###` and `>` would show raw and paragraphs would
        need splitting by hand; block parsing also drops extra blank lines. */
-    /* a rule it proposes (`[[learn: …]]`, lib/learning-markers) and its plan (`[[plan]]`, lib/plan-markers) show as
-       cards under the reply, not as words */
-    const text = shownReply(item.text ?? '', { streaming: Boolean(item.pending) });
+    /* a rule it proposes (`[[learn: …]]`, lib/learning-markers) shows as a card under the reply, not as words */
+    const text = withoutLearnMarkers(item.text ?? '', { streaming: Boolean(item.pending) });
     if (!text.trim()) return null;
     return (
       <div className="py-1.5">

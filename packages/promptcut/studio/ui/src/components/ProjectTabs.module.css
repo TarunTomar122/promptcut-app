@@ -10,8 +10,8 @@
   align-items: stretch;
   min-width: 0;
   padding-inline-end: var(--titlebar-right-x);
+  /* on the window's ground, as the panes under it are: no line below it */
   background: var(--bg-titlebar);
-  border-bottom: 1px solid var(--frame-line);
 }
 /* macOS draws the window's 1px outline over the bar's top: what is in the bar is on the middle of the 34px between that
    outline and the bar's line, as the window's controls are (lib/workspaces DESKTOP_TITLEBAR_HEIGHT) */
@@ -110,7 +110,7 @@
 .header[data-side-page] :is(.chatHeader, .editorHeader) { display: none; }
 /* and no bar of its own: the page runs to the window's top and drags the window itself (components/SidePage), so the
    header keeps to its corner (the docked sidebar's width, set where it is drawn) and is not over the page's own bar */
-.header[data-side-page] { right: auto; width: var(--corner-width); background: transparent; border-bottom-color: transparent; }
+.header[data-side-page] { right: auto; width: var(--corner-width); background: transparent; }
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;

@@ -1,13 +1,17 @@
 import React from 'react';
+import { ChevronLeft } from 'lucide-react';
 import { studioHost, workspaceOrigin } from '@/lib/host';
 import { useT } from '@/i18n';
-import type { LibraryDock } from '@/lib/workspaces';
+import { PANE_GAP, type LibraryDock } from '@/lib/workspaces';
 import type { DockRect } from '@/lib/workspace-dock';
 import styles from './WorkspaceLibraryPane.module.css';
 
 /** The library keeps its original UI. Layout tools belong to the workspace editor, never to this panel. */
-export function WorkspaceLibraryPane({ open, dock, side, rect, children, free = false, onResize }: {
+export function WorkspaceLibraryPane({ open, dock, side, rect, children, free = false, onResize, coverRef, covered = false, onUncover }: {
   open: boolean; dock: LibraryDock; rect: DockRect; children: React.ReactNode; free?: boolean;
+  /** The pane's place for a block drawn in the library's stead (shell/arrangement: the edit's inspector in a short
+   *  window), whether one is there now, and the way back to the library. */
+  coverRef?: (el: HTMLDivElement | null) => void; covered?: boolean; onUncover?: () => void;
   /** in the chat's column: the side of the window it is on (its line is toward the work) */
   side?: 'left' | 'right';
   onResize: (size: { assetsWidth?: number; libraryHeight?: number }) => void;
@@ -19,8 +23,17 @@ export function WorkspaceLibraryPane({ open, dock, side, rect, children, free = 
   /* docked at the bottom, or above the chat (`top`, sized from its foot): a height; beside the work: a width */
   const bottom=dock==='bottom',top=dock==='top',tall=bottom||top,size=tall?rect.height:rect.width;
   const set=(size:number)=>onResize(tall?{libraryHeight:Math.max(160,size)}:{assetsWidth:Math.max(220,size)});
-  return <aside hidden={!open} inert={!open} data-workspace-library={dock} data-side={side} data-workspace-root={!studioHost?.conversations && rect.top === workspaceOrigin().top ? '' : undefined} aria-label={t('layout.assets')} className={styles.pane} style={rect}>
-    <div className={styles.content}>{open||visited?children:null}</div>
+  /* in a browser the panes begin a gap under the top bar (the app's bar is on the ground itself) */
+  const root=!studioHost?.conversations && rect.top === workspaceOrigin().top;
+  return <aside hidden={!open} inert={!open} data-workspace-library={dock} data-side={side} data-workspace-root={root ? '' : undefined} aria-label={t('layout.assets')} className={styles.pane}
+    style={root?{...rect,top:rect.top+PANE_GAP,height:Math.max(0,rect.height-PANE_GAP)}:rect}>
+    <div className={styles.content} inert={covered} style={covered?{visibility:'hidden'}:undefined}>{open||visited?children:null}</div>
+    {coverRef?<div className={styles.cover} hidden={!covered} data-library-cover="">
+      <button type="button" className={styles.back} onClick={onUncover} data-library-back="">
+        <ChevronLeft size={14} aria-hidden/>{t('layout.backToLibrary')}
+      </button>
+      <div ref={coverRef} className={styles.coverBody}/>
+    </div>:null}
     {!free&&dock!=='chat'?<div role="separator" aria-label={t('layout.resizeLibrary')} aria-orientation={tall?'horizontal':'vertical'} aria-valuenow={Math.round(size)} tabIndex={0}
       className={`workspace-resize-handle ${styles.seam} ${bottom?styles.top:top?styles.bottom:dock==='right'?styles.left:styles.right}`}
       onPointerDown={event=>{if(event.button!==0)return;event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);drag.current={x:event.clientX,y:event.clientY,size};}}

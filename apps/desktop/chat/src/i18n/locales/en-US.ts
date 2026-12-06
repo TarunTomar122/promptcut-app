@@ -311,10 +311,6 @@ export const enUS = {
     untitledSession: 'New chat',
   },
   projectMenu: {
-    planFirst: 'Plan first',
-    planFirstBig: 'Big changes',
-    planFirstAlways: 'Always',
-    planFirstNever: 'Never',
     markUnread: 'Mark as unread',
     markRead: 'Mark as read',
     fork: 'Duplicate',
@@ -514,12 +510,6 @@ export const enUS = {
     failed: 'This turn could not be undone: {error}',
     revertTitle: 'Undo what this turn changed?',
     revertDescription: 'What this turn changed goes back to how it was; what changed since (by you, or in later turns) stays. The turn stays in the chat.',
-  },
-  plan: {
-    title: 'Plan',
-    hint: 'Nothing changes yet.',
-    goAhead: 'Go ahead',
-    change: 'Change it',
   },
   learnings: {
     menu: 'Learnings',
