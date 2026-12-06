@@ -344,12 +344,16 @@
       "waiting": "Wire clips in to send them to the edit"
     },
     "cutout": {
-      "body": "Cutout uses the installed model to remove the background on this computer.",
+      "body": "The background is taken out right here: free, and the picture is not uploaded. The first time, the cut-out model is downloaded once.",
+      "failed": "The download did not finish: {error}",
       "go": "Cut out",
       "here": "Installed",
+      "install": "Download and cut out",
+      "installing": "Downloading {n}%",
+      "other": "Use another service",
       "preparing": "Getting ready…",
-      "title": "Cut out on this computer",
-      "unavailable": "Cutout requires a local background removal model. None is installed on this computer."
+      "retry": "Try again",
+      "title": "Cut out on this computer"
     },
     "duplicate": "Duplicate",
     "effects": {

@@ -53,7 +53,18 @@ import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
 import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
-import { loggedBlocks, logsDir, openLog } from './chat-store.mjs';
+import { loggedBlocks, logsDir, openLog as openRawLog } from './chat-store.mjs';
+import { stripPreferences } from 'promptcut/learnings';
+
+/**
+ * A turn's log in the project, every event written without the person's saved rules (promptcut/learnings
+ * stripPreferences): what the agent was started with (its instructions hold them), and anything it echoes back.
+ * @type {typeof openRawLog}
+ */
+const openLog = (project, turnId, onError, part) => {
+  const file = openRawLog(project, turnId, onError, part);
+  return { ...file, write: (kind, fields) => file.write(kind, stripPreferences(fields)), end: () => file.end() };
+};
 import { loginShellVariables } from './environment.mjs';
 import { turnOutcome } from './turn-notices.mjs';
 
@@ -169,9 +180,17 @@ export function agentProblem(entry, step, e, turnId = null) {
  * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
- *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean }} opts
+ *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean,
+ *           learnings?: { note: () => string, version: () => string, told: { get: (conversation: string) => string | undefined, set: (conversation: string, version: string) => void } } | null }} opts
+ * `learnings` (learnings-ipc.mjs): the person's saved rules as the agent is told them (`note`), read as each session
+ * starts and given with its system instructions (agents.mjs sessionInstructions), never with a message of the person's.
+ * Which rules each conversation was told is kept by their `version` (`told`, by agent and its own session id), and
+ * compared before every turn and as a conversation is taken up again: changed, an agent told them in its first message
+ * is told them again, any other is started again on its conversation (preferencesNow). Whatever an agent says or
+ * echoes is passed on, and written, without them (stripPreferences; what it repeats of the person's message, put
+ * together first: user_message_chunk).
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, learnings = null }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (promptcut's problems.mjs), for its report */
@@ -198,7 +217,32 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     return fn(event, opts);
   });
 
-  const send = (entry, key, payload) => {
+  /**
+   * What an agent says, passed on. What it repeats of the person's message (user_message_chunk, its words) is held and
+   * put together until anything else comes (or the turn ends: flushEcho), then passed on as one, without the person's
+   * saved rules: an agent repeating its first message (where some are told their instructions) in pieces cannot pass a
+   * piece of the rules on. Its own reply streams on as it comes.
+   */
+  const send = (entry, key, said) => {
+    const update = said?.kind === 'update' ? said.update : null;
+    if (update?.sessionUpdate === 'user_message_chunk' && update.content?.type === 'text' && typeof update.content.text === 'string') {
+      if (entry.echo) entry.echo.text += update.content.text; else entry.echo = { said, text: update.content.text };
+      return;
+    }
+    flushEcho(entry, key);
+    deliver(entry, key, said);
+  };
+  const flushEcho = (entry, key) => {
+    const echo = entry.echo;
+    if (!echo) return;
+    entry.echo = null;
+    const text = stripPreferences(echo.text);
+    if (text) deliver(entry, key, { ...echo.said, update: { ...echo.said.update, content: { ...echo.said.update.content, text } } });
+  };
+  const deliver = (entry, key, said) => {
+    /* an agent echoing its instructions (or the rules in them) passes nothing of the rules on: not to the page, which
+       keeps the conversation in the project, nor to the turn's log */
+    const payload = stripPreferences(said);
     if (entry.turn?.stopRequested && !entry.turn.done && payload.kind !== 'exit') return;
     /* anything it says counts as use: a session working on its own is not idle */
     entry.lastUsed = Date.now();
@@ -232,6 +276,49 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     entry.session.close();
     sessions.delete(key);
     if (entry.running > 0) onWorking(working());
+  };
+
+  /**
+   * Before a turn: the session was told other saved rules than the person's now (they saved, changed or deleted one
+   * since), so it is given these. One told its instructions in its first message is told them with this turn's message
+   * (AgentSession.retell). Any other (Claude Code, Codex, the app's own agent: their instructions are fixed as they start)
+   * is started again on its conversation, the options it had (its model, effort) put back. Null at once when ready (the
+   * turn starts without waiting, as before); else a promise of null, or of an answer to give instead of the turn when it
+   * could not be started again.
+   */
+  const preferencesNow = (key, entry) => {
+    if (!learnings || entry.running > 0 || !entry.sessionOf) return null;
+    const version = learnings.version();
+    if (entry.version === version) return null;
+    const preferences = learnings.note();
+    const remember = (sessionId) => { entry.version = version; if (sessionId) learnings.told.set(`${entry.agent}:${sessionId}`, version); };
+    if (entry.session.retell(preferences)) { remember(entry.info?.sessionId); return null; }
+    return startAgain(key, entry, { version, preferences, remember });
+  };
+  /** preferencesNow for an agent whose instructions are fixed as it starts: started again on its conversation */
+  const startAgain = async (key, entry, { preferences, remember }) => {
+    const before = entry.session;
+    const kept = entry.info?.configOptions ?? [];
+    const next = entry.sessionOf({ resumeId: entry.info?.sessionId ?? null, preferences, preferencesChanged: false });
+    entry.session = next;
+    before.close();
+    try {
+      const info = await next.start();
+      let config = info.configOptions ?? [];
+      /* the options it had, the model first (it decides which others there are) */
+      for (const option of [...kept].sort((a, b) => Number(b.category === 'model') - Number(a.category === 'model'))) {
+        const now = config.find((o) => o.id === option.id);
+        if (!now || option.currentValue === undefined || now.currentValue === option.currentValue) continue;
+        const set = await next.setConfigOption(option.id, option.currentValue).catch(() => null);
+        config = set?.configOptions ?? config.map((o) => (o.id === option.id ? { ...o, currentValue: option.currentValue } : o));
+      }
+      entry.info = { ...info, configOptions: config };
+      remember(info.sessionId);
+      return null;
+    } catch (e) {
+      close(key);
+      return { ok: false, error: e instanceof Error ? e.message : String(e), sessionClosed: true };
+    }
   };
 
   handle('desktop:local-agents:list', () => listAgents());
@@ -294,11 +381,18 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const key = randomUUID();
     const pending = new Map();
     const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now() };
-    try {
-      entry.session = new AgentSession({
+    let harnessNow;
+    /**
+     * A session of this conversation's agent, with the person's saved rules as they are now (`preferences`); its
+     * process's end heard only while it is the conversation's session (one started again in its place is not).
+     */
+    const sessionOf = ({ resumeId, preferences, preferencesChanged }) => {
+      const self = new AgentSession({
         agent,
         cwd,
-        resume,
+        resume: resumeId,
+        preferences,
+        preferencesChanged,
         binDir,
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `promptcut` commands it runs say so, and Studio tells it
@@ -306,8 +400,9 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         env: { ...env, PROMPTCUT_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
         logDir: logDir(),
         skills: skillsFor(agent, event.sender),
-        harness: await harnessFor(agent),
+        harness: harnessNow,
         onUpdate: (update) => {
+          if (entry.session !== self) return;
           if (entry.info && update.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {
             entry.info.configOptions = update.configOptions;
           }
@@ -330,6 +425,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           noticeAsking(entry, requestId);
         }),
         onExit: (info) => {
+          /* one started again in its place (preferencesNow): its end is nobody's concern */
+          if (entry.session !== self) return;
           /* ended by itself (not closed here), and not well: a problem */
           if (sessions.get(key) === entry && info.code) noteProblem(entry, 'exit', new Error(`${AGENTS[agent]?.label ?? agent}'s process ended with code ${info.code}.`), entry.turn && !entry.turn.done ? entry.turn.meta?.turnId : null);
           send(entry, key, { kind: 'exit', ...info });
@@ -337,14 +434,29 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
           if (entry.running > 0) onWorking(working());
         },
         onSend: (sent) => {
+          if (entry.session !== self) return;
           const file = entry.turn && !entry.turn.done ? entry.turn.file : entry.adopted;
           file?.write('sent', { ...sent, prompt: loggedBlocks(cwd, sent.prompt) });
         },
       });
+      return self;
+    };
+    entry.sessionOf = sessionOf;
+    try {
+      harnessNow = await harnessFor(agent);
+      /* the person's saved rules now, with its system instructions; a conversation taken up again that was told other
+         ones (or none known, when there are some now) is told them again */
+      const preferences = learnings?.note() ?? '';
+      const version = learnings?.version() ?? '';
+      const toldBefore = resume ? learnings?.told.get(`${agent}:${resume}`) : undefined;
+      const preferencesChanged = Boolean(resume && learnings) && (toldBefore === undefined ? Boolean(preferences) : toldBefore !== version);
+      entry.session = sessionOf({ resumeId: resume, preferences, preferencesChanged });
+      entry.version = version;
       sessions.set(key, entry);
       event.sender.once('destroyed', () => close(key));
       const info = await entry.session.start();
       entry.info = info;
+      if (info?.sessionId) learnings?.told.set(`${agent}:${info.sessionId}`, entry.version);
       return { ok: true, key, info: { ...info, authMethods: [], mcp: false } };
     } catch (e) {
       const result = { ok: false, error: e instanceof Error ? e.message : String(e), ...(e?.code ? { code: String(e.code) } : {}) };
@@ -372,6 +484,12 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const recover = recovering && !meta?.handoff;
     if (recovering && entry.running > 0) {
       return { ok: false, error: 'This agent cannot resume the task in its current state.' };
+    }
+    /* the person's saved rules changed since this session was told them: it has the ones now before this turn starts */
+    const refreshing = preferencesNow(key, entry);
+    if (refreshing) {
+      const refused = await refreshing;
+      if (refused) return refused;
     }
     const file = meta ? openLog(entry.cwd, meta.turnId, (e) => log(`turn log ${meta.turnId}: ${e.message}\n`)) : null;
     const turn = meta ? { meta, log: [], done: null, file, stopRequested: false, stopTimer: null } : null;
@@ -422,6 +540,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       if (model) result = { ...result, model };
     }
     entry.lastUsed = Date.now();
+    /* what it repeated of the message, put together, before the turn is said done */
+    flushEcho(entry, key);
     if (turn) {
       /* a turn that failed: the error as the agent sent it, the step it stopped at, its program and what its process
          last wrote to stderr say why */
