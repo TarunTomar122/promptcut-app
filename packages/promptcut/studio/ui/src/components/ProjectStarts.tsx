@@ -8,10 +8,8 @@
  *                       folder, a repository, an example), each a card to press.
  */
 import * as React from 'react';
-import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, Github, Plus, SquarePlus } from 'lucide-react';
+import { ChevronDown, FolderOpen, Github, Plus, SquarePlus } from 'lucide-react';
 import { useT } from '@/i18n';
-import { useCommunityService } from '@/lib/community-service';
-import { openPlugins } from '@/lib/plugins-window';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import styles from './ProjectStarts.module.css';
 
@@ -21,21 +19,15 @@ export interface ProjectStartWays {
 }
 
 /** The example films, in the Community (where each has its page: watched, copied into a project, pointed at). */
-export const openExampleFilms = () => openPlugins({ line: 'examples' });
 
 export function NewProjectButton({ busy, onNew, onFolder, onGitHub }: ProjectStartWays) {
   const t = useT();
-  const examples = useCommunityService() === 'available';
   const more = React.useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const icon = { size: 16, strokeWidth: 1.6 } as const;
   const items: ContextMenuEntry[] = [
     { id: 'folder', label: t('projects.openFolderShort'), icon: <FolderOpen {...icon} />, onSelect: onFolder },
     { id: 'github', label: t('projects.githubShort'), icon: <Github {...icon} />, onSelect: onGitHub },
-    ...(examples ? [
-      { id: 'sep-example', separator: true as const },
-      { id: 'example', label: t('desktopNavigation.startExample'), icon: <ArrowUpRight {...icon} />, onSelect: openExampleFilms },
-    ] : []),
   ];
   return <>
     <span className="side-page-split" data-projects-new="">
@@ -51,7 +43,6 @@ export function NewProjectButton({ busy, onNew, onFolder, onGitHub }: ProjectSta
 
 export function ProjectStarts({ busy, onNew, onFolder }: ProjectStartWays) {
   const t = useT();
-  const examples = useCommunityService() === 'available';
   const mark = { size: 15, strokeWidth: 1.7, 'aria-hidden': true } as const;
   const way = (id: string, icon: React.ReactNode, label: string, run: () => void, making = false) => (
     <button key={id} type="button" className={styles.way} data-start={id} disabled={making && busy} onClick={run}>
@@ -65,7 +56,6 @@ export function ProjectStarts({ busy, onNew, onFolder }: ProjectStartWays) {
       <div className={styles.row}>
         {way('new', <SquarePlus {...mark} />, t('desktopNavigation.startBlank'), onNew, true)}
         {way('folder', <FolderOpen {...mark} />, t('projects.openFolderShort'), onFolder)}
-        {examples ? way('example', <Clapperboard {...mark} />, t('desktopNavigation.startExample'), openExampleFilms) : null}
       </div>
     </section>
   );
