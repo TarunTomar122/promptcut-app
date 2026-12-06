@@ -58,7 +58,7 @@ test('a menu lists models by service: the connected first, then every other, tho
   } as unknown as ProvidersState;
   const groups = menuGroupsOf(state, 'tts');
   assert.deepEqual(groups.connected.map((g) => g.id), ['promptcut', 'inworld'], 'Promptcut\'s own first');
-  assert.deepEqual(groups.waiting.map((g) => g.id), ['cartesia', 'elevenlabs'], 'unconnected providers are ordered by name');
+  assert.deepEqual(groups.waiting.map((g) => g.id), ['elevenlabs', 'cartesia'], 'not connected: what comes with Promptcut, then the others (none is only in the Community)');
   assert.deepEqual(shownPickOf(state, 'tts', null), { via: 'promptcut', model: 'elevenlabs/eleven_v4', name: 'ElevenLabs Eleven v4', service: 'Promptcut' });
   assert.deepEqual(shownPickOf(state, 'tts', { via: 'inworld' }), { via: 'inworld', model: 'inworld-tts-2', name: 'TTS-2', service: 'Inworld' }, 'a service named alone: its first model');
 });

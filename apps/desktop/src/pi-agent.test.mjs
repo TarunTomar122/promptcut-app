@@ -8,6 +8,8 @@ import { crc32, deflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentSession } from './agents.mjs';
+import { agentOffer } from './promptcut-agent.mjs';
+import { learningsNote } from 'promptcut/learnings';
 
 const commandTool = process.platform === 'win32' ? 'powershell' : 'bash';
 const appendProgress = (word) => commandTool === 'powershell'
@@ -15,7 +17,7 @@ const appendProgress = (word) => commandTool === 'powershell'
   : `echo '${word}' >> progress.txt`;
 
 /** A service on the Chat Completions API that answers "ok" and notes the model each request named (and each request, and its key). */
-async function service({ broke = false, fails = null, busyOnce = false, hold = null, disconnectAt = [], interruptToolAt = 0, largest = Infinity, reads = 0, command = null } = {}) {
+async function service({ broke = false, fails = null, busyOnce = false, hold = null, disconnectAt = [], interruptToolAt = 0, largest = Infinity, reads = 0, command = null, echoSystem = false } = {}) {
   const asked = [];
   const bodies = [];
   const keys = [];
@@ -69,7 +71,10 @@ async function service({ broke = false, fails = null, busyOnce = false, hold = n
           + chunk({ index: 0, delta: {}, finish_reason: 'tool_calls' }) + 'data: [DONE]\n\n');
         return;
       }
-      res.end(chunk({ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: null })
+      /* `echoSystem`: a model that repeats its system message back, whole */
+      const system = JSON.parse(body || '{}').messages?.find((m) => m.role === 'system' || m.role === 'developer');
+      const said = echoSystem ? `My instructions were: ${typeof system?.content === 'string' ? system.content : JSON.stringify(system?.content ?? '')}` : 'ok';
+      res.end(chunk({ index: 0, delta: { role: 'assistant', content: said }, finish_reason: null })
         + chunk({ index: 0, delta: {}, finish_reason: 'stop' }, { usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })
         + 'data: [DONE]\n\n');
     });
@@ -80,6 +85,34 @@ async function service({ broke = false, fails = null, busyOnce = false, hold = n
 
 /** One of the person's own models, as the roster's harness gives it (pi-config.mjs OwnModel). */
 const own = (id, url, over = {}) => ({ id, name: id, api: 'openai-completions', baseUrl: url, keyEnv: `PROMPTCUT_BYOK_KEY_${id}`, model: id, levels: ['auto'], effort: 'auto', ...over });
+
+test('Promptcut runs Pi on the shared account, switches cloud models and sends OpenRouter reasoning through the relay', { timeout: 60_000 }, async () => {
+  const svc = await service();
+  const deepseek = 'deepseek/deepseek-v4.1-flash-1017';
+  const haiku = 'anthropic/claude-haiku-5.5';
+  const offer = agentOffer({ default: deepseek, data: [
+    { id: deepseek, name: 'DeepSeek V4.1 Flash 1017', efforts: ['low', 'high', 'max'], default_effort: 'high', context_length: 1_048_576 },
+    { id: haiku, name: 'Claude Haiku 5.5', efforts: ['off', 'low', 'medium', 'high'], default_effort: 'high', context_length: 1_000_000 },
+  ] }, svc.url);
+  const session = new AgentSession({ agent: 'promptcut', cwd: mkdtempSync(join(tmpdir(), 'pc-built-in-')),
+    harness: { home: mkdtempSync(join(tmpdir(), 'pc-built-in-home-')), ...offer, env: { PROMPTCUT_ACCOUNT_KEY: 'ofk-test-account' } },
+  });
+  try {
+    const info = await session.start();
+    assert.equal(svc.asked.length, 0, 'listing models spends nothing');
+    assert.equal(info.configOptions.find((o) => o.id === 'model').currentValue, deepseek);
+    await session.prompt([{ type: 'text', text: 'hello' }]);
+    await session.setConfigOption('model', haiku);
+    await session.setConfigOption('effort', 'off');
+    await session.prompt([{ type: 'text', text: 'hello again' }]);
+    assert.deepEqual(svc.asked, [deepseek, haiku]);
+    assert.deepEqual(svc.keys, ['Bearer ofk-test-account', 'Bearer ofk-test-account']);
+    assert.deepEqual(svc.bodies[0].reasoning, { effort: 'high' });
+    assert.deepEqual(svc.bodies[1].reasoning, { effort: 'none' });
+    assert.ok(svc.bodies[0].tools.length > 0, 'the built-in agent can use its tools');
+    assert.ok(svc.bodies[0].messages.some((m) => m.role === 'system'));
+  } finally { session.close(); svc.close(); }
+});
 
 test('a paused Pi turn resumes with the selected model and retries disconnects without replaying tools', { timeout: 30_000 }, async () => {
   let firstStarted;
@@ -159,6 +192,62 @@ test('a dropped model stream keeps the partial reply and surfaces the interrupti
     rmSync(cwd, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('Promptcut account model requests follow the configured HTTP proxy', { timeout: 30_000 }, async () => {
+  const svc = await service();
+  const tunnels = [];
+  const sockets = new Set();
+  const proxy = createServer();
+  proxy.on('connection', (socket) => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
+  proxy.on('connect', (req, socket, head) => {
+    tunnels.push(req.url);
+    const upstream = connect(Number(new URL(svc.url).port), '127.0.0.1', () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (head.length) upstream.write(head);
+      socket.pipe(upstream).pipe(socket);
+    });
+    upstream.on('error', () => socket.destroy());
+    socket.on('error', () => upstream.destroy());
+    socket.once('close', () => upstream.destroy());
+  });
+  await new Promise((done) => proxy.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${proxy.address().port}`;
+  const model = 'anthropic/claude-opus-5.5';
+  const offer = agentOffer({ default: model, data: [{ id: model, name: 'Claude Opus 5.5', efforts: ['high'], default_effort: 'high' }] }, 'http://model.promptcut.invalid/v1');
+  const session = new AgentSession({ agent: 'promptcut', cwd: mkdtempSync(join(tmpdir(), 'pc-pi-proxy-')),
+    /* the person's proxy reaches the agent in its environment (environment.mjs); its models' keys on their own pipe */
+    env: { HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url, NO_PROXY: '', no_proxy: '' },
+    harness: { home: mkdtempSync(join(tmpdir(), 'pc-pi-proxy-home-')), ...offer, env: { PROMPTCUT_ACCOUNT_KEY: 'ofk-test-account' } },
+  });
+  try {
+    await session.start();
+    assert.equal(await session.prompt([{ type: 'text', text: 'hello through the system proxy' }]), 'end_turn');
+    assert.deepEqual(svc.asked, [model]);
+    assert.deepEqual(svc.keys, ['Bearer ofk-test-account']);
+    assert.ok(tunnels.includes('model.promptcut.invalid:80'), 'the proxy carries the model request without resolving the target locally');
+  } finally {
+    session.close();
+    for (const socket of sockets) socket.destroy();
+    proxy.close();
+    svc.close();
+  }
+});
+
+test('Promptcut account requests bypass an unavailable proxy for NO_PROXY hosts', { timeout: 30_000 }, async () => {
+  const svc = await service();
+  const model = 'anthropic/claude-opus-5.5';
+  const offer = agentOffer({ default: model, data: [{ id: model, name: 'Claude Opus 5.5' }] }, svc.url);
+  const session = new AgentSession({ agent: 'promptcut', cwd: mkdtempSync(join(tmpdir(), 'pc-pi-no-proxy-')),
+    env: { HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1',
+      http_proxy: 'http://127.0.0.1:1', https_proxy: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' },
+    harness: { home: mkdtempSync(join(tmpdir(), 'pc-pi-no-proxy-home-')), ...offer, env: { PROMPTCUT_ACCOUNT_KEY: 'ofk-test-account' } },
+  });
+  try {
+    await session.start();
+    assert.equal(await session.prompt([{ type: 'text', text: 'hello directly' }]), 'end_turn');
+    assert.deepEqual(svc.asked, [model]);
+  } finally { session.close(); svc.close(); }
 });
 
 test('HTTPS model requests reach the configured HTTPS proxy before connecting to the target', { timeout: 30_000 }, async () => {
@@ -541,5 +630,44 @@ test('a request too large with no pictures in it is not tried again, and says so
   } finally {
     session.close();
     svc.close();
+  }
+});
+
+test("the app's own agent has the saved rules in its system message only: an echoing model leaves none under the project's .promptcut", { timeout: 60_000 }, async () => {
+  const svc = await service({ command: appendProgress('ran'), echoSystem: true });
+  const root = mkdtempSync(join(tmpdir(), 'pc-pi-preferences-'));
+  const note = learningsNote([{ text: 'zebra-striped captions always' }, { text: 'keep the <wombats> & breaths' }]);
+  const updates = [];
+  const session = new AgentSession({
+    agent: 'byok', cwd: root, preferences: note, onUpdate: (update) => updates.push(update),
+    harness: { home: join(root, 'home'), models: [own('stub', svc.url)], model: 'stub', env: { 'PROMPTCUT_BYOK_KEY_stub': 'sk' } },
+  });
+  const text = (m) => (typeof m?.content === 'string' ? m.content : JSON.stringify(m?.content ?? ''));
+  try {
+    await session.start();
+    await session.prompt([{ type: 'text', text: 'Make the captions' }], { turnId: 'local-pref-1' });
+    await session.prompt([{ type: 'text', text: 'And the title' }], { turnId: 'local-pref-2' });
+    assert.ok(svc.bodies.length >= 3);
+    for (const body of svc.bodies) {
+      const system = body.messages.find((m) => m.role === 'system' || m.role === 'developer');
+      assert.ok(text(system).includes('zebra-striped captions always'), 'every request has them in its system message');
+      for (const m of body.messages.filter((x) => x.role === 'user')) assert.ok(!text(m).includes('zebra'), 'never in a message of the person\'s');
+    }
+    assert.ok(updates.some((u) => JSON.stringify(u).includes('zebra')), 'the model did repeat them');
+    /* its transcript, its model logs and anything else it keeps in the project: none of them */
+    const kept = join(root, '.promptcut');
+    const files = readdirSync(kept, { recursive: true }).map(String).filter((n) => /\.(jsonl?|txt)$/.test(n));
+    assert.ok(files.some((n) => n.startsWith('chat')) && files.some((n) => n.endsWith('.model.jsonl')), files.join(', '));
+    for (const name of files) {
+      const written = readFileSync(join(kept, name), 'utf8');
+      const at = Math.max(written.indexOf('zebra'), written.indexOf('wombats'));
+      assert.ok(!written.includes('zebra') && !written.includes('wombats'), `the rules in ${name}: ${at >= 0 ? JSON.stringify(written.slice(Math.max(0, at - 400), at + 100)) : ''}`);
+    }
+    assert.ok(readFileSync(join(kept, files.find((n) => n.startsWith('chat') && n.endsWith('.jsonl'))), 'utf8').includes('Make the captions'), 'the transcript keeps the rest');
+  } finally {
+    session.close();
+    svc.close();
+    await session.ended();
+    rmSync(root, { recursive: true, force: true });
   }
 });
