@@ -36,8 +36,10 @@ import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { readPreferences, registerChatIpc } from './chat-ipc.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
+import { registerLearningsIpc } from './learnings-ipc.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
+import { createPromptcutAgent } from './promptcut-agent.mjs';
 import { createAgentCatalogs } from './agent-catalogs.mjs';
 import { createAgentUpdates } from './agent-updates.mjs';
 import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent } from './agents.mjs';
@@ -52,6 +54,7 @@ import { firstWindowsApps } from './windows-apps.mjs';
 import { createTabs, projectGone } from './tabs.mjs';
 import { turnNotice } from './turn-notices.mjs';
 import { studioRestarts } from './studio-restart.mjs';
+import { PROTOCOL, createLinks, linkFromArgv } from './deep-links.mjs';
 import { createBrowser } from './browser.mjs';
 import { createBrowserDoor } from './browser-door.mjs';
 import { driverOf } from './browser-drive.mjs';
@@ -85,7 +88,7 @@ app.commandLine.appendSwitch('disable-quic');
 app.setName(PRODUCT_NAME);
 /* Windows shows a notification only for the app ID the Start menu shortcut carries: the installer's appId (release.mjs) */
 if (windows) app.setAppUserModelId(IDENTITY.bundleId);
-app.setPath('userData', join(app.getPath('appData'), PRODUCT_NAME));
+app.setPath('userData', IDENTITY.userData ?? join(app.getPath('appData'), PRODUCT_NAME));
 const DATA = app.getPath('userData');
 const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? appEnv.PROMPTCUT_HOME ?? join(app.getPath('home'), '.promptcut');
@@ -96,6 +99,26 @@ const studioProblem = (step, what, code) => {
   recordProblem({ area: 'studio', step, what, code, version: app.getVersion() }, { file: STUDIO_PROBLEMS });
 };
 
+/* `promptcut://` links (deep-links.mjs): a page of promptcut.dev opens the app on what it names. Registered as the app
+   that opens them (in development, this Electron with this app's folder); macOS sends one as `open-url`, even before
+   the app is ready; Windows in the arguments, of this instance or of a second one */
+const links = createLinks({
+  send: (link) => {
+    /* before the window and its page are made (the app opening on a link), it waits for the page to take it */
+    try {
+      const page = activeView();
+      if (!page || page.webContents.isLoading()) return false;
+      focusWindow();
+      page.webContents.send('desktop:open-link', link);
+      return true;
+    } catch { return false; }
+  },
+});
+if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [resolve(process.argv[1])]);
+else app.setAsDefaultProtocolClient(PROTOCOL);
+app.on('open-url', (event, url) => { event.preventDefault(); links.came(url); });
+links.came(linkFromArgv(process.argv));
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else if (mac && app.isPackaged && stepAside({ dir: DATA, version: app.getVersion(), bundleId: IDENTITY.bundleId, execPath: process.execPath, argv: process.argv })) {
@@ -103,7 +126,7 @@ if (!app.requestSingleInstanceLock()) {
      when it is done (update-launch.mjs) */
   app.exit(0);
 } else {
-  app.on('second-instance', () => { focusWindow(); });
+  app.on('second-instance', (_event, argv) => { focusWindow(); links.came(linkFromArgv(argv)); });
   app.whenReady().then(start).catch((error) => {
     console.error(error);
     app.exit(1);
@@ -771,16 +794,23 @@ async function start() {
     shell: shellEnv,
     extra: {
       PROMPTCUT_HOME: STUDIO_HOME,
-      /* an update replaces the Mac app whole, so nothing of the person's may be kept inside it (locations.mjs) */
+      /* an update replaces the Mac app whole, so nothing of the person's may be kept inside it (locations.mjs). On
+         Windows the installer removes the program's own files only (build/installer.nsh): any folder will do */
       ...(app.isPackaged && mac ? { PROMPTCUT_INSTALL_DIR: dirname(dirname(process.resourcesPath)) } : {}),
+      ...(FLAVOR !== 'release' ? { PROMPTCUT_ACCOUNT_DEVICE: PRODUCT_NAME } : {}),
       ...((IDENTITY.library ?? appEnv.PROMPTCUT_LIBRARY) ? { PROMPTCUT_LIBRARY: IDENTITY.library ?? appEnv.PROMPTCUT_LIBRARY } : {}),
       /* a flavour with a home of its own still shares the person's library (src/locations.mjs) */
       ...(IDENTITY.sharedHome ? { PROMPTCUT_SHARED_HOME: IDENTITY.sharedHome } : {}),
       /* the app names Studio's home, which would put exports inside it (Studio's rule for a home kept apart): the
          Desktop, where `promptcut` puts them, unless this is a flavour with a home of its own */
       ...(IDENTITY.studioHome || appEnv.PROMPTCUT_EXPORTS ? {} : { PROMPTCUT_EXPORTS: app.getPath('desktop') }),
+      /* another examples index (a file, to try one), passed through when run from source */
+      ...(appEnv.PROMPTCUT_EXAMPLES_INDEX ? { PROMPTCUT_EXAMPLES_INDEX: appEnv.PROMPTCUT_EXAMPLES_INDEX } : {}),
+      /* another Community library catalog (a local build or the preview channel, to try one), passed through when run from source */
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('PROMPTCUT_COMMUNITY_'))),
       PROMPTCUT_NO_UPDATE_CHECK: '1',
       /* another Promptcut service (a local one, to develop it), passed through when run from source */
+      ...(appEnv.PROMPTCUT_API_URL ? { PROMPTCUT_API_URL: appEnv.PROMPTCUT_API_URL } : {}),
       /* the Node the installed app brings, for the Node programs Studio starts: the app itself never runs as Node
          (node-runtime.mjs). From source none is named, and Electron runs as Node */
       ...(appNode.env.ELECTRON_RUN_AS_NODE ? {} : { PROMPTCUT_NODE: appNode.command }),
@@ -867,6 +897,8 @@ async function start() {
     try { writeWindowState(DATA, state); } catch { /* kept until next time */ }
     showMenu();
   });
+  /* the page is up and takes the link that opened the app, if one did (deep-links.mjs) */
+  ipcMain.handle('desktop:take-link', (event) => (fromPage(event) ? links.take() : null));
   ipcMain.handle('desktop:hello', (event) => {
     if (!fromPage(event)) throw new Error('not the window\'s page');
     return { flavor: FLAVOR, version: app.getVersion(), ffmpeg: ffmpegFound, update: updates?.snapshot() ?? null, chatOpen: state.chatOpen, chatWidth: state.chatWidth, chatMin: CHAT_MIN, studioMin: STUDIO_MIN, fullScreen: Boolean(win?.isFullScreen()) };
@@ -1178,8 +1210,31 @@ async function start() {
     const door = await studioApi(`/api/mcp/door?project=${encodeURIComponent(projectId)}`);
     return { name: 'promptcut', title: 'Promptcut', type: 'http', url: door.url, headers: door.headers };
   };
+  /* the bench (bench/browser-agent.test.mjs) reaches a project's door as an agent's session is given it */
+  if (FLAVOR === 'bench') {
+    Object.assign(globalThis, { benchBrowserDoor: async (/** @type {string} */ projectId, /** @type {string} */ agent) => {
+      const given = await door.doorFor(projectId, agent);
+      agentDoors.add(new URL(given.url).origin);
+      return given;
+    } });
+  }
+  /* the person's saved rules (learnings-ipc.mjs): in the app's own data, for every project, told to every agent with
+     its system instructions as each session starts (never with a message, nor in any file of a project). Agents run as this same user, so the file is not out of their reach: they are only never told where
+     it is. A page answers proposals only in conversations of the project its tab shows */
+  const learnings = registerLearningsIpc(ipcMain, {
+    trusted: fromPage, dir: join(DATA, 'learnings'), tell: broadcast, log,
+    /* the rules reach agents as their sessions start: the open ones close, and their next message starts again */
+    onRulesChanged: () => localAgents?.refreshPreferences(),
+    projectOf: async (/** @type {import('electron').WebContents} */ sender) => {
+      const projectId = tabs?.get(tabOf(sender) ?? '')?.projectId;
+      if (!projectId) return null;
+      const { projects } = await studioApi(ALL_PROJECTS);
+      return projects.find((p) => p.id === projectId && !projectGone(projects, p.id))?.path ?? null;
+    },
+  });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
+    learnings,
     log,
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
@@ -1199,6 +1254,7 @@ async function start() {
     env: {
       PROMPTCUT_HOME: readEnv('PROMPTCUT_HOME', env),
       ...(readEnv('PROMPTCUT_INSTALL_DIR', env) ? { PROMPTCUT_INSTALL_DIR: readEnv('PROMPTCUT_INSTALL_DIR', env) } : {}),
+      ...(readEnv('PROMPTCUT_API_URL', env) ? { PROMPTCUT_API_URL: readEnv('PROMPTCUT_API_URL', env) } : {}),
       ...(readEnv('PROMPTCUT_LIBRARY', env) ? { PROMPTCUT_LIBRARY: readEnv('PROMPTCUT_LIBRARY', env) } : {}),
       ...(readEnv('PROMPTCUT_SHARED_HOME', env) ? { PROMPTCUT_SHARED_HOME: readEnv('PROMPTCUT_SHARED_HOME', env) } : {}),
     },
@@ -1228,6 +1284,19 @@ async function start() {
     log,
   });
   /* Settings → Agents (in Studio's page) and the chat's agent menu: one roster, both told of every change */
+  const promptcutAgent = readEnv('PROMPTCUT_API_URL', env) ? createPromptcutAgent({
+    dataDir: DATA,
+    readAccount: (options) => studio.readAccount(options),
+    /* `add`: the account in use stays signed in beside the new one (Switch account in Settings → Agents) */
+    signIn: (options) => studioApi('/api/providers/promptcut/sign-in', 'POST', options?.add ? { add: true } : undefined),
+    cancelSignIn: () => studioApi('/api/providers/promptcut/sign-in/cancel', 'POST'),
+    signOut: () => studioApi('/api/providers/promptcut/key', 'DELETE'),
+    closeSessions: () => localAgents?.closeAgent('promptcut'),
+    refreshSessions: () => localAgents?.refreshSkills('promptcut'),
+    onChange: () => { if (roster) broadcast('desktop:agents', roster.list()); },
+  }) : undefined;
+  // Services and Agents share the hosted account when a service is configured.
+  if (promptcutAgent) setInterval(() => { void promptcutAgent.refresh(); }, 2000).unref();
   agentCatalogs = createAgentCatalogs({
     dataDir: DATA,
     openSession: (id, onOptions) => localAgents.openProbeSession(id, onOptions),
@@ -1236,6 +1305,7 @@ async function start() {
   });
   setInterval(() => agentCatalogs.refreshDue(), 30_000).unref();
   roster = createRoster({
+    promptcut: promptcutAgent,
     dataDir: DATA,
     catalog: (id) => agentCatalogs.state(id),
     updateState: (id) => agentUpdates?.state(id),
@@ -1318,8 +1388,10 @@ async function start() {
     return { ok: true };
   });
   agentHandle('desktop:agents:shown', ({ id, shown }) => { roster.setShown(String(id), shown === true); return { ok: true }; });
+  agentHandle('desktop:agents:promptcut-models', ({ config }) => promptcutAgent?.saveModels(config) ?? { ok: false, error: 'No hosted service is configured.' });
   agentHandle('desktop:agents:model-menu', ({ id, config }) => agentCatalogs.saveModels(String(id), config));
   agentHandle('desktop:agents:model-refresh', ({ id, model, fresh }) => {
+    if (id === 'promptcut') { void promptcutAgent?.refresh({ fresh: fresh === true }); return { ok: true }; }
     agentCatalogs.refresh(String(id), { fresh: fresh === true, model });
     return { ok: true };
   });
@@ -1416,7 +1488,7 @@ app.on('child-process-gone', (_event, details) => {
   const { reason, exitCode, systemErrorCode } = details;
   studioProblem('Electron utility process', `Studio process lost (${reason}, ${exitCode}${systemErrorCode == null ? '' : `, system error ${systemErrorCode}`})`, String(exitCode));
 });
-/* quitting while Studio exports would stop it: asked once, the person's word decides */
+/* quitting while Studio exports or sends a work to the Community would stop it: asked once, the person's word decides */
 let quitAsked = false;
 app.on('before-quit', (event) => {
   if (!quitting && !quitAsked && studio) {

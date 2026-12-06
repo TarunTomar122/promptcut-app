@@ -117,7 +117,7 @@ export function SidePageSearch({ value, onChange, placeholder, inputRef, onKeyDo
           event.stopPropagation();
           if (value) onChange(''); else event.currentTarget.blur();
         }} />
-      {value ? <button type="button" className="side-page-search-clear" aria-label={t('searchPalette.clearSearch')} title={t('searchPalette.clearSearch')} onClick={() => onChange('')}><X size={13} strokeWidth={2} aria-hidden /></button>
+      {value ? <button type="button" className="side-page-search-clear" aria-label={t('communityHome.searchClear')} title={t('communityHome.searchClear')} onClick={() => onChange('')}><X size={13} strokeWidth={2} aria-hidden /></button>
         : shortcut ? <kbd className="side-page-search-key">{shortcut}</kbd> : null}
     </label>
   );

@@ -45,17 +45,19 @@ import { envNames, providerKey, readSettings, sealKeysWith, sealPlainKeys } from
 /* the app's Studio seals the person's keys with it (startStudio `sealer`) */
 export { vaultSealer } from './keys.mjs';
 import { BrowseError, browseFolder, browsePlaces } from './browse.mjs';
+import { exampleFolder, exampleVideo, listExamples, listFeatured, listNews, listTutorials } from './examples.mjs';
 import { pickFiles, pickFolder } from './folder-picker.mjs';
 import { PROXY_HEIGHTS, readPrefs, writePrefs } from './prefs.mjs';
 import { ensurePlayback, ensureProxies, playChecks, readyProxy } from './proxies.mjs';
 import { stopVisionDownloads } from '../../src/vision-assets.mjs';
+import { npmPromptcut, olderThanThis } from '../client.mjs';
 import { createWatchers } from './watch.mjs';
 import { projectMissing } from './project-presence.mjs';
 import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
 import { busyInPlugins, closePlugins, fromPlugins, historyHooks, noteFor, noteSaid, openedByPlugins, playedByPlugins, projectCoverReader, tellPlugins, watchedByPlugins } from './plugin-hooks.mjs';
 import { CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
-import { BUILT_IN, libraryFavorites, libraryFile, libraryIndex, libraryVoices, withPairs, setLibraryFavorites } from './library.mjs';
+import { BUILT_IN, fetchItem, libraryAdded, libraryFavorites, libraryFileFetched, libraryIndex, libraryVoices, notHere, withPairs, refreshCommunity, setLibraryAdded, setLibraryFavorites, streamLibrary } from './library.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
 import { carryMade, madeView } from './media-made.mjs';
 import { pluginOfSkill, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, setWorkbenchStart, workbenchOrder, workbenchStart } from '../../src/plugins.mjs';
@@ -63,7 +65,7 @@ import { createReconnector, missingMedia, reconnect } from './media-reconnect.mj
 import { clearProjectCache, storage, sweepProjectCopies } from './storage.mjs';
 import { chooseStorage } from './saved-location.mjs';
 import { moveToTrash } from './trash.mjs';
-import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, libraryRel, libraryRoot as savedLibrary, saveFile, takeSaved } from './saved.mjs';
+import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, saveFile, takeSaved } from './saved.mjs';
 import { editOwnPack, migrateSavedPacks, ownPacks } from './own-packs.mjs';
 import { addLibraryAsset, assetCatalog, assetUsage, projectAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetLibraryPath, savedStarKey, starredListing, starredPaths } from './asset-library.mjs';
 import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeShelf } from './library-places.mjs';
@@ -76,11 +78,18 @@ import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
 import { doorRoute, useServicePrograms } from './service-programs.mjs';
 import { createPluginServers } from './plugin-servers.mjs';
-import { autoUpdateSkills, entrySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
+import { communityStats, countInstall } from './community-stats.mjs';
+import { searchCommunity } from './community-search.mjs';
+import { addComment, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, readPublicProfile, removeComment, reportEntry, setLike, setSave, socialCounts, socialMine, saveCommunityProfile, shareJob, shareables, sharesRunning, README, startCodeShare, startShare, withdrawSubmission, deleteWork, communityTutorial, keepTutorialPicture, keepTutorialPictureFrom, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, tutorialAgain, myWorks, setAvatar, removeAvatar, workWords, setWorkWords } from './community-share.mjs';
+import { fetchHostedProject, hostedAddress, parseHosted } from './fetch-hosted.mjs';
+import { picture, tutorialCover, tutorialPictureKey, withFilmPictures, withTutorialPictures } from './community-pictures.mjs';
+import { publishCheck } from '../../src/publish-cli.mjs';
+import { autoUpdateSkills, communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, rollbackSkill, setAutoUpdate, skillVersions, uninstallSkill } from './skill-catalog.mjs';
 import { freshProviders, listProviders, providersRoute, servicesReady } from './providers/index.mjs';
 import { voicesRoute } from './voices.mjs';
 import { localModelsRoute } from './local-models.mjs';
 import { speechSetupRoute } from './speech-setup.mjs';
+import { librarySetupRoute } from './library-setup.mjs';
 import { installYtDlp, ytDlpState } from '../../src/yt-dlp.mjs';
 import { agentWriteRoute } from './agent-write.mjs';
 import { clipToolsRoute } from './clip-tools.mjs';
@@ -139,10 +148,13 @@ export function desktopInstaller(os, arch, base = DESKTOP_FILES) {
 export function personsSay(parts, method) {
   if (method === 'GET' || method === 'HEAD') return false;
   const [head] = parts;
-  if (head === 'providers' || head === 'local-models' || head === 'speech-setup' || head === 'ytdlp-setup' || head === 'prefs' || head === 'voices') return true;
+  if (head === 'providers' || head === 'local-models' || head === 'speech-setup' || head === 'library-setup' || head === 'ytdlp-setup' || head === 'prefs' || head === 'voices') return true;
   if (head === 'locations') return method === 'PUT';
   if (head === 'plugins') return parts.length === 2;
   if (head === 'skills') return !(parts.length === 2 && parts[1] === 'catalog');
+  if (head === 'community') return parts[1] === 'profile' || parts[1] === 'share' || parts[1] === 'submissions' || parts[1] === 'reports' || (parts[1] === 'tutorials' && parts.length === 2);
+  /* a project shared as a film (projects/<id>/community/…) */
+  if (head === 'projects' && parts[2] === 'community') return true;
   return false;
 }
 
@@ -186,6 +198,7 @@ async function stripsSoon(root) {
  * @param {{ port?: number, key?: string, openBrowser?: (url: string) => void, openPath?: (file: string, played: boolean) => void, advertise?: boolean, onQuit?: () => void, stays?: boolean, editorDir?: string, working?: () => string[], askAgent?: import('./get.mjs').AskAgent, indexMedia?: boolean, sealer?: import('./keys.mjs').Sealer, keepKey?: boolean, release?: (path: string) => Promise<void> }} [options]
  */
 export async function startStudio({ port = 4747, key, openBrowser = systemBrowser, openPath = (/** @type {string} */ file, /** @type {boolean} */ played) => (played ? openFile : reveal)(file), advertise = false, onQuit, stays = false, editorDir = EDITOR_DIR, working = () => [], askAgent, indexMedia = false, sealer, keepKey = false, release } = {}) {
+  void refreshCommunity();
   let COOKIE = cookieName(port);
   let FRAMED = framedCookieName(port);
   /** The key a browser session holds, Studio's or the agents', from either session cookie (null: none). */
@@ -229,7 +242,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   if (indexMedia) sweepCopiesIn(5 * 60_000);
   /* the routes Promptcut's own plugins bring (plugin-servers.mjs), each told to the pages of a project as it says */
   const pluginServers = createPluginServers({
-    emit: (root, event) => watchers.emit(root, event),
+    emit: (root, event) => watchers.emit(root, event), exampleFolder: exampleFolderHere,
     projectCoverChanged: (projectId) => toPages({ type: 'project-cover', projectId }),
     translator: (root) => subtitleTranslator(root, { askAgent }), transcriber: subtitleTranscriber,
     folderOf: (project) => pages.folderUrl(project), open: openFile,
@@ -244,6 +257,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   let pageCame = () => {};
   /** media being made for an agent's `promptcut get` right now (it would be lost, and paid for, if Studio stopped) */
   let making = 0;
+  /** the update run from the top bar: `{ status: 'updating' | 'failed', version, error? }` (see /api/update) */
+  let updating = /** @type {{ status: 'updating' | 'failed', version: string, error?: string } | null} */ (null);
   /** whether an app's agent is working in the project at `path` now */
   const agentIn = (/** @type {string} */ path) => working().some((folder) => resolve(folder) === resolve(path));
   /* the person's edits kept over an agent's writes, the texts a merge read and wrote kept aside in the history */
@@ -456,6 +471,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const busy = whenIdle ? await busyInPlugins() : null;
       if (busy) return json(res, 409, { error: busy.error });
       if (whenIdle && making) return json(res, 409, { error: 'media is being made' });
+      if (whenIdle && sharesRunning()) return json(res, 409, { error: 'a work is being sent to the Community' });
       /* not busy, but kept (423, not 409: the app asks its own Studio whether it is busy this way) */
       if (stays) return json(res, 423, { error: 'it is the Promptcut app\'s, which keeps it' });
       json(res, 200, { pages: editorPages.size });
@@ -500,7 +516,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* this Studio's version, and the latest on npm (Settings → General; `?check=1` asks npm now) */
     if (parts[0] === 'version' && parts.length === 1 && req.method === 'GET') {
       return json(res, 200, { version: VERSION, latest: null, newer: false, checkedAt: null, checking: false, source: FROM_SOURCE,
-      });
+        ...(updating ? { update: updating } : {}) });
     }
     /* Settings → Developer's diagnostic report: `promptcut doctor` (src/doctor.mjs), as this Studio sees the computer */
     if (parts[0] === 'doctor' && parts.length === 1 && req.method === 'GET') {
@@ -521,6 +537,20 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       reveal(made.path);
       return json(res, 200, made);
     }
+    /* the top bar's Update (Studio run with npm, not the app's nor a checkout): the newest promptcut run in the
+       background as `promptcut update` (client.mjs updatePromptcut), which starts Studio again on it; the pages come back
+       on the new version and reload. Not while an export runs or media is made. `/api/version` says how it goes */
+    if (parts[0] === 'update' && parts.length === 1 && req.method === 'POST') {
+      if (stays || FROM_SOURCE) return json(res, 409, { error: 'this Studio does not update itself', code: stays ? 'app' : 'source' });
+      const busy = await busyInPlugins();
+      if (busy) return json(res, 409, busy);
+      if (making) return json(res, 409, { error: 'media is being made', code: 'making' });
+      if (updating?.status === 'updating') return json(res, 202, { update: updating });
+      const { latest } = await npmPromptcut({ waitMs: 4000 });
+      if (!latest || !olderThanThis(VERSION, latest)) return json(res, 409, { error: 'this is the newest promptcut', code: 'newest' });
+      updating = runUpdate(latest, (next) => { updating = next; });
+      return json(res, 202, { update: updating });
+    }
     /* the fonts installed here (what a web page can draw with, in the preview and the export alike) */
     if (parts[0] === 'fonts' && parts.length === 1 && req.method === 'GET') return json(res, 200, { fonts: await installedFonts() });
 
@@ -537,6 +567,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'voices') return voicesRoute(req, res, parts.slice(1));
     /* the models that run on this computer (Settings → Services → Local services; local-models.mjs) */
     if (parts[0] === 'speech-setup') return speechSetupRoute(req, res, parts.slice(1));
+    /* Promptcut's music and archive footage, downloaded once into Saved (library-setup.mjs) */
+    if (parts[0] === 'library-setup') return librarySetupRoute(req, res, parts.slice(1));
     /* the link downloader (yt-dlp) for reels and videos given by a link: Promptcut's own copy, fetched once */
     if (parts[0] === 'ytdlp-setup' && parts.length === 1 && (req.method === 'GET' || req.method === 'POST')) {
       if (req.method === 'POST' && !(await ytDlpState()).ready) void installYtDlp().catch(() => {});
@@ -729,32 +761,42 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        the things the person starred */
     if (parts[0] === 'library') {
       if (parts.length === 1 && req.method === 'GET') {
+        await refreshCommunity();
         return json(res, 200, libraryIndex());
-      }
-      if (parts[1] === 'missing' && parts.length === 2 && req.method === 'POST') {
-        const { ids } = /** @type {{ ids?: unknown }} */ (await readJson(req) ?? {});
-        return json(res, 200, { ids: Array.isArray(ids) ? ids.filter((id) => typeof id === 'string'
-          && !libraryIndex().items.some((item) => item.id === id) && !libraryFile(id)) : [] });
-      }
-      if (parts[1] === 'fetch' && parts.length === 2 && req.method === 'POST') {
-        const { id } = /** @type {{ id?: unknown }} */ (await readJson(req) ?? {});
-        return json(res, 200, { ok: libraryIndex().items.some((item) => item.id === id) || Boolean(libraryFile(id)) });
       }
       if (parts[1] === 'voices' && parts.length === 2 && req.method === 'GET') return json(res, 200, withPairs(libraryVoices(), listProviders()));
       if (parts[1] === 'file' && parts.length === 2 && req.method === 'GET') {
         /* a Community sound or piece of music heard before it is here: passed on as it arrives */
-        return sendMedia(req, res, libraryFile(url.searchParams.get('path')), { check: true });
+        if (await streamLibrary(url.searchParams.get('path'), res)) return undefined;
+        return sendMedia(req, res, await libraryFileFetched(url.searchParams.get('path')), { check: true });
       }
+      /* which of these things still need fetching before they go in (a sound, an emoji, a template's music): { ids } */
+      if (parts[1] === 'missing' && parts.length === 2 && req.method === 'POST') return json(res, 200, { ids: notHere((/** @type {{ ids?: unknown }} */ (await readJson(req) ?? {})).ids) });
+      /* an asset or a template example fetched now: { ok } */
+      if (parts[1] === 'fetch' && parts.length === 2 && req.method === 'POST') return json(res, 200, { ok: await fetchItem((/** @type {{ id?: unknown }} */ (await readJson(req) ?? {})).id) });
       /* a page of it, as a page: what a click tries over the viewer's picture */
       if (parts[1] === 'pages' && parts.length > 2 && req.method === 'GET') {
         /* a page of it, as a page, and what it loads beside it by its own place (its fonts, its pictures): what a click
            tries over the viewer's picture */
-        const file = libraryFile(parts.slice(2).join('/'));
+        const file = await libraryFileFetched(parts.slice(2).join('/'));
         if (!file) throw new HttpError(404, 'no such file');
         const type = /** @type {Record<string, string>} */ ({ '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf' })[extname(file).toLowerCase()];
         if (!type) return sendMedia(req, res, file, { check: true });
         res.writeHead(200, { 'content-type': type, 'cache-control': 'private, no-cache' });
         return res.end(readFileSync(file));
+      }
+      /* the packs and things in the person's library, Promptcut's among them (its starter packs put in as they are known): { ids } */
+      if (parts[1] === 'added' && parts.length === 2) {
+        if (req.method === 'GET') { await refreshCommunity(); return json(res, 200, { ids: libraryAdded() }); }
+        if (req.method === 'PUT') { await refreshCommunity(); return json(res, 200, { ids: setLibraryAdded((/** @type {{ ids?: unknown }} */ (await readJson(req) ?? {})).ids) }); }
+      }
+      /* a pack of the Community's media kept as a folder of the person's own, and it is added: { path } */
+      if (parts[1] === 'packs' && parts[2] === 'save' && parts.length === 3 && req.method === 'POST') {
+        const { pack, lang } = /** @type {{ pack?: unknown, lang?: unknown }} */ (await readJson(req) ?? {});
+        await refreshCommunity();
+        const path = libraryPath(await savedCall(() => savePack(pack, lang)));
+        setLibraryAdded([...libraryAdded(), pack]);
+        return json(res, 200, { path });
       }
       if (parts[1] === 'favorites' && parts.length === 2) {
         if (req.method === 'GET') return json(res, 200, { ids: libraryFavorites() });
@@ -917,6 +959,65 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const places = await browsePlaces({ library: libraryRoot(), recent: (await listProjects({ listedOnly: true })).filter((p) => !p.missing).map((p) => p.path) });
       return json(res, 200, { ...listing, ...places });
     }
+    /* the example films (examples.mjs): none when the index cannot be read */
+    if (parts[0] === 'examples' && parts.length === 1 && req.method === 'GET') {
+      /* each with where Studio keeps its poster and, once kept, its look (community-pictures.mjs) */
+      return json(res, 200, { examples: await withFilmPictures(await listExamples(), (owner, name) => `${hostedAddress(owner, name)}/poster`) });
+    }
+    /* the Community's news that is now (examples.mjs listNews): the projects window's card */
+    if (parts[0] === 'news' && parts.length === 1 && req.method === 'GET') return json(res, 200, { news: await listNews() });
+    /* the shelves the Community opens on and the makers it puts forward (examples.mjs listFeatured): its first page */
+    if (parts[0] === 'community' && parts[1] === 'featured' && parts.length === 2 && req.method === 'GET') return json(res, 200, { featured: await listFeatured() });
+    /* an example's folder on this computer, to point an agent at (examples.mjs exampleFolder) */
+    if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'folder' && req.method === 'POST') {
+      return json(res, 200, { folder: await exampleFolderHere(decodeURIComponent(parts[1])) });
+    }
+    /* the film an example renders to (examples.mjs exampleVideo), played on its page: its path in its folder, or null */
+    if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'video' && req.method === 'GET') {
+      return json(res, 200, { path: exampleVideo(await exampleFolderHere(decodeURIComponent(parts[1]))) });
+    }
+    /* an example's description (README.md at its top, any case), read on its page; its pictures are its `files` below.
+       Written in other languages beside it too (README.zh-CN.md, as GitHub's projects write them): the one in `lang`
+       when there is one (its language said), and which there are (`languages`) */
+    if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'readme' && req.method === 'GET') {
+      const folder = await exampleFolderHere(decodeURIComponent(parts[1]));
+      const names = await readdir(folder).catch(() => []);
+      const name = names.find((n) => README.test(n));
+      const written = names.flatMap((n) => { const m = /^readme\.([a-z]{2,3}(?:-[a-z0-9]{2,8})?)\.md$/i.exec(n); return m ? [{ name: n, language: /** @type {string} */ (m[1]) }] : []; });
+      const asked = (url.searchParams.get('lang') ?? '').toLowerCase();
+      const base = (/** @type {string} */ code) => code.split('-')[0];
+      const pick = asked ? written.find((w) => w.language.toLowerCase() === asked) ?? written.find((w) => base(w.language.toLowerCase()) === base(asked)) : undefined;
+      const shown = pick?.name ?? name;
+      return json(res, 200, {
+        readme: shown ? { path: shown, text: await readFile(join(folder, shown), 'utf8').catch(() => ''), ...(pick ? { language: pick.language } : {}) } : null,
+        languages: written.map((w) => w.language),
+      });
+    }
+    /* what plugins keep of an example beside its pages (in its folder's TOOL_DIR): for each plugin on whose workbench
+       shows such a file (its `opens`), the first of them it shows, as the file holds it, for that plugin to draw it to
+       be looked at (its Preview), and the files it shows (below): looked at, not changed */
+    if (parts[0] === 'examples' && parts.length === 3 && parts[2] === 'kept' && req.method === 'GET') {
+      const folder = await exampleFolderHere(decodeURIComponent(parts[1]));
+      const kept = (await readdir(join(folder, TOOL_DIR), { recursive: true }).catch(() => []))
+        .map((name) => `${TOOL_DIR}/${String(name).split(sep).join('/')}`)
+        .filter((path) => statSync(join(folder, path), { throwIfNoEntry: false })?.isFile());
+      const out = [];
+      for (const plugin of pluginStates()) {
+        if (!plugin.on || !plugin.workbench || !plugin.opens?.length) continue;
+        const path = plugin.opens.flatMap((pattern) => kept.filter((p) => namesPath(pattern, p)))[0];
+        if (!path || statSync(join(folder, path)).size > 8 * 1024 * 1024) continue;
+        const text = await readFile(join(folder, path), 'utf8').catch(() => null);
+        if (text === null) continue;
+        let content = text;
+        if (path.endsWith('.json')) { try { content = JSON.parse(text); } catch { continue; } }
+        out.push({ plugin: plugin.id, workbench: plugin.workbench, path, content });
+      }
+      return json(res, 200, { kept: out });
+    }
+    if (parts[0] === 'examples' && parts[2] === 'files' && parts.length > 3 && req.method === 'GET') {
+      const folder = await exampleFolderHere(decodeURIComponent(parts[1]));
+      return sendMedia(req, res, inside(folder, parts.slice(3).map(decodeURIComponent).join('/')), { keep: true });
+    }
     /* the skills a project can be made with (../../src/skills.mjs): Promptcut's own first (`core`, which can only be
        turned off), then the project's, the person's, those installed, then Discover's not installed (skill-catalog.mjs,
        `installed: false`). Each is told by its uid (owner/name) here and in every route below, so two of the same name
@@ -1060,6 +1161,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (installed) {
         try { await installSkill(uid); } catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
         /* one more counted, for one Promptcut's community lists (not another index's): its uid alone (community-stats.mjs) */
+        if (!entrySources().has(uid)) countInstall(uid);
       } else if (!(await uninstallSkill(uid))) throw new HttpError(404, 'no such installed skill');
       return json(res, 200, { installed });
     }
@@ -1147,6 +1249,193 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       try {
         return json(res, 200, { url: await pluginPrograms.ensure({ uid: skill.uid, source: skill.source, folder: skill.folder, program }, { id: project.id, path: project.path }) });
       } catch (e) { throw new HttpError(/** @type {any} */ (e).status ?? 500, e instanceof Error ? e.message : String(e)); }
+    }
+    /* how many use each community item (community-stats.mjs): { stats: { uid: { installs } } }, none when unknown */
+    if (parts[0] === 'community' && parts[1] === 'stats' && parts.length === 2 && req.method === 'GET') {
+      return json(res, 200, { stats: await communityStats() });
+    }
+    /* sharing with the Community under the person's Promptcut account (community-share.mjs): their name and page there
+       (GET, PUT `profile`), anyone's page (GET `profiles/<name>`), a library file as it would be shared (POST
+       `share/check` { paths }), sharing itself in the background (POST `share` → { job }; GET `share/<job>` says how
+       far it is), and what they shared with how each review went (GET `submissions`) */
+    if (parts[0] === 'community' && parts[1] === 'profile' && parts.length === 2 && (req.method === 'GET' || req.method === 'PUT')) {
+      return json(res, 200, req.method === 'PUT' ? await saveCommunityProfile(await readJson(req)) : await communityProfile());
+    }
+    /* liking, saving and commenting on what the Community lists (community-share.mjs): the counts (GET `social`), what
+       the person liked and saved (GET `social/mine`), a like or a save (PUT/DELETE `likes|saves?id=`), an entry's
+       comments (GET `comments?id=`), one more (POST `comments` { id, body, parent? }), one's own taken back (DELETE
+       `comments/<id>`) */
+    if (parts[0] === 'community' && parts[1] === 'social' && parts.length === 2 && req.method === 'GET') return json(res, 200, { items: await socialCounts() });
+    if (parts[0] === 'community' && parts[1] === 'social' && parts[2] === 'mine' && parts.length === 3 && req.method === 'GET') return json(res, 200, await socialMine());
+    if (parts[0] === 'community' && (parts[1] === 'likes' || parts[1] === 'saves') && parts.length === 2 && (req.method === 'PUT' || req.method === 'DELETE')) {
+      const id = url.searchParams.get('id');
+      return json(res, 200, parts[1] === 'likes' ? await setLike(id, req.method === 'PUT') : await setSave(id, req.method === 'PUT'));
+    }
+    if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 2 && req.method === 'GET') return json(res, 200, await entryComments(url.searchParams.get('id')));
+    if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 2 && req.method === 'POST') return json(res, 200, await addComment(await readJson(req)));
+    /* a report of something the Community lists, or of a comment on it (community-share.mjs reportEntry) */
+    if (parts[0] === 'community' && parts[1] === 'reports' && parts.length === 2 && req.method === 'POST') return json(res, 200, await reportEntry(await readJson(req)));
+    if (parts[0] === 'community' && parts[1] === 'comments' && parts.length === 3 && req.method === 'DELETE') return json(res, 200, await removeComment(parts[2]));
+    /* what the person is told about in the Community (community-share.mjs): the latest (GET `notifications`), how many
+       are unread (GET `notifications/unread`), these or all read (POST `notifications/read` { ids? }) */
+    if (parts[0] === 'community' && parts[1] === 'notifications' && parts.length === 2 && req.method === 'GET') return json(res, 200, await notifications());
+    if (parts[0] === 'community' && parts[1] === 'notifications' && parts[2] === 'unread' && parts.length === 3 && req.method === 'GET') return json(res, 200, await unreadNotifications());
+    if (parts[0] === 'community' && parts[1] === 'notifications' && parts[2] === 'read' && parts.length === 3 && req.method === 'POST') return json(res, 200, await readNotifications(await readJson(req)));
+    /* following someone in the Community (GET: whether; PUT: follow; DELETE: stop), community-share.mjs follow */
+    if (parts[0] === 'community' && parts[1] === 'follows' && parts.length === 3 && (req.method === 'GET' || req.method === 'PUT' || req.method === 'DELETE')) {
+      return json(res, 200, await follow(decodeURIComponent(parts[2]), req.method === 'GET' ? null : req.method === 'PUT'));
+    }
+    /* whether the service here has the Community at all (community-share.mjs communityService) */
+    if (parts[0] === 'community' && parts[1] === 'service' && parts.length === 2 && req.method === 'GET') return json(res, 200, await communityService());
+    if (parts[0] === 'community' && parts[1] === 'search' && parts.length === 2 && req.method === 'GET') {
+      const query = url.searchParams.get('q') ?? '';
+      if (query.length > 120) throw new HttpError(400, 'Expected a search term of at most 120 characters.');
+      return json(res, 200, await searchCommunity(query, pluginStates()));
+    }
+    if (parts[0] === 'community' && parts[1] === 'profiles' && parts.length === 3 && req.method === 'GET') {
+      /* `unreached`: the service did not answer now (`profile` what was read before, if anything), which is not a name
+         with no account: its page keeps Follow */
+      const { profile, reached } = await readPublicProfile(parts[2], { timeoutMs: 10_000 });
+      return json(res, 200, { profile, ...(reached ? {} : { unreached: true }) });
+    }
+    /* who follows someone, whom they follow (community-share.mjs people) */
+    if (parts[0] === 'community' && parts[1] === 'profiles' && parts.length === 4 && (parts[3] === 'followers' || parts[3] === 'following') && req.method === 'GET') {
+      return json(res, 200, await people(decodeURIComponent(parts[2]), parts[3], url.searchParams.get('before')));
+    }
+    if (parts[0] === 'community' && parts[1] === 'share' && parts.length === 3 && parts[2] === 'check' && req.method === 'POST') {
+      const paths = (await readJson(req))?.paths;
+      if (!Array.isArray(paths) || !paths.length || paths.length > 200 || paths.some((path) => typeof path !== 'string')) throw new HttpError(400, 'paths: the library files to share');
+      const lib = await savedLibrary();
+      return json(res, 200, await savedCall(() => shareables(lib, paths)));
+    }
+    if (parts[0] === 'community' && parts[1] === 'share' && parts.length === 2 && req.method === 'POST') {
+      return json(res, 200, await startShare(await savedLibrary(), await readJson(req)));
+    }
+    if (parts[0] === 'community' && parts[1] === 'share' && parts.length === 3 && req.method === 'GET') {
+      const job = shareJob(parts[2]);
+      if (!job) throw new HttpError(404, 'no such share');
+      return json(res, 200, job);
+    }
+    if (parts[0] === 'community' && parts[1] === 'submissions' && parts.length === 2 && req.method === 'GET') {
+      return json(res, 200, await mySubmissions());
+    }
+    /* taking back one of them (POST `submissions/<id>/withdraw`): in review, it is closed; listed, its removal is proposed */
+    if (parts[0] === 'community' && parts[1] === 'submissions' && parts.length === 4 && parts[3] === 'withdraw' && req.method === 'POST') {
+      return json(res, 200, await withdrawSubmission(parts[2]));
+    }
+    /* deleting for good the work one of them is of (DELETE `submissions/<id>`): every version, its likes, comments and saves */
+    if (parts[0] === 'community' && parts[1] === 'submissions' && parts.length === 3 && req.method === 'DELETE') {
+      return json(res, 200, await deleteWork(parts[2]));
+    }
+    /* the other community indexes the person added (GET: { sources }; PUT { sources }): read after Promptcut's own, the
+       next time Discover is read (skill-catalog.mjs communitySources) */
+    if (parts[0] === 'community' && parts[1] === 'sources' && parts.length === 2 && (req.method === 'GET' || req.method === 'PUT')) {
+      if (req.method === 'PUT') {
+        const sources = (await readJson(req))?.sources;
+        if (!Array.isArray(sources)) throw new HttpError(400, 'sources: a list of index addresses');
+        try { setCommunitySources(sources); } catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
+      }
+      return json(res, 200, { sources: communitySources() });
+    }
+    /* one of the person's own shared with the Community (POST { language, agreed, kind, title, about, from: { kind: 'upload' }
+       or { kind: 'github', repo, path, ref? } }): its folder's files uploaded, or read from the repository; answers with a
+       job, as a share of media does (community-share.mjs startCodeShare) */
+    if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'share' && req.method === 'POST') {
+      const skill = await skillAt(decodeURIComponent(parts[1]));
+      if (!skill || skill.source !== 'mine') throw new HttpError(404, 'Only one of your own is shared.');
+      const asked = /** @type {Record<string, any>} */ ((await readJson(req)) ?? {});
+      const from = asked.from?.kind === 'github' ? asked.from : { kind: 'folder', folder: skill.folder };
+      return json(res, 200, await startCodeShare({ ...asked, name: skill.name, from }));
+    }
+    /* a skill, workbench or connector shared from a public GitHub repository, with none of it here (POST { language,
+       agreed, kind, name, title, about, from: { kind: 'github', repo, path, ref? } }) */
+    /* tutorials: those the Community lists (GET), one with its Markdown (GET …/:owner/:name), its cover (…/cover: 302);
+       a picture for one being written kept here (PUT tutorial-pictures: any picture → { id }, GET …/:id its JPEG);
+       one shared (POST: in the background, as media is: → { job }) */
+    /* the account's picture in the Community: any picture (PUT, its bytes), made square and given; DELETE takes it away */
+    if (parts[0] === 'community' && parts[1] === 'profile' && parts[2] === 'avatar' && parts.length === 3 && (req.method === 'PUT' || req.method === 'DELETE')) {
+      if (req.method === 'DELETE') return json(res, 200, { profile: await removeAvatar() });
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) { size += chunk.length; if (size > 40 << 20) throw new HttpError(413, 'A picture of at most 40 MB.'); chunks.push(chunk); }
+      return json(res, 200, { profile: await setAvatar(Buffer.concat(chunks)) });
+    }
+    /* the person's works, by work: how each stands, its versions, its likes and comments (community-share.mjs myWorks) */
+    if (parts[0] === 'community' && parts[1] === 'mine' && parts.length === 2 && req.method === 'GET') return json(res, 200, await myWorks());
+    /* a work's words in every language, as its author edits them in 作品管理 */
+    if (parts[0] === 'community' && parts[1] === 'works' && parts[2] === 'words' && parts.length === 3) {
+      if (req.method === 'GET') return json(res, 200, { words: await workWords(String(url.searchParams.get('entry') ?? '')) });
+      if (req.method === 'PUT') return json(res, 200, { words: await setWorkWords(await readJson(req)) });
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 2 && req.method === 'GET') {
+      /* each with its cover's look once kept (community-pictures.mjs) */
+      return json(res, 200, { tutorials: await withTutorialPictures(await listTutorials(), (owner, name) => tutorialCover(owner, name, communityTutorial)) });
+    }
+    /* a listed film's poster and an article's cover as Studio keeps them (community-pictures.mjs): from this computer at
+       once, fetched from Promptcut's service and kept the first time; asked for by its version (`v`), kept for good */
+    if (parts[0] === 'community' && parts.length === 5 && ((parts[1] === 'films' && parts[4] === 'poster') || (parts[1] === 'tutorials' && parts[4] === 'cover')) && req.method === 'GET') {
+      const owner = decodeURIComponent(parts[2]);
+      const name = decodeURIComponent(parts[3]);
+      if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(owner) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 40) throw new HttpError(400, 'Whose picture?');
+      const v = (url.searchParams.get('v') ?? '').slice(0, 64);
+      const jpeg = parts[1] === 'films'
+        ? await picture(`film:${owner}.${name}@${v}`, `${hostedAddress(owner, name)}/poster`, { versioned: Boolean(v) })
+        : await picture(tutorialPictureKey(owner, name, v), () => tutorialCover(owner, name, communityTutorial), { versioned: Boolean(v) });
+      if (!jpeg) throw new HttpError(404, 'There is no picture to show.');
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': jpeg.length, 'cache-control': v ? 'public, max-age=31536000, immutable' : 'private, max-age=300' });
+      return res.end(jpeg);
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorials' && (parts.length === 4 || (parts.length === 5 && parts[4] === 'cover')) && req.method === 'GET') {
+      /* in the language asked for (`?lang=`) when its author wrote it in that one too */
+      const lang = parts.length === 4 ? url.searchParams.get('lang') ?? undefined : undefined;
+      const tutorial = await communityTutorial(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]), { ...(lang ? { lang } : {}) });
+      if (!tutorial) throw new HttpError(404, 'No such tutorial is listed in the Community.');
+      if (parts.length === 5) { res.writeHead(302, { location: tutorial.cover, 'cache-control': 'private, max-age=600' }); res.end(); return; }
+      return json(res, 200, { tutorial });
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 2 && req.method === 'POST') return json(res, 200, await startTutorialShare(await readJson(req, 1 << 20)));
+    /* one of the person's listed tutorials made a draft again, its pictures kept here: to share its next version */
+    if (parts[0] === 'community' && parts[1] === 'tutorials' && parts.length === 5 && parts[4] === 'again' && req.method === 'POST') {
+      const draft = await tutorialAgain(decodeURIComponent(parts[2]), decodeURIComponent(parts[3]));
+      if (!draft) throw new HttpError(404, 'No such tutorial is listed in the Community.');
+      return json(res, 200, { draft });
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorial-pictures' && parts.length === 2 && req.method === 'PUT') {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) { size += chunk.length; if (size > 40 << 20) throw new HttpError(413, 'A picture of at most 40 MB.'); chunks.push(chunk); }
+      return json(res, 200, await keepTutorialPicture(Buffer.concat(chunks)));
+    }
+    /* a clip or a sound for an article being written, kept as it is (PUT, its bytes; x-file-name its name) → { id, ext };
+       GET …/<id>.<ext> it, a range at a time; a picture on the web for one brought in (POST …/from { url }) → { id } */
+    if (parts[0] === 'community' && parts[1] === 'tutorial-media' && parts.length === 2 && req.method === 'PUT') {
+      return json(res, 200, await keepTutorialMedia(req, { name: decodeURIComponent(String(req.headers['x-file-name'] ?? '')), type: String(req.headers['content-type'] ?? '') }));
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorial-media' && parts.length === 3 && req.method === 'GET') {
+      return sendMedia(req, res, tutorialMediaFile(parts[2]), { keep: true });
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorial-pictures' && parts[2] === 'from' && parts.length === 3 && req.method === 'POST') {
+      return json(res, 200, await keepTutorialPictureFrom((await readJson(req))?.url));
+    }
+    if (parts[0] === 'community' && parts[1] === 'tutorial-pictures' && parts.length === 3 && req.method === 'GET') {
+      const file = tutorialPictureFile(parts[2]);
+      if (!file || !existsSync(file)) throw new HttpError(404, 'No such picture is kept.');
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=31536000, immutable' });
+      createReadStream(file).pipe(res);
+      return;
+    }
+    if (parts[0] === 'community' && parts[1] === 'code' && parts.length === 2 && req.method === 'POST') {
+      const asked = /** @type {Record<string, any>} */ ((await readJson(req)) ?? {});
+      if (asked.from?.kind !== 'github') throw new HttpError(400, 'from: a repository on GitHub');
+      return json(res, 200, await startCodeShare(asked));
+    }
+    /* one of the person's own, read as the Community's checks will (POST: src/publish-cli.mjs publishCheck) */
+    if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'publish' && req.method === 'POST') {
+      const skill = await skillAt(decodeURIComponent(parts[1]));
+      if (!skill || skill.source !== 'mine') throw new HttpError(404, 'Only one of your own is published.');
+      const check = publishCheck(skill.folder);
+      if (!check) throw new HttpError(404, 'no such skill');
+      return json(res, 200, check);
     }
     /* a skill as a person reviews it before letting it in: its SKILL.md whole and its files (GET ?project=) */
     if (parts[0] === 'skills' && parts.length === 3 && parts[2] === 'text' && req.method === 'GET') {
@@ -1645,6 +1934,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const binding = await savedCall(() => addLibraryAsset(project.path, source, mode));
       return json(res, 200, binding);
     }
+    /* the film's description, its README.md at the top (any case): what Publish's Details shows and writes (through
+       `page` below, by the path said here), which goes with the film (community-share filmParts). None yet: its text
+       empty, no rev, the name it will have */
+    if (rest === 'readme' && req.method === 'GET') {
+      const name = (await readdir(project.path).catch(() => [])).find((n) => README.test(n));
+      return json(res, 200, name ? { path: name, ...(await readPage(project.path, name)) } : { path: 'README.md', text: '', rev: null });
+    }
     /* a page as text, read and written by what Studio writes into a page (layers pasted, page-text.mjs) */
     if (rest === 'page' && req.method === 'GET') return json(res, 200, await readPage(project.path, url.searchParams.get('path')));
     if (rest === 'page' && req.method === 'PUT') {
@@ -1845,6 +2141,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   await servicesReady();
   await listenLocal(editor, port);
   /* the examples index is asked for as Studio starts, so the Examples tab has GitHub's newest when it opens */
+  void listExamples().catch(() => {});
   /* and what each service offers (Promptcut's models are its service's to say), so Settings → Services opens with them */
   void freshProviders().catch(() => {});
   const address = /** @type {import('node:net').AddressInfo} */ (editor.address());
@@ -1924,6 +2221,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     res.end(Buffer.from(await answer.arrayBuffer()));
   }
   if (advertise) {
+    /* Discover read as Studio starts, so its skills are there when it first opens (and on an empty conversation) */
+    readDiscover({ fresh: 60_000 }).then((catalog) => autoUpdateSkills(catalog)).catch(() => { /* offline: what was read before, said so when Discover opens */ });
+    /* read again every six hours while Studio runs: what updates by itself does */
+    setInterval(() => { readDiscover({ fresh: 0 }).then((catalog) => autoUpdateSkills(catalog)).catch(() => {}); }, 6 * 3_600_000).unref();
     mkdirSync(studioHome(), { recursive: true });
     /* `supervisor`: the process that starts this one again if it ends unexpectedly (main.mjs), stopped with it */
     const supervisor = Number(appEnv.PROMPTCUT_STUDIO_SUPERVISOR) || undefined;
@@ -1992,6 +2293,35 @@ function filesFrom(listing, folder) {
     made: listing.made.filter(keep).map(named),
     ...(listing.links ? { links: Object.fromEntries(Object.entries(listing.links).filter(([path]) => keep(path)).map(([path, link]) => [named(path), link])) } : {}),
   };
+}
+
+/**
+ * `npx -y promptcut@<version> update` in the background (its words in logs/update.log), as the person would run it: the
+ * newest stops this Studio and starts itself in its place. `then` hears it failed later, with its last words, if this
+ * Studio is still here to hear it; one that cannot start is said at once.
+ * @param {string} version @param {(state: { status: 'failed', version: string, error: string }) => void} then
+ * @returns {{ status: 'updating' | 'failed', version: string, error?: string }}
+ */
+function runUpdate(version, then) {
+  const logs = join(studioHome(), 'logs');
+  mkdirSync(logs, { recursive: true });
+  const file = join(logs, 'update.log');
+  writeFileSync(file, '');
+  const failed = (/** @type {string} */ error) => then({ status: 'failed', version, error });
+  try {
+    const out = openSync(file, 'a');
+    const child = spawn('npx', ['-y', `promptcut@${version}`, 'update'], {
+      detached: true, stdio: ['ignore', out, out], windowsHide: true, shell: process.platform === 'win32', env: { ...process.env, PROMPTCUT_NO_BROWSER: '1' },
+    });
+    child.once('error', (e) => failed(`npx did not start (it comes with Node.js): ${e.message}`));
+    child.once('exit', (code) => {
+      if (code === 0) return;
+      const said = readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).pop() ?? '';
+      failed(said || `npx stopped (${code})`);
+    });
+    child.unref();
+  } catch (e) { return { status: 'failed', version, error: e instanceof Error ? e.message : String(e) }; }
+  return { status: 'updating', version };
 }
 
 /** This package's version: the CLI replaces a Studio older than itself. */
@@ -2102,6 +2432,23 @@ function systemBrowser(/** @type {string} */ url) {
   try { spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref(); } catch { /* no browser to open */ }
 }
 
+
+/**
+ * An example's folder on this computer, fetched when it is not (examples.mjs exampleFolder); what went wrong, as an
+ * HTTP error, when it cannot be. @param {string} id
+ */
+async function exampleFolderHere(id) {
+  try {
+    return await exampleFolder(id, { home: studioHome(), fetchFolder: (address, into) => {
+      /* a film shared in the Community, fetched from Promptcut's service (no example is read from a repository) */
+      const hosted = parseHosted(address);
+      if (!hosted) throw new Error('There is no such example.');
+      return fetchHostedProject(hosted, { library: into });
+    } });
+  } catch (e) {
+    throw new HttpError(e instanceof FetchError ? e.status : 404, e instanceof Error ? e.message : String(e));
+  }
+}
 
 /** A poster's or frame's type by its first bytes: a page's poster drawn clear is a WebP, a clear picture's a PNG. */
 function pictureType(/** @type {Buffer} */ bytes) {
