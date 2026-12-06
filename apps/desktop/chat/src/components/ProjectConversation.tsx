@@ -27,15 +27,6 @@ import { relativeTime, useMinuteTick } from '@/lib/relative-time';
 import { isPendingAssetId } from '@/lib/asset-lists';
 import { TurnLogButton } from './TurnLog';
 import { FileChangesList } from './FileChangesList';
-import { TurnLearnings } from './LearningProposalCard';
-import { withoutLearnMarkers } from '@/lib/learning-markers';
-
-/** The words that end a turn: its text after its last action, as the agent wrote them. */
-function turnReply(items: TranscriptItem[] | null): string {
-  if (!items?.length) return '';
-  const from = Math.max(0, answerStart(items));
-  return items.slice(from).filter((item) => item.kind === 'text').map((item) => item.text ?? '').join('\n\n').trim();
-}
 import { ChatProjectContext, useDeveloperMode, useShowChanges } from '@/lib/developer';
 import { isVideoAttachment } from '@/lib/composer-attachments';
 import { desktopBridge } from '@/lib/desktop-bridge';
@@ -403,9 +394,6 @@ const ConversationTurn = React.memo(function ConversationTurn({
           onUndo={!isLast && !running && entry.undoable && revert ? () => revert(entry) : undefined} />
       ) : null}
 
-      {/* the rules its agent proposed in this reply (its `[[learn: …]]` lines): saved or dismissed here */}
-      {settled ? <TurnLearnings turnId={entry.assetId} reply={turnReply(items)} /> : null}
-
       <TurnFooter entry={entry} items={items} running={running} last={isLast} />
       </div>
     </div>
@@ -660,8 +648,8 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
   const now = useMinuteTick();
   const answer = React.useMemo(() => {
     if (!items?.length) return '';
-    /* as it shows: without the rules it proposed (`[[learn: …]]` lines, shown as cards) */
-    return withoutLearnMarkers(turnReply(items));
+    const from = Math.max(0, answerStart(items));
+    return items.slice(from).filter((item) => item.kind === 'text').map((item) => item.text ?? '').join('\n\n').trim();
   }, [items]);
   const when = running ? null : relativeTime(entry.settledAt, locale, now);
   const outcome = running ? null : entry.outcome === 'stopped' ? t('turnFrame.stopped')

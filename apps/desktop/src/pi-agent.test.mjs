@@ -628,36 +628,3 @@ test('a request too large with no pictures in it is not tried again, and says so
     svc.close();
   }
 });
-
-test("the person's saved rules reach the app's own model in the request alone: not in its transcript, nor in the turn's model log", { timeout: 60_000 }, async () => {
-  const svc = await service({ command: appendProgress('ran') });
-  const root = mkdtempSync(join(tmpdir(), 'pc-pi-preferences-'));
-  const note = '\n\n<standing_preferences>\nThe person\'s saved preferences.\n- zebra-striped captions always\n</standing_preferences>';
-  const session = new AgentSession({
-    agent: 'byok', cwd: root,
-    harness: { home: join(root, 'home'), models: [own('stub', svc.url)], model: 'stub', env: { 'PROMPTCUT_BYOK_KEY_stub': 'sk' } },
-  });
-  const userText = (body) => JSON.stringify(body.messages.filter((m) => m.role === 'user').at(-1));
-  try {
-    await session.start();
-    await session.prompt([{ type: 'text', text: 'Make the captions' }], { turnId: 'local-pref-1', preferences: note });
-    assert.ok(svc.bodies.length >= 2, 'a command, then the answer: two requests in the turn');
-    for (const body of svc.bodies) assert.ok(userText(body).includes('zebra-striped captions always'), 'every request of the turn has them');
-    assert.ok(userText(svc.bodies[0]).includes('Make the captions'));
-    const stored = join(root, '.promptcut', 'chat', 'agent');
-    const transcript = readdirSync(stored).filter((n) => n.endsWith('.jsonl')).map((n) => readFileSync(join(stored, n), 'utf8')).join('');
-    assert.ok(transcript.includes('Make the captions'));
-    assert.ok(!transcript.includes('zebra-striped'), 'the transcript keeps the person\'s words alone');
-    const logged = readFileSync(join(root, '.promptcut', 'logs', 'local-pref-1.model.jsonl'), 'utf8');
-    assert.ok(logged.includes('Make the captions') && !logged.includes('zebra-striped'), 'nor the model log');
-    /* a turn without them: none in its request */
-    const before = svc.bodies.length;
-    await session.prompt([{ type: 'text', text: 'And the title' }], { turnId: 'local-pref-2' });
-    assert.ok(svc.bodies.slice(before).every((body) => !JSON.stringify(body.messages).includes('zebra-striped')), 'earlier turns\' requests are not rewritten with them');
-  } finally {
-    session.close();
-    svc.close();
-    await session.ended();
-    rmSync(root, { recursive: true, force: true });
-  }
-});

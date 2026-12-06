@@ -17,6 +17,9 @@ export const mediaFacts = async (file) => (await import('./lib/host.mjs')).media
 /** What draws a film (lib/drawing.mjs: open, serve, render, a plugin's look), loaded when asked, with the browser. */
 export const drawing = () => import('./lib/drawing.mjs');
 
+/** A headless session using the film's local frame analysis. @param {{ person?: boolean }} [options] */
+export const stillVision = async (options) => (await import('./lib/vision-stills.mjs')).stillVision(options);
+
 /** @typedef {import('./lib/drawing.mjs').LookArgs} LookArgs   what a plugin's look was asked */
 /**
  * The film's dialogue cleaned (server/sound-actions `voice`: high-pass, gentle denoise, de-ess, compression, presence
