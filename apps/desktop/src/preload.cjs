@@ -65,7 +65,6 @@ contextBridge.exposeInMainWorld('promptcutNative', {
     switchAccount: (id) => ipcRenderer.invoke('desktop:agents:switch-account', { id }),
     usage: (id, fresh) => ipcRenderer.invoke('desktop:agents:usage', { id, fresh: fresh === true }),
     setShown: (id, shown) => ipcRenderer.invoke('desktop:agents:shown', { id, shown: shown === true }),
-    savePromptcutModels: (config) => ipcRenderer.invoke('desktop:agents:promptcut-models', { config }),
     saveAgentModels: (id, config) => ipcRenderer.invoke('desktop:agents:model-menu', { id, config }),
     refreshModels: (id, options) => ipcRenderer.invoke('desktop:agents:model-refresh', { id, ...options }),
     locate: (id, words) => ipcRenderer.invoke('desktop:agents:locate', { id, words }),
@@ -185,9 +184,6 @@ contextBridge.exposeInMainWorld('promptcutNative', {
   onToggleChat: on('desktop:toggle-chat'),
   /* Native Settings menu and Cmd/Ctrl+,; no renderer can invoke a privileged action here. */
   onOpenSettings: on('desktop:open-settings'),
-  /* an promptcut:// link (deep-links.mjs): the one that opened the app, taken once; those that come while it runs */
-  takeLink: () => ipcRenderer.invoke('desktop:take-link'),
-  onOpenLink: on('desktop:open-link'),
   onStudioBrowser: on('desktop:studio-browser'),
   onFfmpeg: on('desktop:ffmpeg'),
   retryFfmpeg: () => ipcRenderer.invoke('desktop:ffmpeg:retry'),

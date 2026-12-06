@@ -12,16 +12,14 @@ import { ArrowUpRight, Star, Trash2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { isClipMotion } from '@/lib/library';
 import {
-  inLibrary, makerName, nameOf, posterUrl, setAdded, TEXT_COMPONENT, toggleFavorite, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex,
-  type LibraryCategory, type LibraryItem,
+  makerName, nameOf, posterUrl, TEXT_COMPONENT, toggleFavorite, useLibraryFavorites, useLibraryHere, useLibraryIndex,
+  type LibraryItem,
 } from '@/lib/library';
-import { packKey, useLibraryPlaces } from '@/lib/library-places';
+import { packKey, shelfActions, useLibraryPlaces } from '@/lib/library-places';
 import { revealInLibrary } from '@/lib/library-reveal';
-import { openPlugins } from '@/lib/plugins-window';
 import { MY_VOICES } from '@/lib/private-voices';
 import { sideHistory } from '@/lib/side-history';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
-import { FEATURE_KINDS } from '../feature-kinds';
 import { MusicCard, SoundRow, usePlayer } from './AudioList';
 import { Card } from './LibraryDrawer';
 import { STARRED, VoicesPane, type VoiceSample } from './VoicesPane';
@@ -56,7 +54,6 @@ function LibraryThings({ cat, group, query, onGroup, toolbar, chips = true }: Ki
   const t = useT();
   const lang = useLanguage();
   const index = useLibraryIndex();
-  const added = useLibraryAdded();
   const favorites = useLibraryFavorites();
   const { hidden } = useLibraryPlaces();
   const hereOf = useLibraryHere();
@@ -66,8 +63,8 @@ function LibraryThings({ cat, group, query, onGroup, toolbar, chips = true }: Ki
   const [drawn, setDrawn] = React.useState(PAGE);
   React.useEffect(() => { setDrawn(PAGE); setPicked(null); }, [cat, group, query]);
   /* what the person has of this kind: in the library, its pack not taken out; the text's looks and templates */
-  const mine = React.useMemo(() => (index?.items ?? []).filter((it) => it.cat === cat && !isClipMotion(it) && inLibrary(it, added) && !hidden.includes(packKey(it.group))
-    && (cat !== 'text' || ((it.kind === 'textstyle' || it.kind === 'page') && it.id !== TEXT_COMPONENT))), [index, cat, added, hidden]);
+  const mine = React.useMemo(() => (index?.items ?? []).filter((it) => it.cat === cat && !isClipMotion(it) && !hidden.includes(packKey(it.group))
+    && (cat !== 'text' || ((it.kind === 'textstyle' || it.kind === 'page') && it.id !== TEXT_COMPONENT))), [index, cat, hidden]);
   const listed = (index?.groups as Partial<Record<string, { id: string; name: LibraryItem['name']; by?: string }[]>> | undefined)?.[cat] ?? [];
   const packs = [...new Set(mine.map((it) => it.group).filter(Boolean))].map((id) => {
     const g = listed.find((x) => x.id === id);
@@ -78,17 +75,15 @@ function LibraryThings({ cat, group, query, onGroup, toolbar, chips = true }: Ki
   const shown = mine.filter((it) => (group === KIND_STARRED ? favorites.includes(it.id) : group ? it.group === group : true)
     && (!q || Object.values(it.name).some((n) => n?.toLowerCase().includes(q)) || Boolean(it.tags?.some((x) => x.toLowerCase().includes(q)))));
   const item = shown.find((it) => it.id === picked) ?? null;
-  const inCommunity = (FEATURE_KINDS as readonly string[]).includes(cat);
+
   /* a pack out of the Library (every pack is the Community's now, @promptcut's too) */
   const takeOut = (id: string) => {
-    setAdded(id, false);
+    void shelfActions.hide(packKey(id), true);
     if (group === id) onGroup('');
   };
   const itemMenu = (it: LibraryItem): ContextMenuEntry[] => [
     { id: 'use', label: t('desktopNavigation.libUseInAssets'), icon: <ArrowUpRight size={14} />, onSelect: () => openInAssets(cat, it.group, it.kind) },
     { id: 'star', label: t(favorites.includes(it.id) ? 'assetDrawer.unstar' : 'assetDrawer.star'), icon: <Star size={14} />, onSelect: () => toggleFavorite(it.id) },
-    ...(inCommunity && it.by ? [{ id: 'community', label: t('assetDrawer.seeInCommunity'), icon: <ArrowUpRight size={14} />,
-      onSelect: () => openPlugins({ line: `kind:${cat as LibraryCategory}`, page: `asset:${it.id}` }) }] : []),
     ...(it.group ? [{ id: 'sep', separator: true as const },
       { id: 'out', label: t('desktopNavigation.libPackOut').replace('{name}', packName(it.group)), icon: <Trash2 size={14} />, danger: true, onSelect: () => takeOut(it.group) }] : []),
   ];
@@ -163,7 +158,6 @@ function LibraryThings({ cat, group, query, onGroup, toolbar, chips = true }: Ki
             </div>
             <div className="library-details-actions">
               <button type="button" className="side-page-primary" onClick={() => openInAssets(cat, item.group, item.kind)}><ArrowUpRight size={15} strokeWidth={2.2} aria-hidden />{t('desktopNavigation.libUseInAssets')}</button>
-              {inCommunity && item.by ? <button type="button" className="side-page-quiet" onClick={() => openPlugins({ line: `kind:${cat as LibraryCategory}`, page: `asset:${item.id}` })}>{t('assetDrawer.seeInCommunity')}</button> : null}
             </div>
             <dl className="library-details-facts">
               {item.group ? <><dt>{t('desktopNavigation.libPackLabel')}</dt><dd>{packName(item.group)}</dd></> : null}
