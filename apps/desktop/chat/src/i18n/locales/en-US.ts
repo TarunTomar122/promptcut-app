@@ -528,6 +528,7 @@ export const enUS = {
       full: 'You have 50 rules, the most there can be. Delete one first.',
       duplicate: 'You already have this rule.',
       missing: 'This rule is gone. It may have been changed in another window.',
+      unreadable: 'Your saved rules couldn’t be read, so nothing can be changed. They are left as they were; the copy before the last change is beside them, as learnings.json.bak.',
       failed: 'Couldn’t save. Try again.',
     },
   },

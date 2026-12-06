@@ -161,21 +161,25 @@ export interface DeveloperPrefs { logs: boolean; changes: boolean }
 
 /** One of the person's saved rules, in the order saved. */
 export interface LearningRule { id: string; text: string; at: number }
-/** A rule an agent proposed in a turn (`promptcut learn`), shown under that turn's reply until saved or dismissed. */
-export interface LearningProposal { id: string; text: string; turnId: string; at: number }
-export interface Learnings { rules: LearningRule[]; proposals: LearningProposal[] }
-/** Why a change was refused: no words, over 300 characters, 50 kept already, kept already, or gone. */
-export type LearningError = 'empty' | 'long' | 'full' | 'duplicate' | 'missing';
+/** A rule an agent proposed in a turn (`promptcut learn`), shown under that turn's reply until saved or dismissed:
+    only in its own project and conversation. */
+export interface LearningProposal { id: string; text: string; turnId: string; project: string; conversation: string | null; at: number }
+/** Every rule, and this page's project's proposals (of the conversation asked for). `error`: the saved rules could not
+    be read, and nothing is changed until they can. */
+export interface Learnings { rules: LearningRule[]; proposals: LearningProposal[]; error?: 'unreadable' }
+/** Why a change was refused: no words, over 300 characters, 50 kept already, kept already, gone, or the file cannot be read. */
+export type LearningError = 'empty' | 'long' | 'full' | 'duplicate' | 'missing' | 'unreadable';
 export type LearningOutcome = { ok: true; learnings: Learnings } | { ok: false; error: LearningError; learnings: Learnings };
 export interface LearningsBridge {
-  list(): Promise<Learnings>;
+  list(conversation?: string | null): Promise<Learnings>;
   add(text: string): Promise<LearningOutcome>;
   edit(id: string, text: string): Promise<LearningOutcome>;
   remove(id: string): Promise<LearningOutcome>;
-  /** a proposal saved as a rule, in the words given */
-  save(id: string, text: string): Promise<LearningOutcome>;
-  dismiss(id: string): Promise<LearningOutcome>;
-  onChange(listener: (learnings: Learnings) => void): () => void;
+  /** a proposal of this page's (in `conversation`) saved as a rule, in the words given */
+  save(id: string, text: string, conversation?: string | null): Promise<LearningOutcome>;
+  dismiss(id: string, conversation?: string | null): Promise<LearningOutcome>;
+  /** the rules changed (or a turn proposed one): told the rules; the proposals are listed again */
+  onChange(listener: (changed: { rules: LearningRule[] }) => void): () => void;
 }
 
 /** One of Promptcut's skills: the project's, the person's own, or official (promptcut/src/skills.mjs). */
