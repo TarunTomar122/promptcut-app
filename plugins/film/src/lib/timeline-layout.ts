@@ -103,10 +103,15 @@ export function zoomForPxPerMs(totalMs: number, width: number, pxPerMs: number):
   return clamp((pxPerMs * totalMs) / width, zoomMinOf(totalMs), zoomMaxOf(totalMs));
 }
 
-/** The time the canvas spans at this zoom: at least one view, so the ruler runs on past the end of the film. */
+/** Room after the film's end, as a share of one view: zoomed in, the timeline scrolls on past the last clip, so its
+ * end and what is dropped after it are easy to reach. */
+export const CANVAS_TAIL = 0.35;
+
+/** The time the canvas spans at this zoom: at least one view, and the film plus some room after it (CANVAS_TAIL). */
 export function canvasTimeMs(totalMs: number, width: number, pxPerMs: number): number {
   if (!(pxPerMs > 0)) return Math.max(0, totalMs);
-  return Math.max(totalMs, width / pxPerMs);
+  const view = width / pxPerMs;
+  return Math.max(Math.max(0, totalMs) + view * CANVAS_TAIL, view);
 }
 
 /** The furthest the dragged clip (and those moving with it) reaches. 0 when nothing is being dragged. */

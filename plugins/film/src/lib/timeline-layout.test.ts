@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFilm } from '../../lib/film-doc.mjs';
-import { layoutTracks, rulerMarks, rulerSteps, type TimelineFilm } from './timeline-layout.ts';
+import { canvasTimeMs, layoutTracks, rulerMarks, rulerSteps, type TimelineFilm } from './timeline-layout.ts';
 
 /* film.html changes at once on an edit or an undo; the preview's spans follow a moment later. The timeline draws
    (and edits from) film.html's times, so nothing is worked out from where clips were a version ago. */
@@ -124,4 +124,12 @@ test('the main track is marked: the lowest picture track, as the magnet takes it
   const low = (id: string, clip: number, startMs: number, durMs: number, inMs: number) => ({ ...video(id, clip, startMs, durMs, inMs), loc: `film.html#1.${clip}`, track: { index: 1, name: 'video', kind: 'video' } });
   const rows = layoutTracks({ scenes: [], sounds: [], captions: [], doc: two, videos: [top, low('open', 0, 0, 2000, 2000), low('open-b', 1, 2000, 2000, 4000), low('slow', 2, 4000, 6000, 6000)] });
   assert.deepEqual(rows.map((r) => [r.docIndex, Boolean(r.main)]), [[0, false], [1, true]]);
+});
+
+test('the canvas runs on past the film\'s end: zoomed in, there is room after the last clip to scroll to', () => {
+  /* 1000 px showing 10 s; a 60 s film scrolls to 60 s plus a third of a view and more */
+  assert.equal(canvasTimeMs(60_000, 1000, 0.1), 63_500);
+  /* zoomed out past the film: one view */
+  assert.equal(canvasTimeMs(5_000, 1000, 0.1), 10_000);
+  assert.equal(canvasTimeMs(0, 1000, 0.1), 10_000);
 });
