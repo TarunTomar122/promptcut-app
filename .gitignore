@@ -6,6 +6,8 @@ node_modules/
 dist/
 .release/
 *.tsbuildinfo
+__pycache__/
+*.pyc
 
 # from-source runs: their own state, projects and exports (`pnpm dev`, `pnpm dev:desktop`)
 .dev/

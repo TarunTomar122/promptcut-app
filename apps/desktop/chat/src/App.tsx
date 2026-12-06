@@ -8,7 +8,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, ArrowUp, AtSign, Blocks, ChevronLeft, Coins, Folder, ImagePlus, Inbox, ListPlus, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
+import { ArrowDown, AtSign, Blocks, ChevronLeft, Coins, CornerDownLeft, Folder, ImagePlus, Inbox, ListPlus, Loader2, Paperclip, Play, Plus, Square, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@promptcut/shared';
 import { useT, useUiLocale } from '@/i18n';
 import { ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
@@ -749,7 +749,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const revealPill = React.useCallback((pill: { id: string; label: string; target?: Record<string, unknown> }) => {
     /* a skill: its page in the library; anything else: where it is in Studio */
     const name = skillReferencePackage(pill.id);
-    if (name) { app.showExamples?.({ kind: 'skill', name }); return; }
+    if (name) { app.showSkill?.(name); return; }
     /* a file brought in opens to look at: a picture large, a video played, a text read; a folder, shown where it is */
     const file = attachmentOf(pill);
     if (file) {
@@ -1432,55 +1432,24 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     composerRef.current?.focus();
   };
 
-  /* the send button: grey with nothing to send, the accent with something, the text colour with a square while it
-     works (stop); round, the one filled thing in the composer */
-  const sendReady = stopping || (continuing ? canContinue : canSend);
-  const sendTone = stopping ? 'bg-[var(--text)] text-[var(--bg-panel)] hover:opacity-90'
-    : sendReady ? 'bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--primary-hover)] active:bg-[var(--primary-pressed)]'
-      : 'bg-[var(--bg-pressed)] text-[var(--text-faint)]';
-  /* One card: the words on top; under them Add and the assets at the left, the AI's name (its model menu) and the
-     round send button at the right. */
   const editComposerCard = (
     <div className="flex flex-col gap-1">
       <div
         onKeyDownCapture={onComposerKey}
         data-prompt-shell=""
-        className={`promptcut-composer rounded-[var(--r-xl)] border bg-[var(--chat-composer-bg)] transition-[border-color,box-shadow] duration-150 ${
-          dropping ? 'border-[var(--accent)]' : 'border-[var(--border-strong)]'
+        className={`rounded-[14px] border bg-[var(--chat-composer-bg)] transition-colors duration-150 ${
+          dropping ? 'border-[var(--accent)]' : 'border-[var(--border)] focus-within:border-[var(--border-strong)]'
         }`}
       >
         {openedFile ? <AttachmentPreview item={openedFile} onClose={() => setOpenedFile(null)} /> : null}
-        <div className="min-w-0 px-3.5 pb-1 pt-3">
-          <PromptEditor
-            ref={composerRef}
-            defaultValue=""
-            references={composerPills}
-            onChange={onComposerChange}
-            onSubmit={submitFollowUp}
-            onReveal={revealPill}
-            describe={describePill}
-            onTransferReferences={onTransferReferences}
-            revealLabel={t('library.revealReference')}
-            removeLabel={t('library.removeReference')}
-            placeholder={t(queueing ? 'project.composerPlaceholderBusy' : blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
-            minHeight={22}
-            maxHeight={158}
-            contentClassName="text-[14px] leading-[22px] text-[var(--text)]"
-            onPasteFiles={(files) => attachFiles(files)}
-            pillState={attachmentState}
-            pillOpens={opensPill}
-            showsDropCaret={showsDropCaret}
-            mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
-          />
-        </div>
-        <div className="flex min-w-0 items-center gap-0.5 px-2 pb-2">
-          {/* Add, at the start of the row as in other chat apps: files and pictures for this message, and what
+        <div className="flex items-end gap-1.5 px-2 py-2.5">
+          {/* Add, at the start of the line as in other agent apps: files and pictures for this message, and what
               Promptcut can do more (the Community's plugins and skills) */}
           <Popover open={addOpen} onOpenChange={setAddOpen} placement="top" align="start" anchorRef={addButtonRef} bare
             trigger={(
               <Tooltip label={addOpen ? undefined : t('project.addMenu')}>
                 <button ref={addButtonRef} type="button" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)} aria-label={t('project.addMenu')}
-                  className="promptcut-composer-tool">
+                  className={`-my-0.5 flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${addOpen ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`}>
                   <Plus size={16} strokeWidth={1.75} />
                 </button>
               </Tooltip>
@@ -1493,25 +1462,27 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               {addItem(<AtSign aria-hidden />, t('project.addReference'), () => typeTrigger('@'), '@')}
             </div>
           </Popover>
-          {/* the Community is the sidebar's page, where what it has is found and looked after; here a video is made with
-              what was added (skills and connectors from Add, at the start of the row) */}
-          {/* Assets: what this video is made with, at hand beside the chat (its media, and Promptcut's templates, text, music
-              and effects); the sidebar's Library, where everything the person keeps is looked after, is another place */}
-          <Tooltip label={t('project.assets')}>
-            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="promptcut-composer-tool" aria-label={t('project.assets')}>
-              <Inbox size={16} strokeWidth={1.75} aria-hidden />
-            </button>
-          </Tooltip>
-          <div className="min-w-0 flex-1" />
-          {/* the AI by its name: its menu picks which one answers, and with what */}
-          <div className="flex min-w-0 shrink items-center">
-            <ModelPopover
-              placement="top"
-              align="end"
-              agent={agent}
-              prefs={agentPrefs}
-              onPick={(id) => keepOnSession(() => ({ agent: id }))}
-              onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
+          <div className="min-w-0 flex-1">
+            <PromptEditor
+              ref={composerRef}
+              defaultValue=""
+              references={composerPills}
+              onChange={onComposerChange}
+              onSubmit={submitFollowUp}
+              onReveal={revealPill}
+              describe={describePill}
+              onTransferReferences={onTransferReferences}
+              revealLabel={t('library.revealReference')}
+              removeLabel={t('library.removeReference')}
+              placeholder={t(queueing ? 'project.composerPlaceholderBusy' : blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')}
+              minHeight={22}
+              maxHeight={158}
+              contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
+              onPasteFiles={(files) => attachFiles(files)}
+              pillState={attachmentState}
+              pillOpens={opensPill}
+              showsDropCaret={showsDropCaret}
+              mentions={{ providers: mentionProviders, label: t('mention.menu'), onOpen: loadMentionFiles }}
             />
           </div>
           {/* something written while the turn runs: the button queues it, and the stop is still here, before it */}
@@ -1520,7 +1491,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               <button
                 type="button"
                 onClick={() => stopTurn(asset.id)}
-                className="promptcut-composer-tool"
+                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
                 aria-label={t('composer.stopTask')}
               >
                 <Square size={11} fill="currentColor" />
@@ -1533,22 +1504,41 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
               disabled={!stopping && (continuing ? !canContinue : !canSend)}
               data-composer-action
-              data-send-state={stopping ? 'stop' : sendReady ? 'ready' : 'empty'}
-              className={`ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-100 ${sendTone}`}
+              className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent"
               aria-label={sendLabel}
             >
-              {stopping ? <Square size={10} fill="currentColor" /> : continuing ? <Play size={12} fill="currentColor" /> : queueing ? <ListPlus size={15} /> : <ArrowUp size={16} strokeWidth={2.2} />}
+              {stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : queueing ? <ListPlus size={14} /> : <CornerDownLeft size={14} />}
             </button>
           </Tooltip>
         </div>
       </div>
-      <input
-        ref={attachInputRef}
-        type="file"
-        multiple
-        hidden
-        onChange={(event) => { attachFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }}
-      />
+      <div className="flex items-center gap-0.5 px-0.5">
+        <ModelPopover
+          placement="top"
+          align="start"
+          agent={agent}
+          prefs={agentPrefs}
+          onPick={(id) => keepOnSession(() => ({ agent: id }))}
+          onPref={(id, configId, value) => keepOnSession((s) => ({ agentPrefs: { ...s.agentPrefs, [id]: { ...s.agentPrefs?.[id], [configId]: value } } }))}
+        />
+        <div className="min-w-0 flex-1" />
+        <input
+          ref={attachInputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => { attachFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }}
+        />
+        {/* the Community is the sidebar's page, where what it has is found and looked after; here a film is made with
+            what was added (skills and connectors from Add, at the start of the line) */}
+        {/* Assets: what this film is made with, at hand beside the chat (its media, and Promptcut's templates, text, music
+            and effects); the sidebar's Library, where everything the person keeps is looked after, is another place */}
+        <Tooltip label={t('project.assets')}>
+          <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="promptcut-composer-tool" aria-label={t('project.assets')}>
+            <Inbox size={16} strokeWidth={1.75} aria-hidden />
+          </button>
+        </Tooltip>
+      </div>
     </div>
   );
 
@@ -1603,7 +1593,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden ${assetsOverlay ? 'mt-auto shrink-0' : 'flex-1 bg-[var(--bg-panel)]'}`}>
               {/* while something is dragged over the chat: the whole pane takes it, and says so */}
               {dropping && !assetsOverlay ? (
-                <div aria-hidden className="pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-[var(--r-xl)] border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--bg-panel)_95%,transparent)] backdrop-blur-[2px]">
+                <div aria-hidden className="pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-[14px] border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--bg-panel)_95%,transparent)] backdrop-blur-[2px]">
                   <div className="flex flex-col items-center gap-2 text-[var(--text)]">
                     <ImagePlus size={26} className="text-[var(--accent)]" />
                     <span className="text-[13px] font-medium">{t('composer.dropHere')}</span>
@@ -1638,11 +1628,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                     ref={thread.viewportRef}
                     data-conversation-viewport
                     onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 2)}
-                    className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden [overflow-anchor:none] [scrollbar-gutter:stable] px-4${blank ? ' pb-2 pt-3.5' : ' pt-8 pb-24'}`}
+                    className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden [overflow-anchor:none] [scrollbar-gutter:stable] px-4${blank ? ' justify-center py-3.5' : ' pt-8 pb-24'}`}
                   >
                     {/* the conversation keeps to a reading column, however wide the chat is made */}
                     {blank ? (
-                      <div ref={thread.contentRef} className="mx-auto flex min-h-full w-full max-w-[var(--chat-column)] flex-col">
+                      <div ref={thread.contentRef} className="mx-auto w-full max-w-[var(--chat-column)]">
                         <ProjectStarters onPrompt={(text) => { composerRef.current?.setText(text); composerRef.current?.focus(); }} />
                       </div>
                     ) : (
@@ -1669,7 +1659,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                     )}
                   </div>
                   <div aria-hidden className={`pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-[var(--bg-panel)] to-transparent transition-opacity duration-150 ${scrolled && !blank ? 'opacity-100' : 'opacity-0'}`} />
-                  {blank ? null : <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[var(--bg-panel)] to-transparent" />}
+                  <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[var(--bg-panel)] to-transparent" />
                   {!blank && !thread.atBottom && (
                     <Tooltip label={t('project.jumpToLatest')}>
                       <button
@@ -1784,4 +1774,3 @@ function LiveConversation({ store, ...rest }: { store: LocalTranscriptStore } & 
   const transcript = React.useSyncExternalStore(store.subscribe, store.get, store.get);
   return <ProjectConversation {...rest} liveTranscript={transcript} />;
 }
-

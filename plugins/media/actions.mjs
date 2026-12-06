@@ -1,15 +1,14 @@
 // @ts-check
 /**
  * The media library's action (its plugin.json `actions`, src/actions.mjs in promptcut): `get`, which an agent calls as a
- * tool and a person or a script runs as `promptcut get`: media for the project, the person's own and Promptcut's free
- * library first, else made by a service the person connected (which says what it costs, and makes it once told yes).
+ * tool and a person or a script runs as `promptcut get`: media from project files, the free library and public sources.
  */
 import { getMedia, keptNote } from 'promptcut/plugin-command';
 import { creditsMarkdown } from 'promptcut/kernel/server/asset-sources';
 import { projectAround } from 'promptcut/kernel/project-folder';
 
 /**
- * @param {Record<string, unknown>} input its `what` (the kind of media: music, image, voice…), and its options as the
+ * @param {Record<string, unknown>} input its `what` (the kind of media: music-search, image-search, asr…), and its options as the
  *   kind takes them (`prompt`, `seconds`…; `via` and `model` for one run; `yes` once the person agreed to what it costs)
  * @param {{ say: (line: string) => void, cwd: string }} context
  */

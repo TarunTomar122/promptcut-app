@@ -24,32 +24,8 @@ import { WaitingContext } from '@/lib/developer';
  * sight does not depend on anyone guarding a switch.
  *
  * No expandable input / output here, no ✓/✗. One row is one plain sentence. Acts finished back to back
- * fold into one row that opens on click, including while they run.
- *
- * What the AI did is drawn as steps in a card (STEP_CARD): one 32 px line each, its mark on a warm tile (the
- * dawn colour is the AI's own), the sentence in the text colour, how long it took at the right. The step
- * running now has a small blue ring where its mark will be and its words glint.
- *
- * A row never moves or changes its type as it goes from running to done (bench/activity-layout.test.mjs holds
- * this to the pixel): the ring is drawn in the mark's own 12 px box, the glint leaves the words' colour alone,
- * and the status line under the steps ("Thinking", "Working") lies exactly where the next step's line will.
+ * fold into one row that opens on click, including while they run, like Cursor's step summary.
  */
-
-/** The card a turn's steps sit in: a raised surface with a hairline, the rows inside it. */
-const STEP_CARD = 'my-1 min-w-0 overflow-hidden rounded-[var(--r-lg)] border border-[var(--border)] bg-[var(--bg-raised)]';
-/** A step's mark: 12 px in a 20 px tile, warm for what is done, blue while it runs. */
-const STEP_TILE = 'grid h-5 w-5 shrink-0 place-items-center rounded-[var(--r-sm)] text-[var(--dawn-text)]';
-const STEP_TILE_DONE = `${STEP_TILE} bg-[var(--dawn-soft)]`;
-const STEP_TILE_LIVE = `${STEP_TILE} bg-[var(--accent-soft)]`;
-/** The step running now: a ring turning in the mark's box, the same size as a mark (chat.css). */
-function StepRing() {
-  return (
-    <svg className="promptcut-step-ring" width={12} height={12} viewBox="0 0 12 12" fill="none" aria-hidden>
-      <circle cx="6" cy="6" r="4.75" strokeWidth="1.5" className="promptcut-step-ring-track" />
-      <path d="M6 1.25a4.75 4.75 0 0 1 4.75 4.75" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 export interface AgentActivityItem {
   /** thought / plan only come from an agent on the user's machine (see TranscriptItem in agent-transcript). */
@@ -216,24 +192,24 @@ function ThoughtRow({ item }: { item: AgentActivityItem }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
   if (item.pending) {
-    return <div className="flex h-8 items-center pl-[13px] text-[13px] leading-5"><span className="text-sweep">{t('agent.thinking')}</span></div>;
+    return <div className="py-1 text-[14px] leading-relaxed"><span className="text-sweep">{t('agent.thinking')}</span></div>;
   }
   const ms = item.startedAt != null && item.endedAt != null ? item.endedAt - item.startedAt : null;
   const label = ms != null && ms >= 1000
     ? t('turnFrame.thought').replace('{t}', formatWorkDuration(ms))
     : t('turnFrame.thoughtShort');
   const text = (item.text ?? '').trim();
-  if (!text) return <div className="py-1 text-[13px] leading-5 text-[var(--text-faint)]">{label}</div>;
+  if (!text) return <div className="py-1 text-[14px] leading-relaxed text-[var(--text-faint)]">{label}</div>;
   return (
     <div className="min-w-0 py-1">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-1.5 text-[13px] leading-5 text-[var(--text-faint)] hover:text-[var(--text)]"
+        className="flex items-center gap-1.5 text-[14px] leading-relaxed text-[var(--text-faint)] hover:text-[var(--text)]"
       >
         {label}
-        <ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open ? (
         <div className="mt-1 border-l border-[var(--border)] pl-3">
@@ -256,18 +232,18 @@ function PlanRow({ item }: { item: AgentActivityItem }) {
   const done = plan.filter((entry) => entry.status === 'completed').length;
   return (
     <div className="min-w-0 py-1.5">
-      <div className="mb-1 text-[12px] font-medium text-[var(--text-muted)]">
+      <div className="mb-1 text-[13px] text-[var(--text-faint)]">
         {t('turnFrame.plan').replace('{done}', String(done)).replace('{total}', String(plan.length))}
       </div>
       <ul className="flex flex-col gap-0.5">
         {plan.map((entry, index) => {
           const Icon = entry.status === 'completed' ? CircleCheck : entry.status === 'in_progress' ? CircleDot : Circle;
           return (
-            <li key={`${index}-${entry.content}`} className="flex min-w-0 items-start gap-2 text-[13px] leading-[20px]">
+            <li key={`${index}-${entry.content}`} className="flex min-w-0 items-start gap-2 text-[14px] leading-relaxed">
               <Icon
                 size={13}
                 aria-hidden
-                className={`mt-[3.5px] shrink-0 ${entry.status === 'in_progress' ? 'text-[var(--accent)]' : entry.status === 'completed' ? 'text-[var(--dawn-text)]' : 'text-[var(--text-faint)]'}`}
+                className={`mt-[5px] shrink-0 ${entry.status === 'in_progress' ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}
               />
               <span className={entry.status === 'in_progress' ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}>
                 {entry.content}
@@ -371,37 +347,39 @@ function ActGroup({ items }: { items: AgentActivityItem[] }) {
 
   const row = (item: AgentActivityItem, index: number) => (item.kind === 'thought'
     ? <ThoughtRow key={item.id ?? `thought-${index}`} item={item} />
-    : <ActRow key={item.id ?? `${item.label}-${index}`} item={item} inCard />);
+    : <ActRow key={item.id ?? `${item.label}-${index}`} item={item} />);
   const live = running.map(row);
-  /* one card for the run: what finished as one line (opened, a line each under it), what runs now under that */
-  if (!done.length) return <div ref={rootRef} className={STEP_CARD} data-step-card="">{live}</div>;
+  if (!done.length) return <div ref={rootRef} className="min-w-0">{live}</div>;
   return (
-    <div ref={rootRef} className={STEP_CARD} data-step-card="">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={toggle}
-        title={full}
-        data-activity-header=""
-        data-activity-id={items[0]?.id}
-        className="group/act flex h-8 w-full min-w-0 items-center gap-2 px-2 text-left text-[13px] leading-5 text-[var(--text)] transition-colors hover:bg-[var(--bg-hover)]"
-      >
-        <span className={STEP_TILE_DONE}><Icon size={12} aria-hidden /></span>
-        <span data-activity-label="" className="min-w-0 truncate">{summary}</span>
-        {rest ? <span className="shrink-0 tabular-nums text-[var(--text-muted)]">+{rest}</span> : null}
-        <span className="ml-auto shrink-0" />
-        <ChevronRight
-          size={13}
-          aria-hidden
-          className={`shrink-0 text-[var(--text-faint)] transition-transform ${open ? 'rotate-90' : ''}`}
-        />
-      </button>
+    <div ref={rootRef} className="min-w-0">
+      {/* The chevron follows the text and shows on hover: a dozen groups with a column of chevrons read like a table */}
+      <div className="py-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={toggle}
+          title={full}
+          data-activity-header=""
+          data-activity-id={items[0]?.id}
+          className="group/act flex h-6 w-full min-w-0 items-center gap-2 text-left text-[14px] leading-6 text-[var(--text-faint)] hover:text-[var(--text)]"
+        >
+          <Icon size={13} aria-hidden className="shrink-0" />
+          <span data-activity-label="" className="min-w-0 truncate">{summary}</span>
+          {rest ? <span className="shrink-0 tabular-nums opacity-80">+{rest}</span> : null}
+          <span className="ml-auto w-12 shrink-0" />
+          <ChevronRight
+            size={13}
+            aria-hidden
+            className={`shrink-0 transition-[transform,opacity] ${open ? 'rotate-90 opacity-100' : 'opacity-0 group-hover/act:opacity-100 group-focus-visible/act:opacity-100'}`}
+          />
+        </button>
+      </div>
       {open ? (
-        <div className="border-t border-[var(--border)] py-0.5">
+        <div className="ml-[6px] mt-0.5 border-l border-[var(--border)] pl-3">
           {done.map(row)}
         </div>
       ) : null}
-      {live.length ? <div className="border-t border-[var(--border)]">{live}</div> : null}
+      {live}
     </div>
   );
 }
@@ -420,14 +398,14 @@ function ActGroup({ items }: { items: AgentActivityItem[] }) {
  * reads apart from the act name. What the act made hangs under the row: images as thumbnails, sounds play
  * on click.
  */
-function ActRow({ item, inCard = false }: { item: AgentActivityItem; inCard?: boolean }) {
+function ActRow({ item }: { item: AgentActivityItem }) {
   const t = useT();
   return (
-    <div className={inCard ? 'min-w-0' : STEP_CARD} data-step-card={inCard ? undefined : ''}>
-      <ActivityLine Icon={ACT_ICONS[item.label] ?? Layers} label={t(actCopyKey(item.label, item.pending))} query={item.query}
+    <div className="min-w-0 py-1">
+      <ActivityLine Icon={ACT_ICONS[item.label]} label={t(actCopyKey(item.label, item.pending))} query={item.query}
         detail={item.detail} since={item.pending ? item.startedAt : undefined} activity={item} />
       {item.asset || item.ask?.status ? (
-        <div className="pb-2 pl-9 pr-2 text-[13px] leading-5">
+        <div className="ml-[21px]">
           {item.asset ? <AssetPreview asset={item.asset} /> : null}
           {item.ask?.status ? <AskOutcome ask={item.ask} /> : null}
         </div>
@@ -446,27 +424,20 @@ function ActivityLine({ Icon, label, query, detail, since, activity, shimmer = f
   activity?: AgentActivityItem;
   shimmer?: boolean;
 }) {
-  /* a step (an act's own line, in the card) or the status under the steps (no card: words alone, starting where the
-     steps' marks do, 13 px in, and ending where their clocks do) */
-  const step = Boolean(activity);
-  const live = Boolean(activity?.pending);
-  /* how long a finished step took, when the stream said when it began and ended */
-  const tookMs = activity && !activity.pending && activity.startedAt != null && activity.endedAt != null ? activity.endedAt - activity.startedAt : 0;
   return (
     <div role={activity ? undefined : 'status'} data-activity-header={activity ? '' : undefined}
       data-activity-id={activity?.id} aria-busy={activity ? Boolean(activity.pending) : undefined}
-      className={`flex h-8 min-w-0 items-center gap-2 text-[13px] leading-5 ${step ? 'px-2 text-[var(--text)]' : 'pl-[13px] pr-[9px] text-[var(--text-muted)]'}`}>
-      {step ? <span className={live ? STEP_TILE_LIVE : STEP_TILE_DONE}>{live ? <StepRing /> : Icon ? <Icon size={12} aria-hidden /> : null}</span>
-        : Icon ? <Icon size={13} aria-hidden className="shrink-0 text-[var(--text-faint)]" /> : null}
+      className="flex h-6 min-w-0 items-center gap-2 text-[14px] leading-6 text-[var(--text-faint)]">
+      {Icon ? <Icon size={13} className="shrink-0" aria-hidden /> : null}
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span data-activity-label="" className={`min-w-0 truncate ${query || detail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : live ? 'promptcut-step-live' : ''}`}>
+        <span data-activity-label="" className={`min-w-0 truncate ${query || detail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : ''}`}>
           {label}
         </span>
-        {query ? <span className="min-w-0 truncate text-[var(--text-muted)]" title={query}>{activity ? `“${query}”` : query}</span> : null}
-        {detail ? <span className="min-w-0 truncate font-mono text-[12px] text-[var(--text-muted)]" title={detail}>{detail}</span> : null}
+        {query ? <span className="min-w-0 truncate opacity-80" title={query}>{activity ? `“${query}”` : query}</span> : null}
+        {detail ? <span className="min-w-0 truncate font-mono text-[12.5px] opacity-80" title={detail}>{detail}</span> : null}
       </div>
-      <span className="flex w-12 shrink-0 justify-end text-[11.5px] text-[var(--text-faint)]">
-        {since != null ? <PendingElapsed startedAt={since} /> : tookMs >= 1000 ? <span className="tabular-nums">{formatWorkDuration(tookMs)}</span> : null}
+      <span className="flex w-12 shrink-0 justify-end">
+        {since != null ? <PendingElapsed startedAt={since} /> : null}
       </span>
     </div>
   );
@@ -477,15 +448,15 @@ function AskOutcome({ ask }: { ask: NonNullable<AgentActivityItem['ask']> }) {
   const t = useT();
   if (ask.status === 'answered' && ask.answer) {
     return (
-      <div className="flex min-w-0 items-start gap-1.5 text-[var(--text-muted)]">
-        <CornerDownRight size={13} aria-hidden className="mt-[3.5px] shrink-0 text-[var(--text-faint)]" />
+      <div className="mt-1 flex min-w-0 items-start gap-1.5 text-[var(--text-faint)]">
+        <CornerDownRight size={13} aria-hidden className="mt-[5px] shrink-0 text-[var(--text-faint)]" />
         <span className="min-w-0 whitespace-pre-wrap break-words">{ask.answer}</span>
       </div>
     );
   }
   return (
-    <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
-      <CornerDownRight size={13} aria-hidden className="shrink-0 text-[var(--text-faint)]" />
+    <div className="mt-1 flex items-center gap-1.5 text-[var(--text-faint)]">
+      <CornerDownRight size={13} aria-hidden className="shrink-0" />
       <span>{t(ask.status === 'timeout' ? 'turnAsk.timedOut' : 'turnAsk.skipped')}</span>
     </div>
   );
@@ -495,7 +466,7 @@ function AssetPreview({ asset }: { asset: AgentActAsset }) {
   const toUrl = React.useContext(ActAssetUrlContext);
   if (!toUrl) return null;
   return (
-    <div className="mt-0.5">
+    <div className="mt-1.5">
       {asset.kind === 'image' ? <ImageThumb asset={asset} />
         /* The description is already on the row; the pill only needs play and duration. */
         : asset.kind === 'audio' ? <AudioChip asset={asset} label="" />
@@ -522,7 +493,7 @@ function ImageThumb({ asset }: { asset: AgentActAsset }) {
         type="button"
         onClick={() => setOpen(true)}
         title={t('actGroup.openImage')}
-        className="block shrink-0 overflow-hidden rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--bg-field)] transition-opacity hover:opacity-85"
+        className="block shrink-0 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg-field)] transition-opacity hover:opacity-85"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -551,7 +522,7 @@ function MediaLink({ asset }: { asset: AgentActAsset }) {
       href={toUrl(asset.src)}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 text-[12px] text-[var(--text-muted)] hover:text-[var(--text)]"
+      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 text-[12px] text-[var(--text-faint)] hover:text-[var(--text)]"
     >
       <Video size={12} aria-hidden />
       {asset.dur ? formatDur(asset.dur) : null}
@@ -593,8 +564,8 @@ function AudioChip({ asset, label }: { asset: AgentActAsset; label?: string }) {
       title={failed ? t('assets.previewFailed') : undefined}
       className={`inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors ${
         playing
-          ? 'border-[var(--accent-line)] bg-[var(--accent-soft)] text-[var(--text)]'
-          : 'border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
+          ? 'border-[var(--accent)] text-[var(--text)]'
+          : 'border-[var(--border)] text-[var(--text-faint)] hover:text-[var(--text)]'
       }`}
     >
       {playing ? <Pause size={12} aria-hidden className="shrink-0" /> : <Play size={12} aria-hidden className="shrink-0" />}
@@ -714,7 +685,7 @@ function IdleStatus({ since, quietFirst = false, ownAgent = false }: { since: nu
 
 function StatusShell({ Icon, label, hint, since, waiting = false }: { Icon?: LucideIcon; label: string; hint?: string; since: number; waiting?: boolean }) {
   return (
-    <div className="min-w-0" data-status-row="">
+    <div className="min-w-0 py-1">
       <ActivityLine Icon={Icon} label={label} query={hint} since={waiting ? undefined : since} shimmer={!waiting} />
     </div>
   );
@@ -729,7 +700,7 @@ function PendingElapsed({ startedAt }: { startedAt: AgentActivityItem['startedAt
   const elapsed = elapsedLabel(startedAt, tick);
   if (!elapsed) return null;
   return (
-    <span className="ml-auto shrink-0 tabular-nums">
+    <span className="ml-auto shrink-0 tabular-nums text-[11px] text-[var(--text-faint)]">
       {elapsed}
     </span>
   );

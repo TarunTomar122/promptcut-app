@@ -127,7 +127,28 @@ export function restyleVtt(text, preset) {
 }
 
 export function captionVtt(words, plan, preset, offset) {
-  const kept = keptWords(words, plan).filter((word) => !isFiller(word.text));
+  return placedCaptionVtt(keptWords(words, plan), plan.duration_after, preset, offset);
+}
+
+export function timelineCaptionVtt(film, clips, words, sourceFrom, sourceLength, preset) {
+  let duration = 0;
+  const placed = clips.filter((clip) => !clip.disabled).flatMap((clip) => {
+    const { from, to, speed, length } = film.clipSpan(clip, clip.time?.length === 2 ? undefined : sourceFrom + sourceLength, clip.id);
+    const at = clip.at ?? 0;
+    duration = Math.max(duration, at + length);
+    return words.flatMap((word) => {
+      const start = sourceFrom + word.start, end = sourceFrom + word.end;
+      const mid = (start + end) / 2;
+      if (mid < from || mid >= to) return [];
+      const a = Math.max(from, start), b = Math.min(to, end);
+      return [{ ...word, start: at + (clip.reverse ? to - b : a - from) / speed, end: at + (clip.reverse ? to - a : b - from) / speed }];
+    });
+  }).sort((a, b) => a.start - b.start);
+  return placedCaptionVtt(placed, duration, preset, 0);
+}
+
+function placedCaptionVtt(words, duration, preset, offset) {
+  const kept = words.filter((word) => !isFiller(word.text));
   if (!kept.length) return null;
   const { chars, css } = CAPTIONS[preset];
   const rules = { ...SUBTITLE_SEGMENT_RULES, maxChars: chars, maxMs: 4000, pauseMs: 400 };
@@ -146,7 +167,7 @@ export function captionVtt(words, plan, preset, offset) {
     const endMs = Math.round(phrase.at(-1).end * 1000);
     for (const part of segmentLine({ text, marks, startMs: marks[0].startMs, endMs }, rules)) {
       const start = Math.max(0, part.startMs / 1000);
-      const end = Math.min(plan.duration_after, Math.max(start + 0.15, part.endMs / 1000));
+      const end = Math.min(duration, Math.max(start + 0.15, part.endMs / 1000));
       if (end > start) cues.push({ id: `c${cues.length + 1}`, start: start + offset, end: end + offset,
         settings: 'line:90% position:50% align:center size:86%', text: captionText(part.text, preset) });
     }
