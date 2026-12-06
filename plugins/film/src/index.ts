@@ -14,7 +14,7 @@
  */
 import React from 'react';
 import { pluginApi, projectCalls } from 'promptcut/studio/base';
-import { addPluginWords, lookup, projectEvents, provideParts, type Parts, type ProjectRecord as FilmProject } from 'promptcut/studio';
+import { addPluginWords, projectEvents, provideParts, type ProjectRecord as FilmProject } from 'promptcut/studio';
 import type { Film as FilmOfApi, MotionBlur as FilmMotionBlur, Op as FilmOp, ProjectFilm, ProjectSettings as FilmProjectSettings } from './lib/records.ts';
 import { VersionPreview } from './history/VersionPreview.tsx';
 import { CaptionsPane, type CaptionsActions, type CaptionsSource } from './library/CaptionsPane.tsx';
@@ -146,35 +146,6 @@ export function filmOf(projectId: string): {
 }
 
 /**
- * A project made a film of the Community (studio/parts `community.film`), by the film library's routes: what of it
- * would go, its render made (the export queue asked until it is done; a render stopped rejects with code `stopped`),
- * and it shared.
- */
-const communityFilm: Parts['community.film'] = {
-  read: (projectId) => film().get(`${p(projectId)}/community`),
-  render: async (projectId, onProgress) => {
-    const made = await film().post<{ export?: { id: string } }>(`${p(projectId)}/community/render`);
-    const id = made.export?.id;
-    if (!id) throw new Error('Studio did not start the render.');
-    const stopped = () => Object.assign(new Error('The render stopped.'), { code: 'stopped' });
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 800));
-      const queue = await film().get<{ exports: Array<{ id: string; status: string; progress: number; error?: string }> }>(`${p(projectId)}/exports?view=queue`);
-      const job = queue.exports.find((x) => x.id === id);
-      if (!job || job.status === 'cancelled') throw stopped();
-      if (job.status === 'failed') throw job.error ? new Error(job.error) : stopped();
-      if (job.status === 'done') return;
-      onProgress(job.progress ?? 0);
-    }
-  },
-  share: (projectId, request) => film().post(`${p(projectId)}/community/share`, request),
-  /* its own parts: the edit, and the rest of the media (another's is called by its plugin's name) */
-  label: (part) => (part === 'edit' || part === 'media'
-    ? { title: lookup(`plugin.film.assetDrawer.shareFilmParts.${part}.title`), note: lookup(`plugin.film.assetDrawer.shareFilmParts.${part}.note`) }
-    : undefined),
-};
-
-/**
  * The film library's page module activated (its `browser` module, ui.js, as the page opens while it is on): what it
  * fills of the editor (studio/parts): a version of the project played in its history, its groups of Settings,
  * the drawer's captions and covers panes, a text look's sample, a look's filter, a transition on a picture, the
@@ -191,6 +162,5 @@ export function activate({ plugin }: { plugin: string }): void {
     'library.lookFilter': (item) => (item.grade ? gradeFilter(item.id, item.grade as Grade) : undefined),
     'library.onPicture': TransitionOnPicture as never,
     'project.create': () => { const subtitleStyle = readLastSubtitleStyle(); return subtitleStyle ? { subtitleStyle } : {}; },
-    'community.film': communityFilm,
   });
 }
