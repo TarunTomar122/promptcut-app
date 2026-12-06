@@ -1,4 +1,3 @@
-import { LEGACY_SERVICE } from '../../src/brand-compat.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -8,7 +7,7 @@ import { join } from 'node:path';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { approvedWords, trustKeysForTests, trustedWords } from '../../src/trust.mjs';
 import { revokedNow, findSkill, listSkills, offeredSkills, pluginRuns, pluginTrusted, setPluginRuns, trustedNow, usableSkills } from '../../src/skills.mjs';
-import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, hostedCommit, indexEntries, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
+import { autoUpdateSkills, autoUpdates, communitySources, compareVersions, entrySources, indexEntries, rollbackSkill, setAutoUpdate, setCommunitySources, skillVersions, updateAdds, catalogSkills, installSkill, installedStanding, manifestFiles, readCatalog, readDiscover, refreshCatalog, uninstallSkill } from './skill-catalog.mjs';
 
 /** A fake GitHub: its API lists a folder's files at a commit, its raw host sends each. `repos[commit]` → { path: text } */
 async function github(/** @type {Record<string, Record<string, string>>} */ commits) {
@@ -90,7 +89,7 @@ test('a new user offline has an empty Discover: Promptcut comes with no copy of 
   isolated(t); delete process.env.PROMPTCUT_SKILLS_INDEX;
   const asked = /** @type {string[]} */ ([]);
   t.mock.method(globalThis, 'fetch', async (/** @type {unknown} */ url) => { asked.push(String(url)); throw new Error('offline'); });
-  await assert.rejects(readDiscover(), /No community service is configured/);
+  await assert.rejects(readDiscover(), /No skill catalog is configured/);
   assert.deepEqual(catalogSkills(), []);
   assert.equal(listSkills().length, 0);
   assert.deepEqual(asked, []);
@@ -292,64 +291,6 @@ test('an index entry of a kind this app does not add yet is left out; one with n
   assert.deepEqual(names, ['plain', 'brief', 'desk']);
 });
 
-test('a skill shared from Promptcut is an entry: its account, its version, every file; it stands at the digest of its files', () => {
-  const files = [{ path: 'SKILL.md', size: 3, sha256: 'a'.repeat(64) }, { path: 'scripts/cut.mjs', size: 9, sha256: 'b'.repeat(64) }];
-  const [hosted, deeper, root] = indexEntries({ version: 1, skills: [
-    { name: 'beat', kind: 'skill', owner: 'mika', via: 'promptcut', version: '1.2.0', files },
-    /* from GitHub, in a folder of its own choosing, or at the repository's top */
-    { name: 'deep', repo: 'https://github.com/someone/thing', path: 'tools/film/deep', version: '1.0.0', commit: 'c'.repeat(40) },
-    { name: 'top', repo: 'https://github.com/someone/top', path: '', version: '1.0.0', commit: 'd'.repeat(40) },
-    /* no account, no files, a path out of its repository: left out */
-    { name: 'nobody', via: 'promptcut', version: '1.0.0', files },
-    { name: 'empty', owner: 'mika', via: 'promptcut', version: '1.0.0' },
-    { name: 'out', repo: 'https://github.com/someone/thing', path: 'skills/../..', version: '1.0.0', commit: 'c'.repeat(40) },
-  ] });
-  assert.deepEqual(hosted, { name: 'beat', repo: `${LEGACY_SERVICE}/@mika`, path: '', version: '1.2.0', commit: hostedCommit(files), files, via: 'promptcut', owner: 'mika' });
-  assert.equal(hostedCommit(files), createHash('sha256').update(JSON.stringify([['SKILL.md', 3, 'a'.repeat(64)], ['scripts/cut.mjs', 9, 'b'.repeat(64)]])).digest('hex').slice(0, 40));
-  assert.equal(hostedCommit([...files].reverse()), hostedCommit(files));
-  assert.deepEqual([deeper?.name, deeper?.path, root?.name, root?.path], ['deep', 'tools/film/deep', 'top', '']);
-});
-
-test('Discover fetches a skill shared from Promptcut from its service, each file checked, and installs it as its account\'s', async (t) => {
-  const root = isolated(t);
-  const brief = '---\nname: beat\ndescription: Cuts on the beat\n---\n\nFind the beats.\n';
-  const script = 'export const beats = () => 4;\n';
-  const files = [{ path: 'SKILL.md', size: Buffer.byteLength(brief), sha256: createHash('sha256').update(brief).digest('hex') }, { path: 'scripts/beats.mjs', size: Buffer.byteLength(script), sha256: createHash('sha256').update(script).digest('hex') }];
-  writeFileSync(join(root, 'index.json'), JSON.stringify({ version: 1, skills: [{ name: 'beat', kind: 'skill', owner: 'mika', via: 'promptcut', version: '1.2.0', files }], revoked: [] }));
-  let served = { 'SKILL.md': brief, 'scripts/beats.mjs': script };
-  const server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
-    if (url.pathname === '/v1/community/skills/mika/beat') {
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ skill: { owner: 'mika', name: 'beat', kind: 'skill', version: '1.2.0', files: files.map((f) => ({ ...f, bytes: f.size, url: `${at}/file/${f.path}` })) } }));
-      return;
-    }
-    const text = url.pathname.startsWith('/file/') ? served[decodeURIComponent(url.pathname.slice('/file/'.length))] : undefined;
-    if (text === undefined) { res.writeHead(404).end(); return; }
-    res.writeHead(200).end(text);
-  });
-  await new Promise((done) => server.listen(0, '127.0.0.1', () => done(null)));
-  const at = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
-  t.after(() => server.close());
-  const was = process.env.PROMPTCUT_COMMUNITY_URL;
-  process.env.PROMPTCUT_COMMUNITY_URL = at;
-  t.after(() => { if (was === undefined) delete process.env.PROMPTCUT_COMMUNITY_URL; else process.env.PROMPTCUT_COMMUNITY_URL = was; });
-  /* a file that is not what the entry says: not taken */
-  served = { ...served, 'scripts/beats.mjs': 'export const beats = () => 5;\n' };
-  const damaged = await refreshCatalog();
-  assert.deepEqual([damaged.entries.length, damaged.incomplete], [0, ['mika/beat']]);
-  served = { ...served, 'scripts/beats.mjs': script };
-  const read = await refreshCatalog();
-  assert.deepEqual(read.entries.map((e) => [e.name, e.owner, e.via]), [['beat', 'mika', 'promptcut']]);
-  const [shown] = catalogSkills(read);
-  assert.equal(shown?.uid, 'mika/beat');
-  const installed = await installSkill('mika/beat');
-  assert.equal(installed.uid, 'mika/beat');
-  assert.equal(readFileSync(join(installed.folder, 'scripts', 'beats.mjs'), 'utf8'), script);
-  assert.deepEqual(JSON.parse(readFileSync(join(installed.folder, '.source.json'), 'utf8')), { via: 'promptcut', owner: 'mika', commit: hostedCommit(files), version: '1.2.0' });
-  /* standing: what is listed is what is installed */
-  assert.equal(installedStanding(read).get('mika/beat'), undefined);
-});
-
 test('an update goes in by itself unless turned off or gone back from; earlier versions are kept and put back; one needing a newer Promptcut waits', async (t) => {
   const root = isolated(t);
   const C = 'c'.repeat(40), D = 'd'.repeat(40);
@@ -393,13 +334,10 @@ test('an update goes in by itself unless turned off or gone back from; earlier v
   setAutoUpdate('promptcut/demo', false);
   assert.equal(autoUpdates('promptcut/demo'), false);
 
-  /* the Community's list of versions, each said kept here or not, and whether this Promptcut can have it */
-  const get = async () => new Response(JSON.stringify({ entry: 'skill:promptcut/demo', state: 'listed', versions: [
-    { n: 4, version: '2.0.0', at: '2026-11-24T00:00:00Z', minPromptcut: '99.0.0' }, { n: 2, version: '1.1.0', at: '2026-11-22T00:00:00Z', notes: 'Cuts tighter.', commit: B },
-    { n: 1, version: '1.0.0', at: '2026-11-21T00:00:00Z', commit: A }] }));
-  const told = await skillVersions('promptcut/demo', { get });
+  /* Versions already present on this computer. */
+  const told = await skillVersions('promptcut/demo');
   assert.deepEqual([told.installed, told.auto, told.pinned], ['1.2.0-beta.1', false, null]);
-  assert.deepEqual(told.versions.map((v) => [v.version, v.here, v.meets]), [['2.0.0', false, false], ['1.1.0', true, true], ['1.0.0', true, true]]);
+  assert.deepEqual(told.versions.map((v) => [v.version, v.here, v.meets]), [['1.1.0', true, true], ['1.0.0', true, true]]);
 });
 
 test('a version that runs outside a page\'s sandbox updates by itself only with Promptcut\'s signature on its approval; one without waits for the person', async (t) => {

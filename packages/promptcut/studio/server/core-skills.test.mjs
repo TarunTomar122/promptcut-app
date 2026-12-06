@@ -27,7 +27,8 @@ test("Studio lists Promptcut's own skills first, in their order, installed, and 
   assert.deepEqual(core.map((s) => [s.uid, s.as, s.installed]), [
     ['promptcut/film', 'promptcut-film', true], ['promptcut/media', 'promptcut-media', true], ['promptcut/canvas', 'promptcut-canvas', true],
     ['promptcut/autocut', 'promptcut-autocut', true], ['promptcut/best-moments', 'promptcut-best-moments', true],
-    ['promptcut/footage-search', 'promptcut-footage-search', true],
+    ['promptcut/footage-search', 'promptcut-footage-search', true], ['promptcut/punch-in', 'promptcut-punch-in', true],
+    ['promptcut/screen-zoom', 'promptcut-screen-zoom', true], ['promptcut/speed-loading', 'promptcut-speed-loading', true],
   ]);
   assert.deepEqual(Object.keys(core[0].shown.title), ['en']);
   assert.deepEqual(skills.slice(0, core.length), core, 'Promptcut’s own skills precede the library’s');
