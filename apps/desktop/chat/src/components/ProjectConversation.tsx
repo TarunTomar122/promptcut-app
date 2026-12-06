@@ -28,7 +28,8 @@ import { isPendingAssetId } from '@/lib/asset-lists';
 import { TurnLogButton } from './TurnLog';
 import { FileChangesList } from './FileChangesList';
 import { TurnLearnings } from './LearningProposalCard';
-import { withoutLearnMarkers } from '@/lib/learning-markers';
+import { TurnPlan } from './PlanCard';
+import { copiedReply } from '@/lib/plan-markers';
 
 /** The words that end a turn: its text after its last action, as the agent wrote them. */
 function turnReply(items: TranscriptItem[] | null): string {
@@ -394,6 +395,9 @@ const ConversationTurn = React.memo(function ConversationTurn({
         </div>
       )}
 
+      {/* the plan its agent wrote before a bigger change (its `[[plan]]` block): Go ahead or Change it on the last turn */}
+      {settled ? <TurnPlan turnId={entry.assetId} reply={turnReply(items)} open={isLast} /> : null}
+
       {/* What this turn changed in the project's files, as a coding agent's app lists them (Settings → Developer
           turns it off). No "version N · switch to it" link: going back belongs to the top bar's history. */}
       {settled && showChanges && entry.fileChanges?.length ? (
@@ -661,8 +665,8 @@ function TurnFooter({ entry, items, running = false, last = false }: { entry: Pr
   const now = useMinuteTick();
   const answer = React.useMemo(() => {
     if (!items?.length) return '';
-    /* as it shows: without the rules it proposed (`[[learn: …]]` lines, shown as cards) */
-    return withoutLearnMarkers(turnReply(items));
+    /* as it shows: without the rules it proposed (`[[learn: …]]` lines, shown as cards); its plan's steps a list */
+    return copiedReply(turnReply(items));
   }, [items]);
   const when = running ? null : relativeTime(entry.settledAt, locale, now);
   const outcome = running ? null : entry.outcome === 'stopped' ? t('turnFrame.stopped')
