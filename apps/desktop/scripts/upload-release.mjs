@@ -10,7 +10,7 @@
  * their SHA-512 kept beside them (x-amz-meta-sha512); a file already there is left when it has the same bytes and
  * refused when it has others (a version is never rebuilt: release a higher one). desktop/<v>/release.json goes last:
  * it lists every file, and a release without it is not whole. Nobody is offered it until desktop/channels.json names
- * it (the Promptcut cloud's `pnpm desktop:publish`, which promptcut.dev's /download/ reads).
+ * it (the Promptcut cloud's `pnpm desktop:publish`, which the Promptcut download page reads).
  *
  * The bucket through its S3 API with the AWS CLI: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (a token for
  * that bucket alone), PROMPTCUT_DOWNLOADS_BUCKET (promptcut-downloads unless set). Nothing here prints them.

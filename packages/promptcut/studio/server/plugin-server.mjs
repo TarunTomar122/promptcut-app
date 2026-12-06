@@ -47,7 +47,7 @@ export { exportsRoot, sharedHome } from '../../src/locations.mjs';
 export { reveal } from './reveal.mjs';
 export { libraryRoot as savedLibrary } from './saved.mjs';
 export { HttpError, json, readJson } from './http.mjs';
-export { libraryIndex, refreshCommunity, resolveLibraryId } from './library.mjs';
+export { libraryIndex, resolveLibraryId } from './library.mjs';
 export { writeProjectFacts } from './project-facts.mjs';
 export { keepAside } from './history.mjs';
 export { COVER_FRAME_W, CoverError, readCover, setCover } from './cover.mjs';

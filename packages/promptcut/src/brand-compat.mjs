@@ -9,9 +9,6 @@ export const LEGACY_PACKS = `${OLD_TITLE} Packs`;
 export const LEGACY_DIR = `.${OLD}`;
 export const LEGACY_METADATA = `${OLD}.json`;
 export const LEGACY_EXTENSION = `dev.${OLD}`;
-export const LEGACY_SERVICE = `https://${OLD}.dev`;
-export const LEGACY_SERVICE_HOST = `${OLD}.dev`;
-export const LEGACY_CLIENT_HEADER = `x-${OLD}-client`;
 
 /** @param {string} key @param {Record<string, string | undefined>} env */
 export function readEnv(key, env = /** @type {{ process: { env: Record<string, string | undefined> } }} */ (/** @type {unknown} */ (globalThis)).process.env) {

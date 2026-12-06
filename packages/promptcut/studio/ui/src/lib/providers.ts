@@ -5,9 +5,7 @@
  * gets back where a key comes from and its last four characters.
  */
 import React from 'react';
-import { studioHost } from './host.ts';
 import { currentLanguage, lookup, useLanguage, type Language } from '../i18n/index.ts';
-import { accountOf } from './account.ts';
 
 export type ProviderVerb = 'voice' | 'tts' | 'sts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch';
 
@@ -45,23 +43,6 @@ export interface OwnProvider {
   /** the environment has a key for it, connected or not: connecting can use that one */
   envKey: boolean;
   last4: string | null;
-  /** connected by signing in on its website instead of pasting a key (Promptcut) */
-  signIn: boolean;
-  /** signed in: the account's email */
-  account: string | null;
-  /** signed in to Promptcut: the account's name and picture as its website shows them (studio/server/account-profile.mjs) */
-  profile?: { name: string | null; avatar: string | null };
-  /** Promptcut: the other accounts signed in on this computer, the last used first, switched to at once (studio/server/accounts.mjs) */
-  others?: OtherAccount[];
-  /** The saved account credential was rejected by Promptcut; reconnect in either Agents or Services. */
-  connectionError?: string;
-}
-
-/** Another account signed in here: `id` names it for switching to or signing out of it; `account`, its email. */
-export interface OtherAccount {
-  id: string;
-  account: string | null;
-  profile?: { name: string | null; avatar: string | null };
 }
 
 /**
@@ -92,10 +73,6 @@ export interface ProvidersState {
   use: Record<string, string | null>;
   /** the model each kind of media is made with, its id where it runs */
   model: Record<string, string | null>;
-  /** a sign-in waiting for the person's browser (`provider`; `adding`: another account, the one in use kept), and why the last one failed */
-  signingIn: { provider: string | null; adding?: boolean; error: string | null; errorFor: string | null };
-  /** who searches the library by meaning: Promptcut's service ('promptcut', the default), or none (its words alone) */
-  librarySearch: string | null;
 }
 
 /**
@@ -138,10 +115,9 @@ export function foldGroups(providers: readonly OwnProvider[]): OwnProvider[] {
 }
 
 /**
- * The services Settings › Services shows first, in this order: Promptcut's own, then the third-party ones that come with
- * Promptcut (lib/models COMES_WITH, their plugins' `comesWith`). Every other waits behind "N more" there.
+ * The built-in account service is shown first.
  */
-export const RECOMMENDED_PROVIDERS = ['promptcut', 'openai', 'google', 'elevenlabs'];
+export const RECOMMENDED_PROVIDERS = ['promptcut'];
 
 /**
  * The providers in the order Services lists them: the connected ones first, then the others; within each, the
@@ -160,36 +136,6 @@ export function providerOrder<P extends Pick<OwnProvider, 'id' | 'name' | 'sourc
   };
 }
 
-/**
- * Microsoft Azure's services, each set up with its own key and its resource's region (they are not one key, as
- * Google's are): Azure AI Speech makes the voice-over. More go here as Promptcut uses them.
- */
-export const AZURE_SERVICES = [{ id: 'speech', name: 'Azure AI Speech', verbs: ['tts'] as ProviderVerb[] }];
-
-/** An Azure service's key as the server takes it: `<region>:<key>`; null while the region is not one (eastus, …). */
-export function azureKey(region: string, key: string): string | null {
-  const place = region.trim().toLowerCase();
-  return /^[a-z0-9]+$/.test(place) && key.trim() ? `${place}:${key.trim()}` : null;
-}
-
-
-/** Pair a native DashScope HTTPS host with its key without changing how Studio stores credentials. */
-export function dashscopeKey(address: string, key: string): string | null {
-  const token = key.trim();
-  if (!token) return null;
-  const base = address.trim();
-  if (!base) return token;
-  try {
-    const url = new URL(base.includes('://') ? base : `https://${base}`);
-    if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash
-        || !['', '/api/v1'].includes(url.pathname.replace(/\/+$/, ''))) return null;
-    return `${url.hostname}:${token}`;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether any provider here, connected or not, can make `verb`. */
 export const offered = (state: ProvidersState, verb: ProviderVerb) => state.providers.some((p) => p.verbs.includes(verb));
 
 /** The kinds of media the person chooses a provider for, in the order they are listed. */
@@ -222,9 +168,7 @@ async function call<T = ProvidersState>(path: string, init?: { method?: string; 
 let snapshot: ProvidersState | null = null;
 let revision = 0;
 let reading: { revision: number; result: Promise<void> } | null = null;
-let poll: number | undefined;
 let channel: BroadcastChannel | undefined;
-let stopAgents: (() => void) | undefined;
 const subscribers = new Set<() => void>();
 const current = () => snapshot;
 const announce = () => channel?.postMessage('changed');
@@ -232,37 +176,11 @@ const refresh = () => { void readProviders().catch(() => {}); };
 const invalidate = () => { revision++; refresh(); };
 const refreshVisible = () => { if (document.visibilityState === 'visible') refresh(); };
 
-function followSignIn() {
-  if (subscribers.size && snapshot?.signingIn?.provider) {
-    poll ??= window.setInterval(refresh, 2000);
-  } else if (poll !== undefined) {
-    window.clearInterval(poll);
-    poll = undefined;
-  }
-}
-
-/**
- * The Promptcut account in use as this page last heard it, told to whatever keeps things per account
- * (lib/community-profiles, as the window's `promptcut:account`): another account signed in, switched to or signed out.
- */
-let toldAccount: string | null | undefined;
-function tellAccount(own: Pick<OwnProvider, 'source' | 'account'> | undefined) {
-  if (!own || typeof window === 'undefined') return;
-  const account = accountOf(own);
-  if (account === toldAccount) return;
-  toldAccount = account;
-  window.dispatchEvent(new CustomEvent<string | null>('promptcut:account', { detail: account }));
-}
-
 function publish(next: ProvidersState) {
   if (!Array.isArray(next.providers)) throw new Error('Studio did not return the services.');
-  const finished = snapshot?.signingIn?.provider && !next.signingIn?.provider;
   snapshot = next;
   PROVIDER_GROUPS = groupsOf(next.providers);
-  tellAccount(next.providers.find((p) => p.id === 'promptcut'));
-  followSignIn();
   for (const notify of subscribers) notify();
-  if (finished) announce();
 }
 
 function readProviders() {
@@ -285,27 +203,14 @@ function subscribe(notify: () => void) {
       channel = new BroadcastChannel('promptcut.providers');
       channel.onmessage = invalidate;
     } catch { /* The current tab still shares its snapshot. */ }
-    let lastAccount: string | undefined;
-    stopAgents = studioHost?.agents?.onChange((agents) => {
-      const agent = agents.find(({ id }) => id === 'promptcut');
-      const account = JSON.stringify([agent?.status, agent?.account?.email]);
-      if (account !== lastAccount) {
-        lastAccount = account;
-        invalidate();
-      }
-    });
-    followSignIn();
   }
   return () => {
     subscribers.delete(notify);
     if (subscribers.size) return;
-    followSignIn();
     window.removeEventListener('focus', refresh);
     document.removeEventListener('visibilitychange', refreshVisible);
     channel?.close();
     channel = undefined;
-    stopAgents?.();
-    stopAgents = undefined;
   };
 }
 
@@ -320,22 +225,10 @@ export interface ProvidersHook {
   saveKey: (id: string, key: string) => Promise<boolean>;
   removeKey: (id: string) => Promise<void>;
   useEnvKey: (id: string) => Promise<boolean>;
-  /**
-   * a provider with `signIn`: its website opened in the person's browser to sign in (`add`: another account, the one
-   * in use stays signed in); `cancelSignIn` drops it
-   */
-  signIn: (id: string, options?: { add?: boolean }) => Promise<void>;
-  cancelSignIn: (id: string) => Promise<void>;
-  /** another account signed in here (OtherAccount's id) used from now on; resolves whether it is */
-  switchAccount: (id: string, account: string) => Promise<boolean>;
-  /** sign out of another account and report whether it succeeded */
-  signOutAccount: (id: string, account: string) => Promise<boolean>;
-  /** who makes that kind of media: a provider id with its model, or '' (none) */
   choose: (verb: ProviderVerb, provider: string, pick?: { model?: string }) => Promise<void>;
   /** what that kind of media is made with: a model by its key (lib/models), run its first ready way, or (`via`) that way, chosen too */
   chooseModel: (verb: ProviderVerb, key: string, via?: string) => Promise<void>;
   /** the library searched by meaning at Promptcut's service, or by its words alone */
-  setLibrarySearch: (on: boolean) => Promise<void>;
   /** the state asked again (what Local services makes changed) */
   reload: () => Promise<void>;
   /** one of the person's own services added (id null) or changed; resolves whether it was kept */
@@ -404,13 +297,8 @@ export function useProviders(): ProvidersHook {
     saveKey: (id, key) => change(id, `/${encodeURIComponent(id)}/key`, { method: 'PUT', json: { key } }),
     removeKey: async (id) => { await change(id, `/${encodeURIComponent(id)}/key`, { method: 'DELETE' }); },
     useEnvKey: (id) => change(id, `/${encodeURIComponent(id)}/key`, { method: 'PUT', json: { env: true } }),
-    signIn: async (id, options) => { await change(id, `/${encodeURIComponent(id)}/sign-in`, { method: 'POST', ...(options?.add ? { json: { add: true } } : {}) }); },
-    switchAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}/use`, { method: 'POST' }),
-    signOutAccount: (id, account) => change(id, `/${encodeURIComponent(id)}/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' }),
-    cancelSignIn: async (id) => { await change(id, `/${encodeURIComponent(id)}/sign-in/cancel`, { method: 'POST' }); },
     choose: async (verb, provider, pick) => { await change(verb, '/use', { method: 'PUT', json: { verb, provider: provider || null, ...pick } }); },
     chooseModel: async (verb, key, via) => { await change(verb, '/use', { method: 'PUT', json: { verb, key, ...(via ? { via } : {}) } }); },
-    setLibrarySearch: async (on) => { await change('library-search', '/library-search', { method: 'PUT', json: { on } }); },
     saveService: (id, fields) => change(id ?? 'custom', id ? `/custom/${encodeURIComponent(id)}` : '/custom', { method: id ? 'PUT' : 'POST', json: fields }),
     removeService: async (id) => { await change(id, `/custom/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
     /* asked again: what Local services makes changed (a model came, went, or was turned on or off) */
@@ -418,54 +306,5 @@ export function useProviders(): ProvidersHook {
       revision++;
       await readProviders().then(announce, () => {});
     },
-  };
-}
-
-type LocalAccount = {
-  account: Pick<OwnProvider, 'source' | 'env' | 'account' | 'keysUrl' | 'profile' | 'connectionError' | 'others'>;
-  signingIn: ProvidersState['signingIn'];
-};
-
-let readingAccount: Promise<LocalAccount> | null = null;
-function readLocalAccount() {
-  readingAccount ??= call<LocalAccount>('/promptcut/account', { signal: AbortSignal.timeout(4000) }).then((next) => {
-    if (!next.account || !next.signingIn) throw new Error('Studio did not return the Promptcut account.');
-    /* the services' own read wins once it is there */
-    if (!snapshot) tellAccount(next.account);
-    return next;
-  }).finally(() => { readingAccount = null; });
-  return readingAccount;
-}
-
-/** The local account can be shown while the shared Services snapshot is still waiting for the cloud. */
-export function usePromptcutAccount() {
-  const providers = useProviders();
-  const own = providers.state?.providers.find((p) => p.id === 'promptcut');
-  const loaded = Boolean(own);
-  const [local, setLocal] = React.useState<LocalAccount | null>(null);
-  const [failed, setFailed] = React.useState(false);
-  const [attempt, setAttempt] = React.useState(0);
-  React.useEffect(() => {
-    if (loaded) return;
-    let live = true;
-    let timer: number | undefined;
-    setFailed(false);
-    const load = (retry: boolean) => {
-      void readLocalAccount().then((next) => { if (live) setLocal(next); }, () => {
-        if (!live) return;
-        if (retry) timer = window.setTimeout(() => load(false), 750);
-        else setFailed(true);
-      });
-    };
-    load(true);
-    return () => { live = false; window.clearTimeout(timer); };
-  }, [loaded, attempt]);
-
-  return {
-    ...providers,
-    own: own ?? local?.account,
-    signingIn: providers.state?.signingIn ?? local?.signingIn,
-    accountLoadFailed: !loaded && failed,
-    retryAccount: () => { setFailed(false); setAttempt((n) => n + 1); },
   };
 }
