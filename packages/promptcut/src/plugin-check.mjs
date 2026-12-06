@@ -1,8 +1,7 @@
 // @ts-check
 /**
  * A plugin or a skill checked by the one standard (promptcut.schema.json, src/plugin-rules.mjs), the same for Promptcut's
- * own and anyone's: as it is installed (src/skills.mjs addSkills, studio/server/skill-catalog.mjs installSkill) and
- * before it is shared (`promptcut publish`, src/publish-cli.mjs).
+ * own and anyone's, at install time (src/skills.mjs addSkills, studio/server/skill-catalog.mjs installSkill).
  *
  * - A plugin (`plugin.json`, Agent Plugins): its manifest read (its `$schema`, its name), its version, and Promptcut's part
  *   (`extensions["dev.promptcut"]`) by the schema; each of its skills' SKILL.md named as its folder is.
@@ -12,7 +11,7 @@
  * `errors` keep it from being installed: it is no plugin or skill as written, it needs a later Promptcut, or what it may
  * reach cannot be held to (its network permission, or the service it brings: where its key goes). `warnings` are what Promptcut leaves out of it as it reads it (a
  * field it does not know, a later Promptcut's perhaps; one not written as it must be): it is installed anyway, as a code
- * editor installs an extension with a field it does not know. Before it is shared, both must be put right.
+ * editor installs an extension with a field it does not know.
  */
 import { SKILL_METADATA, skillMetadataFile } from './skill-metadata.mjs';
 import { existsSync, readFileSync } from 'node:fs';

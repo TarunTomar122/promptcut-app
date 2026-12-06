@@ -1,0 +1,11 @@
+{
+  "requires": [
+    "film"
+  ],
+  "title": {
+    "en": "Screen Zoom"
+  },
+  "summary": {
+    "en": "Zoom into activity in a screen recording."
+  }
+}

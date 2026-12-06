@@ -35,7 +35,7 @@ const seconds = (n) => `${round(n)}s`;
 function optionsFor(request) {
   const { verb, term, selector, via } = request;
   if (!Object.hasOwn(PROVIDERS, verb) || (via && !PROVIDERS[verb].includes(via))) {
-    throw new HttpError(400, 'Choose a public B-roll provider. GIPHY and KLIPY are discovery only.');
+    throw new HttpError(400, 'Choose a public B-roll provider.');
   }
   const args = CAPTURES.has(verb) ? { url: term, ...(selector ? { selector } : {}) } : { prompt: term };
   return { args, via: via ?? PROVIDERS[verb][0] };
