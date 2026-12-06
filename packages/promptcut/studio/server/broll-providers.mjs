@@ -126,7 +126,7 @@ async function collect(provider, verb, args, ctx, hits, download) {
     return (!nc || args['allow-nc'] === true) && (!nd || (!animation && args['allow-nd'] === true));
   });
   /* a keyless GIF search finds archive animations, not reactions: only one whose title says what was asked for, so an
-     off-topic loop never lands on a film (a reaction needs a GIF service: GIPHY or KLIPY in Settings) */
+     off-topic loop never lands on a film */
   if (animation) hits = hits.filter((hit) => onTopic(hit.title, query));
   if (args.preview === true && hits.length) return { files: [], index: [], receipt: {
     provider, query, hits: hits.slice(0, asked).map((hit) => sourceRecord({ ...hit, provider, query, kind: 'gif' })), landed: 0,

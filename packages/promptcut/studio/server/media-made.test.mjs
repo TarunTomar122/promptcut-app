@@ -163,7 +163,7 @@ test('what a canvas made before there was a record says its words and who made i
   ] }));
   const view = await madeView(root);
   assert.deepEqual(Object.keys(view).sort(), ['assets/image/a.png', 'assets/image/b.png']);
-  assert.deepEqual(view['assets/image/b.png'], { verb: 'image', found: false, words: 'a red door', by: 'fal.ai', model: 'flux-2', at: 2000, args: {}, refs: [],
+  assert.deepEqual(view['assets/image/b.png'], { verb: 'image', found: false, words: 'a red door', by: 'fal', model: 'flux-2', at: 2000, args: {}, refs: [],
     versions: ['assets/image/a.png', 'assets/image/b.png'] });
   /* made again with a record of its own: that is what is said of it */
   await picture(root, 'a', 1, { prompt: 'a red door, open' }, 5000);

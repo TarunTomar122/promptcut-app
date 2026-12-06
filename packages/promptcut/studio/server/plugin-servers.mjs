@@ -23,7 +23,6 @@
  *   readable(root, rel)      the same, to read it: a linked file is followed to where it is kept
  *   emit(root, data)         told to the pages showing the project at `root`, as `{ type: 'plugin', plugin: id, data }`
  *   projectCoverChanged(id)  tell open Studio pages to read a project's cover again
- *   exampleFolder(id)        an example film's folder (the Community's), fetched when it is not here yet
  *                            on its stream of events (the editor's lib/plugin-api `events`)
  *   prefs()                  Studio's preferences (prefs.mjs), to read
  *   translator(root)         words put in another language by the person's own agent, else the service set for it
@@ -72,7 +71,6 @@ export const PLUGIN_SERVER = 'server.mjs';
  *   inside: typeof inside, readable: typeof readable,
  *   emit: (root: string, data: unknown) => void,
  *   projectCoverChanged: (id: string) => void,
- *   exampleFolder: (id: string) => Promise<string>,
  *   prefs: typeof readPrefs,
  *   translator: (root: string) => ReturnType<typeof import('./get.mjs').subtitleTranslator>,
  *   transcriber: typeof import('./get.mjs').subtitleTranscriber,
@@ -108,12 +106,12 @@ function routesOf(id, routes) {
  * Studio's side of its plugins' server code. `emit`: tell the pages showing a project (server.mjs, its watchers).
  * `translator`, `transcriber`: the person's agent and services, as Studio's own subtitles use them (get.mjs).
  * @param {{
- *   emit: (root: string, event: import('./watch.mjs').FolderEvent) => void, exampleFolder: (id: string) => Promise<string>,
+ *   emit: (root: string, event: import('./watch.mjs').FolderEvent) => void,
  *   projectCoverChanged: PluginStudio['projectCoverChanged'], translator: PluginStudio['translator'], transcriber: PluginStudio['transcriber'],
  *   folderOf: PluginStudio['folderOf'], open: PluginStudio['open'],
  * }} o
  */
-export function createPluginServers({ emit, exampleFolder, projectCoverChanged, translator, transcriber, folderOf, open }) {
+export function createPluginServers({ emit, projectCoverChanged, translator, transcriber, folderOf, open }) {
   /** each plugin's routes, once its default export was called (null: it brings no server code) */
   /** @type {Map<string, Promise<PluginRoute[] | null>>} */
   const loaded = new Map();
@@ -130,7 +128,7 @@ export function createPluginServers({ emit, exampleFolder, projectCoverChanged, 
       },
       inside, readable,
       emit: (root, data) => emit(root, { type: 'plugin', plugin: id, data }),
-      exampleFolder, projectCoverChanged,
+      projectCoverChanged,
       prefs: readPrefs,
       translator, transcriber, folderOf, open,
       log: {

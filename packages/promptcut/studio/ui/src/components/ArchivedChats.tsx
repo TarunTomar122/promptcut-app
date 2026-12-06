@@ -13,11 +13,19 @@ import { Archive, ArchiveRestore, ChevronRight, MessageSquare, Trash2 } from 'lu
 import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostConversationList } from '@/lib/host';
-import { ago } from './library/CommunitySocial';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SidePageBar, SidePageFrame, SidePageHead, SidePageSearch, SidePageToolbar } from './SidePage';
 import { Tooltip } from './Tooltip';
 import styles from './ArchivedChats.module.css';
+
+function ago(iso: string, language: string): string {
+  const s = (Date.parse(iso) - Date.now()) / 1000;
+  const f = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+  for (const [unit, size] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]] as const) {
+    if (Math.abs(s) >= size) return f.format(Math.round(s / size), unit);
+  }
+  return f.format(Math.round(s), 'second');
+}
 
 type Tab = 'chats' | 'archived';
 
