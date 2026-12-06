@@ -59,7 +59,9 @@ export function LearningsDialog({ open, onClose }: { open: boolean; onClose: () 
           {unreadable ? null : <span className="text-[12px] tabular-nums text-[var(--text-faint)]">{t('learnings.count').replace('{n}', String(rules.length)).replace('{max}', String(LEARNINGS_MAX))}</span>}
           <button type="button" onMouseDown={keepFocus} onClick={onClose} aria-label={t('learnings.done')} className={ICON}><X size={15} /></button>
         </div>
-        <p className="mb-3 text-[12.5px] leading-relaxed text-[var(--text-muted)]">{t('learnings.description')}</p>
+        <p className="text-[12.5px] leading-relaxed text-[var(--text-muted)]">{t('learnings.description')}</p>
+        {/* the rules are read as an agent's session starts: an open chat keeps the ones it began with */}
+        <p data-learnings-when className="mb-3 text-[12px] leading-relaxed text-[var(--text-faint)]">{t('learnings.appliesTo')}</p>
         {unreadable ? (
           <div role="alert" data-learnings-unreadable className="mb-3 rounded-[10px] border border-[var(--err)] px-3 py-2 text-[12.5px] leading-relaxed">
             <p className="text-[var(--err)]">{t('learnings.errors.unreadable')}</p>

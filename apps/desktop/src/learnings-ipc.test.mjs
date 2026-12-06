@@ -104,6 +104,7 @@ const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', 
 const update = (sessionId, u) => send({ method: 'session/update', params: { sessionId, update: u } });
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
+  if (method) appendFileSync(process.env.RECEIVED_FILE + '.calls', method + '\\n');
   if (method === 'initialize') send({ id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } }, authMethods: [] } });
   if (method === 'session/new') send({ id, result: { sessionId: 's1' } });
   if (method === 'session/resume') send({ id, result: {} });
@@ -168,64 +169,49 @@ test('the rules go with an agent\'s instructions, never its messages; its echo i
   assert.ok(readFileSync(logFile(project, 'local:t1'), 'utf8').includes('Captions in lowercase please'));
 });
 
-test('a rule changed while a session is open reaches its very next turn; one changed while a conversation was closed reaches it as it is taken up, also after the app starts again', { timeout: 60_000 }, async (t) => {
+test('a rule changed during an open conversation never starts it again nor tells it again; a new chat gets the rules now', { timeout: 60_000 }, async (t) => {
   const { setChosenPaths } = await import('./agents.mjs');
-  const root = tmp(t, 'pc-learnings-version-');
-  const project = projectWith(root, 'project', ['conv-1']);
+  const root = tmp(t, 'pc-learnings-new-chats-');
+  const project = projectWith(root, 'project', ['conv-1', 'conv-2']);
   const rulesDir = join(root, 'userData', 'learnings');
   const received = join(root, 'received.jsonl');
   setChosenPaths({ deepseek: echoingAgent(root) });
-  let app = appFor({ project, rulesDir, received });
+  const app = appFor({ project, rulesDir, received });
   t.after(() => { app.api.closeAll(); setChosenPaths({}); });
-  const last = () => JSON.parse(readFileSync(received, 'utf8').trim().split('\n').at(-1)).blocks;
+  const sent = () => readFileSync(received, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const methods = () => readFileSync(`${received}.calls`, 'utf8').trim().split('\n');
 
   await app.page('add', { text: 'zebra captions' });
   const { key } = await app.agent('start', { agent: 'deepseek', cwd: project, meta: { sessionId: 'conv-1' } });
   await app.agent('prompt', { key, meta: { turnId: 'local:t1' }, text: 'One' });
-  /* changed between turns, the session still open: the next message (a follow-up sent at once) has them */
   const [rule] = (await app.page('list')).rules;
   await app.page('edit', { id: rule.id, text: 'yak-wool captions' });
-  await app.agent('prompt', { key, meta: { turnId: 'local:t2' }, text: 'Two' });
-  assert.equal(last().length, 2, 'the rules now, then the message');
-  assert.ok(last()[0].includes('yak-wool captions') && !last()[0].includes('zebra'));
-  assert.equal(last()[1], 'Two');
-  await app.agent('prompt', { key, meta: { turnId: 'local:t3' }, text: 'Three' });
-  assert.deepEqual(last(), ['Three'], 'told once');
-
-  /* the conversation closed, then a rule changed: told as it is taken up */
-  app.api.closeAll();
   await app.page('add', { text: 'okapi titles' });
-  let again = await app.agent('start', { agent: 'deepseek', cwd: project, resume: 's1', meta: { sessionId: 'conv-1' } });
+  /* the next message, sent at once, goes on in the same session, as it always did: nothing told, nothing started */
+  const r = await app.agent('prompt', { key, meta: { turnId: 'local:t2' }, text: 'Two' });
+  assert.ok(r.ok, r.error);
+  assert.deepEqual(sent().at(-1).blocks, ['Two']);
+  assert.deepEqual(methods(), ['initialize', 'session/new', 'session/prompt', 'session/prompt'], 'one session, never started again');
+  /* a new chat: started with the rules now */
+  const fresh = await app.agent('start', { agent: 'deepseek', cwd: project, meta: { sessionId: 'conv-2' } });
+  assert.notEqual(fresh.key, key);
+  await app.agent('prompt', { key: fresh.key, meta: { turnId: 'local:n1' }, text: 'Hello' });
+  const told = sent().at(-1).blocks;
+  assert.ok(told[0].includes('yak-wool captions') && told[0].includes('okapi titles') && !told[0].includes('zebra'));
+  assert.equal(told[1], 'Hello');
+  /* the first chat, taken up again later, goes on as it did: nothing told again to an agent of this kind */
+  app.api.closeAll();
+  const again = await app.agent('start', { agent: 'deepseek', cwd: project, resume: 's1', meta: { sessionId: 'conv-1' } });
   assert.ok(again.info?.resumed);
-  await app.agent('prompt', { key: again.key, meta: { turnId: 'local:t4' }, text: 'Four' });
-  assert.ok(last()[0].includes('okapi titles') && last()[0].includes('yak-wool captions'));
-  /* closed and taken up with nothing changed: nothing told */
-  app.api.closeAll();
-  again = await app.agent('start', { agent: 'deepseek', cwd: project, resume: 's1', meta: { sessionId: 'conv-1' } });
-  await app.agent('prompt', { key: again.key, meta: { turnId: 'local:t5' }, text: 'Five' });
-  assert.deepEqual(last(), ['Five']);
-
-  /* the app quits; the person deletes every rule after it starts again; the conversation is taken up: told none now */
-  app.api.closeAll();
-  app = appFor({ project, rulesDir, received });
-  for (const r of (await app.page('list')).rules) await app.page('remove', { id: r.id });
-  again = await app.agent('start', { agent: 'deepseek', cwd: project, resume: 's1', meta: { sessionId: 'conv-1' } });
-  await app.agent('prompt', { key: again.key, meta: { turnId: 'local:t6' }, text: 'Six' });
-  assert.match(last()[0], /None now: any given before no longer apply/);
-  assert.equal(last()[1], 'Six');
-  /* and the app remembers which it told, after starting again too */
-  app.api.closeAll();
-  app = appFor({ project, rulesDir, received });
-  again = await app.agent('start', { agent: 'deepseek', cwd: project, resume: 's1', meta: { sessionId: 'conv-1' } });
-  await app.agent('prompt', { key: again.key, meta: { turnId: 'local:t7' }, text: 'Seven' });
-  assert.deepEqual(last(), ['Seven']);
-  assert.ok(existsSync(join(rulesDir, 'told.json')), 'kept in the app\'s data');
+  await app.agent('prompt', { key: again.key, meta: { turnId: 'local:t3' }, text: 'Three' });
+  assert.deepEqual(sent().at(-1).blocks, ['Three']);
+  assert.ok(!existsSync(join(rulesDir, 'told.json')), 'nothing kept of which chat was told what');
 });
 
-/* an agent whose instructions are fixed as it starts (the app's own, as Claude Code and Codex): started again in place */
-test('an agent with fixed system instructions is started again on its conversation before the next turn, its picked model kept', { timeout: 60_000 }, async (t) => {
-  const root = tmp(t, 'pc-learnings-restart-');
-  const project = projectWith(root, 'project', ['conv-1']);
+/* an agent whose instructions are fixed as it starts (the app's own, as Claude Code and Codex) */
+test('an open conversation of the app\'s own agent keeps its session, model and history when a rule changes; a new chat gets the rules now', { timeout: 60_000 }, async (t) => {
+  const root = tmp(t, 'pc-learnings-pi-');
+  const project = projectWith(root, 'project', ['conv-1', 'conv-2']);
   const rulesDir = join(root, 'userData', 'learnings');
   const bodies = [];
   const server = createServer((req, res) => {
@@ -260,24 +246,25 @@ test('an agent with fixed system instructions is started again on its conversati
   assert.ok((await agent('set-option', { key, configId: model.id, value: 'second' })).ok);
   await agent('prompt', { key, meta: { turnId: 'local:r1' }, text: 'One' });
   assert.ok(system(bodies.at(-1)).includes('zebra captions'));
-  assert.equal(bodies.at(-1).model, 'second');
   const [rule] = (await page('list')).rules;
   await page('edit', { id: rule.id, text: 'yak-wool captions' });
   const r = await agent('prompt', { key, meta: { turnId: 'local:r2' }, text: 'Two' });
   assert.ok(r.ok, r.error);
-  assert.ok(system(bodies.at(-1)).includes('yak-wool captions') && !system(bodies.at(-1)).includes('zebra'), 'started again with the rules now');
-  assert.equal(bodies.at(-1).model, 'second', 'the model picked is kept');
-  assert.ok(JSON.stringify(bodies.at(-1).messages).includes('One'), 'on the same conversation');
-  for (const m of bodies.at(-1).messages.filter((x) => x.role === 'user')) assert.ok(!JSON.stringify(m).includes('yak-wool'), 'never in a message of the person\'s');
+  const last = bodies.at(-1);
+  assert.ok(system(last).includes('zebra captions') && !system(last).includes('yak-wool'), 'the same session, with the rules it started with');
+  assert.equal(last.model, 'second', 'its model untouched');
+  assert.ok(JSON.stringify(last.messages).includes('One'), 'its history untouched');
+  /* a new chat starts with the rules now */
+  const fresh = await agent('start', { agent: 'byok', cwd: project, meta: { sessionId: 'conv-2' } });
+  await agent('prompt', { key: fresh.key, meta: { turnId: 'local:n1' }, text: 'Hello' });
+  assert.ok(system(bodies.at(-1)).includes('yak-wool captions') && !system(bodies.at(-1)).includes('zebra'));
 });
 
-test('Claude Code and Codex are told the rules in their system instructions; a conversation of another kind taken up again after a change, again', async () => {
-  const { sessionInstructions, retoldPreferences, agentInstructions } = await import('./agents.mjs');
+test('Claude Code and Codex are told the rules in their system instructions', async () => {
+  const { sessionInstructions, agentInstructions } = await import('./agents.mjs');
   const note = learningsNote([{ text: 'zebra captions' }]);
   assert.equal(sessionInstructions(null, note), `${agentInstructions(null)}${note}`);
   assert.equal(sessionInstructions(null, ''), agentInstructions(null));
-  assert.ok(retoldPreferences(note).endsWith(note));
-  assert.match(retoldPreferences(''), /None now/);
 });
 
 /* a turn's requests read from Claude Code's own record and written into the project: without the rules */
