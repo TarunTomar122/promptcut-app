@@ -169,13 +169,9 @@ export function agentProblem(entry, step, e, turnId = null) {
  * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
- *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean,
- *           learnings?: { note: () => string, claim: (agent: string, turnId: string) => unknown } | null }} opts
- * `learnings` (learnings-ipc.mjs): the person's saved rules, told after the words of each message of a conversation
- * (`note`), and what an agent proposed (`promptcut learn`) taken as its turn ends (`claim`), by the name its session's
- * commands carry (PROMPTCUT_AGENT).
+ *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean }} opts
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, learnings = null }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (promptcut's problems.mjs), for its report */
@@ -297,11 +293,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     }
     const key = randomUUID();
     const pending = new Map();
-    /* its name to Studio, by the chat's conversation: the `promptcut` commands it runs say so, and Studio tells it
-       once what the person changed while it worked (promptcut's studio/client.mjs agentName); a rule it proposes
-       (`promptcut learn`) carries it too */
-    const named = `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}`;
-    const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now(), named };
+    const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now() };
     try {
       entry.session = new AgentSession({
         agent,
@@ -309,7 +301,9 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         resume,
         binDir,
         fallbackDir,
-        env: { ...env, PROMPTCUT_AGENT: named },
+        /* its name to Studio, by the chat's conversation: the `promptcut` commands it runs say so, and Studio tells it
+           once what the person changed while it worked (promptcut's studio/client.mjs agentName) */
+        env: { ...env, PROMPTCUT_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
         logDir: logDir(),
         skills: skillsFor(agent, event.sender),
         harness: await harnessFor(agent),
@@ -381,8 +375,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     }
     const file = meta ? openLog(entry.cwd, meta.turnId, (e) => log(`turn log ${meta.turnId}: ${e.message}\n`)) : null;
     const turn = meta ? { meta, log: [], done: null, file, stopRequested: false, stopTimer: null } : null;
-    /* the person's saved rules after their words, in every conversation (learnings-ipc.mjs) */
-    const text = String(opts?.text ?? '') + (learnings?.note() ?? '');
+    const text = String(opts?.text ?? '');
     /* an agent that takes no pictures is given none: the text names each one's file, which it can open itself */
     const images = entry.info?.promptCapabilities?.image ? imageBlocks(opts?.images) : [];
     entry.between = [];
@@ -438,8 +431,6 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       entry.turnEnded = Date.now();
       /* its skills changed while it worked: closed now its turn is over (refreshSkills) */
       if (entry.stale) setTimeout(() => { if (sessions.get(key) === entry && !(entry.running > 0)) close(key); }, STALE_CLOSE_MS);
-      /* the rules its agent proposed in this turn, shown under its reply for the person to save or not */
-      learnings?.claim(entry.named, meta.turnId);
       void keepAgentRecord({ agent: entry.agent, sessionId: entry.info?.sessionId, cwd: entry.cwd, turnId: meta.turnId, from, to: entry.turnEnded, agentLog: entry.session.opened?.log, log });
       /* the page that asked may be gone (reloaded): say it on the channel too */
       if (!entry.sender.isDestroyed()) entry.sender.send('desktop:local-agents:event', { key, kind: 'done', turnId: meta.turnId, ...result });

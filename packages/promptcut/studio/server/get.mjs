@@ -49,11 +49,10 @@ import { noteMade } from './media-made.mjs';
 import { addedDir } from './providers/added.mjs';
 import { fitPcm, isOutputName, mediaSeconds, STS_SPEECH_RATE, translatedLines, translationAsk, wav } from './providers/common.mjs';
 import { CALL_TIMEOUT_SEC, callService, servicesHelp } from './custom-services.mjs';
-import { privateVoiceForSpeech, SAMPLE_INPUT } from './voices.mjs';
+import { SAMPLE_INPUT } from './voices.mjs';
 import { voiceAssets, voiceFolder } from './voice-store.mjs';
 import { libraryVoices, withPairs } from './library.mjs';
 import { privateVoiceAlias, routeVoice } from './voice-route.mjs';
-import { mediaInput } from './media-input.mjs';
 import { publicUrl } from '../../src/public-network.mjs';
 import { postUrl } from './broll-capture.mjs';
 import { freshAssetName, saveSourcedAssets } from './asset-sources.mjs';
@@ -399,21 +398,11 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   /* one voice given once is that voice; a private one may be named as Studio showed it, by its uid or by its name */
   if (verb === 'tts' && Array.isArray(args.voice) && args.voice.length === 1) args.voice = args.voice[0];
   if ((verb === 'tts' || verb === 'sts') && typeof args.voice === 'string' && args['voice-sample'] === undefined) args.voice = privateVoiceAlias(args.voice, voiceAssets());
-  const privateVoice = verb === 'tts' && typeof args.voice === 'string' && args.voice.startsWith('my:');
-  /* a voice of Promptcut's service is its recording, sent with the run under SAMPLE_INPUT; --voice keeps its name */
-  let sampleOf = '';
   if (verb === 'tts' && typeof args.voice === 'string' && args.voice.startsWith('my:')) {
-    const voice = await privateVoiceForSpeech(args.voice, settings);
-    if (via && via !== voice.provider) throw usage('This private voice must use the service connection it belongs to.');
-    if (model && !voice.models.includes(model)) throw usage('This model does not support the selected private voice.');
-    via = voice.provider;
-    model ??= voice.models[0];
-    if (voice.provider === 'promptcut') { args['voice-sample'] = SAMPLE_INPUT; sampleOf = join(voiceFolder(voice.uid), 'sample.wav'); }
-    else args.voice = voice.voiceId;
-    args.language = voice.language;
+    throw usage('This saved voice has no local speech engine. Choose another voice.');
   }
-  /* a voice changed into one of the person's own: its recording goes with the run (SAMPLE_INPUT), cloned by the
-     service that changes it, with their own key or Promptcut's; --voice keeps its name */
+  let sampleOf = '';
+  /* Voice conversion can use a local recording with the selected provider. */
   if (verb === 'sts' && typeof args.voice === 'string' && args.voice.startsWith('my:')) {
     const uid = args.voice.slice(3);
     const voice = voiceAssets().find((v) => v.uid === uid);
@@ -439,7 +428,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   }
 
   let provider = selected;
-  if (verb === 'sts' && sampleOf && provider.id !== 'promptcut' && !provider.clones) {
+  if (verb === 'sts' && sampleOf && !provider.clones) {
     throw usage(`${provider.name} cannot change a voice into one of the person's own voices: choose one of its voices (get voice --via ${provider.id}).`);
   }
   /* the part of the recording a voice is changed in, as it is sent (voicePart) */
@@ -469,7 +458,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   /* one voice is spoken by a model that has it: another service's voice goes to that service's model, a name or an id
      cut short becomes the voice's id, and a voice no model here can speak stops the run before it is sent */
   let voiceNote = '';
-  if (verb === 'tts' && !privateVoice && typeof args.voice === 'string' && !args.voice.includes('+') && args['voice-sample'] === undefined) {
+  if (verb === 'tts' && typeof args.voice === 'string' && !args.voice.includes('+') && args['voice-sample'] === undefined) {
     const voices = /** @type {import('./voice-route.mjs').LibraryVoice[]} */ (withPairs(libraryVoices(), listProviders()).voices);
     let routed = routeVoice({ voice: args.voice, provider, model: runModel, named: model !== undefined, offered, chosen: settings.model.tts, voices });
     /* another service's voice, with neither --via nor --model named: that service, when the person has connected it */
@@ -500,8 +489,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
 
   const spec = VERBS[verb];
   const said = /** @type {string[]} */ (voiceNote ? [voiceNote] : []);
-  /* Promptcut's service may run a job up to 21 minutes, and its result is fetched after: wait longer than it can take */
-  const waitSec = provider.id === 'promptcut' ? 50 * 60 : spec.timeoutSec + 60;
+  const waitSec = spec.timeoutSec + 60;
   const clock = deadline(waitSec, signal);
   /** @param {Spend} spend */
   const approve = async (spend) => {
@@ -524,12 +512,6 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     about: { verb, args: Object.fromEntries(Object.entries(given).filter(([name]) => name !== 'fresh')), via: provider.id, model: runModel ?? null },
     /* only what was already taken is collected: a run never taken is not started (and paid) from here */
     ...(recoverOnly ? { recoverOnly: true } : {}),
-    ...(provider.id === 'promptcut' ? { fresh, openInput: async (/** @type {string} */ path) => {
-      const made = speech && path === args.src ? speech : null;
-      if (!made && (!sampleOf || path !== SAMPLE_INPUT)) return mediaInput(root, path, { speech: verb === 'asr' && path === args.src, signal: clock.signal });
-      const bytes = made ?? new Uint8Array(await readFile(sampleOf));
-      return { bytes, size: bytes.byteLength, version: createHash('sha256').update(bytes).digest('hex'), stream: () => new Blob([bytes]).stream() };
-    } } : {}),
   };
   /* a job a provider takes on the person's own key (fal, OpenRouter, Volcengine) is kept as it is taken, and waited for
      again when the same run starts again after a restart: never submitted and paid twice (media-transfer.mjs) */
@@ -539,7 +521,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   /** @type {RunResult | undefined} */
   let result;
   try {
-    const ownAudio = audio && provider.id !== 'promptcut';
+    const ownAudio = audio;
     if (resumable(provider.id, verb) || ownAudio) {
       const identity = { verb, args: { ...args, fresh: undefined }, model: runModel ?? null, inputs: await inputVersions(root, spec, args) };
       const request = mediaTransfer(root, clock.signal)
@@ -599,9 +581,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     const uncertainAudio = submittedAudio && (unknown || result !== undefined ||
       (!refusal?.rejected && refusal?.code !== 'balance' && (!status || status === 408 || status >= 500)));
     if (journal && !unknown && !previousAudio && !uncertainAudio) await journal.finish().catch(() => {});
-    if (clock.timedOut() && !audio) throw new GetError(provider.id === 'promptcut'
-      ? `Promptcut did not deliver this within ${waitSec} s. The task may already be complete and paid. Run the same command to recover its original result; use --fresh only when the person intentionally wants another paid take.`
-      : `${provider.name} did not finish within ${waitSec} s, so Studio stopped waiting. Nothing landed in the project; try again later.`);
+    if (clock.timedOut() && !audio) throw new GetError(`${provider.name} did not finish within ${waitSec} s, so Studio stopped waiting. Nothing landed in the project; try again later.`);
     if (/** @type {{ code?: string, limit?: boolean }} */ (e)?.code === 'balance' && /** @type {{ limit?: boolean }} */ (e).limit) {
       throw new GetError(`This did not run: the ${provider.name} key reached the spending limit set on it. The person can raise or remove that limit where `
         + `the key was made (${provider.keysUrl}), or use another key. Nothing was made. Stop and tell them; do not run it again until they say so.`, 1, 'balance');
@@ -613,7 +593,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     }
     if (audio && submittedAudio) {
       const reason = e instanceof Error && e.message ? e.message : `${provider.name} did not return audio.`;
-      const recovery = provider.id === 'promptcut' || resumable(provider.id, verb)
+      const recovery = resumable(provider.id, verb)
         ? 'Collect the original request if available.'
         : 'Check the original request with the provider.';
       throw new GetError(uncertainAudio

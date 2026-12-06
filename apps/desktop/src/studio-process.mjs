@@ -17,8 +17,6 @@
  *   ← { type: 'working', folders }                   the folders the chat's agents are working in now (not deletable)
  *   → { type: 'release', id, folder }                a project folder about to be renamed: the chat's idle agents in it stop
  *   ← { type: 'released', id }                       they have
- *   ← { type: 'account:read', id }                   read the Services account for the built-in agent
- *   → { type: 'account', id, account | error }       credentials, only on this private process channel
  *   → { type: 'secrets:read' }                       as it starts: Studio's own key and its keys' vault
  *   ← { type: 'secrets', key?, vault? }              (studio-secrets.mjs), on this channel only; none: keys plain
  *
@@ -31,7 +29,6 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { startStudio, vaultSealer } from 'promptcut/server';
-import { desktopAccount } from 'promptcut/desktop-account';
 import { launch } from 'promptcut/browser';
 import { recordProblem } from 'promptcut/problems';
 import { nodeProgram } from 'promptcut/node-program';
@@ -71,12 +68,6 @@ parent.on('message', ({ data }) => {
   if (data?.type === 'answer-part' && typeof data.delta === 'string') hearing.get(data.id)?.(data.delta);
   if (data?.type === 'answer') asking.get(data.id)?.(data);
   if (data?.type === 'released') releasing.get(data.id)?.();
-  if (data?.type === 'account:read') {
-    void desktopAccount({ fresh: data.fresh === true, strict: true }).then(
-      (account) => send({ type: 'account', id: data.id, account }),
-      () => send({ type: 'account', id: data.id, error: 'The Promptcut account could not be read.' }),
-    );
-  }
 });
 
 /**
