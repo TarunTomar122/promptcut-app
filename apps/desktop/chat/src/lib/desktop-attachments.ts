@@ -38,11 +38,7 @@ export interface DesktopAttachment {
 }
 
 /** What is already known of a file handed over (useDesktopAttachments add, addPaths). */
-export interface AttachmentGiven {
-  id?: string; path?: string; thumb?: string; size?: number;
-  /** handed over by Studio (host `attach`): kept only as a picture of the kinds and size taken (src/attach-limits.mjs) */
-  picture?: boolean;
-}
+export interface AttachmentGiven { id?: string; path?: string; thumb?: string; size?: number }
 
 /** at most this many pictures go with a message (the app sends no more: src/local-agents-ipc.mjs PROMPT_IMAGES_MAX) */
 export const PROMPT_PICTURES_MAX = 20;
@@ -89,7 +85,7 @@ export function useDesktopAttachments(project: string) {
         file,
         ...(known?.thumb ? { thumb: known.thumb } : {}),
       };
-      return { item, file, path: known?.path || (bridge?.pathForFile?.(file) ?? ''), picture: known?.picture === true };
+      return { item, file, path: known?.path || (bridge?.pathForFile?.(file) ?? '') };
     });
     setFiles((list) => [...list, ...items.map(({ item }) => item)]);
     for (const { item, file } of items) {
@@ -116,10 +112,10 @@ export function useDesktopAttachments(project: string) {
         .catch((error: unknown) => onDisk.forEach(({ item }) => patch(item.id, { state: 'failed', error: error instanceof Error ? error.message : String(error) })));
     }
     /* pasted: no path of its own, so its bytes are kept in the project */
-    for (const { item, file, path, picture } of items) {
+    for (const { item, file, path } of items) {
       if (path) continue;
       void file.arrayBuffer()
-        .then((bytes) => app.chat.saveAttachment(project, item.name, bytes, picture ? { picture } : undefined))
+        .then((bytes) => app.chat.saveAttachment(project, item.name, bytes))
         .then((r) => patch(item.id, { state: 'ready', path: r.path }))
         .catch((error: unknown) => patch(item.id, { state: 'failed', error: error instanceof Error ? error.message : String(error) }));
     }
@@ -149,28 +145,6 @@ export function useDesktopAttachments(project: string) {
    */
   const current = React.useRef(files);
   current.current = files;
-
-  /* the pictures shown from the files' bytes (object URLs) are let go when the composer goes, and when the project
-     changes: a draft of the project left keeps its files (and their thumbnails), its preview made again when opened
-     (`preview`) */
-  React.useEffect(() => () => {
-    const shown = current.current.filter((f) => f.previewUrl);
-    for (const f of shown) URL.revokeObjectURL(f.previewUrl!);
-    if (shown.length) {
-      current.current = current.current.map((f) => (f.previewUrl ? { ...f, previewUrl: undefined } : f));
-      setFiles(current.current);
-    }
-  }, [project]);
-  /** A file's picture to look at: its own, or made again from its bytes (let go when the project changed). */
-  const preview = React.useCallback((id: string): string | undefined => {
-    const f = current.current.find((one) => one.id === id);
-    if (!f || f.folder) return undefined;
-    if (f.previewUrl || !f.file) return f.previewUrl;
-    const url = URL.createObjectURL(f.file);
-    current.current = current.current.map((one) => (one.id === id ? { ...one, previewUrl: url } : one));
-    setFiles(current.current);
-    return url;
-  }, []);
   const take = React.useCallback((ids: readonly string[], keepOtherDrafts: ReadonlySet<string>): DesktopAttachment[] => {
     const byId = new Map(current.current.map((f) => [f.id, f]));
     const taken = ids.flatMap((id) => byId.get(id) ?? []);
@@ -193,7 +167,7 @@ export function useDesktopAttachments(project: string) {
     setFiles(current.current);
   }, []);
 
-  return { files, add, addPaths, take, restore, preview };
+  return { files, add, addPaths, take, restore };
 }
 
 /** What still keeps the message from going: a file still on its way, or one that could not be attached. */

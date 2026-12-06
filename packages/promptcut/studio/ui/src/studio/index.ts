@@ -17,7 +17,7 @@
  * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
 import { api, type MediaMade } from '@/api';
-import { studioHost, type HostAttach, type StudioCommand, type StudioRef } from '@/lib/host';
+import { studioHost, type StudioCommand, type StudioRef } from '@/lib/host';
 import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
 import { OWN_KIND_OWNER, referenceOf } from '@/lib/own-references';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
@@ -207,8 +207,7 @@ function asSelection(given: ReferenceSelection): ReferenceSelection {
  * agent is told of it. `refer`: put in the message being written; `unrefer`: taken out of it again. `select`: what is
  * selected now, the stretch marked and where the person is (the chat's "@current selection", "@current range",
  * "@current time"). `hover`: what the pointer is over (null: nothing), whose pills the chat lights. `ask`: words for the
- * chat with references, sent when the person sends them. `attach`: files for the message being written (a marked frame
- * of the film), pills at its caret as pasted ones are, then words after them; nothing sent.
+ * chat with references, sent when the person sends them.
  */
 export const chat: {
   readonly refer: ((reference: Reference | Ref) => void) | undefined;
@@ -216,7 +215,6 @@ export const chat: {
   readonly select: ((selection: ReferenceSelection) => void) | undefined;
   readonly hover: ((reference: Reference | Ref | null) => void) | undefined;
   readonly ask: ((request: { text: string; refs: ReadonlyArray<Reference | Ref>; send?: boolean }) => void) | undefined;
-  readonly attach: ((request: HostAttach) => void) | undefined;
 } = {
   get refer() {
     const refer = studioHost?.refer;
@@ -237,9 +235,6 @@ export const chat: {
   get ask() {
     const ask = studioHost?.ask;
     return ask && ((request: { text: string; refs: ReadonlyArray<Reference | Ref>; send?: boolean }) => ask({ text: request.text, refs: request.refs.flatMap((ref) => asReference(ref) ?? []), ...(request.send ? { send: true } : {}) }));
-  },
-  get attach() {
-    return studioHost?.attach;
   },
 };
 

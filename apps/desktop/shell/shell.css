@@ -3,9 +3,11 @@
 @source '../node_modules/promptcut/studio/ui/src';
 @source '../chat/src';
 
-/* the chat's composer is a raised card; your own message is tinted with the accent, in either theme */
+/* the chat's composer is a raised card; your own message is tinted with the accent, in either theme. The panes are
+   rounded surfaces with a gap between them (Studio's lib/workspaces PANE_GAP), so no line runs between the chat and the work */
 :root {
-  --desktop-frame-line: var(--frame-line);
+  --desktop-frame-line: transparent;
+  --pane-gap: 6px;
   --chat-composer-bg: var(--bg-raised);
   --chat-message-bg: var(--accent-soft);
 }
@@ -26,21 +28,17 @@
 /* focused by a click to keep the keyboard in the chat (index.html), never ringed */
 #pc-chat:focus, #pc-chat-layer:focus { outline: none; }
 
-#pc-chat .workspace-chat-divider { right:-5px; }
-#pc-chat[data-side='right'] .workspace-chat-divider { right:auto; left:-5px; }
+/* the chat is a pane as Studio's are: a rounded surface in its column, a gap from the window's edge and under it; the
+   gap toward the work is the work's (Studio's layout), and the seam that sizes the chat is over that gap */
+#pc-chat { padding: 0 var(--pane-gap) var(--pane-gap) 0; }
+#pc-chat[data-side='left'] { padding: 0 0 var(--pane-gap) var(--pane-gap); }
+#pc-chat[data-workspace-bounds] { padding: 0 var(--pane-gap) var(--pane-gap); }
+#pc-chat > div { border-radius: var(--r-lg); }
+#pc-chat > div > :not(.workspace-chat-divider) { overflow: hidden; border-radius: inherit; }
+#pc-chat .workspace-chat-divider { right:-8px; width:10px; }
+#pc-chat[data-side='right'] .workspace-chat-divider { right:auto; left:-8px; }
 
 #pc-chat[data-workspace-bounds] .workspace-chat-divider { display:none; }
-
-/* A side-docked chat includes its divider in the column width. Custom layouts leave the pixel outside it. */
-#pc-chat:not([data-workspace-bounds])[data-side='left'] { border-right: 1px solid var(--desktop-frame-line); }
-#pc-chat:not([data-workspace-bounds])[data-side='right'] { border-left: 1px solid var(--desktop-frame-line); }
-#pc-chat[data-workspace-bounds]::after {
-  content: '';
-  position: absolute;
-  inset: 0 -1px;
-  border-inline: 1px solid var(--desktop-frame-line);
-  pointer-events: none;
-}
 
 /* Promptcut: no scrollbars anywhere; everything still scrolls with the wheel, the trackpad and the keys */
 * { scrollbar-width: none; }

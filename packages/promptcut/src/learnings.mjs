@@ -315,15 +315,6 @@ export function learningsNote(rules) {
   if (!lines.length) return '';
   const body = `${NOTE_HEAD} Follow them in every turn without being asked. Where a message of the person's says otherwise, the message wins.
 ${lines.join('\n')}`;
-  return standingNote(body);
-}
-
-/**
- * Words the app gives an agent with its system instructions as a block of the same kind (the project's Plan first,
- * apps/desktop/src/plan-first.mjs): taken out of everything kept as the rules are (stripPreferences).
- * @param {string} body
- */
-export function standingNote(body) {
   return `\n\n<${NOTE_TAG} id="${blockId(body)}">\n${body}\n</${NOTE_TAG}>`;
 }
 

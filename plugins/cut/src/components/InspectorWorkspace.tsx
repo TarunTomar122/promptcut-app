@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Lock } from 'lucide-react';
+import { Lock, Sparkles } from 'lucide-react';
 import { useT } from 'promptcut/studio/react';
 import {
   inspectorActiveTab, inspectorTabForSection, inspectorTabs,
@@ -45,7 +45,15 @@ export function requestInspectorSection(id: string): void {
 }
 
 /** Categories sit directly above the selected object's property controls. */
-export function InspectorWorkspace({ kind, children, label, footer }: {
+/**
+ * Asks the AI about what the inspector shows (the clips picked go to the chat as what the next message is about):
+ * given by the editor where there is a chat, and drawn at the inspector's foot for a clip. None: no such button.
+ */
+export const InspectorAsk = React.createContext<{ ask: () => void; label: string } | null>(null);
+/** The inspector's kinds that are clips of the timeline (the film itself, a layer inside a page and a transition are not). */
+const CLIP_KINDS: ReadonlySet<string> = new Set(['video', 'image', 'audio', 'page', 'text', 'multiple']);
+
+export function InspectorWorkspace({ kind, children, label, footer: ownFooter }: {
   kind: InspectorKind;
   children: React.ReactNode;
   label?: string;
@@ -97,6 +105,13 @@ export function InspectorWorkspace({ kind, children, label, footer }: {
     return () => { sectionRequests.delete(reveal); };
   }, [sections, kind]);
   const context = React.useMemo(() => ({ active, register, remove }), [active, register, remove]);
+  const asking = React.useContext(InspectorAsk);
+  const footer = ownFooter ?? (asking && CLIP_KINDS.has(kind) ? (
+    <button type="button" data-inspector-ask="" onClick={asking.ask}
+      className="flex h-8 w-full items-center justify-center gap-1.5 rounded-[var(--r-md)] bg-[var(--accent-soft)] px-3 text-[13px] font-medium text-[var(--accent)] outline-none transition hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)]">
+      <Sparkles size={14} aria-hidden /><span className="truncate">{asking.label}</span>
+    </button>
+  ) : null);
 
   return (
     <InspectorWorkspaceContext.Provider value={context}>

@@ -629,7 +629,7 @@ export function AppearanceSection({ look, t, children, radius = false, aside }: 
     return { opacity: n >= 100 ? null : String(Math.round(n * 10) / 1000) };
   };
   return (
-    <Section id="appearance" title={t('plugin.cut.inspector.appearance')} {...(aside ? { aside } : {})}>
+    <Section id="appearance" title={t('plugin.cut.inspector.appearance')} bare {...(aside ? { aside } : {})}>
       <SliderField
         label={t('plugin.cut.inspector.opacity')}
         value={opacity}

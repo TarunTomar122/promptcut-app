@@ -15,7 +15,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Puzzle, Settings } from 'lucide-react';
+import { MessageSquare, Puzzle, Settings } from 'lucide-react';
 import { api, ApiError, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -26,6 +26,7 @@ import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
 import { sideHistory } from '@/lib/side-history';
 import { closePlugins, openPlugins, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
+import mark from '@/components/promptcut-mark.png';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
 import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation';
 import { LibraryPage } from '@/components/LibraryPage';
@@ -119,13 +120,12 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const layoutButton = <LayoutMenu frame={frame} className={TOP_BTN} />;
   const historyButton = history.button;
   const chat = frame.chat;
-  const fullscreenLabel = t(chat?.open ? 'canvas.editorFullscreen' : 'canvas.exitEditorFullscreen');
+  /* the chat beside the work shown or put away: lit while it is shown */
+  const fullscreenLabel = t(chat?.open ? 'switcher.chatHide' : 'switcher.chatShow');
   const fullscreenButton = chat && <Tooltip label={fullscreenLabel} side="bottom">
-    <button type="button" data-editor-fullscreen aria-label={fullscreenLabel} className={TOP_BTN} disabled={layoutEditing} onClick={chat.toggle}>
-      <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
-        strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <path d={chat.open ? 'M14 6h4v4 M6 14v4h4' : 'M14 6v4h4 M6 14h4v4'} />
-      </svg>
+    <button type="button" data-editor-fullscreen data-chat-toggle aria-label={fullscreenLabel} aria-pressed={chat.open}
+      className={`${TOP_BTN} ${chat.open ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''}`} disabled={layoutEditing} onClick={chat.toggle}>
+      <MessageSquare size={16} aria-hidden />
     </button>
   </Tooltip>;
 
@@ -171,6 +171,16 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
     actions={{ onRename: startRename, onReveal: () => reveal('') }}
     onAll={() => setProjectsOpen(true)} />;
   const appButton = <AppMenu onSettings={setSettingsOpen} />;
+  /* the app's bar: the project's name opens its card (rename, its folder, the other videos, the sidebar), and whether
+     what was changed is written is said beside it */
+  const sidebar = frame.projectSidebar;
+  const cardTitle = <ProjectTitle align="start" name={title} editing={renaming} draft={titleDraft} onDraft={setTitleDraft}
+    onRename={startRename} onCommit={() => void commitTitle()} onCancel={() => setRenaming(false)}
+    facts={{ project: loaded.project, ...(bar ? { about: bar.about } : {}) }}
+    actions={{ onRename: startRename, onReveal: () => reveal(''), onSidebar: layoutEditing ? undefined : sidebar.toggle, sidebarKeys: shortcutHint('\\', { mod: true }),
+      /* the shown editor's own settings: in the card, the bar keeps no gear for them */
+      ...(shownPlugin && hasSettings && !picking ? { settings: { label: pluginSettingsLabel, onOpen: () => openPluginSettings(shownPlugin.id) } } : {}) }}
+    onAll={() => setProjectsOpen(true)} />;
   const dialogs = <>
     {history.over}
     {settingsPlugin ? <PluginSettingsDialog key={settingsPlugin.id} plugin={settingsPlugin} onClose={closePluginSettings} /> : null}
@@ -179,16 +189,23 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   if (navigation) {
     return <>
       <DesktopHeader frame={frame} navigation={navigation} menu={bar?.menu}>
-        {/* each conversation of the chat its own tabs (lib/workbench-start) */}
+        <div data-project-lead className="flex min-w-0 shrink items-center gap-1.5 [-webkit-app-region:no-drag]">
+          {cardTitle}
+          <SaveState state={bar?.saved} />
+        </div>
+        {/* each conversation of the chat its own tabs (lib/workbench-start): shown once there are two to go between */}
         {nowShown && <DesktopWorkbenchTabs key={`${projectId}:${frame.conversation ?? ''}`} projectId={projectId} conversation={frame.conversation} now={nowShown} initialWorkbench={frame.initialWorkbench} plugins={benchPlugins}
           onPick={showWorkbench} newTab={frame.newWorkbenchTab} onOpenNewTab={frame.openNewWorkbenchTab}
           onCloseNewTab={frame.closeNewWorkbenchTab} disabled={layoutEditing} />}
+        {/* what plugins put on the bar first (the workbench's own settings are in the project's card), then History, the chat, and the
+            workbench's own buttons last: the edit's Export, the one filled button on the bar */}
         <div data-workbench-actions className="ml-auto flex shrink-0 items-center gap-1">
-          {fullscreenButton}
           {!picking && layoutButton}
+          {!picking && <PluginTools />}
           {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
           {historyButton}
-          {!picking && <>{bar?.tools}{pluginSettingsButton}<PluginTools /></>}
+          {fullscreenButton}
+          {!picking && bar?.tools}
         </div>
       </DesktopHeader>
       {dialogs}
@@ -233,6 +250,28 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
     {/* the version history's window, put over the page (on the document's body) */}
     {dialogs}
   </>);
+}
+
+/**
+ * Whether what the person changed is written, beside the project's name: a green dot and Saved; Saving once a write
+ * takes longer than a moment (a quick one never flickers the word); that the last change was not saved.
+ */
+function SaveState({ state }: { state: 'saved' | 'saving' | 'failed' | undefined }) {
+  const t = useT();
+  const [slow, setSlow] = React.useState(false);
+  React.useEffect(() => {
+    if (state !== 'saving') { setSlow(false); return undefined; }
+    const timer = setTimeout(() => setSlow(true), 600);
+    return () => clearTimeout(timer);
+  }, [state]);
+  if (!state) return null;
+  const shown = state === 'failed' ? 'failed' : state === 'saving' && slow ? 'saving' : 'saved';
+  return (
+    <span data-save-state={shown} role="status" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-[var(--text-muted)]">
+      <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${shown === 'failed' ? 'bg-[var(--err)]' : shown === 'saving' ? 'status-breathe bg-[var(--text-muted)]' : 'bg-[var(--ok)]'}`} />
+      {t(shown === 'failed' ? 'switcher.notSaved' : shown === 'saving' ? 'switcher.saving' : 'switcher.saved')}
+    </span>
+  );
 }
 
 /** The buttons plugins put on the top bar (studio/hub `topBarTools`), drawn as the bar's own: an icon, or a few words. */
@@ -409,7 +448,19 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   const stepsPlace = docked ? { left: `max(calc(var(--corner-inset) + 28px), ${workspaceLeft - DOCKED_STEPS_INSET}px)` } : undefined;
   /* the corner: after the window's controls, the button that docks the sidebar and puts it away (a click, never a
      pointer passing over it), then the steps back and on through the sidebar's pages (lib/side-history) */
-  const corner = <div ref={sidebar.corner} className={tabStyles.sidebarCorner} data-docked={docked || undefined}>
+  /* a project's own bar, the sidebar put away: the corner is the beaver, which goes home (every video is there); the
+     sidebar is shown from the project's card or with ⌘\ . Docked, and over a page of the sidebar's or the home, the
+     corner is the sidebar's own button and its steps, as the sidebar is what is in front there */
+  const plain = !home && !docked && page === null;
+  const corner = plain ? <div ref={sidebar.corner} className={tabStyles.sidebarCorner}>
+    <div aria-hidden className={tabStyles.windowInset} />
+    <Tooltip label={t('switcher.home')} side="bottom">
+      <button ref={sidebar.trigger} type="button" data-home-button aria-label={t('switcher.home')} disabled={frame.layoutEditing}
+        className={tabStyles.homeButton} onClick={leaveProject}>
+        <img src={mark} alt="" width={22} height={22} draggable={false} />
+      </button>
+    </Tooltip>
+  </div> : <div ref={sidebar.corner} className={tabStyles.sidebarCorner} data-docked={docked || undefined}>
     <div aria-hidden className={tabStyles.windowInset} />
     <Tooltip label={t(docked ? 'desktopNavigation.sidebarHide' : 'desktopNavigation.sidebarShow')} shortcut={shortcutHint('\\', { mod: true })} side="bottom">
     <button ref={sidebar.trigger} type="button" data-project-sidebar-trigger aria-controls={open ? id : undefined}
@@ -428,7 +479,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     <SideSteps disabled={frame.layoutEditing} className={tabStyles.steps} style={stepsPlace} />
   </div>;
   const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined} data-editor-hidden={frame.editorHidden || undefined}
-    data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined}
+    data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined} data-home-mark={plain || undefined}
     className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
     onContextMenu={event => event.preventDefault()}>
     {corner}

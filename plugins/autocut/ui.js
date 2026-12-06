@@ -1548,7 +1548,7 @@ export default class PromptcutModules extends HTMLElement {
       else if (reelMade) foot = `<span class="state ok">${svg('check', 14)} Reel made</span>${canRun ? `<button class="quiet-btn" data-go title="Cut ums and pauses from this clip">${svg('cuts', 14)} Cut this clip</button>` : ''}`;
       else if (!s.applied) foot = `<button class="go wide" data-go ${canRun ? '' : 'disabled'}>${svg('cuts', 15)} Cut my video</button>`;
       else if (s.edited) foot = '<span class="state"><span class="spin"></span>Applying…</span>';
-      else foot = `<span class="state ok">${svg('check', 14)} Up to date</span><button class="quiet-btn" data-go title="Cut the video again from the start">${svg('refresh', 14)} Recut</button>`;
+      else foot = `<span class="state ok">${svg('check', 14)} Up to date</span><button class="quiet-btn" data-go title="Cut the video again from the start">${svg('refresh', 14)} Cut again</button>`;
     }
     const keep = this.toTop ? 0 : this.root.querySelector('.scroll')?.scrollTop ?? 0;
     this.toTop = false;

@@ -3,8 +3,7 @@
  * whatever the window's address. Two parts, each its own folder (a project's export takes or leaves each one):
  *
  * the conversations, `.promptcut/chat/`:
- *   sessions.json          the conversations (the session bar's list), the one shown last, and the project's Plan first
- *                          when it is not the default (`planFirst`: chat/src/lib/plan-first.ts)
+ *   sessions.json          the conversations (the session bar's list) and the one shown last
  *   turns/<turn>.json      each finished turn: what was asked and how it ended, and what the chat shows of it
  *   agent/                 the app's own agent's sessions (pi-agent.mjs), so a conversation goes on where it stopped
  *
@@ -41,9 +40,8 @@
  */
 import { currentConversation } from 'promptcut/kernel/brand-compat';
 import { createHash } from 'node:crypto';
-import { closeSync, createWriteStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, sep } from 'node:path';
-import { pictureProblem } from './attach-limits.mjs';
+import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import { PROJECT_DIR, settleEarlierDir } from 'promptcut/kernel/project-folder';
 
 /** a turn's id (`local:…`) and the file it names (no `:`, which Windows does not allow in a name) */
@@ -85,15 +83,11 @@ function readJson(file, fallback) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
-/** Plan first as it is kept: `always` or `never`; the default (`big`) is not written */
-const keptPlanFirst = (value) => (value === 'always' || value === 'never' ? value : undefined);
-
 /** The navigation needs only this small index, even for a project with many large transcripts. */
 export function readSessions(project) {
   const kept = readJson(join(chatDir(project), 'sessions.json'), {}) ?? {};
   const sessions = Array.isArray(kept.sessions) ? kept.sessions.filter((s) => s && typeof s.id === 'string').map(currentConversation) : [];
-  const planFirst = keptPlanFirst(kept.planFirst);
-  return { sessions, last: typeof kept.last === 'string' ? kept.last : null, ...(planFirst ? { planFirst } : {}) };
+  return { sessions, last: typeof kept.last === 'string' ? kept.last : null };
 }
 
 /** The project's conversations and finished turns, as the chat shows them. */
@@ -110,12 +104,10 @@ export function loadChat(project) {
   return { ...readSessions(project), turns };
 }
 
-/** `planFirst` not given: the one kept stays (the app changes the list without knowing it); `big` takes it away. */
-export function saveSessions(project, { sessions, last, planFirst }) {
+export function saveSessions(project, { sessions, last }) {
   const dir = chatDir(project);
   mkdirSync(dir, { recursive: true });
-  const mode = keptPlanFirst(planFirst === undefined ? readJson(join(dir, 'sessions.json'), {})?.planFirst : planFirst);
-  writeAtomic(join(dir, 'sessions.json'), `${JSON.stringify({ version: 1, last: typeof last === 'string' ? last : null, ...(mode ? { planFirst: mode } : {}), sessions: Array.isArray(sessions) ? sessions : [] }, null, 1)}\n`);
+  writeAtomic(join(dir, 'sessions.json'), `${JSON.stringify({ version: 1, last: typeof last === 'string' ? last : null, sessions: Array.isArray(sessions) ? sessions : [] }, null, 1)}\n`);
 }
 
 export function saveTurn(project, entry) {
@@ -148,45 +140,21 @@ export function saveRefImage(project, turnId, n, bytes) {
  * Keep a file pasted into a message; → its path in the project (`.promptcut/attachments/<name>`). The name is cut to its last
  * part and cleaned here, so the page cannot write anywhere else; a name already there gets ` 2`, ` 3`… before its ending.
  */
-export function saveAttachment(project, name, bytes, { picture = false } = {}) {
+export function saveAttachment(project, name, bytes) {
   const data = bytes instanceof Uint8Array ? bytes : bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null;
   if (!data || !data.length) throw new Error('the file is empty');
-  /* one Studio handed over (host `attach`): a picture of the kinds and size taken, whatever the window said */
-  if (picture) { const problem = pictureProblem(data); if (problem) throw new Error(problem); }
   const cleaned = String(name ?? '').split(/[/\\]/).pop().replace(/[\u0000-\u001f<>:"|?*]+/g, '').replace(/^[.\s]+/, '').trim() || 'file';
   const ending = /(\.[^.]{1,10})$/.exec(cleaned)?.[1] ?? '';
   const stem = (ending ? cleaned.slice(0, -ending.length) : cleaned).slice(0, 200 - ending.length) || 'file';
   const clean = `${stem}${ending}`;
-  const dir = ownFolder(project, [PROJECT_DIR, 'attachments']);
-  /* a name taken by anything (a link too) is not written over; the bytes go to a new file first, never through a link */
-  const taken = (file) => { try { lstatSync(file); return true; } catch { return false; } };
+  const dir = attachmentsDir(project);
+  mkdirSync(dir, { recursive: true });
   for (let n = 1; ; n++) {
     const file = n === 1 ? clean : `${stem.slice(0, 200 - ending.length - String(n).length - 1)} ${n}${ending}`;
-    if (taken(join(dir, file))) continue;
-    const tmp = join(dir, `.${file}.${process.pid}.tmp`);
-    writeFileSync(tmp, data, { flag: 'wx' });
-    renameSync(tmp, join(dir, file));
+    if (existsSync(join(dir, file))) continue;
+    writeAtomic(join(dir, file), data);
     return { path: `.promptcut/attachments/${file}` };
   }
-}
-
-/**
- * The folder `parts` inside the project, made where it is not there: each step a real folder of the project, none a
- * link (a link could take what is written out of the project), the folder found inside the project's own.
- * @param {string} project @param {string[]} parts
- */
-export function ownFolder(project, parts) {
-  const root = realpathSync(project);
-  let at = project;
-  for (const part of parts) {
-    at = join(at, part);
-    let info;
-    try { info = lstatSync(at); } catch { mkdirSync(at); info = lstatSync(at); }
-    if (info.isSymbolicLink() || !info.isDirectory()) throw new Error(`${parts.join('/')} is not a folder of the project`);
-  }
-  const real = realpathSync(at);
-  if (!real.startsWith(root + sep)) throw new Error(`${parts.join('/')} is not inside the project`);
-  return at;
 }
 
 /**

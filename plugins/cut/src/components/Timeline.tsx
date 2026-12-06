@@ -96,12 +96,12 @@ import {
 } from 'promptcut/studio/ui';
 import { CoverTile } from './cover/CoverChrome';
 import { toggleClipEdits } from '../lib/film-clip-edits';
-import type { PlaybackClock } from './LiveTime';
+import { LiveText, type PlaybackClock } from './LiveTime';
+import { clockTime } from './ViewerBar';
 import { MarkerGlyph } from './TimelineMarkers';
-import { SoloButton, TrackHeadDividerToggle, TrackResizeHandle } from './timeline-head-extras';
+import { HEAD_QUIET, SoloButton, TrackHeadDividerToggle, TrackResizeHandle } from './timeline-head-extras';
 import { clipAtPoint, clipDropZone, markReplaceTarget, trackDropBand, trackDropEdgePx, type ClipDropTarget } from './replace-drop';
 import { useBlockDrag, type GestureTip } from './useBlockDrag';
-import { ScrubLens, type LensFrameSource, type ScrubLensHandle } from './ScrubLens';
 import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } from '../lib/clip-fade';
 import { canChangeSpeed, roundSpeed } from '../lib/clip-speed';
 import { canDetachAudio, hasSoundToDetach, hasVolume, volumeAtLineY, volumeEdit, volumeLineY, volumeOf, volumeText } from '../lib/clip-volume';
@@ -705,11 +705,6 @@ export interface TimelineProps {
   thumbs?: ReadonlyMap<string, string>;
   /** A poster per clip src, covering a picture clip until its thumbnails exist. */
   posters?: Readonly<Record<string, string>>;
-  /**
-   * The scrub lens's pictures (components/ScrubLens): the frame beside the pointer while an edge is trimmed, the
-   * playhead dragged or a range pulled on the ruler. Without it the lens shows the timecode alone.
-   */
-  lens?: LensFrameSource;
   /** Clips whose media shows no picture, by source path, and why — marked on their own block. `waiting`: gone while an
       agent changes the film, so on its way rather than missing. */
   mediaTrouble?: ReadonlyMap<string, 'decode' | 'unreachable' | 'missing' | 'waiting'>;
@@ -1083,7 +1078,6 @@ export const Timeline = React.memo(function Timeline({
   hasClipboard,
   thumbs,
   posters,
-  lens,
   mediaTrouble,
   relinkCandidates,
   onRelink,
@@ -1861,31 +1855,6 @@ export const Timeline = React.memo(function Timeline({
     onDropOut: onReferBlocks,
   });
 
-  /* ── the scrub lens (components/ScrubLens): the frame beside the pointer while an edge is trimmed, the playhead
-     dragged or a range pulled on the ruler ── */
-  const lensRef = React.useRef<ScrubLensHandle>(null);
-  const tracksNow = React.useRef(tracks);
-  tracksNow.current = tracks;
-  /** The picture seen at a film time, as the lens shows it: the main track's video there, else the top row's video,
-      else a page (a title is mostly see-through: last). */
-  const lensPictureAt = React.useCallback((ms: number): TimelineBlock | null => {
-    const at = (b: TimelineBlock, kind: TimelineBlockKind) => b.kind === kind && b.src != null && !b.cue && !b.off && !b.disabled
-      && b.startMs <= ms && ms < b.endMs;
-    const lanes = tracksNow.current;
-    return lanes.find((tr) => tr.main)?.blocks.find((b) => at(b, 'video'))
-      ?? lanes.flatMap((tr) => tr.blocks).find((b) => at(b, 'video'))
-      ?? lanes.flatMap((tr) => tr.blocks).find((b) => at(b, 'mg'))
-      ?? null;
-  }, []);
-  /* a trim in hand: the lens on its edge (a speed changes the clip's own times: not the lens's to show) */
-  const lensTrim = drag.preview && !drag.preview.landed && drag.preview.tip && drag.preview.tip.kind !== 'speed'
-    && (drag.preview.mode === 'trim-start' || drag.preview.mode === 'trim-end') ? drag.preview : null;
-  React.useEffect(() => {
-    if (!lensTrim?.tip) { lensRef.current?.hide(); return; }
-    const block = allBlocks.find((b) => b.id === lensTrim.id) ?? null;
-    lensRef.current?.show({ mode: lensTrim.mode as 'trim-start' | 'trim-end', ms: lensTrim.tip.atMs, block, fine: Boolean(lensTrim.tip.fine) });
-  }, [lensTrim, allBlocks]);
-
   /* a dragged right edge grows the canvas at once, and within one drag it only grows (no ruler pumping) */
   /* clips an edit pushes on count too, or a pushed clip would run off the end of the canvas */
   const ghostReach = (ghosts: ReadonlyMap<string, { endMs: number } | null> | undefined) => {
@@ -2053,8 +2022,6 @@ export const Timeline = React.memo(function Timeline({
     scrubCleanup.current?.();
     const pointer = e.pointerId;
     const startX = e.clientX;
-    /* where the playhead was: Esc puts it back */
-    const wasMs = timeMsRef.current;
     let dragged = false;
     const targets = snap ? snapTargetsFor(allBlocks, '', 0, undefined, snapPointsMs).filter((t) => t.kind !== 'playhead') : [];
     const timeAt = (clientX: number): number => {
@@ -2079,8 +2046,6 @@ export const Timeline = React.memo(function Timeline({
       at = timeAt(atX);
       /* the line every frame, outside React; what else shows the time here, a few times a second */
       movePlayheadAt(at);
-      /* the frame there beside the pointer, once it is a drag (a click shows none) */
-      if (dragged) lensRef.current?.show({ mode: 'scrub', ms: at, block: lensPictureAt(at) });
       const now = performance.now();
       if (now - lastState >= SCRUB_STATE_MS) { lastState = now; setScrubMs(at); }
       /* the editor and the picture every SCRUB_TELL_MS */
@@ -2103,11 +2068,9 @@ export const Timeline = React.memo(function Timeline({
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('blur', finish);
-      window.removeEventListener('keydown', escape, true);
       edge.stop();
       if (raf) cancelAnimationFrame(raf);
       document.body.classList.remove('tl-scrubbing');
-      lensRef.current?.hide();
       scrubCleanup.current = null;
     };
     const finish = () => {
@@ -2124,30 +2087,15 @@ export const Timeline = React.memo(function Timeline({
       warmPlayheadAt(atX, ev.clientY, timeAt(atX));
     };
     const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointer) finish(); };
-    /* Esc: the scrub let go of, the playhead back where it was (the timeline's own Esc does not run for it) */
-    const escape = (ev: KeyboardEvent) => {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      cleanup();
-      setScrubbing(false);
-      setScrubMs(null);
-      movePlayheadAt(wasMs);
-      onScrubCommit(wasMs);
-    };
     scrubCleanup.current = cleanup;
     window.addEventListener('pointermove', move, { passive: true });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
     window.addEventListener('blur', finish);
-    window.addEventListener('keydown', escape, true);
-  }, [msAtClientX, onScrubCommit, onScrubPreview, playable, warmPlayheadAt, snap, allBlocks, snapPointsMs, pxPerMs, totalMs, movePlayheadAt, lensPictureAt]);
+  }, [msAtClientX, onScrubCommit, onScrubPreview, playable, warmPlayheadAt, snap, allBlocks, snapPointsMs, pxPerMs, totalMs, movePlayheadAt]);
 
   /** The range being pulled on the ruler, before it is the editor's (drawn from here, not re-rendering the editor). */
   const [rangeDraft, setRangeDraft] = React.useState<FilmRange | null>(null);
-  /* the range being pulled, let go of when the timeline goes (its listeners and edge scrolling with it) */
-  const rangeCleanup = React.useRef<(() => void) | null>(null);
-  React.useEffect(() => () => rangeCleanup.current?.(), []);
   /* a click on the timeline outside the marked range takes it away (as Esc and its × do); one inside it, on its label,
      on a button or in a menu leaves it */
   React.useEffect(() => {
@@ -2171,7 +2119,6 @@ export const Timeline = React.memo(function Timeline({
   const startRange = React.useCallback((e: React.PointerEvent, clickSeeks: boolean | (() => void) = false) => {
     if (e.button !== 0 || !playable || !onRangeChange) return;
     e.preventDefault();
-    rangeCleanup.current?.();
     const pointer = e.pointerId;
     const startX = e.clientX;
     const at = (clientX: number) => Math.min(totalMs, msAtClientX(clientX));
@@ -2179,13 +2126,7 @@ export const Timeline = React.memo(function Timeline({
     let dragged = false;
     let atX = e.clientX;
     let raf = 0;
-    const flush = (): void => {
-      raf = 0;
-      const toMs = at(atX);
-      setRangeDraft(orderedRange(fromMs, toMs));
-      /* the frame at the end in hand beside the pointer */
-      lensRef.current?.show({ mode: 'scrub', ms: toMs, block: lensPictureAt(toMs) });
-    };
+    const flush = (): void => { raf = 0; setRangeDraft(orderedRange(fromMs, at(atX))); };
     const edge = edgeAutoScroll(scrollRef, () => { if (!raf) raf = requestAnimationFrame(flush); });
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
@@ -2199,23 +2140,12 @@ export const Timeline = React.memo(function Timeline({
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
-      window.removeEventListener('blur', stop);
-      window.removeEventListener('keydown', escape, true);
       edge.stop();
       if (raf) cancelAnimationFrame(raf);
-      raf = 0;
-      lensRef.current?.hide();
       setRangeDraft(null);
-      if (rangeCleanup.current === stop) rangeCleanup.current = null;
     };
-    /* a cancelled drag (the system took the pointer, the window lost focus, Esc) ends here, marking nothing */
+    /* a cancelled drag (the system took the pointer) ends here, marking nothing */
     const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointer) stop(); };
-    const escape = (ev: KeyboardEvent) => {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      stop();
-    };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       stop();
@@ -2223,13 +2153,10 @@ export const Timeline = React.memo(function Timeline({
       else if (typeof clickSeeks === 'function') clickSeeks();
       else if (clickSeeks) commitPlayhead(fromMs);
     };
-    rangeCleanup.current = stop;
     window.addEventListener('pointermove', move, { passive: true });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
-    window.addEventListener('blur', stop);
-    window.addEventListener('keydown', escape, true);
-  }, [msAtClientX, onRangeChange, playable, totalMs, commitPlayhead, lensPictureAt]);
+  }, [msAtClientX, onRangeChange, playable, totalMs, commitPlayhead]);
 
   /**
    * The marquee being drawn. `y` follows the pointer (content coordinates), not row edges: starting in a gap, a box
@@ -3332,7 +3259,7 @@ export const Timeline = React.memo(function Timeline({
       /* each head is its own block with gaps between, matching its row one to one */
       <div
         key={track.lane}
-        className={`relative grid w-full items-center ${headsCollapsed ? 'justify-items-center px-0.5' : 'pl-2 pr-1'}`}
+        className={`group/head relative grid w-full items-center ${headsCollapsed ? 'justify-items-center px-0.5' : 'pl-2 pr-1'}`}
         data-lane-reorder={canReorder ? '1' : '0'}
         data-lane-target={targeted ? '1' : '0'}
         data-lane-type={track.kind}
@@ -5398,22 +5325,24 @@ export const Timeline = React.memo(function Timeline({
             totalMs={totalMs}
             scrollRef={scrollRef}
           >
-            <div className="absolute inset-y-0 left-0 w-px -translate-x-1/2 bg-[var(--tl-playhead)]" />
-            {/* The 24×20 hit area makes the knob easier to grab. */}
+            <div className="absolute inset-y-0 left-0 w-[1.5px] -translate-x-1/2 bg-[var(--tl-playhead)]" />
+            {/* its tab on the ruler says the time (`2:22`), a flag from the line to its right, so it is whole at the
+                film's start too; the tab is what is grabbed to scrub (30 × 20 at least, from 6 px left of the line) */}
             <span
               role="presentation"
               onPointerDown={playable ? startScrub : undefined}
               data-zoom-keep=""
-              className={`absolute top-0 left-0 flex h-[20px] w-[24px] -translate-x-1/2 items-start justify-center ${playable ? 'pointer-events-auto cursor-col-resize' : ''}`}
+              data-playhead-tab=""
+              className={`absolute top-0 left-0 flex h-[20px] min-w-[30px] -translate-x-[7px] items-start pl-[6px] ${playable ? 'pointer-events-auto cursor-col-resize' : ''}`}
             >
-              <PlayheadKnob filled={scrubbing} />
+              <span className={`mt-px rounded-[4px] rounded-bl-none px-[5px] text-[10.5px] font-semibold leading-[15px] tabular-nums text-[var(--tl-playhead-ink)] ${scrubbing ? 'bg-[var(--primary-hover)]' : 'bg-[var(--tl-playhead)]'}`}>
+                <LiveText clock={clock} timeMs={scrubMs ?? markerDragMs ?? timeMs} format={clockTime} />
+              </span>
             </span>
           </PlayheadTrack>
         </div>
       </div>
 
-      {/* fixed over the page (a portal), taking no pointer: shown while trimming or scrubbing */}
-      <ScrubLens ref={lensRef} source={lens} fps={fps} />
       {floatingClips.length ? (
         <div aria-hidden inert className="pointer-events-none absolute inset-x-0 z-[50]" style={{ top: TOOLBAR_H + RULER_H + trackInset }}>
           {floatingClips}
@@ -5625,21 +5554,6 @@ function GestureLabel({ tip, left, top }: { tip: GestureTip; left: number; top: 
  * The playhead's knob: flat on top, round at the bottom like a pin's head — it points down at the line, which leaves
  * from the bottom of the curve. A capsule would have no direction.
  */
-function PlayheadKnob({ filled }: { filled: boolean }) {
-  /* no taller than the ruler (20 px): the layer clips, and anything above its top is cut */
-  return (
-    <svg width="12" height="17" viewBox="0 0 12 17" aria-hidden="true">
-      <path
-        d="M1.9 3.4a2 2 0 0 1 2-2h4.2a2 2 0 0 1 2 2v5.3a4.1 4.1 0 0 1-8.2 0z"
-        fill={filled ? 'var(--tl-playhead)' : 'var(--bg-panel)'}
-        stroke="var(--tl-playhead)"
-        strokeWidth="1.9"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 /** The CC mark, the same shape as the player's captions button: one thing, one look. */
 /** A toggle on a track head. Its press does not bubble (it would start a track reorder). */
 function TrackHeadButton({
@@ -5659,7 +5573,6 @@ function TrackHeadButton({
     <Tooltip label={label}>
       <button
         type="button"
-        tabIndex={-1}
         aria-label={label}
         aria-pressed={active}
         disabled={disabled}
@@ -5670,13 +5583,18 @@ function TrackHeadButton({
         }}
         onClick={(e) => {
           e.stopPropagation();
-          (e.currentTarget as HTMLButtonElement).blur();
+          /* a press with the pointer leaves no focus behind; one made with the keys keeps it, to be pressed again */
+          if (e.detail > 0) (e.currentTarget as HTMLButtonElement).blur();
           if (!disabled) onToggle();
         }}
+        /* reached with Tab: Space and Enter are the button's here (Space plays everywhere else) */
+        onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') e.stopPropagation(); }}
+        onKeyUp={(e) => { if (e.key === ' ') e.stopPropagation(); }}
         data-head-switch={active ? 'on' : 'off'}
         /* a 28 px target with a fill on hover; on (locked, hidden, muted) is told by its glyph (closed, struck through)
-           and a filled chip, not by its color alone */
-        className={`flex size-7 items-center justify-center rounded-[5px] outline-none ring-0 transition-colors focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 disabled:bg-transparent disabled:text-[var(--editor-control-disabled)] disabled:opacity-100 disabled:hover:bg-transparent ${
+           and a filled chip, not by its color alone. Off, it is shown only while its track's head is pointed at or
+           holds the keyboard (HEAD_QUIET): at rest a head says its name and what is on, nothing else */
+        className={`${active ? '' : HEAD_QUIET} flex size-7 items-center justify-center rounded-[5px] outline-none ring-0 transition-[color,background-color,opacity] focus:outline-none focus:ring-0 focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)] disabled:bg-transparent disabled:text-[var(--editor-control-disabled)] disabled:opacity-100 disabled:hover:bg-transparent ${
           active && !disabled
             ? 'bg-[var(--accent-soft)] text-[var(--accent)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_45%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_24%,transparent)]'
             : 'text-[var(--editor-control)] hover:bg-[var(--bg-hover)]'
