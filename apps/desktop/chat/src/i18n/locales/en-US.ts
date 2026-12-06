@@ -135,7 +135,7 @@ export const enUS = {
   },
   agent: {
     contextCompacted: 'Earlier messages shortened',
-    sessionNotResumed: 'Picked up where we left off',
+    sessionNotResumed: 'The previous session couldn’t reopen. Started a new one.',
     modelGone: '{model} is no longer offered. Pick another.',
     settingFailed: 'Couldn’t set {setting} to {value}: {error}',
     settingRejected: 'That setting didn’t take.',
