@@ -6,11 +6,11 @@
  */
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import React from 'react';
-import { House, MonitorDown, Shapes, User, X } from 'lucide-react';
+import { House, Shapes, User, X } from 'lucide-react';
 import { api, type StudioVersion } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { accountState } from '@/lib/account';
-import { studioHost, useHostUpdate } from '@/lib/host';
+import { useHostUpdate } from '@/lib/host';
 import { openPlugins } from '@/lib/plugins-window';
 import { usePlugins } from '@/lib/plugins';
 import { markOf } from '@/lib/marks';
@@ -18,7 +18,6 @@ import { sourcesApi, type News } from '@/lib/project-sources';
 import { usePromptcutAccount } from '@/lib/providers';
 import { showWhatsNew } from '@/lib/whats-new';
 import { Avatar } from './settings/AccountGroup';
-import { BRAND_FILL, DesktopDialog } from './DesktopDialog';
 import styles from './ProjectsSidebar.module.css';
 
 const ICON = { size: 16, strokeWidth: 1.6, 'aria-hidden': true } as const;
@@ -59,7 +58,6 @@ export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true
         })}
       </div>
       <div className={styles.foot}>
-        {studioHost ? null : <DesktopCard />}
         <NewsCard />
         <VersionCard />
       </div>
@@ -106,22 +104,6 @@ function AccountCard() {
 }
 
 /** Studio in a browser: the lite edition, and the way to the desktop app (what it adds, in its dialog). */
-function DesktopCard() {
-  const t = useT();
-  const [open, setOpen] = React.useState(false);
-  return (
-    <>
-      <button type="button" data-projects-desktop="" onClick={() => setOpen(true)}
-        className="promptcut-brand-button flex w-full flex-col items-start gap-1.5 rounded-[12px] p-3 text-left"
-        style={{ ...BRAND_FILL, background: 'linear-gradient(135deg, var(--brand-wind-from), var(--brand-wind-to))' }}>
-        <span className="flex items-center gap-1.5 text-[13px] font-semibold"><MonitorDown size={15} strokeWidth={2.1} aria-hidden />{t('nav.desktopGet')}</span>
-        <span className="text-[11.5px] leading-[16px]" style={{ opacity: 0.8 }}>{t('desktop.webLimited')}</span>
-      </button>
-      <DesktopDialog open={open} onClose={() => setOpen(false)} />
-    </>
-  );
-}
-
 const HIDDEN_NEWS = 'promptcut.projects.newsHidden';
 const hiddenNews = (): string[] => { try { return JSON.parse(readKeptValue(localStorage, HIDDEN_NEWS) ?? '[]') as string[]; } catch { return []; } };
 

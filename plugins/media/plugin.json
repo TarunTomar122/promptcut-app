@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "media",
-  "description": "Media for a project: the person's own, Promptcut's free library and the services they connect; what `promptcut get` brings. The editors that use media build on it.",
+  "description": "Media for a project: project files, the free library and public sources; what `promptcut get` brings. The editors that use media build on it.",
   "author": {
     "name": "Promptcut",
     "url": "https://promptcut.pro"
@@ -17,15 +17,15 @@
         "en": "Media"
       },
       "summary": {
-        "en": "Media for a project: the person's own, Promptcut's free library, and the services they connect."
+        "en": "Media for a project: project files, the free library and public sources."
       },
-      "about": "media for a project: the person's own, Promptcut's free library and the services they connect",
+      "about": "media for a project: project files, the free library and public sources",
       "actions": {
         "get": {
           "title": {
             "en": "Get media"
           },
-          "description": "Media for the project: the person's own media and Promptcut's free library (music, sound effects, stickers, transitions, effects, B-roll templates and LUT looks) first, else made by a service the person connected (a picture, a video, a voice, music). Without what: what can be got here now, the free first, each kind with its options. Making with a service may cost money: it says what it costs, and makes it once told yes (yes: true, after the person agreed). Saves what it gets into the project and says where.",
+          "description": "Find media from project files, the free library and public sources, or transcribe project audio with the local speech model. With no kind, list the available commands and options. Saves acquired media into the project with source records.",
           "effects": "write",
           "command": "get",
           "args": [
@@ -36,14 +36,14 @@
             "type": "object",
             "properties": {
               "what": {
-                "description": "The kind of media (music-search, broll-search, look-search, sfx-search, transition-search, effect-search, sticker, image, video, voice…); without it, what there is.",
+                "description": "The kind of media (music-search, broll-search, look-search, sfx-search, transition-search, effect-search, sticker, image-search, video-search, gif-search, app-icon, web-shot, post-shot, asr); without it, what there is.",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64
               },
               "term": { "type": "string", "description": "A B-roll search term or capture URL." },
               "via": {
-                "description": "A service to make it with this once (elevenlabs…), over the person's choice.",
+                "description": "Choose a public source for this search, such as commons or openverse.",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64

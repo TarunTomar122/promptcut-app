@@ -87,7 +87,7 @@ app.commandLine.appendSwitch('disable-quic');
 app.setName(PRODUCT_NAME);
 /* Windows shows a notification only for the app ID the Start menu shortcut carries: the installer's appId (release.mjs) */
 if (windows) app.setAppUserModelId(IDENTITY.bundleId);
-app.setPath('userData', IDENTITY.userData ?? join(app.getPath('appData'), PRODUCT_NAME));
+app.setPath('userData', join(app.getPath('appData'), PRODUCT_NAME));
 const DATA = app.getPath('userData');
 const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? appEnv.PROMPTCUT_HOME ?? join(app.getPath('home'), '.promptcut');
@@ -793,8 +793,7 @@ async function start() {
     shell: shellEnv,
     extra: {
       PROMPTCUT_HOME: STUDIO_HOME,
-      /* an update replaces the Mac app whole, so nothing of the person's may be kept inside it (locations.mjs). On
-         Windows the installer removes the program's own files only (build/installer.nsh): any folder will do */
+      /* an update replaces the Mac app whole, so nothing of the person's may be kept inside it (locations.mjs) */
       ...(app.isPackaged && mac ? { PROMPTCUT_INSTALL_DIR: dirname(dirname(process.resourcesPath)) } : {}),
       ...(FLAVOR !== 'release' ? { PROMPTCUT_ACCOUNT_DEVICE: PRODUCT_NAME } : {}),
       ...((IDENTITY.library ?? appEnv.PROMPTCUT_LIBRARY) ? { PROMPTCUT_LIBRARY: IDENTITY.library ?? appEnv.PROMPTCUT_LIBRARY } : {}),
@@ -822,8 +821,6 @@ async function start() {
      (from source): no ffmpeg on this computer, the app's own goes first on the PATH and is downloaded once the window
      is up (they find it the moment it lands); the browser, Studio downloads the first time (studio-process.mjs) */
   const runtime = app.isPackaged ? join(process.resourcesPath, 'runtime') : null;
-  const whisper = mac && runtime ? join(runtime, 'whisper', 'whisper-cli') : appEnv.PROMPTCUT_WHISPER_CLI;
-  if (whisper) env.PROMPTCUT_WHISPER_CLI = whisper;
   const ownFfmpeg = runtime && ffmpegIn(join(runtime, 'ffmpeg')) ? join(runtime, 'ffmpeg') : null;
   const fallbackFfmpeg = ffmpegDownloadable() ? ffmpegDir(DATA) : null;
   const needFfmpeg = !ownFfmpeg && fallbackFfmpeg && !ffmpegOnPath(env.PATH);
@@ -1211,14 +1208,6 @@ async function start() {
     const door = await studioApi(`/api/mcp/door?project=${encodeURIComponent(projectId)}`);
     return { name: 'promptcut', title: 'Promptcut', type: 'http', url: door.url, headers: door.headers };
   };
-  /* the bench (bench/browser-agent.test.mjs) reaches a project's door as an agent's session is given it */
-  if (FLAVOR === 'bench') {
-    Object.assign(globalThis, { benchBrowserDoor: async (/** @type {string} */ projectId, /** @type {string} */ agent) => {
-      const given = await door.doorFor(projectId, agent);
-      agentDoors.add(new URL(given.url).origin);
-      return given;
-    } });
-  }
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
     log,
@@ -1234,7 +1223,6 @@ async function start() {
        that has none of its own: the person's own ffmpeg and browsers are what the agent's commands use */
     binDir: installPromptcutCommand(DATA, { ffmpeg: ffmpegHere, env: {
       ...browsers,
-      ...(whisper ? { PROMPTCUT_WHISPER_CLI: whisper } : {}),
       ...(readEnv('PROMPTCUT_INSTALL_DIR', env) ? { PROMPTCUT_INSTALL_DIR: readEnv('PROMPTCUT_INSTALL_DIR', env) } : {}),
     } }),
     fallbackDir: ffmpegHere,

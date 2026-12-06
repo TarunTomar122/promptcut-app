@@ -1,5 +1,0 @@
-{
-  "requires": ["film"],
-  "title": { "en": "Best Moments" },
-  "summary": { "en": "Make editable clips or vertical shorts from a long recording." }
-}
