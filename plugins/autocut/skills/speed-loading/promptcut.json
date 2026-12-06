@@ -1,0 +1,11 @@
+{
+  "requires": [
+    "film"
+  ],
+  "title": {
+    "en": "Speed Through Loading"
+  },
+  "summary": {
+    "en": "Shorten quiet loading screens and installs while preserving speech."
+  }
+}
