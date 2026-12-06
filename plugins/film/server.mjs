@@ -53,8 +53,8 @@ import {
 } from './lib/film-core.mjs';
 import {
   CoverFilmError, ExportError, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, compoundFolder,
-  compoundSound, createExports, draftApps, exportCapabilities, filmPoster, filmShareable, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
-  pageFrame, projectSizes, renderDefaults, startFilmShare, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
+  compoundSound, createExports, draftApps, exportCapabilities, filmPoster, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
+  pageFrame, projectSizes, renderDefaults, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, madeCoverPictures, makeCover, pausePreviews, restoreCover,
   retryPreviews, setMainCover, sharpenCovers, transitionPageRoutes, warmCovers, warmFilmPoster, writeSubtitleStyle,
 } from './lib/film-server.mjs';
@@ -381,45 +381,6 @@ export default (studio) => {
         else studio.open(file);
         return {};
       })])),
-    /* the project as a film to share with the Community (community-share.mjs): what each part of it holds and what
-       stands in the way (GET `community`), and sharing it in the background (POST `community/share` → { job }, asked
-       after as any share is: GET /api/community/share/<job>). Its poster is the cover the person chose, else the
-       film's own; drawing that is also how its length is learnt */
-    'GET /projects/:project/community': async ({ params }) => {
-      const project = await projectById(params.project);
-      await studio.project(params.project);
-      return { ...(await filmShareable(project.path, project.duration)), title: project.name, ...(project.duration != null ? { duration: project.duration } : {}) };
-    },
-    /* the film's render made for the Community (Publish's Content step): a video export into the project's own folder
-       under its folder's name, as `promptcut render` writes it, which its page there plays; the render it had goes to
-       the trash first (an export never writes over a file, it would take another name). Answers with the export,
-       followed as any is (GET exports?view=queue) */
-    'POST /projects/:project/community/render': async ({ params }) => {
-      const project = await studio.project(params.project);
-      const name = basename(project.path);
-      for (const ext of ['mp4', 'webm', 'mov', 'm4v']) if (existsSync(join(project.path, `${name}.${ext}`))) await trashFile(project.path, `${name}.${ext}`);
-      exportRoots.set(project.id, project.path);
-      const blur = (await readProjectSettings(project.path)).motionBlur;
-      const ask = { kind: 'video', name, ...(blur?.enabled ? { samples: blur.samples, shutter: blur.shutter } : {}) };
-      return exporting(() => ({ export: exports.start(project, /** @type {any} */ (ask), { folder: project.path }) }));
-    },
-    'POST /projects/:project/community/share': async ({ req, params }) => {
-      const project = await studio.project(params.project);
-      const folder = studio.folderOf(project);
-      const picture = async () => {
-        const cover = await readCover(project.path);
-        if (cover) return { file: cover.path };
-        for (let tries = 0; tries < 20; tries += 1) {
-          const jpeg = await filmPoster(project.path, folder).catch(() => undefined);
-          if (jpeg === undefined) return null;
-          if (jpeg) return { bytes: jpeg };
-          await new Promise((r) => setTimeout(r, 3000));
-        }
-        return null;
-      };
-      const duration = async () => { const seconds = (await projectById(project.id)).duration; return seconds != null ? seconds * 1000 : null; };
-      return await startFilmShare(project.path, await studio.readJson(req), { poster: picture, duration });
-    },
     /* the project's own cover made of the film at a moment (`ms`) */
     'POST /projects/:project/cover/frame': async ({ req, params }) => {
       const project = await studio.project(params.project);
