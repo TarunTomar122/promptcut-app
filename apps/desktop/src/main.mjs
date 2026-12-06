@@ -822,6 +822,8 @@ async function start() {
      (from source): no ffmpeg on this computer, the app's own goes first on the PATH and is downloaded once the window
      is up (they find it the moment it lands); the browser, Studio downloads the first time (studio-process.mjs) */
   const runtime = app.isPackaged ? join(process.resourcesPath, 'runtime') : null;
+  const whisper = mac && runtime ? join(runtime, 'whisper', 'whisper-cli') : appEnv.PROMPTCUT_WHISPER_CLI;
+  if (whisper) env.PROMPTCUT_WHISPER_CLI = whisper;
   const ownFfmpeg = runtime && ffmpegIn(join(runtime, 'ffmpeg')) ? join(runtime, 'ffmpeg') : null;
   const fallbackFfmpeg = ffmpegDownloadable() ? ffmpegDir(DATA) : null;
   const needFfmpeg = !ownFfmpeg && fallbackFfmpeg && !ffmpegOnPath(env.PATH);
@@ -1232,6 +1234,7 @@ async function start() {
        that has none of its own: the person's own ffmpeg and browsers are what the agent's commands use */
     binDir: installPromptcutCommand(DATA, { ffmpeg: ffmpegHere, env: {
       ...browsers,
+      ...(whisper ? { PROMPTCUT_WHISPER_CLI: whisper } : {}),
       ...(readEnv('PROMPTCUT_INSTALL_DIR', env) ? { PROMPTCUT_INSTALL_DIR: readEnv('PROMPTCUT_INSTALL_DIR', env) } : {}),
     } }),
     fallbackDir: ffmpegHere,

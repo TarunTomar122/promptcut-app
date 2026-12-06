@@ -44,6 +44,7 @@ import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fetchNode, nodeSignedByItsMakers } from './bundled-node.mjs';
+import { buildWhisper } from './build-whisper.mjs';
 import { programFiles, unlistedProgramFiles } from './installer-files.mjs';
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
@@ -130,12 +131,13 @@ if (offLock.length) {
 /* the build's product file */
 cpSync(productFile, join(stage, 'node_modules/promptcut/product.json'));
 
-/* 2b. ffmpeg, the headless browser and Node, for the platform and chip built for */
+/* 2b. ffmpeg, Whisper, the headless browser and Node, for the platform and chip built for */
 const runtime = join(work, 'runtime');
 const { ffmpegDownloadable, fetchFfmpeg } = await import(pathToFileURL(join(desktop, 'src/ffmpeg-runtime.mjs')).href);
 const platform = win ? 'win32' : 'darwin';
 if (ffmpegDownloadable(platform, arch)) await fetchFfmpeg(join(runtime, 'ffmpeg'), { platform, arch, license: true });
 else console.warn(`No ffmpeg build for ${platform}-${arch}: this app downloads none either; people install their own.`);
+if (!win) cpSync(buildWhisper(arch), join(runtime, 'whisper'), { recursive: true });
 run(process.execPath, [join(stage, 'node_modules/playwright-core/cli.js'), 'install', 'chromium-headless-shell'], {
   env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: win ? 'win64' : arch === 'arm64' ? 'mac15-arm64' : 'mac15' },
 });
@@ -196,7 +198,7 @@ await builder.build({
        starts, and every package they need. The rest (the main process's own code, the updater) stays in the archive */
     asarUnpack: unpackPatterns(unpacked),
     files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*', ...notices],
-    /* ffmpeg, the headless browser and Node (2b), as files of their own beside the archive: they run as programs */
+    /* the programs from 2b run as files of their own beside the archive */
     extraResources: [{ from: runtime, to: 'runtime' }],
     directories: { output: out, buildResources: join(desktop, 'build') },
     electronFuses: {

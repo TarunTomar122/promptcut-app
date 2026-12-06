@@ -63,7 +63,7 @@ function runLocal(/** @type {string[]} */ args, /** @type {AbortSignal | undefin
  * @param {string} samples @param {AbortSignal} [signal] @param {string} [model] @param {string} [prompt]
  */
 export function localSpeech(samples, signal, model = usable().asr?.at(-1)?.id, prompt) {
-  if (!model) throw new Error('Install a local Whisper model in Studio (Settings → Services → Local services), or install whisper-cli and its model.');
+  if (!model) throw new Error('Speech isn’t set up. Open Settings → Setup, or install a Whisper model in Settings → Services → Local services.');
   return runLocal(['asr', model, samples, ...(prompt ? [prompt] : [])], signal);
 }
 
