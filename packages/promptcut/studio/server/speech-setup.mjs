@@ -71,12 +71,13 @@ export async function speechSetupRoute(req, res, parts, checkCli = checkWhisperC
     await localModelsChanged();
     return json(res, 200, { name: ready.name, bytes: ready.bytes, ready: true });
   }
-  if (process.platform === 'darwin' && !cli && !nativeDownload) {
-    return json(res, 200, { missingTool: true });
-  }
   let local = speech.find((m) => m.installing)
     ?? speech.findLast((m) => m.installed)
     ?? speech.find((m) => m.id === 'whisper-small');
+  /* the tool missing matters only when no local model is installed or coming: one that is can still be turned on */
+  if (process.platform === 'darwin' && !cli && !nativeDownload && !local?.installed && !local?.installing) {
+    return json(res, 200, { missingTool: true });
+  }
   if (!nativeDownload && (local?.installed || local?.installing || !cli)) {
     if (!local) throw new HttpError(503, 'The local speech model is unavailable.');
     if (req.method === 'POST') {

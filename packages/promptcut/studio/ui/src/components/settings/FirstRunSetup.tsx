@@ -163,7 +163,9 @@ function Requirements({ host, onAgents, onReady, gifs }: {
     setSending(false);
   }
 
-  const readiness = ffmpeg !== true || problem ? 'waiting' : missingTool ? 'without-speech' : speech?.ready ? 'ready' : 'waiting';
+  /* speech is optional to begin: whenever it isn't ready (no tool, no model yet, a download running or failed, offline),
+     setup can go on without it, and transcription says so where it's needed */
+  const readiness: SetupReadiness = ffmpeg !== true ? 'waiting' : speech?.ready ? 'ready' : 'without-speech';
   React.useEffect(() => onReady(readiness), [readiness, onReady]);
   const ffmpegProgress = typeof ffmpeg === 'object' && ffmpeg?.state === 'downloading' ? ffmpeg.progress : null;
   return (

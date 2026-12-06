@@ -40,6 +40,27 @@ test('macOS setup can skip speech when there is no working CLI or local model', 
   assert.deepEqual(await readdir(dir), ['local-models.json']);
 });
 
+test('macOS setup offers an installed local speech model even when the CLI is missing', { skip: process.platform !== 'darwin' }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'promptcut-installed-speech-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  setEnv(t, 'PROMPTCUT_BUILT_IN_LIBRARY', dir);
+  setEnv(t, 'PROMPTCUT_LIBRARY_CACHE', join(dir, 'cache'));
+  const bytes = Buffer.alloc(100, 1);
+  await writeFile(join(dir, 'local-models.json'), JSON.stringify({ models: [{
+    id: 'whisper-small', files: [{ path: 'models/model.bin', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }],
+  }] }));
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(join(dir, 'models'), { recursive: true });
+  await writeFile(join(dir, 'models', 'model.bin'), bytes);
+  /* installed, but turned off: the case an upgrading person has */
+  const { modelEntries, setModelOn } = await import('../../src/local-models.mjs');
+  setModelOn(false, modelEntries().find((m) => m.id === 'whisper-small'));
+  let body;
+  await speechSetupRoute({ method: 'GET' }, { writeHead: () => {}, end: (text) => { body = JSON.parse(text); } }, [], async () => null);
+  assert.notEqual(body.missingTool, true, 'an installed model is offered, not the Homebrew line');
+  assert.equal(body.installed, true);
+});
+
 test('speech download reports bytes, checks integrity, and publishes only a complete model', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'promptcut-speech-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
