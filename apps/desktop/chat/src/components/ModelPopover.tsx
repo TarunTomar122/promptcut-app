@@ -39,15 +39,6 @@ const SIDE_CLOSE_MS = 120;
 /* a note in the card (nothing to choose yet, or why): the menu's small muted type, inset as its lines */
 const NOTE = 'px-[var(--menu-row-px)] py-1.5 text-[length:var(--menu-font-small)] leading-[18px] text-[var(--menu-muted)]';
 
-/** The monochrome mark for each model provider. */
-const MODEL_PROVIDER_ICONS = new Map<string, React.ReactNode>([
-  ['anthropic', <AgentIcon id="claude" size={14} />],
-  ['openai', <AgentIcon id="codex" size={14} />],
-  ['google', <AgentIcon id="gemini" size={14} />],
-  ['tencent', <AgentIcon id="hunyuan" size={14} />],
-  ['deepseek', <AgentIcon id="deepseek" size={14} />],
-]);
-
 type Option = MenuOption;
 
 /** A row's choices: those the agent offers there, or its one value when that is all it has (a "default" too). */
@@ -266,18 +257,12 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
     /* the popup menu (Studio's globals.css .pc-menu) */
     <div ref={sideRef} onMouseEnter={() => showSide(choosing.id)} onMouseLeave={hideSideSoon} className="pc-menu"
       style={{ overflowY: 'auto', ...(sideStyle ?? { position: 'fixed', left: -9999, top: 0 }) }}>
-      {/* The model's maker for Promptcut, then its name; the choices follow Settings' order and visibility. */}
       {rowChoices(agent, choosing, chosenValue(choosing)).map((choice) => {
         const selected = chosenValue(choosing) === choice.value;
         return (
           <button key={String(choice.value)} type="button" onMouseDown={keepFocus}
             disabled={choice.disabled} title={choice.disabled ? t('composer.modelUnavailableInfo') : undefined}
             onClick={() => pickChoice(choosing, choice.value)} className="pc-menu-item disabled:cursor-default">
-            {agent === 'promptcut' && choosing.category === 'model' ? (
-              <span aria-hidden className="pc-menu-icon">
-                {MODEL_PROVIDER_ICONS.get(String(choice.value).split('/', 1)[0])}
-              </span>
-            ) : null}
             <span className="min-w-0 flex-1 truncate">{choice.name}</span>
             {choice.disabled ? <span className="pc-menu-hint">{t('composer.modelUnavailable')}</span> : null}
             {/* the tick on the one in use; its room kept on the others, so the menu keeps its width as it changes */}
@@ -301,8 +286,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       trigger={
         <Tooltip label={t('composer.model')}>
           <button type="button" onMouseDown={keepFocus}
-            data-model-chip=""
-            className={triggerClassName ? `group max-w-full ${triggerClassName}` : 'group inline-flex h-7 max-w-full items-center gap-1 rounded-full pl-2 pr-1.5 text-[12.5px] font-medium transition hover:bg-[var(--bg-hover)] aria-expanded:bg-[var(--bg-hover)]'}>
+            className={triggerClassName ? `group max-w-full ${triggerClassName}` : 'group inline-flex h-8 max-w-full items-center rounded-full px-2 text-[12.5px] font-medium transition hover:bg-[var(--bg-hover)]'}>
             <span className="inline-flex min-w-0 max-w-[190px] items-center gap-1.5 truncate whitespace-nowrap">
               <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>
               <span className={triggerClassName ? 'truncate' : 'truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
@@ -310,7 +294,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
               </span>
               {ready(agent) && triggerEffort ? <span className="text-[var(--text-muted)] transition group-hover:text-[var(--text-muted)]">{triggerEffort}</span> : null}
             </span>
-            <ChevronDown size={13} className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-faint)] transition group-hover:text-[var(--text-muted)]'} />
+            {triggerClassName ? <ChevronDown size={13} className="shrink-0" /> : null}
           </button>
         </Tooltip>
       }

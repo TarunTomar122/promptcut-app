@@ -1,8 +1,6 @@
 /**
- * Promptcut's home: one prompt to start from (words, footage, or both) under a serif headline, quick starts under it
- * (HomeStart); then the person's own videos (ProjectsView draws them), and under those the library of videos to copy
- * (HomeLibrary). The first time, with no video yet, the start is the whole page: tall, a few library videos tilted
- * around it. Once there are videos it is short and plain, so they come up into view.
+ * Promptcut's home: one prompt to start from (words, footage, or both) under a serif headline, a few videos from the
+ * library tilted around it, quick starts under it, and the library of videos to copy below.
  *
  * - Words (with or without footage): a project is made (named from the words), the footage brought into its assets,
  *   and the project opens on a new conversation whose first message is the words (as the home chat does).
@@ -48,11 +46,7 @@ const nameFrom = (text: string) => text.replace(/\s+/g, ' ').trim().split(' ').s
 type Native = { conversations?: { open?: (projectId: string, sessionId: string | null, message?: string) => Promise<unknown> } };
 const native = () => (window as unknown as { promptcutNative?: Native }).promptcutNative;
 
-/* the footage waiting in the prompt: a library video copied from below (HomeLibrary) starts with it */
-const inPrompt: { files: File[] } = { files: [] };
-
-/** The start. `returning`: the person has videos already, so it is short and has no posters around it. */
-export function HomeStart({ returning = false }: { returning?: boolean }) {
+export function HomeStart() {
   const library = useLibrary();
   const autocut = usePlugins().some((p) => p.on && p.id === 'autocut');
   const { start: startCut, busy: cutBusy, error: cutError } = useFootageStart();
@@ -63,7 +57,7 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
   const [error, setError] = React.useState<string | null>(null);
   const [reel, setReel] = React.useState<{ link: string; files: File[] } | null>(null);
   const [launch, setLaunch] = React.useState<File[] | null>(null);
-  React.useEffect(() => { inPrompt.files = files; return () => { inPrompt.files = []; }; }, [files]);
+  const [playing, setPlaying] = React.useState<LibraryItem | null>(null);
   const filePicker = React.useRef<HTMLInputElement>(null);
   const cutPicker = React.useRef<HTMLInputElement>(null);
   const box = React.useRef<HTMLTextAreaElement>(null);
@@ -124,11 +118,13 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
 
   const shownBusy = busy ?? cutBusy;
   const shownError = error ?? cutError;
-  const floats = returning ? [] : library.categories.slice(1).flatMap((c) => c.items.filter((it) => !it.wide).slice(1, 2)).slice(0, 4);
+  const floats = library.categories.slice(1).flatMap((c) => c.items.filter((it) => !it.wide).slice(1, 2)).slice(0, 4);
+  const [tab, setTab] = React.useState(0);
+  const items = library.categories[tab]?.items ?? [];
 
   return (
     <div
-      className={styles.home} data-home-start="" data-over={over || undefined} data-returning={returning || undefined}
+      className={styles.home} data-home-start="" data-over={over || undefined}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
       onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setOver(false); addFiles([...e.dataTransfer.files]); }}
@@ -138,7 +134,7 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
         {floats.map((it, i) => (
           <img key={it.id} className={styles.float} data-at={i} src={it.cover} alt="" draggable={false} referrerPolicy="no-referrer" />
         ))}
-        <h1 className={styles.title}>What are we making <span>today?</span></h1>
+        <h1 className={styles.title}>What are we making today?</h1>
         <form className={styles.prompt} onSubmit={(e) => { e.preventDefault(); void submit(); }} data-busy={shownBusy ? '' : undefined}>
           {files.length ? (
             <div className={styles.files}>
@@ -159,7 +155,7 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
           />
           <div className={styles.promptBar}>
             <button type="button" className={styles.attach} aria-label="Add footage" title="Add footage" onClick={() => filePicker.current?.click()}><Paperclip size={15} /></button>
-            <span className={styles.promptNote}>{shownBusy ?? (files.length ? `${files.length} ${files.length === 1 ? 'video' : 'videos'} added` : '')}</span>
+            <span className={styles.promptNote}>{shownBusy ?? (files.length ? `${files.length} ${files.length === 1 ? 'video' : 'videos'} added` : 'Your AI edits it on the timeline')}</span>
             <button type="submit" className={styles.send} aria-label="Start" disabled={Boolean(shownBusy) || (!text.trim() && !files.length)}>
               {shownBusy ? <Loader2 size={16} className={styles.spin} /> : <ArrowUp size={16} strokeWidth={2.4} />}
             </button>
@@ -168,31 +164,16 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
         {shownError ? <p className={styles.error} role="alert">{shownError}</p> : null}
         <div className={styles.chips}>
           <button type="button" onClick={() => cutPicker.current?.click()}><Scissors size={14} /> Cut a talking head</button>
-          {autocut ? <button type="button" onClick={() => setReel({ link: '', files })}><Copy size={14} /> Copy a reel</button> : null}
-          {autocut ? <button type="button" onClick={() => setLaunch(files)}><Clapperboard size={14} /> Launch video</button> : null}
+          {autocut ? <button type="button" onClick={() => setReel({ link: '', files })}><Copy size={14} /> Copy a reel or video</button> : null}
+          {autocut ? <button type="button" onClick={() => setLaunch(files)}><Clapperboard size={14} /> Launch film</button> : null}
           <button type="button" onClick={() => { setText('Turn this podcast into three short clips with captions'); box.current?.focus(); }}><Mic size={14} /> Podcast clips</button>
         </div>
-        {returning ? null : <p className={styles.hint}>or drop videos anywhere</p>}
+        <p className={styles.hint}>or drop videos anywhere</p>
         <input ref={filePicker} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) addFiles(f); }} />
         <input ref={cutPicker} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void startCut(f); }} />
       </section>
-      {reel ? <ReelDialog initial={reel.files} initialLink={reel.link} onClose={() => setReel(null)} /> : null}
-      {launch ? <LaunchDialog initial={launch} onClose={() => setLaunch(null)} /> : null}
-    </div>
-  );
-}
 
-/** The library of videos to copy, under the person's own videos: a video plays in its platform's player, "Copy this style" starts from it. */
-export function HomeLibrary() {
-  const library = useLibrary();
-  const autocut = usePlugins().some((p) => p.on && p.id === 'autocut');
-  const [reel, setReel] = React.useState<{ link: string; files: File[] } | null>(null);
-  const [playing, setPlaying] = React.useState<LibraryItem | null>(null);
-  const [tab, setTab] = React.useState(0);
-  const items = library.categories[tab]?.items ?? [];
-  if (!autocut || !library.categories.length) return null;
-  return (
-    <div className={`${styles.home} ${styles.below}`} data-home-library="">
+      {autocut && library.categories.length ? (
         <section className={styles.library} aria-label="Copy a video you love" data-video-library="">
           <div className={styles.libHead}>
             <h2>Copy a video you love</h2>
@@ -215,15 +196,17 @@ export function HomeLibrary() {
             ))}
           </div>
         </section>
+      ) : null}
 
       {playing ? (
         <LibraryPlayer
           item={playing}
           onClose={() => setPlaying(null)}
-          onCopy={() => { const link = playing.url; setPlaying(null); setReel({ link, files: inPrompt.files }); }}
+          onCopy={() => { const link = playing.url; setPlaying(null); setReel({ link, files }); }}
         />
       ) : null}
       {reel ? <ReelDialog initial={reel.files} initialLink={reel.link} onClose={() => setReel(null)} /> : null}
+      {launch ? <LaunchDialog initial={launch} onClose={() => setLaunch(null)} /> : null}
     </div>
   );
 }

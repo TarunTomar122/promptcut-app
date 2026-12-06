@@ -1125,7 +1125,7 @@ export function restingItems(items: TranscriptItem[]): TranscriptItem[] {
 }
 
 /** what a turn the app closed on (or crashed in) says, kept while it ran and read back with it not running */
-export const INTERRUPTED = 'Promptcut closed while this was running.';
+export const INTERRUPTED = 'Promptcut closed while the agent was working on this.';
 const ACTIVE_STATUSES = new Set<Turn['status']>(['generating', 'failing', 'canceling']);
 
 /**

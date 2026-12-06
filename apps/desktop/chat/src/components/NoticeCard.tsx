@@ -44,7 +44,7 @@ export function Notice({ tone = 'info', title, children, actions, below = false,
   ) : null;
   return (
     <div role={role ?? (tone === 'error' ? 'alert' : 'status')} style={{ background: COMPOSER_SURFACE }}
-      className="animate-[promptcut-rise_160ms_ease-out] rounded-[var(--r-lg)] border border-[var(--border-strong)] px-3 py-2 shadow-[var(--shadow-md)]">
+      className="animate-[promptcut-rise_160ms_ease-out] rounded-[12px] border border-[var(--border)] px-3 py-2 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.35)]">
       {title ? (
         <>
           <div className="flex items-start gap-2">
