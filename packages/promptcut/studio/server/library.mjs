@@ -1,13 +1,39 @@
 // @ts-check
-/** Bundled assets and local library preferences. */
-import { appEnv, currentLibraryPath } from '../../src/brand-compat.mjs';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+/**
+ * The library: what the Community has (community-library.mjs, @promptcut's packs and anyone's), the packs and things of it
+ * in the person's library, and the few things Promptcut itself is made of (library/ in this package), read-only:
+ *
+ *   library/index.json   the editor's own, what the Community's things work with: the line of words new text is
+ *                        (text/text, its typefaces beside it) and an animation's "none" for each moment (the text
+ *                        inspector's own choice, there with no pack)
+ *   library/voices.json  the voices to speak a voice-over in: the ready-made voices of the voice-over services Promptcut
+ *                        offers, each with its service's own sample (voices/<service>/<voice>.m4a); made by
+ *                        scripts/library-voices.mjs from those services' own lists
+ *   library/tags.json, models.json, vectors.*   the words the library is searched by, the model and the things' vectors
+ *                        for searching by meaning (src/library-words.mjs, src/library-semantic.mjs)
+ *   library/filters/layer, covers/covers.json   a filter on a track of its own; the groups covers' looks are shown in
+ *
+ * The packs and things in the person's library are kept in the shared prefs.json (`libraryInstalled`); the Community's
+ * starter packs (its catalog's `starter`, Promptcut's own) are put in as they are known, each once (`libraryOffered`):
+ * one taken out never comes back, and one the Community starts later is put in as it is known, unasked. The things the person
+ * starred are kept there too (`libraryFavorites`, their ids), so every Promptcut on this computer shows the same ones.
+ *
+ * A thing is taken into a project as a thing of Saved is (saved.mjs takeSaved), by its path `promptcut/<id>`: copied,
+ * a bundle's files to `saved/promptcut/<id as one name>/` there, a file into assets/. Nothing here is ever written.
+ */
+import { appEnv, currentLibraryPath, LEGACY_SERVICE } from '../../src/brand-compat.mjs';
+import { createWriteStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { communityCatalog, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
 import { setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { SKILL_UID } from '../../src/skills.mjs';
 import { ownVoiceKeys } from './voice-store.mjs';
 
+export { refreshCommunity };
 
 /** What a path names the library by (`promptcut/<id>`), as `saved/` names Saved. */
 export const BUILT_IN = 'promptcut';
@@ -15,11 +41,22 @@ export const BUILT_IN = 'promptcut';
 /** The library's folder. */
 export const builtInRoot = () => appEnv.PROMPTCUT_BUILT_IN_LIBRARY || fileURLToPath(new URL('../../library', import.meta.url));
 
-/** A place in the library. */
+/**
+ * The library's parts too big to come with the package (git-ignored, left out of npm): its voices' samples (`voices/`)
+ * and the models Local services runs (`models/`, src/local-models.mjs). Each is fetched on first use from the library's
+ * host and kept in the shared home, once for every Promptcut on this computer; a folder comes with the list of its
+ * files, `files.json` beside it there, written when the library is published.
+ */
+const PUBLISHED = ['voices/', 'models/'];
+/** A place in the library: names of letters, digits, dots, dashes and underscores, between slashes. */
 const SAFE_PLACE = /^[\w.-]+(?:\/[\w.-]+)*$/;
 
-/** The cache for models already present on this computer. */
+/** Where the published parts come from: promptcut.dev's library, which sends each person to the copy nearest them. */
+const libraryHost = () => (appEnv.PROMPTCUT_LIBRARY_URL || `${LEGACY_SERVICE}/library`).replace(/\/+$/, '');
+
+/** Where the fetched ones are kept. */
 export const libraryCache = () => appEnv.PROMPTCUT_LIBRARY_CACHE || join(sharedHome(), 'library');
+useCommunityCache(libraryCache);
 
 /**
  * A place under one of the library's folders, as a path: never one that leaves it (`..`, an absolute path, a link out
@@ -49,10 +86,131 @@ function located(/** @type {string} */ rel) {
   return null;
 }
 
-/** A library path already on this computer. */
-export async function fetchLibrary(/** @type {unknown} */ rel) {
-  if (typeof rel !== 'string' || !SAFE_PLACE.test(rel) || rel.split('/').some((part) => part === '..' || part === '.')) return null;
-  return located(rel);
+/** @type {Map<string, Promise<string | null>>} */
+const fetching = new Map();
+/** @type {Map<string, Promise<void>>} A bundle and its card's poster can ask for the same file concurrently. */
+const filesFetching = new Map();
+
+/** @param {string} rel */
+function fetchFile(rel) {
+  const pending = filesFetching.get(rel);
+  if (pending) return pending;
+  if (located(rel)) return Promise.resolve();
+  const job = downloadFile(rel).finally(() => filesFetching.delete(rel));
+  filesFetching.set(rel, job);
+  return job;
+}
+
+/** One file of the published library into the cache: whole or not at all. */
+async function downloadFile(/** @type {string} */ rel) {
+  /* Doubao's official previews use the same local player/cache as the published library. Keep their verified
+     public source in the catalog so a new release works before its previews have been mirrored to our host. */
+  const source = await officialVoiceSample(rel);
+  /* a model is a hundred megabytes: time for a slow line */
+  const res = await fetch(source ?? `${libraryHost()}/${rel.split('/').map(encodeURIComponent).join('/')}`, {
+    signal: AbortSignal.timeout(rel.startsWith('models/') ? 30 * 60_000 : 60_000), ...(source ? { redirect: 'error' } : {}),
+  });
+  if (!res.ok) throw new Error(`the library's ${rel} came back ${res.status}`);
+  if (source && (!/^audio\//i.test(res.headers.get('content-type') ?? '') || Number(res.headers.get('content-length') ?? 0) > (20 << 20))) throw new Error('The voice service returned no playable sample.');
+  const at = inside(libraryCache(), rel);
+  await mkdir(dirname(at), { recursive: true });
+  const part = `${at}.part-${process.pid}`;
+  /* written as it comes: how far a model is can be read off its size (local-models.mjs) */
+  try {
+    const stream = Readable.fromWeb(/** @type {import('node:stream/web').ReadableStream} */ (res.body));
+    if (source) {
+      let size = 0;
+      await pipeline(stream, async function* (chunks) {
+        for await (const chunk of chunks) {
+          size += chunk.length;
+          if (size > (20 << 20)) throw new Error('The voice sample exceeded 20 MB.');
+          yield chunk;
+        }
+      }, createWriteStream(part));
+    } else await pipeline(stream, createWriteStream(part));
+  } catch (e) {
+    await rm(part, { force: true });
+    throw e;
+  }
+  await rename(part, at);
+}
+
+/**
+ * A place of the library on this computer (a file, or a bundle's folder), fetched first when it is a published part
+ * not fetched yet; null when it is neither here nor fetchable (offline, or no such thing).
+ */
+export function fetchLibrary(/** @type {unknown} */ rel) {
+  if (typeof rel !== 'string' || !rel || !SAFE_PLACE.test(rel) || rel.split('/').some((part) => part === '..' || part === '.')) return Promise.resolve(null);
+  if (isCommunity(rel)) return fetchCommunity(libraryCache(), rel);
+  const was = fetching.get(rel);
+  if (was) return was;
+  const here = located(rel);
+  if (here || !PUBLISHED.some((part) => rel.startsWith(part))) return Promise.resolve(here);
+  const job = (async () => {
+    try {
+      /* a file has a name with a dot; a bundle is a folder, its files listed beside it */
+      if (/\.[a-z0-9]+$/i.test(rel)) await fetchFile(rel);
+      else {
+        const res = await fetch(`${libraryHost()}/${rel.split('/').map(encodeURIComponent).join('/')}/files.json`, { signal: AbortSignal.timeout(30_000) });
+        if (!res.ok) return null;
+        const files = /** @type {unknown} */ (await res.json());
+        if (!Array.isArray(files)) return null;
+        const folder = inside(libraryCache(), rel);
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, '.partial'), '');
+        for (const file of files) if (typeof file === 'string') await fetchFile(`${rel}/${file}`);
+        await rm(join(folder, '.partial'), { force: true });
+      }
+      return located(rel);
+    } catch {
+      return null;
+    } finally {
+      fetching.delete(rel);
+    }
+  })();
+  fetching.set(rel, job);
+  return job;
+}
+
+/**
+ * The kinds of the Community's things put in by what they say, not by files: a text style's or text animation's
+ * variables, keyframes, a fade's name, a filter's grade. Their files (a poster, a sample) only show them.
+ */
+const SAID_ONLY = new Set(['textstyle', 'textmotion', 'motion', 'fade', 'look']);
+
+/**
+ * What of the library a thing needs here before it can be put in: its own file or bundle when that is a published part
+ * (a sound, a piece of music, an emoji, a page of the Community's), and a template's music. None for what comes with
+ * the package, nor for a thing of what it says alone (SAID_ONLY).
+ * @param {{ id: string, kind?: string, music?: string }} item
+ */
+export function partsOf(item) {
+  const own = (isCommunity(item.id) && !SAID_ONLY.has(String(item.kind))) || PUBLISHED.some((part) => item.id.startsWith(part));
+  return [...(own ? [item.id] : []), ...(typeof item.music === 'string' ? [item.music] : [])];
+}
+
+/** Of the things `ids`, those not all here yet (to be fetched before they are put in). @param {unknown} ids */
+export function notHere(ids) {
+  if (!Array.isArray(ids)) return [];
+  const byId = new Map((/** @type {{ items: { id: string, kind?: string, music?: string }[] }} */ (libraryIndex())).items.map((i) => [i.id, i]));
+  return ids.filter((id) => {
+    if (typeof id !== 'string') return false;
+    const item = byId.get(id);
+    if (item) return partsOf(item).some((rel) => isCommunity(rel) ? !communityReady(libraryCache(), rel) : !located(rel));
+    /* The voices' samples are played directly and are not items in the add-to-project index. */
+    return /^voices\//.test(id) && SAFE_PLACE.test(id) && !id.split('/').some((part) => part === '..' || part === '.') && !located(id);
+  });
+}
+
+/** Fetch what a thing of the index needs before it goes in (partsOf). @param {unknown} id */
+export async function fetchItem(id) {
+  if (typeof id !== 'string') return false;
+  if (isCommunity(id)) await refreshCommunity();
+  const items = /** @type {{ items: { id: string, kind?: string, music?: string }[] }} */ (libraryIndex()).items;
+  const item = items.find((i) => i.id === id);
+  if (!item) return false;
+  for (const rel of partsOf(item)) if (!(await fetchLibrary(rel))) return false;
+  return true;
 }
 
 /** @type {Map<string, { mtime: number, value: unknown }>} */
@@ -70,39 +228,42 @@ function read(name, empty) {
   return value;
 }
 
-/** @typedef {{ id: string, cat: string, group: string, kind: string, src?: string, lut?: string, sample?: string, music?: string, credit?: string, license?: string }} LibraryItem */
+/** @type {{ parts: unknown[], index: unknown } | null} */
+let merged = null;
 
-/** @type {{ source: unknown, index: { version: number, groups: Record<string, { id: string }[]>, items: LibraryItem[], packs: [], starter: [] } } | null} */
-let localIndex = null;
-
-/** The catalog of assets that are part of this installation. */
+/**
+ * The library's index: the editor's own (library/index.json) and the Community's things, its packs (the Community's
+ * every one, each a group of every category it has things in) and its starter packs. A pack the Community no longer
+ * lists (`retired`) is there for whom has it in their library, its things as they were; for anyone else not at all.
+ */
 export function libraryIndex() {
-  const own = /** @type {{ version: number, groups?: Record<string, { id: string }[]>, items: LibraryItem[] }} */ (
-    read('index.json', { version: 1, groups: {}, items: [] })
-  );
-  if (localIndex?.source === own) return localIndex.index;
-  const root = builtInRoot();
-  const hasFile = (/** @type {string} */ name) => {
-    try { return statSync(inside(root, name), { throwIfNoEntry: false })?.isFile() === true; } catch { return false; }
-  };
-  const items = own.items.filter((item) => {
-    if (item.kind === 'page' && (!item.src || !hasFile(`${item.id}/saved.json`) || !hasFile(`${item.id}/files/${item.src}`))) return false;
-    if (item.kind === 'sound' && !hasFile(item.id)) return false;
-    if (item.kind === 'look' && !item.lut) return false;
-    return [item.lut, item.sample, item.music].every((file) => !file || hasFile(file));
-  }).map((item) => item.kind === 'textmotion' ? { slot: item.group, ...item } : item);
-  const used = new Set(items.map((item) => `${item.cat}/${item.group}`));
-  const groups = Object.fromEntries(Object.entries(own.groups ?? {}).map(([cat, rows]) => [
-    cat, rows.filter((group) => used.has(`${cat}/${group.id}`)),
-  ]));
-  const index = { ...own, groups, items, packs: /** @type {[]} */ ([]), starter: /** @type {[]} */ ([]) };
-  localIndex = { source: own, index };
-  return index;
+  const own = /** @type {{ version: number, groups?: Record<string, unknown[]>, items: unknown[] }} */ (read('index.json', { version: 1, groups: {}, items: [] }));
+  const community = communityCatalog();
+  /* the person's library read only when a pack is retired (the prefs are a file read each time) */
+  const retired = community.packs.filter((p) => p.retired);
+  const installed = new Set(retired.length ? installedStored() : []);
+  const out = new Set(retired.filter((p) => !installed.has(p.id)).map((p) => p.id));
+  const parts = [own, community, [...out].join('\n')];
+  if (merged && merged.parts.every((p, i) => p === parts[i])) return merged.index;
+  /* an animation of the editor's own ("none") says its moment as the Community's do (`slot`: its group here) */
+  const slotted = (/** @type {any} */ it) => (it.kind === 'textmotion' && !it.slot ? { ...it, slot: it.group } : it);
+  const items = [...own.items.map(slotted), ...community.items.filter((it) => !out.has(it.group))];
+  const groups = { ...(own.groups ?? {}) };
+  for (const [cat, list] of Object.entries(community.groups)) groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !out.has(g.id))];
+  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter } };
+  return merged.index;
 }
 
-/** @param {unknown} id */
+/**
+ * A thing of the library by its place here or by its name in the Community (`transition/glitch`): its place; null
+ * when it is neither.
+ * @param {unknown} id @returns {string | null}
+ */
 export function resolveLibraryId(id) {
-  return typeof id === 'string' && libraryIndex().items.some((item) => item.id === id) ? id : null;
+  if (typeof id !== 'string' || !id) return null;
+  const { items } = /** @type {{ items: { id: string, cid?: string }[] }} */ (libraryIndex());
+  if (items.some((it) => it.id === id)) return id;
+  return items.find((it) => it.cid === id)?.id ?? null;
 }
 
 /**
@@ -126,18 +287,65 @@ export function bundledLook(id) {
 /** Absolute path of a shipped .cube, or null for an unknown look. @param {string} id */
 export const bundledLut = (id) => bundledLook(id)?.path ?? null;
 
-/** The voices as library/voices.json has them: the services (each with its voice-over models) and their voices. */
-export function libraryVoices() {
-  const catalog = /** @type {{ version: number, providers: { id: string }[], voices: { provider: string, id: string, sample?: string }[] }} */ (
-    read('voices.json', { version: 1, providers: [], voices: [] })
-  );
-  const voices = catalog.voices.filter((voice) => {
-    if (!voice.sample) return false;
-    try { return statSync(inside(builtInRoot(), voice.sample), { throwIfNoEntry: false })?.isFile() === true; } catch { return false; }
-  });
-  const providers = new Set(voices.map((voice) => voice.provider));
-  return { ...catalog, voices, providers: catalog.providers.filter((provider) => providers.has(provider.id)) };
+/**
+ * The Community's packs, each a group of every category it has things in, there once the person adds them
+ * (libraryAdded), but those retired that the person does not have (`out`). The editor's own is no pack.
+ * @param {unknown[]} items @param {Set<string>} out
+ */
+function packsOf(items, out) {
+  const byId = new Map(/** @type {{ id: string, cat: string }[]} */ (items).map((it) => [it.id, it.cat]));
+  return communityCatalog().packs.filter((p) => !out.has(p.id))
+    .map((p) => ({ ...p, group: p.id, cats: [...new Set(p.items.map((id) => byId.get(id)).filter(Boolean))], count: p.items.length }));
 }
+
+/** The packs and things in the person's library, kept in the shared prefs.json; the starter packs given to it once. */
+const INSTALLED = 'libraryInstalled';
+const OFFERED = 'libraryOffered';
+
+/**
+ * The packs and things in the person's library. The Community's starter packs are put in as they are known here, each
+ * once (one the person took out stays out): those of a library made now, and one the Community starts later.
+ */
+export function libraryAdded() {
+  const { starter } = communityCatalog();
+  let stored = installedStored();
+  const given = sharedPref(OFFERED);
+  const fresh = starter.filter((id) => !(Array.isArray(given) && given.includes(id)));
+  if (fresh.length) {
+    stored = [...new Set([...stored, ...fresh])];
+    setSharedPref(OFFERED, [...new Set([...(Array.isArray(given) ? given : []), ...fresh])]);
+    setSharedPref(INSTALLED, stored);
+  }
+  return addedIds(stored);
+}
+
+/** What is kept as in the library, every id, even one the catalog read now does not know. */
+const installedStored = () => {
+  const ids = sharedPref(INSTALLED);
+  return Array.isArray(ids) ? [...new Set(ids.filter((id) => typeof id === 'string' && id.length < 300))] : [];
+};
+
+export function setLibraryAdded(/** @type {unknown} */ ids) {
+  const next = addedIds(ids);
+  /* what the catalog read now does not know is kept as it was: it is not the person's to take out from here */
+  const { packs, items } = communityCatalog();
+  const known = new Set([...packs.map((p) => p.id), ...items.map((it) => it.id)]);
+  const unknown = items.length ? installedStored().filter((id) => !known.has(id)) : [];
+  setSharedPref(INSTALLED, [...new Set([...next, ...unknown])]);
+  return next;
+}
+
+/** Ids the community's catalog has: its packs' and its things'. Kept while it cannot be read (offline: nothing lost). */
+function addedIds(/** @type {unknown} */ ids) {
+  if (!Array.isArray(ids)) return [];
+  const { packs, items } = communityCatalog();
+  if (!items.length) return [...new Set(ids.filter((id) => typeof id === 'string' && id.length < 300))];
+  const known = new Set([...packs.map((p) => p.id), ...items.map((it) => it.id)]);
+  return [...new Set(ids.filter((id) => typeof id === 'string' && known.has(id)))];
+}
+
+/** The voices as library/voices.json has them: the services (each with its voice-over models) and their voices. */
+export const libraryVoices = () => read('voices.json', { version: 1, providers: [], voices: [] });
 
 /**
  * The voices with those the services add of their own (contract.mjs `libraryVoices`: Doubao's podcast pairs, `pair`,
@@ -145,7 +353,24 @@ export function libraryVoices() {
  * @param {{ voices: object[] }} voices @param {readonly { libraryVoices?: () => Record<string, unknown>[] }[]} services
  */
 export function withPairs(voices, services) {
-  return { ...voices, voices: [...voices.voices, ...services.flatMap((p) => p.libraryVoices?.() ?? []).filter((voice) => typeof voice.sample === 'string' && libraryFile(voice.sample))] };
+  return { ...voices, voices: [...voices.voices, ...services.flatMap((p) => p.libraryVoices?.() ?? [])] };
+}
+
+/**
+ * Only an indexed public recording on its service's own CDN (the service says the address, contract.mjs `sampleUrl`),
+ * never an arbitrary URL supplied by the page.
+ */
+async function officialVoiceSample(/** @type {string} */ rel) {
+  const at = /^voices\/([a-z0-9-]+)\//.exec(rel)?.[1];
+  if (!at) return null;
+  /* The registry reaches this module through local models, so load it after startup. */
+  const { listProviders, servicesReady } = await import('./providers/index.mjs');
+  await servicesReady();
+  const provider = listProviders().find((p) => p.id === at);
+  if (!provider?.sampleUrl) return null;
+  const catalog = /** @type {{ voices: { provider: string, sample?: string, sampleSource?: string }[] }} */ (libraryVoices());
+  const voice = [...catalog.voices, ...provider.libraryVoices?.() ?? []].find((v) => v.provider === at && v.sample === rel);
+  return typeof voice?.sampleSource === 'string' ? provider.sampleUrl(voice.sampleSource) : null;
 }
 
 /** A voice's id among the starred things: `voice:<service>/<its id there>`. */
@@ -157,6 +382,7 @@ function starrable() {
     ...(/** @type {{ items: { id: string }[] }} */ (libraryIndex())).items.map((item) => item.id),
     ...(/** @type {{ voices: { provider: string, id: string }[] }} */ (libraryVoices())).voices.map(voiceKey),
     ...ownVoiceKeys(),
+    ...(/** @type {{ packs: { id: string }[] }} */ (libraryIndex())).packs.map((p) => `pack:${p.id}`),
   ]);
 }
 
@@ -164,6 +390,22 @@ function starrable() {
 export function libraryFile(/** @type {unknown} */ rel) {
   if (typeof rel !== 'string' || !rel) return null;
   const file = located(rel);
+  return file && statSync(file).isFile() ? file : null;
+}
+
+/**
+ * A Community sound or piece of music not here yet, sent to `res` as it is fetched (so a click is heard at once);
+ * false when it is to be served the usual way.
+ * @param {unknown} rel @param {import('node:http').ServerResponse} res
+ */
+export function streamLibrary(rel, res) {
+  if (typeof rel !== 'string' || !isCommunity(rel) || !SAFE_PLACE.test(rel) || rel.split('/').some((part) => part === '..' || part === '.')) return Promise.resolve(false);
+  return streamCommunity(libraryCache(), rel, res);
+}
+
+/** libraryFile, fetching it first when it is a published part not here yet (fetchLibrary). */
+export async function libraryFileFetched(/** @type {unknown} */ rel) {
+  const file = await fetchLibrary(rel);
   return file && statSync(file).isFile() ? file : null;
 }
 
@@ -189,3 +431,4 @@ export function setLibraryFavorites(/** @type {unknown} */ ids) {
   setSharedPref(FAVORITES, next);
   return next;
 }
+

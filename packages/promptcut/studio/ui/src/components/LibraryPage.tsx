@@ -20,15 +20,17 @@
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import * as React from 'react';
 import {
-  ArrowUpDown, ChevronRight, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderSymlink, FolderOpen,
+  ArrowUpDown, ChevronRight, Shapes, FileQuestion, Hash, Blocks, Link2, ListFilter, Package, Plus, Sparkles, Star, Trash2, Upload, X, LayoutGrid, Clock, Plug, BookOpenText, ChevronDown, GripVertical, List, PanelRight, Folders, FolderPlus, FolderSymlink, FolderOpen,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { seenSkills, sourcesApi, watchSkills, type SkillEntry } from '@/lib/project-sources';
 import { isPlugin } from '@/lib/project-plugins';
+import { useCurrentAccount } from '@/lib/community-profiles';
 import { libraryMeta, matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { inOwnPacks, inOwnPacksRel, OWN_KINDS, ownPackPath, useOwnPacks } from '@/lib/own-packs';
+import { openPlugins } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, pickFromComputer, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { sideHistory } from '@/lib/side-history';
@@ -140,6 +142,8 @@ export function LibraryPage({ projectId }: { projectId: string | null }) {
 
 function AssetManager({ projectId }: { projectId: string | null }) {
   const t = useT();
+  /* the Community's part is drawn afresh for another account in use */
+  const account = useCurrentAccount();
   const { ready, folders } = useLibraryPlaces();
   const shelf = useLibraryShelf(true);
   const starred = useStarredSaved();
@@ -433,6 +437,9 @@ function AssetManager({ projectId }: { projectId: string | null }) {
               /* Assets' kinds (every one but the voices): New asset pack the main thing, Get from the Community beside it */
               const makes = Boolean(kindSpot && (OWN_KINDS as readonly string[]).includes(kindSpot.cat));
               return <>
+                <button type="button" className={makes ? 'side-page-quiet' : 'side-page-primary'} onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
+                  <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
+                </button>
                 {makes ? <button type="button" className="side-page-primary" data-library-new-pack="" onClick={() => newPack.current?.()}><Plus size={15} strokeWidth={2} aria-hidden />{t('assetDrawer.newPack')}</button> : null}
               </>;
             })() : paneSpot ? <>
@@ -443,6 +450,9 @@ function AssetManager({ projectId }: { projectId: string | null }) {
                   <Upload size={14} strokeWidth={2.2} aria-hidden />{t('assetDrawer.importAny')}
                 </button>
               ) : null}
+              <button type="button" className="side-page-primary" onClick={() => openPlugins(toolSort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: toolSort })}>
+                <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
+              </button>
             </> : !browsing ? null : (
               /* Import, and every other way in under its arrow (as the projects' New project): only where things are
                  kept (全部文件, a folder); a place that only gathers (最近添加, 星标…) has none, as Finder's and Explorer's */
@@ -537,7 +547,7 @@ function AssetManager({ projectId }: { projectId: string | null }) {
                   items={(['all', 'on', 'off'] as const).map((id) => ({ id, label: t(id === 'all' ? 'desktopNavigation.libShowAll' : id === 'on' ? 'desktopNavigation.libShowOn' : 'desktopNavigation.libShowOff'), checked: toolState === id, onSelect: () => setToolState(id) }))} />
               </div>}
               <div className="library-pane" data-library-pane={paneSpot}>
-                <PluginsPane sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} onPageTitle={setOpenedTitle} />
+                <PluginsPane key={account ?? ''} line={paneSpot} sub={toolSort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare state={toolState} onPageTitle={setOpenedTitle} />
               </div>
             </>
           ) : empty ? (
@@ -548,6 +558,7 @@ function AssetManager({ projectId }: { projectId: string | null }) {
               <div>
                 <button type="button" onClick={(event) => void importFiles(event.currentTarget)}><Upload size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libImport')}</span></button>
                 <button type="button" onClick={() => void linkFolder()}><Link2 size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libConnectDrive')}</span></button>
+                <button type="button" onClick={() => openPlugins({ line: 'assets' })}><Shapes size={22} strokeWidth={1.5} aria-hidden /><span>{t('desktopNavigation.libraryGet')}</span></button>
               </div>
             </div>
           ) : <>

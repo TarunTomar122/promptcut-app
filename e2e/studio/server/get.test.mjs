@@ -21,6 +21,7 @@ import { bringIn } from '../../../packages/promptcut/studio/server/files.mjs';
 import { changeMediaReferences } from '../../../packages/promptcut/src/media-links.mjs';
 
 /* Promptcut's service is asked what it offers: nowhere here (a port that refuses at once) */
+process.env.PROMPTCUT_API_URL ??= 'http://127.0.0.1:9';
 
 /**
  * A fake ElevenLabs, fal.ai and OpenAI on 127.0.0.1 (each provider's PROMPTCUT_<NAME>_URL points here), answering as
@@ -545,7 +546,7 @@ const freePort = () => new Promise((done) => { const probe = netServer().listen(
 test('promptcut get: what can be got here, connected, partly or not at all; wrong commands exit 2', { timeout: 60_000 }, async () => {
   const bin = fileURLToPath(new URL('../../../packages/promptcut/bin/promptcut.mjs', import.meta.url));
   /* the library's model, where this checkout has none, fetched from nowhere into a cache of the test's own */
-  Object.assign(process.env, { PROMPTCUT_LIBRARY_CACHE: mkdtempSync(join(tmpdir(), 'get-library-')) });
+  Object.assign(process.env, { PROMPTCUT_LIBRARY_CACHE: mkdtempSync(join(tmpdir(), 'get-library-')), PROMPTCUT_LIBRARY_URL: 'http://127.0.0.1:9/library' });
   /* the local services' models as that cache has them (none), not as this computer's own had them when the providers
      loaded: on a machine with a model installed, this process would list what the commands it runs do not */
   await listProviders().find((p) => p.id === 'local')?.refresh?.();
@@ -740,6 +741,44 @@ test('invalid output names fail before contacting a paid provider', async () => 
     await assert.rejects(runGet(root, 'tts', { out, text: SAID, voice: 'v-1' }), (e) => e.code === 2, JSON.stringify(out));
   }
   assert.equal(calls.length, 0);
+});
+
+test('Promptcut video uploads real first and last frames unchanged and saves a result with special characters', async () => {
+  const { default: promptcut } = await import('../../../packages/promptcut/studio/server/providers/promptcut.mjs');
+  const original = process.env.PROMPTCUT_API_URL;
+  const root = join(project(), '工程 🎬 #1 & 100%');
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [] }));
+  const first = "assets/首帧 Cafe\u0301 #1 + 100% & Bob's [`$].PNG";
+  const last = 'assets/尾帧 日本語 한글 👩🏽‍🎨.png';
+  const files = { [first]: Buffer.from('first picture'), [last]: Buffer.from('last picture') };
+  for (const [path, bytes] of Object.entries(files)) writeFileSync(join(root, path), bytes);
+  const out = "春日 🎬 #1 + 100% & Bob's [$]";
+  const src = `assets/video/${out}.mp4`;
+  const model = 'openrouter/bytedance/seedance-2.5';
+  refuse = (call) => {
+    if (call.path === '/v1/media/models') return [200, { models: { video: [{ id: model, name: 'Seedance 2.5' }] } }];
+    /* a service from before uploads: the frames go with the run, as they are */
+    if (call.path === '/v1/media/uploads') return [404, {}];
+    assert.equal(call.path, '/v1/media/run');
+    const body = JSON.parse(call.body.toString('utf8'));
+    assert.equal(body.args['first-frame'], first);
+    assert.equal(body.args['last-frame'], last);
+    assert.deepEqual(body.inputs, Object.entries(files).map(([path, bytes]) => ({ path, base64: bytes.toString('base64') })));
+    return [200, { files: [{ path: src, base64: b64('generated mp4') }], index: [{ src, kind: 'video', dur: 5 }], receipt: { src, dur: 5 } }];
+  };
+  try {
+    process.env.PROMPTCUT_API_URL = base;
+    await promptcut.refresh({ force: true });
+    await changeSettings((s) => { s.keys.promptcut = 'ofk_test0123456789'; });
+    const receipt = JSON.parse(await runGet(root, 'video', { out, prompt: '两人在长椅上相视而笑', 'first-frame': first, 'last-frame': last }, { via: 'promptcut', model, yes: true }));
+    assert.equal(receipt.src, src);
+    assert.equal(readFileSync(join(root, src), 'utf8'), 'generated mp4');
+    assert.equal(calls.filter((call) => call.path === '/v1/media/run').length, 1);
+  } finally {
+    if (original === undefined) delete process.env.PROMPTCUT_API_URL;
+    else process.env.PROMPTCUT_API_URL = original;
+  }
 });
 
 test('a job on the person\'s own key cut off mid-run is waited for when the same run starts again; one over is let go', async (t) => {

@@ -41,6 +41,12 @@ export interface Parts {
   'library.lookFilter': (item: { id: string; grade?: unknown }) => string | undefined;
   'library.onPicture': React.ComponentType<{ item: unknown; picture?: string; playing: boolean; live?: boolean; blur?: number; onEnded?: () => void }>;
   'project.create': () => Record<string, unknown>;
+  'community.film': {
+    read: (projectId: string) => Promise<import('@/lib/community-share').FilmShareable>;
+    render: (projectId: string, onProgress: (progress: number) => void) => Promise<void>;
+    share: (projectId: string, request: import('@/lib/community-share').FilmRequest) => Promise<{ job: string }>;
+    label?: (part: string) => { title: string; note: string } | undefined;
+  };
 }
 export type PartName = keyof Parts;
 
