@@ -255,3 +255,13 @@ test('two hours of dense sentences keep at most four compact candidates per open
   assert.ok(elapsed < 6000, `candidate generation took ${elapsed.toFixed(0)} ms`);
   t.diagnostic(`${candidates.length} candidates in ${elapsed.toFixed(0)} ms`);
 });
+
+test('moments keep the earliest ending of each opening, so as many as asked fit when they can', () => {
+  /* thirty-three one-second sentences: three disjoint moments of at least 10 s just fit, and must be found */
+  const words = Array.from({ length: 33 }, (_, i) => ({ text: `Line ${i + 1}.`, start: i + 0.05, end: i + 0.9 }));
+  const candidates = momentCandidates(words, [], { min: 10, max: 30, query: '' });
+  const chosen = chooseMoments(candidates, 3).sort((a, b) => a.in - b.in);
+  assert.equal(chosen.length, 3);
+  for (const clip of chosen) assert.ok(clip.out - clip.in >= 10 - 1e-6);
+  for (let i = 1; i < chosen.length; i++) assert.ok(chosen[i].in >= chosen[i - 1].out - 1e-6);
+});
