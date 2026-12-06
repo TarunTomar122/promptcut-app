@@ -14,9 +14,8 @@ import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useProject, useProvide, useT } from 'promptcut/studio/react';
 import { addPluginWords, addTo, chat, open, openSettings, parseLink, project, toast } from 'promptcut/studio';
-import { readCanvasDoc, type CanvasDoc } from './lib/canvas';
+import { readCanvasDoc } from './lib/canvas';
 import { nodeReference } from './lib/node-reference';
-import { canvasApi } from './lib/canvas-api';
 import CanvasView, { CanvasPreview } from './components/CanvasView';
 import { CanvasLoading } from './components/CanvasLoading';
 import { LoadBoundary } from './components/LoadBoundary';
@@ -46,7 +45,6 @@ function Canvas({ projectId }: { projectId: string }) {
      `.promptcut/canvas.json#<node>`), a board to lay down */
   const [addFiles, setAddFiles] = React.useState<{ paths: string[]; n: number } | null>(null);
   const [focus, setFocus] = React.useState<{ id: string | null; board: string; n: number } | null>(null);
-  const [insert, setInsert] = React.useState<{ doc: CanvasDoc; n: number } | null>(null);
   /* how many times its boards were put back (a version restored, an agent's turn undone): each, read again */
   const [restored, setRestored] = React.useState(0);
   /* the board shown: a link to it shows the canvas as it is (the board kept, nothing selected) */
@@ -54,17 +52,6 @@ function Canvas({ projectId }: { projectId: string }) {
   const showSelf = React.useCallback(() => open(fileOfBoard(board.current)), []);
   useProvide('canvas', {
     add: (paths) => setAddFiles({ paths: [...paths], n: performance.now() }),
-    command: (command) => {
-      if (command.type !== 'take-example') return;
-      /* an example's board (from its page in the Community) laid below what the board shown has, shown: copied into
-         the project first by the canvas's own route */
-      const lay = (board: unknown) => { showSelf(); setInsert({ doc: readCanvasDoc(board), n: Date.now() }); };
-      const example = command.example;
-      void canvasApi.exampleCanvasInto(projectId, example).then((board) => {
-        lay(board);
-        notice(t('plugin.canvas.canvas.exampleCopied').replace('{folder}', `assets/examples/${example}/`));
-      }, (e: unknown) => showError(e instanceof Error ? e.message : String(e)));
-    },
     opens: BOARD_FILES,
     restored: () => setRestored((n) => n + 1),
     show: (link) => {
@@ -79,8 +66,8 @@ function Canvas({ projectId }: { projectId: string }) {
     <LoadBoundary title={t('plugin.canvas.canvas.loadFailed')} action={t('plugin.canvas.canvas.reload')}>
       <React.Suspense fallback={<CanvasLoading />}>
         <CanvasView shown={state.shown === 'canvas'} projectId={projectId} folder={state.folder} files={state.files} sources={state.sources} onAddToFilm={(file) => { addTo('cut', [file.path]); }}
-          onImportFiles={(dropped, progress = () => {}, into = 'assets') => project(projectId).importFiles(dropped, { into, onProgress: progress })} onOpenSettings={() => openSettings('setup')}
-          focus={focus} insert={insert} addFiles={addFiles} onRefer={refer ? (refs) => { for (const ref of refs) refer(nodeReference(ref, fileOfBoard(board.current))); } : undefined}
+          onImportFiles={(dropped, progress = () => {}, into = 'assets') => project(projectId).importFiles(dropped, { into, onProgress: progress })} onOpenSettings={() => openSettings('models')}
+          focus={focus} addFiles={addFiles} onRefer={refer ? (refs) => { for (const ref of refs) refer(nodeReference(ref, fileOfBoard(board.current))); } : undefined}
           onSendToFilm={(list) => { addTo('cut', list.map((file) => file.path), { show: true }); }} onReveal={(path) => project(projectId).showFile(path)}
           {...(state.chat ? { chat: state.chat } : {})}
           onBoard={(id) => { board.current = id; }} onAgentChange={showSelf} restored={restored}

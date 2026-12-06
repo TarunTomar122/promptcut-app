@@ -233,7 +233,6 @@ export async function probeModel({ format, baseUrl, key, model, fetch: fetchImpl
  *   resetAgent?: (id: string) => void,
  *   seal: (text: string) => Buffer, unseal: (data: Buffer) => string,
  *   onChange: (list: any[]) => void,
- *   promptcut?: ReturnType<typeof import('./promptcut-agent.mjs').createPromptcutAgent>,
  *   catalog?: (id: string) => any,
  *   updateState?: (id: string) => any,
  *   fetch?: typeof fetch,
@@ -274,10 +273,6 @@ export function createRoster(deps) {
   const enabled = (id) => Boolean(choices.shown[id]) && !choices.disconnected.includes(id);
 
   function stateOf(id) {
-    if (id === 'promptcut') return {
-      ...(deps.promptcut?.state() ?? { status: 'unavailable' }),
-      ...(choices.disconnected.includes(id) ? { status: 'off' } : {}),
-    };
     if (isOwn(id)) {
       const found = local?.find((a) => a.id === id);
       if (!found) return { status: 'checking' };
@@ -298,7 +293,7 @@ export function createRoster(deps) {
   }
 
   function list() {
-    return AGENT_IDS.filter((id) => id !== 'promptcut' || deps.promptcut).map((id) => ({
+    return AGENT_IDS.filter((id) => id !== 'promptcut').map((id) => ({
       id,
       name: AGENT_DEFINITIONS[id].name,
       shown: choices.shown[id] ?? false,
@@ -307,7 +302,7 @@ export function createRoster(deps) {
       ...(live.connectionIssues[id] ? { connectionIssue: { ...live.connectionIssues[id] } } : {}),
       ...(configurationRevision.has(id) ? { configurationRevision: configurationRevision.get(id) } : {}),
       ...(id === 'byok' && choices.byok ? { byok: { models: choices.byok.models.map((m) => ({ ...m, levels: [...m.levels] })) } } : {}),
-      ...(deps.catalog && id !== 'promptcut' ? { catalog: deps.catalog(id) } : {}),
+      ...(deps.catalog ? { catalog: deps.catalog(id) } : {}),
       ...(deps.updateState ? { update: deps.updateState(id) } : {}),
     }));
   }
@@ -316,7 +311,6 @@ export function createRoster(deps) {
   const save = (next) => { choices = next; writeChoices(dataDir, choices); changed(); };
 
   async function refresh({ fresh = false, only = null } = {}) {
-    const account = deps.promptcut?.refresh({ fresh });
     // Focus after signing in should not wait for every other agent to finish its own status command. Only the agent
     // being signed in is asked fresh; the others keep their cached answers in the full scan.
     if (deps.localAgent) {
@@ -350,13 +344,12 @@ export function createRoster(deps) {
       })().finally(() => { if (refreshing === pending) refreshing = null; });
       refreshing = pending;
     }
-    await Promise.all([refreshing, account]);
+    await refreshing;
     return list();
   }
 
   /** Re-read settings after an external configuration change; idle sessions and model menus are renewed. */
   async function recheck(id) {
-    if (id === 'promptcut') { await deps.promptcut?.refresh({ fresh: true }); return list(); }
     if (id != null && !isOwn(id)) return list();
     for (const target of id ? [id] : OWN_AGENT_IDS) {
       revision.set(target, (revision.get(target) ?? 0) + 1);
@@ -426,7 +419,6 @@ export function createRoster(deps) {
   const waitForSignIn = (id, isOpen) => waitFor(id, 'waiting', (a) => a?.signedIn !== false, isOpen);
 
   function cancelSignIn(id) {
-    if (id === 'promptcut') return deps.promptcut?.cancelSignIn();
     if (!isOwn(id)) return;
     live.waiting[id]?.abort();
     delete live.waiting[id];
@@ -459,7 +451,6 @@ export function createRoster(deps) {
       const wasDisconnected = choices.disconnected.includes(id);
       /* connecting one is choosing it: it is shown in the chat (and among the person's agents in Settings) */
       save({ ...choices, shown: { ...choices.shown, [id]: true }, disconnected: choices.disconnected.filter((a) => a !== id) });
-      if (id === 'promptcut') return deps.promptcut?.connect() ?? { ok: false, error: 'The Promptcut agent is unavailable.' };
       try {
         if (isOwn(id)) {
           deps.closeSessions(id);
@@ -490,7 +481,6 @@ export function createRoster(deps) {
      * that fails leaves it as it was, with what it said.
      */
     async switchAccount(id) {
-      if (id === 'promptcut') return deps.promptcut?.switchAccount() ?? { ok: false, error: 'The Promptcut agent is unavailable.' };
       if (!isOwn(id) || !deps.signOut) return { ok: false, error: `No agent ${id}` };
       delete live.errors[id];
       cancelSignIn(id);
@@ -511,7 +501,6 @@ export function createRoster(deps) {
     /** Disconnect here only: its sessions close; its own sign-in stays as it is (connecting again uses it as it is then). */
     disconnect(id) {
       if (!isAgentId(id)) return;
-      if (id === 'promptcut') return deps.promptcut?.disconnect();
       cancelSignIn(id);
       deps.closeSessions(id);
       save({ ...choices, disconnected: [...new Set([...choices.disconnected, id])] });
@@ -579,8 +568,7 @@ export function createRoster(deps) {
       if (!isAgentId(id)) return;
       revision.set(id, (revision.get(id) ?? 0) + 1);
       save({ ...choices, shown: { ...choices.shown, [id]: shown === true } });
-      if (id === 'promptcut') { if (shown) void deps.promptcut?.refresh(); }
-      else if (shown && enabled(id) && deps.localAgent) void lookAgain(id, () => enabled(id));
+      if (shown && enabled(id) && deps.localAgent) void lookAgain(id, () => enabled(id));
     },
 
     /**
@@ -639,7 +627,6 @@ export function createRoster(deps) {
      * the keys themselves (`env`).
      */
     harness(id) {
-      if (id === 'promptcut') return deps.promptcut?.harness() ?? null;
       if (id !== 'byok') return null;
       const models = keyed();
       if (!models.length) return null;

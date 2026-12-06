@@ -5,8 +5,7 @@ import { promisify } from 'node:util';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bundledLut, builtInRoot, libraryFavorites, libraryFile, libraryIndex, libraryVoices, refreshCommunity, resolveLibraryId, setLibraryFavorites, voiceKey } from './library.mjs';
-import { LICENSES } from './community-library.mjs';
+import { bundledLut, builtInRoot, libraryFavorites, libraryFile, libraryIndex, setLibraryFavorites } from './library.mjs';
 import { findInLibrary, previewOf, searchLibrary } from '../../src/library-search.mjs';
 import { takeSaved } from './saved.mjs';
 
@@ -20,7 +19,7 @@ test('the library of Promptcut itself is what the editor is made of: the line of
   /* the line of words, its page and typefaces there */
   const about = JSON.parse(readFileSync(join(builtInRoot(), 'text/text/saved.json'), 'utf8'));
   assert.ok(existsSync(join(builtInRoot(), 'text/text/files', about.clip.src)));
-  assert.ok(libraryFile('text/text/files/fonts/own.css'));
+  assert.ok(libraryFile('text/text/files/fonts/SmileySans.woff2') && libraryFile('text/text/files/fonts/ZCOOLKuaiLe.ttf'));
   /* each "none" says its moment, as an animation of a pack does */
   assert.deepEqual(index.items.filter((i) => i.kind === 'textmotion').map((i) => i.slot), ['in', 'loop', 'out']);
   /* no pack of its own: the packs are the Community's */
@@ -35,7 +34,7 @@ test('bundled music, LUTs and B-roll have local files, previews and library grou
   for (const item of [...music, ...looks, ...broll]) {
     assert.ok(index.groups[item.cat].some((g) => g.id === item.group));
     assert.equal(item.by, undefined, 'bundled items are already installed');
-    assert.ok(LICENSES.includes(item.license));
+    assert.ok(['CC0-1.0', 'CC-BY-4.0', 'MIT', 'OFL-1.1'].includes(item.license));
     assert.ok(previewOf(item));
   }
   for (const item of music) {
@@ -115,28 +114,16 @@ test('only files inside the library are given out', () => {
   assert.equal(libraryFile(null), null);
 });
 
-/** The Community's things here, read from a Community of the test's own (fake-community.mjs). */
-async function community() {
-  const { serveCommunity, published, officialPacks, useFakeCommunity } = await import('../fake-community.mjs');
-  const served = await serveCommunity({ pub: published(officialPacks()) });
-  const restore = useFakeCommunity(served.url);
-  await refreshCommunity();
-  return { place: (/** @type {string} */ cid) => /** @type {string} */ (resolveLibraryId(cid)), close: async () => { restore(); await served.close(); } };
-}
-
 test('a page of the library is taken into a project as a copy under saved/promptcut/, a sound into assets/', async () => {
   const root = mkdtempSync(join(tmpdir(), 'pc-library-project-'));
-  const { place, close } = await community();
-  try {
-    const taken = await takeSaved(root, `promptcut/${place('effect/snow')}`);
-    assert.ok('clip' in taken);
-    assert.match(taken.clip.src, /^saved\/promptcut\/[\w.-]+\/snow\.html$/);
-    assert.ok(existsSync(join(root, taken.clip.src)));
-    const sound = /** @type {{ path: string }} */ (await takeSaved(root, `promptcut/${place('sound/whoosh')}`));
-    assert.match(sound.path, /^assets\/[^/]+\.m4a$/);
-    assert.equal(readFileSync(join(root, sound.path), 'utf8'), 'sound whoosh');
-    await assert.rejects(() => takeSaved(root, 'promptcut/../package.json'));
-  } finally { await close(); }
+  const taken = await takeSaved(root, 'promptcut/effects/aurora');
+  assert.ok('clip' in taken);
+  assert.match(taken.clip.src, /^saved\/promptcut\/[\w.-]+\/aurora\.html$/);
+  assert.ok(existsSync(join(root, taken.clip.src)));
+  const sound = /** @type {{ path: string }} */ (await takeSaved(root, 'promptcut/music/mta.m4a'));
+  assert.match(sound.path, /^assets\/[^/]+\.m4a$/);
+  assert.deepEqual(readFileSync(join(root, sound.path)), readFileSync(join(builtInRoot(), 'music/mta.m4a')));
+  await assert.rejects(() => takeSaved(root, 'promptcut/../package.json'));
 });
 
 test('a project\'s copy of the line of words follows the library\'s; another thing\'s copy is kept as it is', async () => {
@@ -147,13 +134,10 @@ test('a project\'s copy of the line of words follows the library\'s; another thi
   writeFileSync(page, 'an older text page');
   await takeSaved(root, 'promptcut/text/text');
   assert.equal(readFileSync(page, 'utf8'), now, 'written again as the library has it');
-  const { place, close } = await community();
-  try {
-    const snow = join(root, /** @type {{ clip: { src: string } }} */ (await takeSaved(root, `promptcut/${place('effect/snow')}`)).clip.src);
-    writeFileSync(snow, 'changed here');
-    await takeSaved(root, `promptcut/${place('effect/snow')}`);
-    assert.equal(readFileSync(snow, 'utf8'), 'changed here', 'kept');
-  } finally { await close(); }
+  const snow = join(root, /** @type {{ clip: { src: string } }} */ (await takeSaved(root, 'promptcut/effects/aurora')).clip.src);
+  writeFileSync(snow, 'changed here');
+  await takeSaved(root, 'promptcut/effects/aurora');
+  assert.equal(readFileSync(snow, 'utf8'), 'changed here', 'kept');
 });
 
 test('the starred things are kept in the shared prefs, those of the library only, each once', () => {

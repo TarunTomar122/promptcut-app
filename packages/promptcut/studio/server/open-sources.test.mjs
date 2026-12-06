@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startStudio } from './server.mjs';
-import { hostedAddress } from './fetch-hosted.mjs';
 
 /* the routes of "Open folder…", "Get from GitHub…", the examples and "Locate…" (the work itself: browse, fetch-repo,
    examples and projects tests) */
@@ -13,11 +12,9 @@ before(async () => {
   scratch = mkdtempSync(join(tmpdir(), 'pc-sources-'));
   process.env.PROMPTCUT_HOME = join(scratch, 'home');
   process.env.PROMPTCUT_LIBRARY = join(scratch, 'library');
-  process.env.PROMPTCUT_EXAMPLES_INDEX = join(scratch, 'examples.json');
-  writeFileSync(process.env.PROMPTCUT_EXAMPLES_INDEX, JSON.stringify({ examples: [{ name: 'one-prompt', owner: 'promptcut', via: 'promptcut', title: 'One Prompt', duration: '1:29', hosted: { manifest: 'b'.repeat(64) } }] }));
   studio = await startStudio({ port: 0, openBrowser: () => {} });
 });
-after(() => { delete process.env.PROMPTCUT_EXAMPLES_INDEX; return studio.close(); });
+after(() => { return studio.close(); });
 
 const api = async (path, { method = 'GET', body } = {}) => {
   const res = await fetch(`${studio.origin}/api/${path}`, {
@@ -51,11 +48,6 @@ test('a fetch: a wrong address is refused at once, with its code; an unknown job
   assert.deepEqual([wrong.status, wrong.body.code], [400, 'host']);
   assert.equal((await api('projects/fetch', { method: 'POST', body: {} })).body.code, 'url');
   assert.equal((await api('projects/fetch/nope')).status, 404);
-});
-
-test('the examples, from the index Studio is pointed at', async () => {
-  const { body } = await api('examples');
-  assert.deepEqual(body.examples.map((e) => [e.id, e.duration, e.url]), [['promptcut.one-prompt', 89, hostedAddress('promptcut', 'one-prompt', 'b'.repeat(64))]]);
 });
 
 test('a project whose folder moved is located, though its folder is gone; it opens again', async () => {

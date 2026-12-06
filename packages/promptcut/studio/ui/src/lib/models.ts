@@ -68,7 +68,7 @@ export interface MenuModel { id: string; name: string; spec?: import('./make').M
  * ones listed first (OpenAI, Google, ElevenLabs). Every other service is listed too, after them.
  */
 export const BUILT_IN_SERVICES = ['promptcut', 'local'] as const;
-export const COMES_WITH = ['promptcut'] as const;
+export const COMES_WITH = ['promptcut', 'openai', 'google', 'elevenlabs'] as const;
 
 const kindOf = (verb: string) => (verb === 'voice' ? 'tts' : verb === 'web-fetch' ? 'web-search' : verb) as ProviderVerb;
 
