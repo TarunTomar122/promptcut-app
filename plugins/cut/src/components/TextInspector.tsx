@@ -6,10 +6,10 @@
  */
 import * as React from 'react';
 import { Ban, Plus } from 'lucide-react';
-import { useLanguage, useLibraryIndex, useT } from 'promptcut/studio/react';
+import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'promptcut/studio/react';
 import { joinFontFamily, splitFontFamily } from '../lib/font-styles';
-import { nameOf, posterUrl, type LibraryItem } from 'promptcut/studio';
-import { currentOf, LOOK_VARS, MOTION_VARS, TEXT_DEFAULTS, textVars, textWords, withLook, withMotion, withVars, withWords, type MotionSlot } from '@promptcut/film/page';
+import { inLibrary, nameOf, posterUrl, setAdded, type LibraryItem } from 'promptcut/studio';
+import { currentOf, LOOK_VARS, MOTION_VARS, packToAdd, TEXT_DEFAULTS, textVars, textWords, withLook, withMotion, withVars, withWords, type MotionSlot } from '@promptcut/film/page';
 import { SavedLookTiles, TextStyleSample, useSavedLooks } from '@promptcut/film/page';
 import { ColorField, FIELD, NumField, Row, Section, Segmented, SelectField } from './inspector-fields';
 import { FontFamilyPicker } from './FontFamilyPicker';
@@ -53,9 +53,12 @@ export function TextInspector({ host, boxH, commit, motion = true }: { host: Pro
 
   const looks = (index?.items ?? []).filter((i) => i.kind === 'textstyle' && i.group === 'wordart');
   /* the text animations of the packs in the library (文字动画 and any other's), by their moment; 无 always (Promptcut's) */
+  const added = useLibraryAdded();
   const allMotions = (index?.items ?? []).filter((i) => i.kind === 'textmotion');
-  const motions = (slot: MotionSlot) => allMotions.filter((i) => (i.slot ?? i.group) === slot);
+  const motions = (slot: MotionSlot) => allMotions.filter((i) => (i.slot ?? i.group) === slot && inLibrary(i, added));
   /* none in the library (its pack taken out): the way to put one back */
+  const hasMotions = allMotions.some((i) => inLibrary(i, added) && !Object.values(i.vars ?? {}).includes('none'));
+  const motionPack = hasMotions ? null : packToAdd(allMotions, (i) => inLibrary(i, added));
   const look = currentOf(vars, looks, LOOK_VARS);
   /* the person's own looks, saved here or with the captions (the same ones): its look, never its size */
   const [saved, saveLook, dropLook] = useSavedLooks();
@@ -187,6 +190,12 @@ export function TextInspector({ host, boxH, commit, motion = true }: { host: Pro
       </Section>
 
       {motion ? <Section id="motion" title={t('plugin.cut.textInspector.motion')} bare>
+        {motionPack ? (
+          <button type="button" data-add-motions="text" onClick={() => setAdded(motionPack, true)}
+            className="flex h-8 items-center justify-center gap-1.5 rounded-md border border-dashed border-[var(--border-strong)] text-[12px] text-[var(--text-muted)] transition hover:border-[var(--text-faint)] hover:text-[var(--text)]">
+            <Plus size={13} aria-hidden />{t('plugin.cut.textInspector.addMotions')}
+          </button>
+        ) : null}
         {MOTION_SLOTS.map((slot) => {
           const [nameKey, timeKey] = MOTION_VARS[slot];
           const items = motions(slot).filter((i) => i.vars?.[nameKey] !== 'none');

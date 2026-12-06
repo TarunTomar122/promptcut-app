@@ -14,7 +14,7 @@ import { flushSync } from 'react-dom';
 import type { HostSkillKept, HostSkillLook } from 'promptcut/studio-ui/lib/host.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'promptcut/studio-ui/lib/workspaces.ts';
-import type { HostAgent, HostAsk, ConversationManagerSlot, HostFfmpegStatus, HostConversationEdit, HostConversationList, HostFirstFile, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'promptcut/studio-ui/lib/host.ts';
+import type { CommunityItem, HostAgent, HostAsk, ConversationManagerSlot, HostFfmpegStatus, HostConversationEdit, HostConversationList, HostFirstFile, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'promptcut/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -52,6 +52,9 @@ interface Native {
   onFullScreen(listener: Listener<boolean>): Stop;
   onToggleChat(listener: Listener<void>): Stop;
   onOpenSettings(listener: Listener<void>): Stop;
+  /* an promptcut:// link (src/deep-links.mjs): what it names in the community */
+  takeLink(): Promise<{ kind: 'community'; uid: string } | null>;
+  onOpenLink(listener: Listener<{ kind: 'community'; uid: string }>): Stop;
   onStudioBrowser(listener: Listener<unknown>): Stop;
   /* the browser (src/browser.mjs): an agent drives a tab of this page's project (src/browser-door.mjs) */
   browser?: { open(text: string): Promise<string | null>; onShow?(listener: Listener<{ projectId: string }>): Stop };
@@ -416,7 +419,10 @@ export const host: StudioHost = {
   serve: (answers) => { studio = answers; },
   onCommand: (listener) => {
     command = listener;
+    /* an promptcut:// link opens the Community on what it names: the one that opened the app, once Studio listens */
+    void native.takeLink().then((link) => { if (link) listener({ type: 'show-examples', open: { kind: 'skill', name: link.uid } }); }, () => {});
     /* and those that come while the app runs */
+    native.onOpenLink((link) => command?.({ type: 'show-examples', open: { kind: 'skill', name: link.uid } }));
     /* an agent drives a tab of the project's browser: its Browser workbench shown, so the person sees what it does */
     native.browser?.onShow?.((shown) => { if (typeof shown?.projectId === 'string') command?.({ type: 'show-workbench', projectId: shown.projectId, workbench: 'browser' }); });
   },
@@ -567,7 +573,15 @@ const ready = hello.then((h) => {
   onFfmpeg: native.onFfmpeg,
   showInStudio: (reference: Reference) => command?.({ type: 'show-reference', reference }),
   openInStudio: (link: string) => command?.({ type: 'open', link }),
-  showSkill: (name: string) => command?.({ type: 'show-skill', name }),
+  /* an example's folder on this computer (Studio fetches it when needed), for a reference to one in a message sent */
+  async exampleFolder(id: string) {
+    const res = await fetch(`/api/examples/${encodeURIComponent(id)}/folder`, { method: 'POST' });
+    const body = await res.json().catch(() => ({})) as { folder?: string; error?: string };
+    if (!res.ok || !body.folder) throw new Error(body.error ?? `Studio answered ${res.status}`);
+    return body.folder;
+  },
+  /* the composer's examples button: the examples over the film, to point at one or name a skill */
+  showExamples: (open?: CommunityItem) => command?.({ type: 'show-examples', ...(open ? { open } : {}) }),
   onUseSkill: skillPicked.on,
   onAsk: asked.on,
   onAddSkill: skillAdd.on,

@@ -30,7 +30,7 @@
  *   none; its own folder; where it was asked from; how `promptcut` is typed; a line said meanwhile, on stderr). The
  *   answer: `{ ok, lines, data? }`: lines for a person or an agent, data for a caller that reads it; `usage: true`
  *   when what was asked is wrong (a command's status 2).
- * - `command`: a word `promptcut <word>` runs it by too, while its plugin is on (the film's `look`). A word of Promptcut's
+ * - `command`: one or two words run it by too, while its plugin is on (the film's `look`). A word of Promptcut's
  *   own (open, skills, publish…) is never one; of two plugins on that say the same, the first in their order has it.
  * - `default`: `promptcut <plugin>` with no action named runs it.
  *
@@ -81,7 +81,10 @@ export function actionsOf(raw, plugin, folder, { own = false } = {}) {
     const args = Array.isArray(a.args) ? a.args.filter((/** @type {unknown} */ f) => typeof f === 'string' && f in (input.properties ?? {})).slice(0, 8) : [];
     /** @type {Action} */
     const action = { id: `${plugin}.${name}`, plugin, name, title, description, effects: a.effects, input, args, run: { file: join(folder, file), export: exported }, folder, own };
-    if (typeof a.command === 'string' && isName(a.command) && !KERNEL_WORDS.includes(a.command)) action.command = a.command;
+    if (typeof a.command === 'string') {
+      const words = a.command.split(' ');
+      if (words.length <= 2 && words.every(isName) && !KERNEL_WORDS.includes(words[0])) action.command = a.command;
+    }
     if (a.default === true) action.default = true;
     /* one that makes or remakes the whole film in one go (a cut, a reel, a film made like another): a shortcut for a
        person's button or a command, never an agent's tool (an agent edits the film itself, keeping what is there) */
@@ -119,10 +122,15 @@ export async function actionTable({ home, project = null } = {}) {
 export function actionNamed(table, words) {
   const [first, second, ...more] = words;
   if (!first) return null;
+  const byPair = second && table.find((a) => a.command === `${first} ${second}`);
+  if (byPair) return { action: byPair, rest: more };
   const byWord = table.find((a) => a.command === first);
   if (byWord) return { action: byWord, rest: words.slice(1) };
   const of = table.filter((a) => a.plugin === first);
-  if (!of.length) return null;
+  if (!of.length) {
+    const group = table.filter((a) => a.command?.startsWith(first + ' '));
+    return group.length ? { plugin: first, actions: group } : null;
+  }
   const named = second && !second.startsWith('-') ? of.find((a) => a.name === second) : undefined;
   if (named) return { action: named, rest: more };
   const fallback = of.find((a) => a.default);
