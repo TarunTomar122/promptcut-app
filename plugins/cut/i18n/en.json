@@ -1433,6 +1433,9 @@
     "hasTranscript": "Has a transcript: the captions come from it",
     "hideTrack": "Turn off this track: no picture or sound",
     "hideTrackShort": "Hide track",
+    "lens": {
+      "fine": "⇧ Frame by frame"
+    },
     "linkage": "Linkage",
     "linkageOff": "Off: editing the main track moves only the main track",
     "linkageOn": "On: titles, overlays and sound move with the main-track clip under them, and go with it",

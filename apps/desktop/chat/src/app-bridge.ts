@@ -106,8 +106,9 @@ interface AppBridge {
   setMenuOpen(open: boolean): void;
   /** the project's chat record, in its folder: conversations and finished turns (.promptcut/chat), each turn's log (.promptcut/logs) */
   chat: {
-    load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
-    saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
+    /** `planFirst`: the project's Plan first, when it is not the default (lib/plan-first) */
+    load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[]; planFirst?: string }>;
+    saveSessions(project: string, sessions: unknown[], last: string | null, planFirst?: string): Promise<unknown>;
     /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */
     deleteSession(project: string, sessionId: string): Promise<{ ok: boolean; trashed: string[]; failed: string[] }>;
     saveTurn(project: string, turn: unknown, items: unknown[]): Promise<unknown>;

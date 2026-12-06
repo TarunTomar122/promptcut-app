@@ -69,3 +69,14 @@ test("`promptcut --help` in the app leaves out what is never run there: opening 
     assert.ok(!/promptcut canvas|transition/.test(text), 'a plugin\'s actions are its own to say; no transitions');
   }
 });
+
+test('in the app Plan first follows the project\'s setting: a bigger change (or any, under always) is planned in a `[[plan]]` block; a small clear one is just done', () => {
+  const app = systemPrompt('app');
+  assert.match(app, /Your instructions give this project's Plan first: `big changes` \(default\), `always` or `never`\./);
+  assert.match(app, /Under `never`, or for a small, clear change \("delete the clip at 2:14"\) under `big changes`, just do it\./);
+  assert.match(app, /Otherwise \(several edits, B-roll, a recut, music, many clips; under `always`, any change\) first reply with only a plan between lines `\[\[plan\]\]` and `\[\[\/plan\]\]`/);
+  assert.match(app, /at most 6 numbered steps in plain words, each where \(m:ss\) and what\. Change nothing until they say go ahead\./);
+  assert.ok(!/don't present a plan/i.test(app), 'no rule against plans left over');
+  /* a terminal has no card to show it in, nor a project setting */
+  assert.ok(!systemPrompt('terminal').includes('[[plan]]'));
+});
