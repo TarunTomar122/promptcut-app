@@ -36,6 +36,7 @@ import { forkConversation } from './conversation-fork.mjs';
 import { navigationSessions } from './session-navigation.mjs';
 import { readPreferences, registerChatIpc } from './chat-ipc.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
+import { registerLearningsIpc } from './learnings-ipc.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
 import { createRoster } from './agent-roster.mjs';
 import { createPromptcutAgent } from './promptcut-agent.mjs';
@@ -1217,8 +1218,21 @@ async function start() {
       return given;
     } });
   }
+  /* the person's saved rules (learnings-ipc.mjs): in the app's own data, for every project, told to every agent with
+     each message. Agents run as this same user, so the file is not out of their reach: they are only never told where
+     it is. A page answers proposals only in conversations of the project its tab shows */
+  const learnings = registerLearningsIpc(ipcMain, {
+    trusted: fromPage, dir: join(DATA, 'learnings'), tell: broadcast, log,
+    projectOf: async (/** @type {import('electron').WebContents} */ sender) => {
+      const projectId = tabs?.get(tabOf(sender) ?? '')?.projectId;
+      if (!projectId) return null;
+      const { projects } = await studioApi(ALL_PROJECTS);
+      return projects.find((p) => p.id === projectId && !projectGone(projects, p.id))?.path ?? null;
+    },
+  });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
+    learnings,
     log,
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
