@@ -91,7 +91,7 @@ test('a link shows what it names: the workbench of its file is shown, and the cl
     await canvasShown(false);
     await selected(['a'], 0.5);
     /* what names nothing in the project is let be */
-    await page.evaluate(() => window.studioCommand({ type: 'open', link: 'https://promptcut.dev/#t=3' }));
+    await page.evaluate(() => window.studioCommand({ type: 'open', link: 'https://example.test/#t=3' }));
     await page.waitForTimeout(300);
     await selected(['a'], 0.5);
     assert.deepEqual(errors, []);

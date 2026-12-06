@@ -181,8 +181,8 @@ test('a gateway\'s error page is said by its title, or plainly when it has none'
   const page = (html, status) => { globalThis.fetch = async () => new Response(html, { status }); };
   const was = globalThis.fetch;
   try {
-    page('<!DOCTYPE html><html><head><title>promptcut.dev | 502: Bad gateway</title></head><body>…</body></html>', 502);
-    await assert.rejects(call('Promptcut', 'https://x', {}, ctx), /^Error: Promptcut answered 502: promptcut\.dev \| 502: Bad gateway$/);
+    page('<!DOCTYPE html><html><head><title>example.test | 502: Bad gateway</title></head><body>…</body></html>', 502);
+    await assert.rejects(call('Promptcut', 'https://x', {}, ctx), /^Error: Promptcut answered 502: example\.test \| 502: Bad gateway$/);
     page('<html><body>nothing</body></html>', 503);
     await assert.rejects(call('Promptcut', 'https://x', {}, ctx), /Promptcut is not answering right now \(503\)/);
   } finally { globalThis.fetch = was; }

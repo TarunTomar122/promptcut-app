@@ -49,7 +49,6 @@ import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
 import { USAGE, strictTransport } from './mac-info.mjs';
 import { FLAVORS } from '../src/flavor.mjs';
-import { PROTOCOL } from '../src/deep-links.mjs';
 
 const require = createRequire(import.meta.url);
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -187,7 +186,6 @@ await builder.build({
       artifactName: `${NAME.replace(' ', '-')}-Setup-\${arch}.\${ext}`,
     },
     appId,
-    protocols: [{ name: NAME, schemes: [PROTOCOL] }],
     productName: NAME,
     copyright: 'Copyright © 2026 Promptcut contributors',
     electronVersion,

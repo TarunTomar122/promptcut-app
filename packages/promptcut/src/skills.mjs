@@ -29,7 +29,7 @@
  * `promptcut skills` lists them by uid and `promptcut skill <owner/name>` prints one, as `promptcut` prints the system prompt: that is how any
  * agent reads a skill. The desktop app's chat offers the same list (apps/desktop).
  */
-import { appEnv, LEGACY_EXTENSION, LEGACY_SERVICE, currentBrandId, currentBrandPrefix, currentLibraryPath, currentSkillText } from './brand-compat.mjs';
+import { appEnv, LEGACY_EXTENSION, currentBrandId, currentBrandPrefix, currentLibraryPath, currentSkillText } from './brand-compat.mjs';
 import { SKILL_METADATA, skillMetadataFile } from './skill-metadata.mjs';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
@@ -212,8 +212,8 @@ export const SOURCE_FILE = '.source.json';
  * page this is, and stands at the digest of its files (hostedCommit) as one from GitHub stands at a commit.
  * @param {string} owner
  */
-export const hostedRepo = (owner) => `${LEGACY_SERVICE}/@${owner}`;
-const HOSTED_REPO = new RegExp(`^${LEGACY_SERVICE.replaceAll('.', '\\.')}\/@([a-z0-9][a-z0-9_-]{1,38}[a-z0-9])$`);
+const storedOwner = (owner) => `local-skill:${owner}`;
+const HOSTED_REPO = /^local-skill:([a-z0-9][a-z0-9_-]{1,38}[a-z0-9])$/;
 /**
  * Where an installed skill (or one in the catalog) came from, or null. @param {string} folder
  * @returns {{ repo: string, path: string, commit: string, version: string | null, via?: 'promptcut', owner?: string } | null}
@@ -223,7 +223,7 @@ export function skillSource(folder) {
     const raw = JSON.parse(readFileSync(join(folder, SOURCE_FILE), 'utf8'));
     /* shared from Promptcut: its account's, at the digest of its files */
     if (currentBrandId(raw?.via) === 'promptcut') {
-      const repo = typeof raw.owner === 'string' ? hostedRepo(raw.owner) : '';
+      const repo = typeof raw.owner === 'string' ? storedOwner(raw.owner) : '';
       if (!HOSTED_REPO.test(repo) || typeof raw.commit !== 'string' || !/^[0-9a-f]{40}$/.test(raw.commit)) return null;
       return { repo, path: '', commit: raw.commit, version: typeof raw.version === 'string' ? raw.version : null, via: 'promptcut', owner: raw.owner };
     }
