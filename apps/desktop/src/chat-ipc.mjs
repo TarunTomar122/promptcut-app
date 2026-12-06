@@ -1,9 +1,9 @@
 /**
  * The page's way to the chat's record (chat-store.mjs) and to the app's own preferences:
  *
- *   desktop:chat:load      { project } → { sessions, last, turns, planFirst? }   a turn the project's history keeps to undo
+ *   desktop:chat:load      { project } → { sessions, last, turns }   a turn the project's history keeps to undo
  *                          (Studio's history-turns.mjs) says so (`undoable`), one undone there too (`changesUndone`)
- *   desktop:chat:sessions  { project, sessions, last, planFirst? }   (planFirst left out: the kept one stays)
+ *   desktop:chat:sessions  { project, sessions, last }
  *   desktop:chat:delete    { project, sessionId } → { ok, trashed, failed }   the conversation's files to the system's
  *                          trash (chat-store.mjs deleteConversation; a file it refuses stays and is said, the others
  *                          still go), then it off the list
@@ -123,7 +123,7 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     }
     return chat;
   });
-  handle('desktop:chat:sessions', async ({ project: path, sessions, last, planFirst }) => { saveSessions(await project(path), { sessions, last, planFirst }); return { ok: true }; });
+  handle('desktop:chat:sessions', async ({ project: path, sessions, last }) => { saveSessions(await project(path), { sessions, last }); return { ok: true }; });
   handle('desktop:chat:turn', async ({ project: path, turn, items }) => { saveTurn(await project(path), { turn, items }); return { ok: true }; });
   handle('desktop:chat:delete', async ({ project: path, sessionId }) => {
     const dir = await project(path);
@@ -133,7 +133,7 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     return done;
   });
   handle('desktop:chat:ref-image', async ({ project: path, turnId, n, bytes }) => saveRefImage(await project(path), turnId, n, bytes));
-  handle('desktop:chat:attachment', async ({ project: path, name, bytes, picture }) => saveAttachment(await project(path), name, bytes, { picture: picture === true }));
+  handle('desktop:chat:attachment', async ({ project: path, name, bytes }) => saveAttachment(await project(path), name, bytes));
   handle('desktop:chat:paths', async ({ paths }) => describePaths(paths));
   /* read from turn logs, so as the logs' readers: without the person's saved rules */
   handle('desktop:chat:unsaved', async ({ project: path, except }) => stripPreferences(unsavedTurns(await project(path), {

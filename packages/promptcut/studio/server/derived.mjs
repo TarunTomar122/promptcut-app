@@ -48,28 +48,13 @@ const SLOTS = { size: Math.max(3, Math.min(6, Math.floor(availableParallelism() 
 /** @type {Slots} */
 const SOUND_SLOTS = { size: 2, busy: 0, waiting: [] };
 /** Run `tool` with `args` when one of `slots` is free; resolves with its stdout (`stderr`: its stderr) as a Buffer. */
-async function tool(/** @type {'ffmpeg' | 'ffprobe'} */ name, /** @type {string[]} */ args, slots = SLOTS, stderrOut = false, low = false, /** @type {AbortSignal | undefined} */ signal = undefined) {
-  /* `signal`: whoever asked is gone (the page asked for another frame, or closed): not begun, it leaves the queue; begun,
-     the tool is stopped */
-  if (signal?.aborted) throw abortedError();
-  if (slots.busy >= slots.size) {
-    await new Promise((resolve, reject) => {
-      const go = () => { signal?.removeEventListener('abort', leave); resolve(undefined); };
-      const leave = () => {
-        const at = slots.waiting.indexOf(go);
-        if (at >= 0) slots.waiting.splice(at, 1);
-        reject(abortedError());
-      };
-      slots.waiting.push(go);
-      signal?.addEventListener('abort', leave, { once: true });
-    });
-  }
+async function tool(/** @type {'ffmpeg' | 'ffprobe'} */ name, /** @type {string[]} */ args, slots = SLOTS, stderrOut = false, low = false) {
+  if (slots.busy >= slots.size) await new Promise((r) => slots.waiting.push(() => r(undefined)));
   slots.busy++;
   try {
     return await new Promise((resolve, reject) => {
-      const child = execFile(name, args, { encoding: 'buffer', maxBuffer: 64 << 20, windowsHide: true, ...(signal ? { signal } : {}) }, (error, stdout, stderr) => {
+      const child = execFile(name, args, { encoding: 'buffer', maxBuffer: 64 << 20, windowsHide: true }, (error, stdout, stderr) => {
         if (!error) return resolve(stderrOut ? stderr : stdout);
-        if (signal?.aborted) return reject(abortedError());
         if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') {
           return reject(new MediaError(`${name} is not installed (macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg)`, 501));
         }
@@ -83,9 +68,6 @@ async function tool(/** @type {'ffmpeg' | 'ffprobe'} */ name, /** @type {string[
     slots.waiting.shift()?.();
   }
 }
-
-/** What a tool asked for by someone now gone ends with (499: the client closed the request). */
-const abortedError = () => new MediaError('no longer wanted', 499);
 
 /** The cache key of a file at `rel` of this size and time (ms): it changes when the file does. */
 const keyOf = (/** @type {string} */ rel, /** @type {number} */ size, /** @type {number} */ mtimeMs) => createHash('sha1').update(`${rel}\0${size}\0${Math.round(mtimeMs)}`).digest('hex').slice(0, 20);
@@ -256,24 +238,22 @@ async function chipDecoding(root, rel) {
 }
 
 /** The frame of a video at `ms`, `width` px wide (the timeline's thumbnails). */
-export async function frame(/** @type {string} */ root, /** @type {string} */ rel, /** @type {number} */ ms, /** @type {number} */ width, /** @type {string | null} */ lighter = null, /** @type {AbortSignal | undefined} */ signal = undefined) {
+export async function frame(/** @type {string} */ root, /** @type {string} */ rel, /** @type {number} */ ms, /** @type {number} */ width, /** @type {string | null} */ lighter = null) {
   if (!(Number.isFinite(ms) && ms >= 0)) throw new MediaError('which moment?', 400);
   const w = Math.max(32, Math.min(640, Math.round(width / 2) * 2 || 160));
   const { abs, key } = await source(root, rel);
   const cut = (/** @type {string} */ from, /** @type {string[]} */ decoding = []) => tool('ffmpeg', [
     '-v', 'error', ...decoding, '-ss', String(ms / 1000), '-i', from, '-frames:v', '1', '-vf', `scale=${w}:-2`, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', '-',
-  ], SLOTS, false, false, signal);
-  /* a frame no longer wanted is not tried again another way */
-  const unlessGone = (/** @type {unknown} */ e) => { if (signal?.aborted) throw e; };
+  ]);
   /* from the file itself, on the graphics chip where that is the faster way (chipDecoding), else by the processor */
   const own = async () => {
     const chip = await chipDecoding(root, rel);
-    return chip.length ? cut(abs, chip).catch((e) => { unlessGone(e); return cut(abs); }) : cut(abs);
+    return chip.length ? cut(abs, chip).catch(() => cut(abs)) : cut(abs);
   };
   /* `lighter`: a copy of the file with the same frames at the same times, smaller and with key frames close together
      (the preview's proxy): a frame is cut from it several times sooner (a seek decodes from the key frame before it),
      and is the same picture at a thumbnail's size; from the file itself when that fails */
-  return cached(root, 'frames', `${key}-${Math.round(ms)}-${w}.jpg`, () => (lighter ? cut(lighter).catch((e) => { unlessGone(e); return own(); }) : own()));
+  return cached(root, 'frames', `${key}-${Math.round(ms)}-${w}.jpg`, () => (lighter ? cut(lighter).catch(own) : own()));
 }
 
 /*

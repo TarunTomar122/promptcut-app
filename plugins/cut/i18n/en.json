@@ -1210,21 +1210,6 @@
     "arg_orientation": "orientation",
     "arg_n": "count"
   },
-  "mark": {
-    "arrow": "Arrow",
-    "at": "at {time}",
-    "box": "Box",
-    "clear": "Clear",
-    "failed": "The frame could not be sent: {reason}",
-    "leave": "Done marking",
-    "noFrame": "the frame could not be drawn",
-    "pen": "Draw",
-    "send": "Send to chat",
-    "sending": "Preparing…",
-    "start": "Mark this frame for the chat",
-    "toolbar": "Mark the frame",
-    "undo": "Undo mark"
-  },
   "media": {
     "cannotPreview": "This file cannot be previewed here.",
     "findMissing": "Find it…",
@@ -1433,9 +1418,6 @@
     "hasTranscript": "Has a transcript: the captions come from it",
     "hideTrack": "Turn off this track: no picture or sound",
     "hideTrackShort": "Hide track",
-    "lens": {
-      "fine": "⇧ Frame by frame"
-    },
     "linkage": "Linkage",
     "linkageOff": "Off: editing the main track moves only the main track",
     "linkageOn": "On: titles, overlays and sound move with the main-track clip under them, and go with it",

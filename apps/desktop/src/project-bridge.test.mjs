@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from '../../../packages/promptcut/studio/ui/src/lib/workspaces.ts';
-import { ATTACH_MAX_BYTES, readAttach } from './attach-limits.mjs';
 
 const bridgeSource = readFileSync(new URL('../shell/bridge.ts', import.meta.url), 'utf8');
 const apiSource = readFileSync(new URL('../../../packages/promptcut/studio/ui/src/api.ts', import.meta.url), 'utf8');
@@ -45,7 +44,6 @@ function harness() {
     DESKTOP_TITLEBAR_HEIGHT,
     workspaceChatWidth,
     exposeLegacyHost,
-    readAttach,
     addEventListener: (name, listener) => events.set(name, listener),
     flushSync: (fn) => fn(),
     fetch: (url, init) => new Promise((resolve) => {
@@ -61,7 +59,7 @@ function harness() {
   const changed = [];
   bridge.onProject((project) => changed.push({ ...project }));
   return {
-    api, bridge, native, requests, changed, sockets, column, host: context.window.promptcutHost, panel: context.window.promptcutHost.panel, notifications: context.window.promptcutHost.notifications,
+    api, bridge, native, requests, changed, sockets, column, panel: context.window.promptcutHost.panel, notifications: context.window.promptcutHost.notifications,
     subscribe: (id = 'a', listener = () => {}) => projectEvents(id, listener),
     reconnect: () => { sockets.at(-1).onclose(); timers.at(-1)(); sockets.at(-1).onopen(); },
     navigate: (path) => context.history.pushState(null, '', path),
@@ -265,36 +263,4 @@ test('a refused rename leaves the chat path unchanged and preserves the reason f
   h.requests[1].respond({ error: 'Stop the agent first.', code: 'agent-running' }, 409);
   await assert.rejects(rename, (error) => error.status === 409 && error.body.code === 'agent-running');
   assert.deepEqual(h.changed, [shown(project())]);
-});
-
-test('Studio hands the chat a few pictures only, refused whole before anything is copied, and each request is heard once', async () => {
-  const h = harness();
-  await opened(h);
-  h.native.saveLayout = () => {};
-  const png = (size = 64) => { const b = new Uint8Array(size); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); return b.buffer; };
-  const file = (over = {}) => ({ name: 'frame.png', type: 'image/png', bytes: png(), ...over });
-  /* nobody listening yet: nothing is kept for a listener that comes later */
-  h.host.attach({ files: [file()], text: 'at 0:01 ' });
-  const heard = [];
-  const stop = h.bridge.onAttach((request) => heard.push(request));
-  assert.equal(heard.length, 0, 'the request before is not given again');
-  h.host.attach({ files: [file()], text: 'at 0:01 ' });
-  assert.equal(heard.length, 1);
-  assert.equal(heard[0].files[0].name, 'frame.png');
-  assert.equal(heard[0].text, 'at 0:01 ');
-  for (const [request, why] of [
-    [{ files: [] }, /at least one/],
-    [{ files: Array.from({ length: 5 }, () => file()) }, /at most 4/],
-    [{ files: [file({ type: 'application/pdf' })] }, /PNG, JPEG or WebP/],
-    [{ files: [file({ type: 'image/svg+xml' })] }, /PNG, JPEG or WebP/],
-    [{ files: [file({ type: 'image/jpeg' })] }, /says it is image\/jpeg but is image\/png/],
-    [{ files: [file({ bytes: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]).buffer })] }, /PNG, JPEG or WebP/],
-    [{ files: [file({ bytes: png(ATTACH_MAX_BYTES + 1) })] }, /at most 25 MB/],
-    [{ files: [file({ bytes: 'not bytes' })] }, /ArrayBuffer/],
-    [null, /files, text/],
-  ]) assert.throws(() => h.host.attach(request), why);
-  assert.equal(heard.length, 1, 'a refused request reaches nobody');
-  stop();
-  h.host.attach({ files: [file()] });
-  assert.equal(heard.length, 1, 'stopped listening, nothing more');
 });

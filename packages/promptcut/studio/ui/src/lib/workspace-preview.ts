@@ -6,9 +6,18 @@ import { dockFrames, panelMinimum, visibleDockPanels, type DockPanel, type DockR
  * above or below it), the seam that sizes it (the smallest it may get, what the main block keeps, its words), and the
  * size it fits its content to until a person sizes it (`fit`), which an arrangement made anew starts from.
  */
-export interface DrawnBlock { shown: boolean; size: number; seam?: { min: number; minRest: number; label: string }; fit?: number }
-/** The room the docked blocks share: the row's width beside the main block, the column's height (0: not measured yet). */
-export interface BlockRoom { width: number; height: number }
+export interface DrawnBlock {
+  shown: boolean; size: number; seam?: { min: number; minRest: number; label: string }; fit?: number;
+  /** Drawn in the library's place (its pane beside the work), not in the row: the row is too short for it and the
+   *  picture both. The library is back when the block is hidden. */
+  over?: 'library';
+}
+/**
+ * The room the docked blocks share: the row's width beside the main block, the column's height (0: not measured yet).
+ * `library`: the library's pane open beside the work (its width), and the width the main block is to keep (`keep`):
+ * a block that would take the main block under it can be drawn in the library's place (DrawnBlock `over`).
+ */
+export interface BlockRoom { width: number; height: number; library?: { width: number; keep: number } }
 /**
  * How a workbench draws its blocks where the panels are docked, in `room`, with their places in the arrangement (by
  * their ids) and, where the panels float, their boxes: each block's id → how it is drawn. The edit's fits its timeline

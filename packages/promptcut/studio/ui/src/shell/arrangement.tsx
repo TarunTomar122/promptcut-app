@@ -7,6 +7,7 @@
  * workbench draws into it. The room the docked blocks share is measured here, and which blocks are shown is said.
  */
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { studioHost } from '@/lib/host';
 import { DOCK_GAP, DockPaneDivider, PaneDivider } from '@/components/PaneDivider';
 import { centerOf, type BlockSpec } from '@/lib/workspaces';
@@ -18,7 +19,7 @@ const HIDDEN = { visibility: 'hidden', opacity: 0 } as const;
 const SLOT = 'relative flex min-h-0 min-w-0 flex-col';
 
 export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
-  const { loaded, failure, arrangement, amongDrawn, places, blockBox, setBlockRoom, placeBlock, keptOpen, noBench, away, surface, surfaceArrangement, among, drawnIn, specs } = frame;
+  const { loaded, failure, arrangement, amongDrawn, places, blockBox, setBlockRoom, placeBlock, keptOpen, noBench, away, surface, surfaceArrangement, among, drawnIn, specs, libraryCover, setCoveringLibrary } = frame;
   const drawing = React.useSyncExternalStore(drawingStore.subscribe, drawingStore.get);
   const { spec, layout, free } = arrangement;
   const colRef = React.useRef<HTMLElement | null>(null);
@@ -29,6 +30,11 @@ export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFram
   const keyOf = (block: BlockSpec) => blockKey(block.owner, block.id);
   const anyDrawn = Boolean(loaded) && !failure && spec.blocks.some((block) => drawing.has(keyOf(block)));
   const there = spec.blocks.filter((block) => drawing.has(keyOf(block)) && drawable(block.key) && amongDrawn[block.key]?.shown);
+  /* the block drawn in the library's place (lib/workspace-preview DrawnBlock `over`): there while this arrangement is
+     shown and the pane has its place for it; the library's pane is told, and shows the way back to the library */
+  const over = shown && anyDrawn && libraryCover && !arrangement.free ? there.find((block) => amongDrawn[block.key]?.over === 'library') ?? null : null;
+  const overKey = over?.key ?? null;
+  React.useLayoutEffect(() => { setCoveringLibrary(overKey); return () => setCoveringLibrary(null); }, [overKey, setCoveringLibrary]);
   /* which blocks are shown now: those of this arrangement while it is, and the kept workbench's own (the canvas's
      board) while it is */
   const keptShown = keptOpen != null && !away ? (specs.get(keptOpen)?.blocks ?? []).filter((block) => block.owner === keptOpen).map(keyOf) : [];
@@ -109,10 +115,12 @@ export function Arrangement({ frame }: { frame: ReturnType<typeof useProjectFram
     <section ref={colRef} inert={!shown} aria-hidden={!shown} className="relative flex min-h-0 min-w-0 flex-col bg-[var(--dock-line)]"
       style={{ gridArea: 'main', paddingTop: studioHost?.conversations ? 0 : DOCK_GAP, ...places.among, ...(shown ? null : HIDDEN) }}>
       <div ref={rowRef} className="relative flex min-h-0 min-w-0 flex-1 flex-row" style={{ order: 2 * tops.length }}>
-        {spec.blocks.filter((block) => block === center || beside.includes(block)).flatMap((block) => (!isThere(block) ? []
+        {spec.blocks.filter((block) => block === center || beside.includes(block)).flatMap((block) => (!isThere(block) || block === over ? []
           : block === center ? [slot(block, { order: 50 }, true)] : withSeam(block, { width: amongDrawn[block.key]!.size, order: order(block) })))}
       </div>
-      {[...tops, ...bottoms].filter(isThere).flatMap((block) => withSeam(block, { height: amongDrawn[block.key]!.size, order: order(block) }))}
+      {[...tops, ...bottoms].filter((block) => isThere(block) && block !== over).flatMap((block) => withSeam(block, { height: amongDrawn[block.key]!.size, order: order(block) }))}
+      {/* in the library's place: the same slot, filling the pane's own element for it */}
+      {over && libraryCover ? createPortal(<div key={over.key} ref={attachOf(over)} data-block={over.key} data-block-over="library" className={`${SLOT} h-full w-full`} />, libraryCover) : null}
     </section>
   );
 }
