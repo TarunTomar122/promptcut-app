@@ -34,7 +34,6 @@ export interface LibraryItem {
   /** Its place in the library (`effects/snow`, `sounds/whoosh.m4a`). */
   id: string;
   /** its words in every language, as the Community translated them (lib/community-words) */
-  words?: import('./community-words').Words;
   /** its category; `media`: a file of the Community's media, kept in one of the person's folders, never in a tab of its own */
   cat: LibraryCategory | 'media';
   group: string;
@@ -113,25 +112,13 @@ export interface LibraryIndex {
  * the community's are by their makers (`<maker>/<name>`, or one thing listed alone: `lone`), their things in their
  * own order (`items`), each a group of every category it has things in (`group`, the same in each).
  */
-/**
- * A pack of the Community's media kept as a folder of the person's own (studio/server/saved.mjs savePack): its files
- * fetched and copied into a new folder named after it, the pack then added. Resolves to the folder's place.
- */
-export async function savePack(id: string, lang: string): Promise<string> {
-  const response = await fetch('/api/library/packs/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pack: id, lang }) });
-  const body = await response.json().catch(() => ({})) as { path?: string; error?: string };
-  if (!response.ok || !body.path) throw new Error(body.error ?? 'failed');
-  added = [...new Set([...(added ?? []), id])];
-  tellAdded();
-  return body.path;
-}
+
 
 export interface LibraryPack {
   id: string;
   name: LibraryNames;
   about?: string;
   /** its words in every language, as the Community translated them (lib/community-words) */
-  words?: import('./community-words').Words;
   by?: string;
   license?: string;
   version?: number;
@@ -164,9 +151,6 @@ export function packItems(index: LibraryIndex | null, pack: LibraryPack): Librar
 export const packOf = (index: LibraryIndex | null, item: LibraryItem): LibraryPack | undefined =>
   index?.packs?.find((p) => (p.official ? !item.by && p.cats[0] === item.cat && p.group === item.group : p.group === item.group));
 
-/** Whether a thing is in the person's library: Promptcut's always; the community's once it or its pack is added. */
-export const inLibrary = (item: Pick<LibraryItem, 'id' | 'group' | 'by'>, added: readonly string[]): boolean =>
-  !item.by || added.includes(item.group) || added.includes(item.id);
 
 let index: LibraryIndex | null = null;
 let reading: Promise<LibraryIndex | null> | null = null;
@@ -461,37 +445,6 @@ export function failedHere(id: string): void {
 export function useLibraryHere(): (id: string, confirmed?: boolean) => HereState {
   React.useSyncExternalStore((fn) => { hereSeen.add(fn); return () => { hereSeen.delete(fn); }; }, () => hereTick, () => hereTick);
   return (id: string, confirmed = false) => (fetching.has(id) ? 'fetching' : failed.has(id) ? 'failed' : missing.has(id) || (!confirmed && asking.has(id)) ? 'missing' : 'here');
-}
-
-let added: readonly string[] | null = null;
-const addedSeen = new Set<() => void>();
-const tellAdded = () => { for (const fn of addedSeen) fn(); };
-
-/** The community's packs and things the person added to the library (ids), kept for every Promptcut on this computer. */
-export function useLibraryAdded(): readonly string[] {
-  const seen = React.useSyncExternalStore(
-    (fn) => { addedSeen.add(fn); return () => { addedSeen.delete(fn); }; },
-    () => added,
-    () => added,
-  );
-  React.useEffect(() => {
-    if (added) return;
-    void fetch('/api/library/added', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null).then((body: { ids?: string[] } | null) => {
-      if (body && Array.isArray(body.ids)) { added = body.ids; tellAdded(); }
-    });
-  }, []);
-  return seen ?? [];
-}
-
-/** Add a pack or a thing of the community to the library, or take it out: shown at once, then kept. */
-export function setAdded(id: string, on: boolean): void {
-  const had = added ?? [];
-  if (had.includes(id) === on) return;
-  added = on ? [...had, id] : had.filter((x) => x !== id);
-  tellAdded();
-  void fetch('/api/library/added', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: added }) })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((body: { ids?: string[] } | null) => { if (body && Array.isArray(body.ids)) { added = body.ids; tellAdded(); } });
 }
 
 /** Star a thing, or take its star away: shown at once, then kept. */
