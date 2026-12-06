@@ -121,13 +121,6 @@ test('a narrow window temporarily docks the library below the workspace, retaini
   assert.equal(wide.responsive, false);
   assert.equal(layout.libraryDock, 'right');
   assert.equal(layout.assetsWidth, 480);
-  /* beside the work the picture comes first: the library narrows to its least before the picture goes under half the
-     window, and goes below only when the picture would not keep 480 px even so */
-  const laptop = workspaceGeometry({ ...layout, libraryDock: 'left', assetsWidth: 300 }, { width: 1280, height: 800 }, 400);
-  assert.deepEqual([laptop.dock, laptop.library.width, laptop.responsive], ['left', 240, false]);
-  assert.equal(workspaceGeometry({ ...layout, libraryDock: 'left', assetsWidth: 300 }, { width: 1440, height: 900 }, 400).library.width, 300);
-  assert.equal(workspaceGeometry({ ...layout, libraryDock: 'left', assetsWidth: 220 }, { width: 1280, height: 800 }, 400).library.width, 220, 'a width the person chose under the least is kept');
-  assert.equal(workspaceGeometry({ ...layout, libraryDock: 'left', assetsWidth: 300 }, { width: 1100, height: 800 }, 400).dock, 'bottom');
   const short = workspaceGeometry({ ...layout, libraryDock: 'bottom' }, { width: 1800, height: 600 }, 420);
   assert.equal(short.library.height, 208, 'the edit retains room for its viewer and timeline');
   assert.equal(workspaceGeometry({ ...DEFAULT_CANVAS_WORKSPACE, libraryDock: 'bottom' }, { width: 1800, height: 600 }, 420).library.height, 280);

@@ -5,14 +5,16 @@ import { parseArgs } from 'node:util';
 /* an agent the desktop app started says so (PROMPTCUT_AGENT): Studio is beside it; any other is in a terminal */
 const IN_APP = Boolean(readEnv('PROMPTCUT_AGENT')?.startsWith('app:'));
 
-/* Studio is already open for agents launched by the app. */
+/* in the app, Studio is open on the project and the app updates itself: `open` and `update` are not said there */
 const USAGE = `promptcut — a film is a function of time: given t, it draws that moment
 
 ${[
   ...(IN_APP ? [] : ['  promptcut open    [folder | url]      start or open a project; Studio shows it to the person']),
   '{actions}',
   '  promptcut skills                      the skills installed for this film; `promptcut skill <name>` prints one',
+  '  promptcut publish [folder]            check a skill or a workbench as the community\'s review will, before you publish it in Promptcut',
   '  promptcut <name> [command] …          a command a plugin or a skill brings; its skill or its --help says what it does',
+  ...(IN_APP ? [] : ['  promptcut update                      how this installation receives updates']),
   '  promptcut doctor                      what this computer has for Promptcut, to paste into an issue',
 ].join('\n')}
 
@@ -54,6 +56,10 @@ promptcut skill remove <name>
   remove   move one of yours to the trash, where you can take it back
 
   Yours are kept in Skills/ beside the projects (~/Movies/Promptcut/Skills on macOS).`,
+  update: `promptcut update
+
+  Show how to update this installation. The desktop app updates with its installer. A source checkout
+  updates through Git.`,
   doctor: `promptcut doctor
 
   Checks what Promptcut needs here and prints a report to paste into an issue: Promptcut's and Node's versions, the
@@ -70,7 +76,16 @@ const RAW = process.argv.slice(2);
    checkout's .dev/bin/promptcut), through npx always the newest (npx keeps the first one it fetched for a bare name),
    else `promptcut` where it is installed */
 const RUN = readEnv('PROMPTCUT_RUN') || 'promptcut';
+/**
+ * A newer promptcut, said once in a line before what the command prints: looked up on npm (at most daily, briefly) when
+ * a session starts (the system prompt, open), else only as learnt before, so look, render and get never wait for it.
+ */
+const updateNotice = async (network) => {
+  const latest = await (await import('../studio/client.mjs')).newerPromptcut({ network }).catch(() => null);
+  if (latest) console.error(`Promptcut ${latest} is out (this is an older one): \`${RUN} update\` updates it, and Studio with it.`);
+};
 if (RAW.length === 0) {
+  await updateNotice(true);
   const { asRun, promptSkills } = await import('../src/skills.mjs');
   const { systemPrompt } = await import('../src/system-prompt.mjs');
   const where = IN_APP ? 'app' : 'terminal';
@@ -83,10 +98,11 @@ if (RAW.length === 1 && (RAW[0] === '--version' || RAW[0] === '-v')) {
   process.exit(0);
 }
 /* not again in a command a plugin's runs (PROMPTCUT_PLUGIN): the `promptcut` that ran the plugin has said it */
+if (RAW[0] !== 'update' && !readEnv('PROMPTCUT_PLUGIN')) await updateNotice(RAW[0] === 'open');
 /* the words that are Promptcut's own; any other is a plugin's: one of its actions (src/action-cli.mjs: the film's look and
    render, the media's get, Cut's add…), else a command a plugin someone made brings (src/plugin-commands.mjs), every
    word after its name its own */
-const OWN = ['open', 'skills', 'skill', 'doctor', 'mcp', 'actions'];
+const OWN = ['open', 'skills', 'skill', 'publish', 'update', 'doctor', 'mcp', 'actions'];
 const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
   ? await (await import('../src/action-cli.mjs')).runActionCommand(RAW, RUN) ?? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN)
   : null;
@@ -101,6 +117,11 @@ if (ofPlugin != null) {
   await (await import('../src/mcp-server.mjs')).serveMcp({ run: RUN });
 } else if (RAW[0] === 'actions') {
   for (const line of await (await import('../src/action-cli.mjs')).actionsList(RUN)) console.log(line);
+} else if (RAW[0] === 'publish') {
+  /* it only checks: sharing is in Promptcut (--help: src/publish-cli.mjs publishHelp) */
+  const result = await (await import('../src/publish-cli.mjs')).publishCommand(RAW.slice(1), RUN);
+  for (const line of result.lines) console.log(line);
+  process.exitCode = result.ok ? 0 : result.usage ? 2 : 1;
 } else {
   /* the help speaks the name this was run as: `promptcut` or `npx promptcut` */
   const named = (text) => text.replace(/^( {2})?promptcut(?= )/gm, `$1${RUN}`).replace('`promptcut <command>', `\`${RUN} <command>`);
@@ -122,6 +143,7 @@ if (ofPlugin != null) {
   if (o.help || !cmd) { console.log(HELP); process.exit(0); }
   const commands = {
     open: () => open(args[0] ?? null),
+    update: () => import('../studio/client.mjs').then((m) => m.updatePromptcut((line) => console.error(line))),
     skills: () => import('../src/skills-cli.mjs').then((m) => m.skillsCommand(RUN)),
     skill: () => import('../src/skills-cli.mjs').then((m) => m.skillCommand(args, RUN)),
     doctor: () => import('../src/doctor.mjs').then(async (m) => {

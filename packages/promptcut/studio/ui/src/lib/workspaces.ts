@@ -226,13 +226,6 @@ export function workspaceChatWidth(width: number, preferred: number, min = 340, 
   return Math.max(Math.min(preferred, width - studioMin), Math.min(min, width));
 }
 
-/** The least the picture (the main block) keeps beside the library's pane: under it the library goes below the work. */
-export const VIEWER_KEEP = 480;
-/** The least the library's pane beside the work is narrowed to, so the picture keeps its share. */
-export const LIBRARY_LEAST = 240;
-/** The width the picture is to keep in a window `width` wide: half of it, and never under VIEWER_KEEP. */
-export const viewerKeep = (width: number) => Math.max(VIEWER_KEEP, Math.round(width / 2));
-
 /** Geometry for the independent library. A narrow window temporarily uses the bottom without overwriting its dock. */
 export function workspaceGeometry(layout: WorkspaceLayout, viewport: WorkspaceViewport, chatWidth = 0) {
   const origin = viewport.left ?? 0, top = viewport.top ?? 32;
@@ -242,10 +235,9 @@ export function workspaceGeometry(layout: WorkspaceLayout, viewport: WorkspaceVi
   const right = layout.chat && layout.chatSide === 'right' ? chat : 0;
   const room = Math.max(0, width - left - right);
   const requested = layout.libraryDock;
-  /* beside the work the picture comes first: the library narrows (to LIBRARY_LEAST) before the picture goes under its
-     share of the window (viewerKeep), and goes below the work only when the picture would not keep VIEWER_KEEP even so */
-  const libraryWidth = Math.min(room, Math.max(Math.min(LIBRARY_LEAST, layout.assetsWidth), Math.min(layout.assetsWidth, room - viewerKeep(viewport.width))));
-  const dock = (requested === 'left' || requested === 'right') && room - libraryWidth < VIEWER_KEEP ? 'bottom' : requested;
+  /* beside the work only while the work keeps room for the picture and its timeline (640 px): else below it */
+  const dock = (requested === 'left' || requested === 'right') && room - Math.min(layout.assetsWidth, Math.max(0, room - 320)) < 640 ? 'bottom' : requested;
+  const libraryWidth = Math.min(layout.assetsWidth, Math.max(0, room - 320));
   /* room kept for the workbench: more with a block open above or below its main one (the edit's timeline) */
   const workHeight = Object.values(layout.blocks).some((p) => p.open && (p.edge === 'top' || p.edge === 'bottom')) ? 360 : 240;
   const libraryHeight = Math.min(layout.libraryHeight, Math.max(0, height - workHeight));

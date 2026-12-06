@@ -101,11 +101,12 @@ import { MarkerGlyph } from './TimelineMarkers';
 import { SoloButton, TrackHeadDividerToggle, TrackResizeHandle } from './timeline-head-extras';
 import { clipAtPoint, clipDropZone, markReplaceTarget, trackDropBand, trackDropEdgePx, type ClipDropTarget } from './replace-drop';
 import { useBlockDrag, type GestureTip } from './useBlockDrag';
+import { ScrubLens, type LensFrameSource, type ScrubLensHandle } from './ScrubLens';
 import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } from '../lib/clip-fade';
 import { canChangeSpeed, roundSpeed } from '../lib/clip-speed';
 import { canDetachAudio, hasSoundToDetach, hasVolume, volumeAtLineY, volumeEdit, volumeLineY, volumeOf, volumeText } from '../lib/clip-volume';
 import {
-  AUDIO_CLIP_COLOR, AUDIO_WAVE_COLOR, AUTO_CUT_JOIN_COLOR, autoCutJoins, autoCutJoinTitle, CAPTION_CLIP_COLOR, CLIP_DETAIL_COLOR, HEAD_LABEL_COLOR, MUSIC_CLIP_COLOR, SFX_CLIP_COLOR,
+  AUDIO_CLIP_COLOR, AUDIO_WAVE_COLOR, AUTO_CUT_JOIN_COLOR, autoCutJoins, autoCutJoinTitle, CAPTION_CLIP_COLOR, CLIP_DETAIL_COLOR, HEAD_LABEL_COLOR,
   repeatedNameLanes, soundElsewhere, trackNames,
 } from '../lib/timeline-look';
 
@@ -225,15 +226,15 @@ const ZOOM_RELAYOUT = 1.5;
 
 /**
  * Color by kind of clip (globals.css `--clip-*`, and lib/timeline-look's): one quiet, low-saturation color each, under
- * white words; the voice green, music violet and sound effects rose (none the accent's blue, which says picked),
- * captions a quiet slate. The accent stays the loudest color on the timeline.
+ * white words; sounds of all kinds one green (not the accent's teal, which says selected), captions a muted violet (not
+ * the spots' yellow). The accent and the B-roll spots stay the loudest colors on the timeline.
  */
 const KIND_COLOR: Record<TimelineBlockKind, string> = {
   mg: 'var(--clip-page)',
   video: 'var(--clip-video)',
   voice: AUDIO_CLIP_COLOR,
-  sfx: SFX_CLIP_COLOR,
-  music: MUSIC_CLIP_COLOR,
+  sfx: AUDIO_CLIP_COLOR,
+  music: AUDIO_CLIP_COLOR,
   caption: CAPTION_CLIP_COLOR,
 };
 
@@ -704,6 +705,11 @@ export interface TimelineProps {
   thumbs?: ReadonlyMap<string, string>;
   /** A poster per clip src, covering a picture clip until its thumbnails exist. */
   posters?: Readonly<Record<string, string>>;
+  /**
+   * The scrub lens's pictures (components/ScrubLens): the frame beside the pointer while an edge is trimmed, the
+   * playhead dragged or a range pulled on the ruler. Without it the lens shows the timecode alone.
+   */
+  lens?: LensFrameSource;
   /** Clips whose media shows no picture, by source path, and why — marked on their own block. `waiting`: gone while an
       agent changes the film, so on its way rather than missing. */
   mediaTrouble?: ReadonlyMap<string, 'decode' | 'unreachable' | 'missing' | 'waiting'>;
@@ -864,9 +870,9 @@ const CHAT_RING = '0 0 0 2px var(--accent), 0 0 10px 1px color-mix(in srgb, var(
 const SELECT_EDGE_X = 'var(--tl-select)';
 const SELECT_EDGE_Y = 'color-mix(in srgb, var(--tl-select) 70%, transparent)';
 
-/* Speed on: the same frame in ink (--tl-speed), apart from a picked clip's blue; its edges change the speed instead of trimming */
-const SPEED_EDGE_X = 'var(--tl-speed, var(--accent))';
-const SPEED_EDGE_Y = 'color-mix(in srgb, var(--tl-speed, var(--accent)) 70%, transparent)';
+/* Speed on: the same frame in the accent, its edges changing the speed instead of trimming */
+const SPEED_EDGE_X = 'var(--accent)';
+const SPEED_EDGE_Y = 'color-mix(in srgb, var(--accent) 70%, transparent)';
 
 function SelectFrame({ width, speed = false }: { width: number; speed?: boolean }) {
   const side = Math.min(SELECT_X, Math.floor(width / 2));
@@ -1077,6 +1083,7 @@ export const Timeline = React.memo(function Timeline({
   hasClipboard,
   thumbs,
   posters,
+  lens,
   mediaTrouble,
   relinkCandidates,
   onRelink,
@@ -1854,6 +1861,31 @@ export const Timeline = React.memo(function Timeline({
     onDropOut: onReferBlocks,
   });
 
+  /* ── the scrub lens (components/ScrubLens): the frame beside the pointer while an edge is trimmed, the playhead
+     dragged or a range pulled on the ruler ── */
+  const lensRef = React.useRef<ScrubLensHandle>(null);
+  const tracksNow = React.useRef(tracks);
+  tracksNow.current = tracks;
+  /** The picture seen at a film time, as the lens shows it: the main track's video there, else the top row's video,
+      else a page (a title is mostly see-through: last). */
+  const lensPictureAt = React.useCallback((ms: number): TimelineBlock | null => {
+    const at = (b: TimelineBlock, kind: TimelineBlockKind) => b.kind === kind && b.src != null && !b.cue && !b.off && !b.disabled
+      && b.startMs <= ms && ms < b.endMs;
+    const lanes = tracksNow.current;
+    return lanes.find((tr) => tr.main)?.blocks.find((b) => at(b, 'video'))
+      ?? lanes.flatMap((tr) => tr.blocks).find((b) => at(b, 'video'))
+      ?? lanes.flatMap((tr) => tr.blocks).find((b) => at(b, 'mg'))
+      ?? null;
+  }, []);
+  /* a trim in hand: the lens on its edge (a speed changes the clip's own times: not the lens's to show) */
+  const lensTrim = drag.preview && !drag.preview.landed && drag.preview.tip && drag.preview.tip.kind !== 'speed'
+    && (drag.preview.mode === 'trim-start' || drag.preview.mode === 'trim-end') ? drag.preview : null;
+  React.useEffect(() => {
+    if (!lensTrim?.tip) { lensRef.current?.hide(); return; }
+    const block = allBlocks.find((b) => b.id === lensTrim.id) ?? null;
+    lensRef.current?.show({ mode: lensTrim.mode as 'trim-start' | 'trim-end', ms: lensTrim.tip.atMs, block, fine: Boolean(lensTrim.tip.fine) });
+  }, [lensTrim, allBlocks]);
+
   /* a dragged right edge grows the canvas at once, and within one drag it only grows (no ruler pumping) */
   /* clips an edit pushes on count too, or a pushed clip would run off the end of the canvas */
   const ghostReach = (ghosts: ReadonlyMap<string, { endMs: number } | null> | undefined) => {
@@ -2045,6 +2077,8 @@ export const Timeline = React.memo(function Timeline({
       at = timeAt(atX);
       /* the line every frame, outside React; what else shows the time here, a few times a second */
       movePlayheadAt(at);
+      /* the frame there beside the pointer, once it is a drag (a click shows none) */
+      if (dragged) lensRef.current?.show({ mode: 'scrub', ms: at, block: lensPictureAt(at) });
       const now = performance.now();
       if (now - lastState >= SCRUB_STATE_MS) { lastState = now; setScrubMs(at); }
       /* the editor and the picture every SCRUB_TELL_MS */
@@ -2070,6 +2104,7 @@ export const Timeline = React.memo(function Timeline({
       edge.stop();
       if (raf) cancelAnimationFrame(raf);
       document.body.classList.remove('tl-scrubbing');
+      lensRef.current?.hide();
       scrubCleanup.current = null;
     };
     const finish = () => {
@@ -2091,7 +2126,7 @@ export const Timeline = React.memo(function Timeline({
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
     window.addEventListener('blur', finish);
-  }, [msAtClientX, onScrubCommit, onScrubPreview, playable, warmPlayheadAt, snap, allBlocks, snapPointsMs, pxPerMs, totalMs, movePlayheadAt]);
+  }, [msAtClientX, onScrubCommit, onScrubPreview, playable, warmPlayheadAt, snap, allBlocks, snapPointsMs, pxPerMs, totalMs, movePlayheadAt, lensPictureAt]);
 
   /** The range being pulled on the ruler, before it is the editor's (drawn from here, not re-rendering the editor). */
   const [rangeDraft, setRangeDraft] = React.useState<FilmRange | null>(null);
@@ -2125,7 +2160,13 @@ export const Timeline = React.memo(function Timeline({
     let dragged = false;
     let atX = e.clientX;
     let raf = 0;
-    const flush = (): void => { raf = 0; setRangeDraft(orderedRange(fromMs, at(atX))); };
+    const flush = (): void => {
+      raf = 0;
+      const toMs = at(atX);
+      setRangeDraft(orderedRange(fromMs, toMs));
+      /* the frame at the end in hand beside the pointer */
+      lensRef.current?.show({ mode: 'scrub', ms: toMs, block: lensPictureAt(toMs) });
+    };
     const edge = edgeAutoScroll(scrollRef, () => { if (!raf) raf = requestAnimationFrame(flush); });
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
@@ -2141,6 +2182,7 @@ export const Timeline = React.memo(function Timeline({
       window.removeEventListener('pointercancel', cancel);
       edge.stop();
       if (raf) cancelAnimationFrame(raf);
+      lensRef.current?.hide();
       setRangeDraft(null);
     };
     /* a cancelled drag (the system took the pointer) ends here, marking nothing */
@@ -2155,7 +2197,7 @@ export const Timeline = React.memo(function Timeline({
     window.addEventListener('pointermove', move, { passive: true });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
-  }, [msAtClientX, onRangeChange, playable, totalMs, commitPlayhead]);
+  }, [msAtClientX, onRangeChange, playable, totalMs, commitPlayhead, lensPictureAt]);
 
   /**
    * The marquee being drawn. `y` follows the pointer (content coordinates), not row edges: starting in a gap, a box
@@ -3917,11 +3959,6 @@ export const Timeline = React.memo(function Timeline({
                         {width > 96 ? t('plugin.cut.timeline.streamChip').replace('{n}', String(block.stream)) : block.stream}
                       </span>
                     ) : null}
-                    {(speeding || block.speed != null && block.speed !== 1) && width > 34 ? (
-                      <span data-clip-speed="" className="shrink-0 rounded-[3px] bg-black/35 px-1 text-[12px] font-semibold leading-[14px] tabular-nums text-white/90">
-                        {speedText(roundSpeed(speeding ? thumbSpeed : block.speed ?? 1))}
-                      </span>
-                    ) : null}
                     {/* a name every clip of its track repeats (one file cut in pieces) is left to the hover title */}
                     {/* too narrow for a word: no stray letter, the hover title says it */}
                     {nameless || width < 30 ? null : (
@@ -3933,6 +3970,12 @@ export const Timeline = React.memo(function Timeline({
                       /* its length: 12 px, 85% white (≥ 4.5:1 on every clip color, lib/timeline-look) */
                       <span data-clip-length="" className="shrink-0 text-[12px] leading-none tabular-nums" style={{ color: CLIP_DETAIL_COLOR }}>
                         {block.noLength ? t('plugin.cut.timeline.noLength') : `${(lengthMs / 1000).toFixed(lengthMs < 1000 ? 2 : 1)}s`}
+                      </span>
+                    ) : null}
+                    {/* the speed handles on: the speed they set, as it is now */}
+                    {speeding && width > 96 ? (
+                      <span data-clip-speed="" className="shrink-0 text-[12px] font-medium leading-none tabular-nums text-white/90">
+                        {speedText(roundSpeed(thumbSpeed))}
                       </span>
                     ) : null}
                   </span>
@@ -5338,6 +5381,8 @@ export const Timeline = React.memo(function Timeline({
         </div>
       </div>
 
+      {/* fixed over the page (a portal), taking no pointer: shown while trimming or scrubbing */}
+      <ScrubLens ref={lensRef} source={lens} fps={fps} />
       {floatingClips.length ? (
         <div aria-hidden inert className="pointer-events-none absolute inset-x-0 z-[50]" style={{ top: TOOLBAR_H + RULER_H + trackInset }}>
           {floatingClips}

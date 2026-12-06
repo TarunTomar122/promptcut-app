@@ -47,14 +47,14 @@ export function QueuedMessages({ items, paused, canSendNow, onSendNow, onEdit, o
         <span className="min-w-0">{t('composer.queuePaused')}</span>
       </p>
     ) : (
-      <p aria-hidden className="text-right text-[11.5px] leading-[1.45] text-[var(--text-muted)]">{t('composer.queued')}</p>
+      <p aria-hidden className="text-right text-[11.5px] leading-[1.45] text-[var(--text-faint)]">{t('composer.queued')}</p>
     )}
     {/* a long queue scrolls in its own box: the composer stays where it is */}
     <ul ref={list} aria-label={t('composer.queued')} className="flex max-h-[min(36vh,260px)] flex-col gap-1 overflow-y-auto overscroll-contain">
       {items.map((item) => (
         <li key={item.id} className="flex min-w-0 flex-col items-end gap-0.5">
           {/* a sent message's shape and measure (ProjectConversation), its outline dashed and its ground half there */}
-          <div className="max-w-[86%] rounded-[var(--r-xl)] rounded-br-[var(--r-xs)] border border-dashed border-[var(--accent-line)] bg-[color-mix(in_srgb,var(--chat-message-bg)_45%,transparent)] px-3.5 py-2">
+          <div className="max-w-[88%] rounded-[12px] border border-dashed border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--chat-message-bg)_45%,transparent)] px-3 py-2">
             <p className="line-clamp-4 whitespace-pre-wrap break-words text-[13.5px] leading-[1.6] text-[var(--text-muted)]">
               {item.display ? <PromptWithPills display={item.display} {...(item.pictures ? { pictures: item.pictures } : {})} /> : item.text}
             </p>

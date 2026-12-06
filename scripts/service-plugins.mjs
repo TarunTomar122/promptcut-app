@@ -20,9 +20,19 @@ const PLUGINS = join(ROOT, 'plugins');
 const WORDS = join(ROOT, 'packages', 'promptcut', 'studio', 'ui', 'src', 'i18n');
 
 /** Promptcut's own services, in the order Settings lists them (after them, the kernel's two: Promptcut, Local services). */
-export const OFFICIAL_SERVICES = Object.freeze(/** @type {string[]} */ ([]));
+export const OFFICIAL_SERVICES = Object.freeze(['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'volcengine', 'pexels',
+  'pixabay', 'brave', 'tavily', 'groq', 'azure', 'doubao', 'dashscope', 'mimo', 'keenable']);
 const LANGUAGES = /** @type {const} */ (['en']);
 const TABLES = /** @type {const} */ ({ en: ['en.ts', 'en'] });
+
+/* what a manifest first says of its own, before it says it itself (Studio's tables had it) */
+const SITES = /** @type {Record<string, string>} */ ({
+  openai: 'openai.com', google: 'ai.google.dev', azure: 'azure.microsoft.com', elevenlabs: 'elevenlabs.io', inworld: 'inworld.ai', cartesia: 'cartesia.ai',
+  openrouter: 'openrouter.ai', fal: 'fal.ai', groq: 'groq.com', mimo: 'platform.xiaomimimo.com', dashscope: 'alibabacloud.com', doubao: 'volcengine.com',
+  volcengine: 'volcengine.com', pexels: 'pexels.com', pixabay: 'pixabay.com', brave: 'brave.com/search/api', tavily: 'tavily.com', keenable: 'keenable.ai',
+});
+const GROUPS = /** @type {Record<string, string>} */ ({ doubao: 'volcengine' });
+const COMES_WITH = new Set(['openai', 'google', 'elevenlabs']);
 
 /** Each language's words, as Studio has them. */
 async function studioWords() {
@@ -69,7 +79,9 @@ export function manifestOf(p, order, has, words) {
   const title = own.title ?? Object.fromEntries(LANGUAGES.map((lang) => [lang, words[lang]?.providerNames?.[p.id] ?? p.name]));
   const summary = own.summary ?? Object.fromEntries(LANGUAGES.map((lang) => [lang, words[lang]?.settings?.providers?.about?.[p.id] ?? words.en.settings.providers.about[p.id]]));
   const was = own.service ?? {};
-  const { site, group, comesWith } = was;
+  const site = 'site' in was ? was.site : SITES[p.id];
+  const group = 'group' in was ? was.group : GROUPS[p.id];
+  const comesWith = 'comesWith' in was ? was.comesWith : COMES_WITH.has(p.id) || undefined;
   return {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
     name: p.id,
@@ -93,7 +105,6 @@ export function manifestOf(p, order, has, words) {
 
 /** Each official service: its plugin.json as its code and its own words say it, and as its folder has it. */
 export async function servicePlugins(dir = PLUGINS) {
-  if (!OFFICIAL_SERVICES.length) return [];
   const words = await studioWords();
   return Promise.all(OFFICIAL_SERVICES.map(async (id, i) => {
     const provider = (await import(pathToFileURL(join(dir, id, `${id}.mjs`)).href)).default;

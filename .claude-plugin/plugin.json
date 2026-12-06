@@ -1,0 +1,17 @@
+{
+  "name": "promptcut",
+  "description": "The open source AI video agent: films as web pages, and skills that teach your coding agent to make them.",
+  "author": {
+    "name": "Promptcut"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "keywords": [
+    "video",
+    "motion-graphics",
+    "agents",
+    "animation"
+  ],
+  "privacyPolicyUrl": "https://promptcut.pro/privacy/",
+  "termsOfServiceUrl": "https://promptcut.pro/terms/"
+}

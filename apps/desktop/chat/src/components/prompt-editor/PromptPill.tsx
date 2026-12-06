@@ -149,7 +149,7 @@ function PillCardPicture({ image }: { image: PillImage }) {
       {box ? (
         <div
           aria-hidden
-          className="absolute rounded-[2px] border-[1.5px] border-[#4c97ea] shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
+          className="absolute rounded-[2px] border-[1.5px] border-[#0fa596] shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
           style={box}
         />
       ) : null}

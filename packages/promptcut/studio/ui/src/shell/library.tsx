@@ -25,13 +25,15 @@ import { ownPackPath, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, refreshSaved, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf } from '@/lib/library-meta';
 import { libraryFileItems } from '@/components/library/LibraryInspector';
-import { Star } from 'lucide-react';
+import { Star, Upload } from 'lucide-react';
+import { askShare } from '@/lib/community-share';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { fileRef, stillUrl } from '@/lib/file-refs';
 import type { MediaListing, MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import type { ResourceKind } from '@/lib/resource-drag';
 import { LibraryDrawer, type LibraryActions } from '@/components/library/LibraryDrawer';
 import { PluginsWindow } from '@/components/PluginsWindow';
+import { CommunityBoundary } from '@/components/CommunityBoundary';
 import { closePlugins, openPlugins } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
 import { MediaPool, type ImportProgress } from '@/components/MediaPool';
@@ -189,11 +191,12 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     libraryHere, filesTo, libraryOwner, requestFiles,
     refOfFile, referOutside, onLibraryDownloadFailed, saveFiles,
     mediaScope, switchMedia, folders, revealMedia, mediaRevealed, scopedListing, savedListing, savedImport, setSavedDirectory, setSavedQuery, askedInHand, libraryPlace, shelf, ownPackAt, ownPackName,
-    toast, showWorkbench,
-    libraryPane: pane, updateWorkspace, setPanelWidth, setLibraryCover, coveringLibrary, placeBlock,
+    toast, showWorkbench, setSettingsOpen,
+    libraryPane: pane, updateWorkspace, setPanelWidth,
   } = frame;
   const paneOpen = pane.open && (pane.dock === 'chat' || pane.dock === 'top' || frame.newWorkbenchTab !== 'active');
   /* Settings › Services, where a voice's service is connected */
+  const openServices = React.useCallback(() => { setSettingsOpen('models'); }, [setSettingsOpen]);
   /* a file of the media pane clicked is taken in hand by the workbench shown (its viewer shows it): by none, nothing */
   const pickFile = React.useCallback((file: WorkspaceResource | null) => { wiringStore.get()?.library?.pick(file); }, []);
   const pickSavedFile = React.useCallback((file: WorkspaceResource | null) => { wiringStore.get()?.library?.pick(file, { saved: true }); }, []);
@@ -212,7 +215,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     let live = true;
     void sourcesApi.skills(projectId).then((list) => {
       const waiting = list.filter((k) => k.waits).length;
-      if (live && waiting) showToast(t('assetDrawer.projectSkillsWaiting').replace('{n}', String(waiting)), { label: t('assetDrawer.reviewAndAllow'), run: () => openPlugins() });
+      if (live && waiting) showToast(t('assetDrawer.projectSkillsWaiting').replace('{n}', String(waiting)), { label: t('assetDrawer.reviewAndAllow'), run: () => openPlugins({ line: 'mine' }) });
     }, () => {});
     return () => { live = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,8 +224,11 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   const starred = useStarredSaved();
   const starMenu = (files: WorkspaceResource[]) => {
     const all = files.length > 0 && files.every((f) => starred.has(f.path));
+    /* plain media of the person's own is theirs to share with the Community (several: as a pack); a saved clip or a page is not media */
+    const media = files.filter((f) => f.kind === 'video' || f.kind === 'image' || f.kind === 'audio');
     return files.length ? [{ id: 'star', label: t(all ? 'assetDrawer.unstar' : 'assetDrawer.star'), icon: <Star size={14} />,
       onSelect: () => { for (const f of files) void starSaved(f.path, !all); } },
+    ...(media.length && media.length === files.length ? [{ id: 'share', label: t('assetDrawer.shareToCommunity'), icon: <Upload size={14} />, onSelect: () => askShare(media.map((f) => f.path)) }] : []),
     { id: 'star-sep', separator: true } as const] : [];
   };
   /* a file of the library here is the Library's too: its stars on its tile, its stars and a collection on its
@@ -348,22 +354,21 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       {pane.seam ? <PanelSeam panel={{ label: pane.seam.label, width: pane.seam.width, setWidth: setPanelWidth }} bottom={pane.seam.bottom} side={pane.seam.side} workspaceLeft={frame.workspaceLeft} /> : null}
       <WorkspaceLibraryPane open={paneOpen} dock={pane.dock} side={'side' in pane ? pane.side : undefined}
         rect={pane.rect}
-        coverRef={setLibraryCover} covered={coveringLibrary !== null} onUncover={() => { if (coveringLibrary) placeBlock(coveringLibrary, { open: false }); }}
         onResize={updateWorkspace}>
           <LibraryDrawer media={media} mediaScope={mediaScope} onMediaScope={switchMedia} mediaRequest={revealMedia?.seq} actions={actions}
             tried={library?.tried ?? null} templateStatus={library?.templateStatus ?? NO_STATUS} previewBar={libraryHere ? library?.preview.bar ?? null : null} previewPicture={libraryHere ? library?.preview.picture ?? null : null} dismissRef={library?.preview.dismissRef ?? noDismiss}
             onPreviewStart={libraryHere ? library?.preview.begin ?? nothing : pauseWorkbench} onDownloadFailed={onLibraryDownloadFailed} shown={paneOpen} under={pane.under} beside={pane.beside}
             onUpload={(files, into) => { if (into === 'project') void onImport(files, 'assets', () => {}); else void savedImport(files, into, () => {}).catch((e: unknown) => toast.showError(e instanceof Error ? e.message : String(e))); }}
             onKeep={(path, name, into) => saveFiles([{ path, name } as WorkspaceResource], into)}
-            captions={library?.captions} covers={library?.covers} recorder={library?.recorder}
+            captions={library?.captions} covers={library?.covers} speak={library?.speak} recorder={library?.recorder} onServices={openServices}
             projectId={projectId} folder={loaded.project.path}
             onPickSaved={pickSavedFile}
             onAddSaved={filesTo ? (file) => { void requestFiles(filesTo, file.path, true); } : library ? (file) => library.add(file, true) : undefined} />
       </WorkspaceLibraryPane>
       {viewing ? <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)} /> : null}
       {/* the plugins, in a window of their own (lib/plugins-window opens it) */}
-      <PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn}
-        onShowWorkbench={(plugin) => { if (plugin.workbench) { closePlugins(); showWorkbench(plugin.workbench); } }} />
+      <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn}
+        onShowWorkbench={(plugin) => { if (plugin.workbench) { closePlugins(); showWorkbench(plugin.workbench); } }} /></CommunityBoundary>
     </>
   );
 }
