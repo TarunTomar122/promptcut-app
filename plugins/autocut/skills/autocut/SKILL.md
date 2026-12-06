@@ -18,6 +18,8 @@ Use a conservative pace when asked to preserve delivery. For fillers, the planne
 
 From a terminal, `promptcut autocut <project-or-media> --pace natural --captions quiet` prints a JSON report. With a standalone video it makes a sibling `<name>-edit` project linked to the original. Optional flags are `--clip-id`, `--no-verify`, `--look path.cube` and `--mirror`. The `punch` module (`{on, scale}`) frames every other part of the cut closer, so jump cuts change the framing.
 
+For follow-up edits in chat, use the punch-in, screen-zoom and speed-loading skills. They work on the current timeline and each writes one film edit.
+
 ## Reels made like another
 
 A project made with "Make it like this reel" has `.promptcut/reel.json`: the reference it copies, its style, the plan
