@@ -133,7 +133,7 @@ export const VERBS = /** @type {Record<string, VerbSpec>} */ ({
     options: { src: { value: 'path', required: true, path: 'picture' }, out },
   },
   'gif-search': {
-    help: 'Find an animated GIF and save a repeatable MP4 cycle with a JPG poster and sources. Keyed GIPHY and KLIPY are discovery-only: use --preview with --via.',
+    help: 'Find an animated GIF and save a repeatable MP4 cycle with a JPG poster and sources. Use --preview to list matches without saving.',
     dir: 'assets/video', timeoutSec: 120,
     options: { prompt, out: { value: 'name' }, n: { value: 'n', min: 1, max: 4, integer: true, default: 1 }, preview: {}, 'allow-nc': {} },
   },
@@ -153,7 +153,7 @@ export const VERBS = /** @type {Record<string, VerbSpec>} */ ({
     options: { url: { value: 'url', required: true }, out: { value: 'name' }, dark: {} },
   },
   'image-search': {
-    help: 'Find and save 1 to 8 web images with source records. Defaults to keyless Openverse and Commons when no stock service is connected.',
+    help: 'Find and save 1 to 8 web images with source records. Defaults to keyless Openverse and Commons.',
     dir: 'assets/image', timeoutSec: 300,
     options: { out: { value: 'name' }, prompt, n: { value: 'n', min: 1, max: 8, integer: true, default: 1, alias: 'limit' }, 'allow-nc': {}, 'allow-nd': {} },
   },
@@ -174,7 +174,7 @@ export const VERBS = /** @type {Record<string, VerbSpec>} */ ({
       frames: { value: 'n', min: 2, max: 16, integer: true, default: 9 }, 'frame-ms': { value: 'ms', min: 20, max: 2000, integer: true, default: 200 } },
   },
   video: {
-    help: 'Make one video clip. --resolution 480p to 4K, as the model makes them (720p, or its nearest, when not asked): a bigger one costs more. Returns src, dur, its size and preview frames. It spends a lot: the person confirms it in Studio first (--yes when they already agreed). The same request again returns the same clip; --force makes a new one. A person who speaks on screen speaks in the clip, the voice and the lips made together, never a voice laid over a clip made without it: write the words in the prompt, in quotes, and keep the clip\'s own sound (--voice gives a recording of whose voice it is, the same across clips); or give a recording with --audio and the lips follow it word for word (at fal: omnihuman-v2 or kling-avatar-v2 from a picture of the person, --first-frame; sync-3 for a clip, --video). --video makes it from a clip in the project, trimmed to the part to make again (references/ is the place for another\'s footage); what it keeps is the model\'s way, chosen with --model: at fal, kling-o3-edit changes what the prompt names and keeps the rest; kling-o3-reference makes a new clip with its camera and motion; seedance-2.0 takes it as a reference (@Video1 in the prompt); luma-ray-3.2 redraws it, its performance kept; minimax-h3-max-recast puts the people of --input-reference in place of its own, one picture each; at OpenRouter, Seedance and HeyGen Video take it as a reference too, given a web address (Promptcut\'s service gives one; your own key cannot); at Google and OpenRouter, gemini-omni-1.2-flash edits it as the prompt says, or continues it when the prompt asks (a clip of 15 s at most to edit, 30 s in all once continued; --duration: the 3 to 10 s a continuation adds, else the clip\'s own length).',
+    help: 'Make one video clip. Returns src, dur, dimensions and preview frames. A paid run may require confirmation. Repeating a matching request recovers the same clip unless --force is set.',
     dir: 'assets/video', timeoutSec: 1200,
     options: { out, prompt, force: {}, duration: { value: 'seconds', min: 1, max: 30, integer: true, default: 5 },
       resolution: { value: 'size', choices: ['360p', '480p', '720p', '768p', '1080p', '2K', '4K'] },
@@ -209,9 +209,8 @@ export const BROLL_VERBS = new Set(['image-search', 'video-search', 'gif-search'
 export const WEB_VERBS = ['web-search', 'web-fetch'];
 
 /** Where the person connects a service and picks its models, said the same way everywhere. */
-export const WHERE_TO_CONNECT = 'In Studio, the Promptcut logo at the top left opens Settings: under Services the person chooses the model '
-  + 'for each kind of media, and connects its service there (signing in, or with their own key).';
-/** The services that make `verb`, by name: "fal.ai, Google or OpenAI". @param {string} verb */
+export const WHERE_TO_CONNECT = 'Install the local speech model in Promptcut Setup to transcribe audio.';
+/** The services that make `verb`, by name. @param {string} verb */
 const makers = (verb) => {
   const names = listProviders().filter((p) => /** @type {readonly string[]} */ (p.verbs).includes(verb)).map((p) => p.name).sort((a, b) => a.localeCompare(b));
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0] ?? 'no service here makes it yet';
@@ -231,8 +230,7 @@ const nothing = () => 'Nothing is connected for media here: each kind works only
   + `\`promptcut get <what> --help\` shows what one kind takes (${Object.keys(VERBS).filter((v) => !WEB_VERBS.includes(v) && offered(v)).join(', ')}).`;
 
 /** What `call` says when the person has added no service of their own. */
-const NO_OWN_SERVICES = 'The person has added no services of their own. In Studio, the Promptcut logo at the top left opens Settings: '
-  + 'they add one under Services (its address, its key if it takes one, and what it does).';
+const NO_OWN_SERVICES = 'The person has added no services of their own.';
 
 /** Each kind of media, in words (finding voices is part of voice-over). */
 const WORDS = /** @type {Record<string, string>} */ ({
@@ -254,7 +252,7 @@ const ADD_ONE = () => `A service not listed is added as a provider: ${join(added
   + `service({ ... }) from the service SDK, `
   + `as ${fileURLToPath(new URL('./providers/contract.mjs', import.meta.url))} says and Promptcut's own services do (each a plugin of ${pluginsDir()}: <id>/<id>.mjs), `
   + 'written from the service\'s API docs. It never has the key: it names the hosts its key goes to (key.hosts) and writes {key} where the docs put it '
-  + '(a header, the address), and its requests go through ctx.door (call does). Once the person adds its key in Settings → Services, it makes media like the others, on the canvas too. '
+  + '(a header, the address), and its requests go through ctx.door (call does). Its key is supplied to Studio through the environment. '
   + 'Try it with `promptcut get <verb> --via <id>`.';
 
 /** How long the person has to answer a question about spending. */
@@ -394,7 +392,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   const settings = await providerSettings();
   const audio = isAudioGeneration(verb);
   if (audio && settings.use[verb] === '' && !recoverOnly) {
-    throw new GetError(`Generating ${WORDS[verb]} is off in Settings → Services. Use the project's existing audio or the free library. Only the person can turn generation back on.`);
+    throw new GetError(`Generating ${WORDS[verb]} is off. Use the project's existing audio or the free library. Only the person can turn generation back on.`);
   }
   /* one voice given once is that voice; a private one may be named as Studio showed it, by its uid or by its name */
   if (verb === 'tts' && Array.isArray(args.voice) && args.voice.length === 1) args.voice = args.voice[0];

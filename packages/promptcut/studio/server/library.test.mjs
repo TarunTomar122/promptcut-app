@@ -20,7 +20,7 @@ test('the library of Promptcut itself is what the editor is made of: the line of
   /* the line of words, its page and typefaces there */
   const about = JSON.parse(readFileSync(join(builtInRoot(), 'text/text/saved.json'), 'utf8'));
   assert.ok(existsSync(join(builtInRoot(), 'text/text/files', about.clip.src)));
-  assert.ok(libraryFile('text/text/files/fonts/SmileySans.woff2') && libraryFile('text/text/files/fonts/ZCOOLKuaiLe.ttf'));
+  assert.ok(libraryFile('text/text/files/fonts/own.css'));
   /* each "none" says its moment, as an animation of a pack does */
   assert.deepEqual(index.items.filter((i) => i.kind === 'textmotion').map((i) => i.slot), ['in', 'loop', 'out']);
   /* no pack of its own: the packs are the Community's */
@@ -206,38 +206,5 @@ test('skill favorites survive saving and reading without a catalog or the projec
   } finally {
     if (before === undefined) delete process.env.PROMPTCUT_SHARED_HOME; else process.env.PROMPTCUT_SHARED_HOME = before;
     rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('the voices are the voice-over services\' own, each once, said as `promptcut get tts` takes them; a star can be on one', async () => {
-  const { providers, voices } = /** @type {{ providers: any[], voices: any[] }} */ (libraryVoices());
-  assert.deepEqual(providers.map((p) => p.id), ['elevenlabs', 'inworld', 'cartesia']);
-  assert.ok(providers.every((p) => p.models.length && p.models.every((/** @type {any} */ m) => m.id && m.name)));
-  const seen = new Set();
-  for (const v of voices) {
-    const key = voiceKey(v);
-    assert.ok(!seen.has(key), `${key} twice`);
-    seen.add(key);
-    assert.ok(providers.some((p) => p.id === v.provider), `${key}: no such service`);
-    assert.ok(v.id && v.name, `${key}: an id and a name`);
-    assert.ok([null, 'm', 'f', 'n'].includes(v.gender) && [null, 'young', 'middle', 'old'].includes(v.age), `${key}: gender, age`);
-    assert.ok(Array.isArray(v.tags));
-    assert.equal(typeof v.featured, 'boolean', `${key}: featured or not`);
-    assert.ok(v.uses === null || v.uses >= 0, `${key}: uses`);
-    if (v.sample) assert.match(v.sample, new RegExp(`^voices/${v.provider}/[\\w.-]+\\.${v.provider === 'doubao' ? '(mp3|wav|m4a)' : 'm4a'}$`));
-  }
-  for (const p of providers) assert.ok(voices.some((v) => v.provider === p.id), `${p.id} has voices`);
-  /* ElevenLabs: its own voices and its library's featured ones, picked, first */
-  const eleven = voices.filter((v) => v.provider === 'elevenlabs');
-  assert.ok(eleven.length > 300 && eleven.filter((v) => v.featured).length >= 50);
-  assert.ok(eleven.findIndex((v) => !v.featured) > eleven.findLastIndex((v) => v.featured));
-  const home = mkdtempSync(join(tmpdir(), 'pc-voices-'));
-  const was = process.env.PROMPTCUT_SHARED_HOME;
-  process.env.PROMPTCUT_SHARED_HOME = home;
-  try {
-    assert.deepEqual(setLibraryFavorites([voiceKey(voices[0]), 'voice:nobody/none']), [voiceKey(voices[0])]);
-    assert.deepEqual(libraryFavorites(), [voiceKey(voices[0])]);
-  } finally {
-    if (was === undefined) delete process.env.PROMPTCUT_SHARED_HOME; else process.env.PROMPTCUT_SHARED_HOME = was;
   }
 });

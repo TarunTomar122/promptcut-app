@@ -49,12 +49,11 @@ test('an example, or a part of it; a voice of the library: named, and how the ag
   const voice: StudioRef = { kind: 'voice', provider: 'cartesia', service: 'Cartesia', id: 'db6b0ed5', name: 'Skylar', via: 'promptcut', models: ['cartesia/sonic-3.6'], language: 'en-US', description: 'Friendly guide' };
   const v = referenceOf(voice);
   assert.deepEqual([v.id, v.owner, v.label, v.detail, v.card!.text], ['library:voice:cartesia/db6b0ed5', 'library', 'Skylar', 'Cartesia', ['Friendly guide']]);
-  assert.match(v.facts, /^voice "Skylar" of Cartesia for voice-over, id `db6b0ed5` · speaks en-US · speak in it with `promptcut get tts --via promptcut --model cartesia\/sonic-3\.6 --voice db6b0ed5`/);
-  assert.match(referenceOf({ ...voice, id: 'Aanya', provider: 'inworld', service: 'Inworld', name: 'Aanya', via: null, models: [] }).facts, /not connected: the person connects Inworld or Promptcut in Studio's Settings › Services first/);
+  assert.equal(v.facts, 'voice "Skylar" of Cartesia, id `db6b0ed5` · speaks en-US');
 });
 
 test('pressed, each goes where it is, as the chat sent it before', () => {
   assert.deepEqual(commandOfOwn(file), { type: 'show-file', path: 'assets/image/logo.png' });
   assert.deepEqual(commandOfOwn({ kind: 'example', id: 'e', title: 'E', url: 'https://x' }), { type: 'show-examples', open: { kind: 'example', id: 'e' } });
-  assert.deepEqual(commandOfOwn({ kind: 'voice', provider: 'p', service: 'P', id: 'v', name: 'V', via: null, models: [] }), { type: 'settings', section: 'providers' });
+  assert.deepEqual(commandOfOwn({ kind: 'voice', provider: 'p', service: 'P', id: 'v', name: 'V', via: null, models: [] }), null);
 });
