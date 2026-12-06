@@ -3,14 +3,11 @@
 @source '../node_modules/promptcut/studio/ui/src';
 @source '../chat/src';
 
+/* the chat's composer is a raised card; your own message is tinted with the accent, in either theme */
 :root {
   --desktop-frame-line: var(--frame-line);
   --chat-composer-bg: var(--bg-raised);
-  --chat-message-bg: #ededed;
-}
-[data-theme='dark'] {
-  --chat-composer-bg: #2b2b2b;
-  --chat-message-bg: #252525;
+  --chat-message-bg: var(--accent-soft);
 }
 
 /* the chat's column: left of Studio, under its top bar (bridge.ts places and sizes it); over Studio's panes and its

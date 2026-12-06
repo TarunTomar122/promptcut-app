@@ -59,7 +59,7 @@ function TitleInput({ initial, placeholder, className, onDone }: {
   );
 }
 
-const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-medium';
+const TITLE_TEXT = 'min-w-0 truncate text-[13px] font-[550]';
 /* a menu line's words, cut short when too long */
 const LABEL = 'min-w-0 flex-1 truncate';
 
@@ -156,7 +156,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
             }
           }}
           className={`flex h-[26px] min-w-0 max-w-full items-center rounded-md px-2 text-[var(--text)] outline-none hover:bg-[var(--bg-hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] ${editing ? 'invisible' : ''}`}>
-          <span className={TITLE_TEXT}>{title || placeholder}</span>
+          {/* its own name, from its first message; until it has one, the placeholder, faint */}
+          <span className={`${TITLE_TEXT} ${title ? '' : 'font-normal text-[var(--text-faint)]'}`}>{title || placeholder}</span>
         </button>
         {editing && <TitleInput initial={title} placeholder={placeholder}
           onDone={(next, restoreFocus) => {
