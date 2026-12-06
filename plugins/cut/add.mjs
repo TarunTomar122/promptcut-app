@@ -47,7 +47,7 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
   for (const given of files) {
     const bundled = currentLibraryPath(given);
     if (bundled.startsWith('promptcut/broll/')) {
-      const { items } = /** @type {{ items: import('promptcut/kernel/server/library').LibraryItem[] }} */ (libraryIndex());
+      const { items } = /** @type {{ items: import('promptcut/kernel/server/community-library').Item[] }} */ (libraryIndex());
       const item = items.find((entry) => `promptcut/${entry.id}` === bundled && entry.cat === 'broll' && entry.kind === 'page');
       if (!item) throw new Error(`No bundled B-roll template called "${given}".`);
       const template = await takeSaved(root, bundled);

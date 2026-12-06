@@ -749,7 +749,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const revealPill = React.useCallback((pill: { id: string; label: string; target?: Record<string, unknown> }) => {
     /* a skill: its page in the library; anything else: where it is in Studio */
     const name = skillReferencePackage(pill.id);
-    if (name) { app.showSkill?.(name); return; }
+    if (name) { app.showExamples?.({ kind: 'skill', name }); return; }
     /* a file brought in opens to look at: a picture large, a video played, a text read; a folder, shown where it is */
     const file = attachmentOf(pill);
     if (file) {
@@ -1774,3 +1774,4 @@ function LiveConversation({ store, ...rest }: { store: LocalTranscriptStore } & 
   const transcript = React.useSyncExternalStore(store.subscribe, store.get, store.get);
   return <ProjectConversation {...rest} liveTranscript={transcript} />;
 }
+

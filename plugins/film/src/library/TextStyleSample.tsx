@@ -4,8 +4,23 @@
  */
 import type { Language } from 'promptcut/studio';
 import * as React from 'react';
-import { BUILT_IN, TEXT_COMPONENT, builtInItem, pageUrl } from 'promptcut/studio';
+import { BUILT_IN, TEXT_COMPONENT, builtInItem, libraryUrl, pageUrl } from 'promptcut/studio';
 import { TEXT_DEFAULTS } from '../lib/text-look.ts';
+
+/* the display fonts the text component comes with (library/text/text/files/fonts), on Studio's page under names of
+   their own, so that no font menu here takes them for fonts this computer has */
+const FONTS = [['Smiley Sans', 'SmileySans.woff2', 'woff2'], ['ZCOOL KuaiLe', 'ZCOOLKuaiLe.ttf', 'truetype']] as const;
+const OWN = 'Promptcut Text ';
+let fontsIn = false;
+function putFontsIn(): void {
+  if (fontsIn || typeof document === 'undefined') return;
+  fontsIn = true;
+  const style = document.createElement('style');
+  style.textContent = FONTS.map(([family, file, format]) =>
+    `@font-face { font-family: '${OWN}${family}'; src: url('${libraryUrl(`${TEXT_COMPONENT}/files/fonts/${file}`)}') format('${format}'); font-display: swap; }`).join('\n');
+  document.head.append(style);
+}
+const fontOf = (font: string) => FONTS.reduce((f, [family]) => f.replaceAll(`'${family}'`, `'${OWN}${family}'`), font);
 
 /** The words a style is shown with, in the app's language. */
 export const sampleWords = (_lang: Language): string => 'Aa';
@@ -34,6 +49,7 @@ export function TextStyleSample({ vars, lang, moving, playing, words = sampleWor
   /** what it says (the style's sample words by default) */
   words?: string;
 }) {
+  putFontsIn();
   const v = { ...TEXT_DEFAULTS, ...vars };
   const pad = padOf(v['--box-pad']!);
   /* the words as large as the card's height and width let them be, with their box and a little room for an edge, a
@@ -73,7 +89,7 @@ export function TextStyleSample({ vars, lang, moving, playing, words = sampleWor
       }}>
         <span style={{
           display: 'inline-block', whiteSpace: 'pre', lineHeight: 1.15,
-          fontFamily: v['--font']!, fontWeight: v['--weight'], fontStyle: v['--italic'], letterSpacing: v['--spacing'],
+          fontFamily: fontOf(v['--font']!), fontWeight: v['--weight'], fontStyle: v['--italic'], letterSpacing: v['--spacing'],
           color: v['--color'],
           ...(fill ? { background: fill, WebkitBackgroundClip: 'text', backgroundClip: 'text' } : {}),
           WebkitTextStroke: `${v['--stroke']} ${v['--stroke-color']}`, paintOrder: 'stroke fill',

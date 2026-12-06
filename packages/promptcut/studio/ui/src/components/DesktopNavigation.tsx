@@ -34,7 +34,7 @@ type OpenChat = (project: string, session: string | null) => void;
 /** `profile`: the person's own Community profile (from the account menu); `studio`: their creator studio (its dashboard,
     works, comments, followers); none of the sidebar's places lit for either */
 /** `chats`: a project's archived conversations (ArchivedChats), from its More */
-export type SidePage = 'projects' | 'plugins' | 'library' | 'chats';
+export type SidePage = 'projects' | 'community' | 'library' | 'profile' | 'studio' | 'chats';
 /* `owner`: the line it is of (kept lit, its … pressed, while it is open) */
 type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
 /** the search's key, as the system writes it */
@@ -390,7 +390,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onArchive
     </button>
     <nav className={styles.places} aria-label={t('desktopNavigation.pages')}>
       {place('projects', <Folders size={16} aria-hidden />, t('projects.sideProjects'))}
-      {place('plugins', <Community size={16} aria-hidden />, t('desktopNavigation.libTools'))}
+      {place('community', <Community size={16} aria-hidden />, t('assetDrawer.pluginsWindow'))}
       {place('library', <LibraryBig size={16} aria-hidden />, t('desktopNavigation.library'))}
     </nav>
     <div ref={tree} className={styles.tree}>

@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { open } from '../lib/shared.mjs';
-import { builtInRoot, fetchLibrary } from 'promptcut/kernel/server/library';
+import { builtInRoot, fetchLibrary, libraryAdded, libraryIndex } from 'promptcut/kernel/server/library';
 import { COVERS } from './compound.mjs';
 import { recycle } from 'promptcut/kernel/server/recycle-bin';
 import { writeAtomic } from 'promptcut/kernel/server/atomic';
@@ -199,11 +199,19 @@ export async function madeCoverPictures(root) {
  * @returns {Promise<{ version: 1, groups: Named[], categories: Named[], items: CoverLook[] }>}
  */
 export async function coverLooks() {
+  const index = /** @type {{ items: import('promptcut/kernel/server/community-library').Item[] }} */ (libraryIndex());
+  const added = new Set(libraryAdded());
+  /** @type {CoverLook[]} */
+  const community = index.items.filter((it) => it.kind === 'cover' && it.cid && (added.has(it.group) || added.has(it.id))).map((it) => ({
+    id: String(it.cid).slice('cover/'.length), group: it.layout ?? 'frame', name: it.name, src: `${it.id}/files/${it.src}`, poster: String(it.poster), about: it.about,
+    props: it.props ?? [], categories: it.suits ?? [],
+  }));
   const file = join(builtInRoot(), COVERS, 'covers.json');
   const own = /** @type {{ groups?: Named[], categories?: Named[], items?: CoverLook[] }} */ (existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : {});
   const bundled = own.items ?? [];
+  const ids = new Set(bundled.map((look) => look.id));
   return { version: 1, groups: own.groups ?? [], categories: own.categories ?? [],
-    items: bundled };
+    items: [...bundled, ...community.filter((look) => !ids.has(look.id))] };
 }
 
 /** A look of the library by its id, refused when there is none. @param {unknown} id */
@@ -602,3 +610,4 @@ export async function coverAsFirstFrame(root, folder, video, size, codec) {
     throw e;
   }
 }
+

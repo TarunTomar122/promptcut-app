@@ -31,7 +31,7 @@ import { FilmStageSelect, type FilmStageControl, type LayerGeometry, type StageC
 import { ConfirmDialog, LargeDialog } from 'promptcut/studio/ui';
 import { coverClock, CoverActionBar, CoverCanvasTools, CoverFooter, CoverTopBar, type CoverLayer } from './CoverChrome';
 import { CoverStrip } from './CoverStrip';
-import { CoverLookPreview, lookDefault, lookText, madePath, readLooksAhead, type CoverPictureView } from './CoverAi';
+import { COVER_BACKGROUND_LEAD, COVER_PICTURE_LEAD, COVER_REDRAW_LEAD, CoverLookPreview, lookDefault, lookText, madePath, readLooksAhead, type CoverMakeAsk, type CoverPictureView } from './CoverAi';
 import { CoverAdd, type CoverPictureActions, type CoverTab, type CoverWords } from './CoverAdd';
 import { CoverLayerPanel, CoverLayersSection, CoverLookSection, CoverPictureSection, CoverSide, Section, type CoverSideTab, type PictureLook } from './CoverInspector';
 import { CoverAiDesign, type CoverDesign } from './CoverAiDesign';
@@ -637,6 +637,18 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     const text = await makeMedia(root, 'cutout', { src: file, out: `cover-${name}-subject-${Date.now().toString(36)}` }, {});
     await edit([{ op: 'insert', clip: { src: `../../${madePath(text)}`, time: [0, 1], ...(had.clip.box ? { box: had.clip.box } : {}), ...(had.clip.style ? { style: had.clip.style } : {}) }, track: { insert: had.track } } as never], 'plugin.cut.covers.stepCutout');
   };
+  const make = (ask: CoverMakeAsk) => job('make', async () => {
+    if (!root) return;
+    const ref = ask.fromPicture ? pictureFileOf(partNow(isCoverPicture)?.clip) : null;
+    if (ask.keepSubject && !partNow((c) => /-subject/.test(c.src))) await cutSubject();
+    const lead = ask.keepSubject ? COVER_BACKGROUND_LEAD : ref ? COVER_REDRAW_LEAD : COVER_PICTURE_LEAD;
+    const text = await makeMedia(root, 'image', {
+      /* a name of its own each time: every picture made is kept to go back to */
+      out: `cover-${name}-picture-${Date.now().toString(36)}`, prompt: `${lead}${ask.words}`, ratio: shape.ratio, quality: 'high', ...(ref ? { ref: [ref] } : {}),
+    }, {});
+    await putPicture({ src: `../../${madePath(text)}`, style: 'object-fit: cover' }, 'plugin.cut.covers.stepPicture');
+    void reload();
+  }, { alone: true });
   const use = (path: string) => job('picture', async () => {
     const { clip } = await coversApi.picture(projectId, here, { picture: path });
     await putPicture(clip, 'plugin.cut.covers.stepPicture');
@@ -884,8 +896,8 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
     }).slice(0, 40);
   }, [outer]);
   const pictureActions: CoverPictureActions = {
-    shots, at: taking ?? frameMoment(pictureNow?.clip.src), onMoment: take, onLocal: local, onColor: color,
-    made: list?.made ?? [],
+    shots, at: taking ?? frameMoment(pictureNow?.clip.src), onMoment: take, onLocal: local, onColor: color, onMake: make,
+    ratio: shape.ratio, hasPicture: pictureFile() != null, making: working.includes('make'), made: list?.made ?? [],
     thumbOf: (path) => `/api/projects/${encodeURIComponent(projectId)}/media?what=poster&path=${encodeURIComponent(path)}`, onUse: use,
   };
 
