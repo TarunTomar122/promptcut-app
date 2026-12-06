@@ -220,7 +220,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
         {!studioHost && <Tooltip label={t('desktop.webLimited')} side="bottom" wrap>
           <button type="button" aria-haspopup="dialog" aria-expanded={desktopOpen} data-desktop-offer="" onClick={() => setDesktopOpen(true)}
             className="promptcut-brand-button ml-1 flex h-[26px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold"
-            style={{ ...BRAND_FILL, boxShadow: '0 2px 10px -3px var(--brand-wind-mid)' }}>
+            style={{ ...BRAND_FILL, boxShadow: '0 2px 10px -3px var(--accent)' }}>
             <MonitorDown size={14} strokeWidth={2.1} aria-hidden />
             {t('nav.desktopGet')}
           </button>

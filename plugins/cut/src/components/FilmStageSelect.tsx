@@ -3648,7 +3648,7 @@ function Box({ rect, frame, tone, fading }: {
           : { left: rect.left, top: rect.top, width: rect.width, height: rect.height }),
         border: tone === 'picked' || tone === 'region' ? `2px solid ${PICK_COLOR}` : `1px solid ${PICK_COLOR}`,
         /* a marquee: a thin line round a very light fill, what it goes over still plain under it */
-        ...(tone === 'draft' ? { background: 'rgba(15,165,150,.07)' } : {}),
+        ...(tone === 'draft' ? { background: 'rgba(76,151,234,.07)' } : {}),
         ...(tone === 'region' ? { background: 'rgba(12,140,232,.2)', borderRadius: 3, transition: 'opacity 300ms ease-out', opacity: fading ? 0 : 1 } : {}),
         ...(tone === 'picked' ? { background: 'rgba(12,140,232,.06)', boxShadow: '0 0 0 1px rgba(255,255,255,.45)' } : {}),
         ...(tone === 'chat' ? { border: `2px solid ${CHAT_TONE}`, borderRadius: 3, background: `color-mix(in srgb, ${CHAT_TONE} 10%, transparent)`, boxShadow: '0 0 0 1px rgba(255,255,255,.45)' } : {}),

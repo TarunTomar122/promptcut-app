@@ -34,7 +34,7 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
   }
   if ('plugin' in named) {
     const help = words.includes('--help') || words.includes('-h');
-    (help ? out : say)([`${run} ${named.plugin} <action> …`, '', ...named.actions.map((a) => `  ${(a.command?.startsWith(named.plugin + ' ') ? a.command.slice(named.plugin.length + 1) : a.name).padEnd(12)} ${a.title.en ?? a.name}`),
+    (help ? out : say)([`${run} ${named.plugin} <action> …`, '', ...named.actions.map((a) => `  ${a.name.padEnd(12)} ${a.title.en ?? a.name}`),
       '', `  \`${run} ${named.plugin} <action> --help\` says what one does and takes.`].join('\n'));
     return help ? 0 : 2;
   }

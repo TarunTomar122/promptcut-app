@@ -30,8 +30,8 @@ const FEATURES: { key: string; icon: React.ReactNode; fresh?: boolean }[] = [
 /* the browser and the app side by side: the browser has the first alone */
 const COMPARE = ['edit', 'chat', 'community', 'library', 'benches', 'projects', 'engine', 'setup'] as const;
 const COMPARE_COLUMNS: React.CSSProperties = { gridTemplateColumns: 'minmax(0, 1fr) 72px 72px' };
-/** The brand's colours as a fill, with the dark ink that reads on them (the New mark; the browser's way to the app). */
-export const BRAND_FILL: React.CSSProperties = { background: 'linear-gradient(90deg, var(--brand-wind-from), var(--brand-wind-to))', color: '#06231a' };
+/** The accent as a fill, with the ink that reads on it (the New mark; the browser's way to the app). */
+export const BRAND_FILL: React.CSSProperties = { background: 'var(--accent)', color: 'var(--on-accent)' };
 
 /** The agents it finds on the computer, by their marks (Codex's is OpenAI's). */
 const AGENTS: { id: string; name: string }[] = [
@@ -71,14 +71,14 @@ const DARK: React.CSSProperties = {
   '--primary': '#ebebed',
   '--primary-hover': '#ffffff',
   '--on-primary': '#0a0a0c',
-  '--accent': '#45cfb5',
-  '--on-accent': '#04221d',
-  '--tl-playhead': '#ffffff',
-  '--clip-audio': '#1c5757',
+  '--accent': '#9cc9f7',
+  '--on-accent': '#0b1c2e',
+  '--tl-playhead': '#9cc9f7',
+  '--clip-audio': '#1f5a43',
   background: [
-    'radial-gradient(90% 70% at 0% 0%, color-mix(in srgb, #5ecb92 34%, transparent), transparent 70%)',
-    'radial-gradient(80% 60% at 100% 100%, color-mix(in srgb, #7fd3e4 26%, transparent), transparent 70%)',
-    '#0d1110',
+    'radial-gradient(90% 70% at 0% 0%, color-mix(in srgb, #9cc9f7 30%, transparent), transparent 70%)',
+    'radial-gradient(80% 60% at 100% 100%, color-mix(in srgb, #f0b27a 18%, transparent), transparent 70%)',
+    '#0a0c0f',
   ].join(', '),
 } as React.CSSProperties;
 
@@ -188,7 +188,7 @@ export function DesktopDialog({ open, onClose }: { open: boolean; onClose: () =>
               <div className="grid items-center bg-[var(--bg-field)] px-4 py-2 text-[11.5px] font-medium text-[var(--text-muted)]" style={COMPARE_COLUMNS}>
                 <span>{t('desktop.compare.title')}</span>
                 <span className="text-center">{t('desktop.compare.web')}</span>
-                <span className="text-center" style={{ color: 'var(--brand-wind-from)' }}>{t('desktop.compare.app')}</span>
+                <span className="text-center" style={{ color: 'var(--accent)' }}>{t('desktop.compare.app')}</span>
               </div>
               {COMPARE.map((key) => (
                 <div key={key} className="grid items-center border-t border-[var(--border)] px-4 py-[7px] text-[12.5px] text-[var(--text)]" style={COMPARE_COLUMNS}>
@@ -196,7 +196,7 @@ export function DesktopDialog({ open, onClose }: { open: boolean; onClose: () =>
                   <span className="grid place-items-center">{key === 'edit'
                     ? <Check size={15} strokeWidth={2.2} className="text-[var(--text-muted)]" aria-label="✓" />
                     : <Minus size={14} strokeWidth={2} className="text-[var(--text-faint)] opacity-60" aria-label="—" />}</span>
-                  <span className="grid place-items-center"><Check size={15} strokeWidth={2.4} style={{ color: 'var(--brand-wind-from)' }} aria-label="✓" /></span>
+                  <span className="grid place-items-center"><Check size={15} strokeWidth={2.4} style={{ color: 'var(--accent)' }} aria-label="✓" /></span>
                 </div>
               ))}
             </div>
@@ -208,7 +208,7 @@ export function DesktopDialog({ open, onClose }: { open: boolean; onClose: () =>
                   <span className="flex items-center gap-2.5">
                     <span
                       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px]"
-                      style={{ background: 'color-mix(in srgb, var(--brand-wind-mid) 14%, transparent)', color: 'var(--brand-wind-from)' }}
+                      style={{ background: 'color-mix(in srgb, var(--accent) 14%, transparent)', color: 'var(--accent)' }}
                     >
                       {icon}
                     </span>

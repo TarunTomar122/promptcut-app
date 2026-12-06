@@ -41,7 +41,7 @@ test('what the agent is told of each, and its link, as the chat told it', () => 
 
 test('its pill: the words, the mark and colour of what it is, its picture; its own thing rides along without the picture', () => {
   const r = filmReference(region);
-  assert.deepEqual([r.owner, r.kind, r.label, r.detail, r.icon, r.tone], [FILM_OWNER, 'region', 'Promptcut', undefined, 'crop', '#0fa596']);
+  assert.deepEqual([r.owner, r.kind, r.label, r.detail, r.icon, r.tone], [FILM_OWNER, 'region', 'Promptcut', undefined, 'crop', '#4c97ea']);
   assert.equal(FILM_OWNER, 'cut');
   assert.deepEqual(r.image, region.image);
   assert.deepEqual(filmRefOf({ ...JSON.parse(JSON.stringify(r)), image: undefined }), { kind: 'region', time: 15.4, box: region.kind === 'region' ? region.box : null, clipIds: ['s3'], texts: ['Promptcut'] });

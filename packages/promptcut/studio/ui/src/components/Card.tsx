@@ -71,7 +71,7 @@ const WEIGHT: Record<Weight, string> = {
   primary: 'bg-[var(--primary)] text-[var(--on-primary)] hover:bg-[var(--primary-hover)]',
   secondary: 'text-[var(--text)] ring-1 ring-inset ring-[var(--border-strong)] hover:bg-[var(--bg-hover)]',
   quiet: 'text-[var(--text-muted)] hover:text-[var(--text)]',
-  danger: 'bg-[var(--err)] text-white hover:brightness-110',
+  danger: 'bg-[var(--err)] text-[var(--on-err)] hover:brightness-110',
 };
 
 export const CardButton = React.forwardRef<

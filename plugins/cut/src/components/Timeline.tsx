@@ -105,7 +105,7 @@ import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } f
 import { canChangeSpeed, roundSpeed } from '../lib/clip-speed';
 import { canDetachAudio, hasSoundToDetach, hasVolume, volumeAtLineY, volumeEdit, volumeLineY, volumeOf, volumeText } from '../lib/clip-volume';
 import {
-  AUDIO_CLIP_COLOR, AUDIO_WAVE_COLOR, AUTO_CUT_JOIN_COLOR, autoCutJoins, autoCutJoinTitle, CAPTION_CLIP_COLOR, CLIP_DETAIL_COLOR, HEAD_LABEL_COLOR,
+  AUDIO_CLIP_COLOR, AUDIO_WAVE_COLOR, AUTO_CUT_JOIN_COLOR, autoCutJoins, autoCutJoinTitle, CAPTION_CLIP_COLOR, CLIP_DETAIL_COLOR, HEAD_LABEL_COLOR, MUSIC_CLIP_COLOR, SFX_CLIP_COLOR,
   repeatedNameLanes, soundElsewhere, trackNames,
 } from '../lib/timeline-look';
 
@@ -225,15 +225,15 @@ const ZOOM_RELAYOUT = 1.5;
 
 /**
  * Color by kind of clip (globals.css `--clip-*`, and lib/timeline-look's): one quiet, low-saturation color each, under
- * white words; sounds of all kinds one green (not the accent's teal, which says selected), captions a muted violet (not
- * the spots' yellow). The accent and the B-roll spots stay the loudest colors on the timeline.
+ * white words; the voice green, music violet and sound effects rose (none the accent's blue, which says picked),
+ * captions a quiet slate. The accent stays the loudest color on the timeline.
  */
 const KIND_COLOR: Record<TimelineBlockKind, string> = {
   mg: 'var(--clip-page)',
   video: 'var(--clip-video)',
   voice: AUDIO_CLIP_COLOR,
-  sfx: AUDIO_CLIP_COLOR,
-  music: AUDIO_CLIP_COLOR,
+  sfx: SFX_CLIP_COLOR,
+  music: MUSIC_CLIP_COLOR,
   caption: CAPTION_CLIP_COLOR,
 };
 
@@ -864,9 +864,9 @@ const CHAT_RING = '0 0 0 2px var(--accent), 0 0 10px 1px color-mix(in srgb, var(
 const SELECT_EDGE_X = 'var(--tl-select)';
 const SELECT_EDGE_Y = 'color-mix(in srgb, var(--tl-select) 70%, transparent)';
 
-/* Speed on: the same frame in the accent, its edges changing the speed instead of trimming */
-const SPEED_EDGE_X = 'var(--accent)';
-const SPEED_EDGE_Y = 'color-mix(in srgb, var(--accent) 70%, transparent)';
+/* Speed on: the same frame in ink (--tl-speed), apart from a picked clip's blue; its edges change the speed instead of trimming */
+const SPEED_EDGE_X = 'var(--tl-speed, var(--accent))';
+const SPEED_EDGE_Y = 'color-mix(in srgb, var(--tl-speed, var(--accent)) 70%, transparent)';
 
 function SelectFrame({ width, speed = false }: { width: number; speed?: boolean }) {
   const side = Math.min(SELECT_X, Math.floor(width / 2));
@@ -3917,11 +3917,6 @@ export const Timeline = React.memo(function Timeline({
                         {width > 96 ? t('plugin.cut.timeline.streamChip').replace('{n}', String(block.stream)) : block.stream}
                       </span>
                     ) : null}
-                    {(speeding || block.speed != null && block.speed !== 1) && width > 34 ? (
-                      <span data-clip-speed="" className="shrink-0 rounded-[3px] bg-black/35 px-1 text-[12px] font-semibold leading-[14px] tabular-nums text-white/90">
-                        {speedText(roundSpeed(speeding ? thumbSpeed : block.speed ?? 1))}
-                      </span>
-                    ) : null}
                     {/* a name every clip of its track repeats (one file cut in pieces) is left to the hover title */}
                     {/* too narrow for a word: no stray letter, the hover title says it */}
                     {nameless || width < 30 ? null : (
@@ -3933,6 +3928,12 @@ export const Timeline = React.memo(function Timeline({
                       /* its length: 12 px, 85% white (≥ 4.5:1 on every clip color, lib/timeline-look) */
                       <span data-clip-length="" className="shrink-0 text-[12px] leading-none tabular-nums" style={{ color: CLIP_DETAIL_COLOR }}>
                         {block.noLength ? t('plugin.cut.timeline.noLength') : `${(lengthMs / 1000).toFixed(lengthMs < 1000 ? 2 : 1)}s`}
+                      </span>
+                    ) : null}
+                    {/* the speed handles on: the speed they set, as it is now */}
+                    {speeding && width > 96 ? (
+                      <span data-clip-speed="" className="shrink-0 text-[12px] font-medium leading-none tabular-nums text-white/90">
+                        {speedText(roundSpeed(thumbSpeed))}
                       </span>
                     ) : null}
                   </span>
