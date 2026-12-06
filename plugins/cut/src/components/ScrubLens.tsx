@@ -15,8 +15,9 @@ import { createPortal } from 'react-dom';
 import { useT } from 'promptcut/studio/react';
 import { frameAt, type TimelineBlock } from '@promptcut/film/page';
 
+import { parseStripCell, stripCellStyle } from '../lib/thumb-strips';
 import {
-  LENS_GAP, LENS_PAD, LENS_REST_MS, LENS_TIME_H, lensFrames, lensPlacement, lensSize, lensTimecode, type LensFrame,
+  LENS_GAP, LENS_KEEP, LENS_PAD, LENS_REST_MS, LENS_TIME_H, lensFrames, lensPlacement, lensSize, lensTimecode, type LensFrame,
   type LensMode,
 } from '../lib/scrub-lens';
 
@@ -118,10 +119,49 @@ export const ScrubLens = React.forwardRef<ScrubLensHandle, { source?: LensFrameS
     }, [key]);
     const rested = key !== '' && restedKey === key;
 
-    const picture = (f: LensFrame): string | null => {
-      if (!shown?.block || !source) return null;
-      return (rested ? source.frame(shown.block, f.ms, true) : null) ?? source.frame(shown.block, f.ms, false);
+    /* the exact frames of this rest, fetched under one AbortController: a new rest or the lens hidden aborts what is
+       still on its way, and the frame server stops cutting it (derived.mjs frame). What came is kept, a few dozen
+       pictures, as object URLs the lens draws at once when the pointer comes back to them */
+    const exactOf = (f: LensFrame) => (shown?.block && source ? source.frame(shown.block, f.ms, true) : null);
+    const wanted = rested ? [...new Set(frames.map(exactOf).filter((u): u is string => u != null))] : [];
+    const wantedKey = wanted.join('\n');
+    const fetched = React.useRef(new Map<string, string>());
+    const [, setFetchedTick] = React.useState(0);
+    React.useEffect(() => {
+      const urls = wantedKey ? wantedKey.split('\n').filter((u) => !fetched.current.has(u)) : [];
+      if (!urls.length) return undefined;
+      const rest = new AbortController();
+      for (const url of urls) {
+        void fetch(url, { signal: rest.signal, credentials: 'same-origin' })
+          .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
+          .then((blob) => {
+            if (rest.signal.aborted) return;
+            const kept = fetched.current;
+            kept.set(url, URL.createObjectURL(blob));
+            /* the oldest let go of past LENS_KEEP */
+            for (const [old, objectUrl] of kept) {
+              if (kept.size <= LENS_KEEP) break;
+              kept.delete(old);
+              URL.revokeObjectURL(objectUrl);
+            }
+            setFetchedTick((n) => n + 1);
+          }, () => { /* aborted, or not there: the picture in memory stays */ });
+      }
+      return () => rest.abort();
+    }, [wantedKey]);
+    React.useEffect(() => () => {
+      for (const objectUrl of fetched.current.values()) URL.revokeObjectURL(objectUrl);
+      fetched.current.clear();
+    }, []);
+
+    /* a gap (no clip there): no picture, not the last clip's */
+    const picture = (f: LensFrame): { src: string | null; exact: boolean } => {
+      if (!shown?.block || !source) return { src: null, exact: false };
+      const exactUrl = rested ? exactOf(f) : null;
+      const exact = exactUrl ? fetched.current.get(exactUrl) : undefined;
+      return exact ? { src: exact, exact: true } : { src: source.frame(shown.block, f.ms, false), exact: false };
     };
+    const gap = shown != null && (!shown.block || !source);
     const main = frames.find((f) => f.role === 'at');
 
     return createPortal(
@@ -148,13 +188,13 @@ export const ScrubLens = React.forwardRef<ScrubLensHandle, { source?: LensFrameS
       >
         {shown && main ? (
           <>
-            <LensPicture src={picture(main)} width={size.w - 2 * LENS_PAD} height={size.pictureH} radius={4} lensKey="main" />
+            <LensPicture {...picture(main)} empty={gap} width={size.w - 2 * LENS_PAD} height={size.pictureH} radius={4} lensKey="main" />
             {strip ? (
               <div className="flex" style={{ gap: LENS_GAP, marginTop: LENS_GAP }}>
                 {frames.map((f, i) => (
                   <div key={i} data-lens-cell={f.role} className="relative shrink-0"
                     style={{ width: size.cellW, height: size.cellH, opacity: f.role === 'cut' ? 0.4 : 1 }}>
-                    <LensPicture src={picture(f)} width={size.cellW} height={size.cellH} radius={3} lensKey={`cell-${i}`} />
+                    <LensPicture {...picture(f)} empty={gap} width={size.cellW} height={size.cellH} radius={3} lensKey={`cell-${i}`} />
                     {f.role === 'at' ? (
                       <span className="absolute inset-0 rounded-[3px]" style={{ boxShadow: 'inset 0 0 0 2px var(--accent)' }} />
                     ) : null}
@@ -177,26 +217,39 @@ export const ScrubLens = React.forwardRef<ScrubLensHandle, { source?: LensFrameS
 
 /**
  * One picture of the lens. A new address is loaded aside and replaces the one shown once it is in, so a drag past
- * frames not yet in memory shows the last picture rather than blinking empty; none at all, the field color.
+ * frames not yet in memory shows the last picture rather than blinking empty. `empty`: no clip there, so no picture
+ * at all (the viewer's own empty color), not the last one. A picture of a file's strip (lib/thumb-strips) is drawn
+ * from the strip's image, already loaded by the timeline.
  */
-function LensPicture({ src, width, height, radius, lensKey }: { src: string | null; width: number; height: number; radius: number; lensKey: string }) {
-  const [drawn, setDrawn] = React.useState<string | null>(null);
+function LensPicture({ src, exact, empty, width, height, radius, lensKey }: {
+  src: string | null; exact: boolean; empty: boolean; width: number; height: number; radius: number; lensKey: string;
+}) {
+  const [drawn, setDrawn] = React.useState<{ src: string; exact: boolean } | null>(null);
   React.useEffect(() => {
-    if (!src || src === drawn) return undefined;
+    if (empty) { setDrawn(null); return undefined; }
+    if (!src || (src === drawn?.src && exact === drawn.exact)) return undefined;
+    const cell = parseStripCell(src);
     let live = true;
     const img = new Image();
     img.decoding = 'async';
-    img.onload = () => { if (live) setDrawn(src); };
-    img.src = src;
+    img.onload = () => { if (live) setDrawn({ src, exact }); };
+    img.src = cell ? cell.src : src;
     /* already in the browser's memory: at once */
-    if (img.complete && img.naturalWidth > 0) setDrawn(src);
+    if (img.complete && img.naturalWidth > 0) setDrawn({ src, exact });
     return () => { live = false; img.onload = null; };
-  }, [src, drawn]);
+  }, [src, exact, empty, drawn]);
+  const cell = drawn ? parseStripCell(drawn.src) : null;
+  const state = empty ? 'empty' : drawn && drawn.src === src && drawn.exact ? 'exact' : 'stale';
   return (
-    <div className="overflow-hidden" style={{ width, height, borderRadius: radius, background: 'var(--bg-field)' }}>
-      {drawn ? (
-        <img src={drawn} alt="" draggable={false} data-lens-picture={lensKey} data-lens-src={drawn === src ? 'exact' : 'stale'}
-          className="block h-full w-full object-cover" />
+    <div className="overflow-hidden" data-lens-frame={lensKey} data-lens-state={state}
+      style={{ width, height, borderRadius: radius, background: empty ? 'var(--bg-viewer)' : 'var(--bg-field)' }}>
+      {drawn && !empty ? (
+        cell ? (
+          <span className="block h-full w-full" data-lens-picture={lensKey} data-lens-src={state} style={stripCellStyle(cell, width, height)} />
+        ) : (
+          <img src={drawn.src} alt="" draggable={false} data-lens-picture={lensKey} data-lens-src={state}
+            className="block h-full w-full object-cover" />
+        )
       ) : null}
     </div>
   );

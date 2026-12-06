@@ -16,6 +16,8 @@ export const LENS_OFFSET = 18;
 export const LENS_MARGIN = 8;
 /** How long the pointer rests on a frame before the exact frame is asked for (ms); until then a picture near it. */
 export const LENS_REST_MS = 60;
+/** How many exact frames the lens keeps fetched (object URLs), so going back over them draws them at once. */
+export const LENS_KEEP = 36;
 /** ⇧ while trimming: the edge moves one frame for this much pointer travel (CSS px). */
 export const FINE_TRIM_PX_PER_FRAME = 8;
 
@@ -119,10 +121,26 @@ export function clipSourceMs(block: { startMs: number; endMs: number; inMs?: num
 }
 
 /**
+ * Where the source frame on screen at source time `ms` starts: a video shows each of its frames from its start until
+ * the next one's, so the one whose interval holds `ms`, on the source's own frame grid (`fps`, its probed rate: a
+ * 25 fps clip on a 30 fps timeline, or a clip at 0.75×, maps timeline frames between its frames). Counted from its
+ * first frame, as the player and the frame server both count. Without a rate (a page drawn at any time, a file not
+ * probed yet), `ms` as it is.
+ */
+export function sourceFrameMs(ms: number, fps: number | null | undefined): number {
+  if (!(ms > 0)) return 0;
+  if (!(fps != null && fps > 0 && Number.isFinite(fps))) return ms;
+  const rate = exactRate(fps);
+  /* past float error: 40 ms read as 39.999… still starts frame 1 at 25 */
+  return (Math.floor((ms * rate) / 1000 + 1e-6) * 1000) / rate;
+}
+
+/**
  * The millisecond to ask the frame server for so it cuts the frame showing at source time `ms`. It seeks to the first
  * frame at or after the time it is given, and a frame's time is rarely a whole millisecond (frame 2 at 30 is 66.67
  * ms): rounded, 67 would give frame 3. So down to the millisecond, past float error.
  */
 export function frameRequestMs(ms: number): number {
+  /* `ms` is a frame's start (sourceFrameMs) */
   return Math.max(0, Math.floor(ms + 0.01));
 }

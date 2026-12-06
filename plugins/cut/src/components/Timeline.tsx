@@ -2053,6 +2053,8 @@ export const Timeline = React.memo(function Timeline({
     scrubCleanup.current?.();
     const pointer = e.pointerId;
     const startX = e.clientX;
+    /* where the playhead was: Esc puts it back */
+    const wasMs = timeMsRef.current;
     let dragged = false;
     const targets = snap ? snapTargetsFor(allBlocks, '', 0, undefined, snapPointsMs).filter((t) => t.kind !== 'playhead') : [];
     const timeAt = (clientX: number): number => {
@@ -2101,6 +2103,7 @@ export const Timeline = React.memo(function Timeline({
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('blur', finish);
+      window.removeEventListener('keydown', escape, true);
       edge.stop();
       if (raf) cancelAnimationFrame(raf);
       document.body.classList.remove('tl-scrubbing');
@@ -2121,15 +2124,30 @@ export const Timeline = React.memo(function Timeline({
       warmPlayheadAt(atX, ev.clientY, timeAt(atX));
     };
     const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointer) finish(); };
+    /* Esc: the scrub let go of, the playhead back where it was (the timeline's own Esc does not run for it) */
+    const escape = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      cleanup();
+      setScrubbing(false);
+      setScrubMs(null);
+      movePlayheadAt(wasMs);
+      onScrubCommit(wasMs);
+    };
     scrubCleanup.current = cleanup;
     window.addEventListener('pointermove', move, { passive: true });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
     window.addEventListener('blur', finish);
+    window.addEventListener('keydown', escape, true);
   }, [msAtClientX, onScrubCommit, onScrubPreview, playable, warmPlayheadAt, snap, allBlocks, snapPointsMs, pxPerMs, totalMs, movePlayheadAt, lensPictureAt]);
 
   /** The range being pulled on the ruler, before it is the editor's (drawn from here, not re-rendering the editor). */
   const [rangeDraft, setRangeDraft] = React.useState<FilmRange | null>(null);
+  /* the range being pulled, let go of when the timeline goes (its listeners and edge scrolling with it) */
+  const rangeCleanup = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => () => rangeCleanup.current?.(), []);
   /* a click on the timeline outside the marked range takes it away (as Esc and its × do); one inside it, on its label,
      on a button or in a menu leaves it */
   React.useEffect(() => {
@@ -2153,6 +2171,7 @@ export const Timeline = React.memo(function Timeline({
   const startRange = React.useCallback((e: React.PointerEvent, clickSeeks: boolean | (() => void) = false) => {
     if (e.button !== 0 || !playable || !onRangeChange) return;
     e.preventDefault();
+    rangeCleanup.current?.();
     const pointer = e.pointerId;
     const startX = e.clientX;
     const at = (clientX: number) => Math.min(totalMs, msAtClientX(clientX));
@@ -2180,13 +2199,23 @@ export const Timeline = React.memo(function Timeline({
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', stop);
+      window.removeEventListener('keydown', escape, true);
       edge.stop();
       if (raf) cancelAnimationFrame(raf);
+      raf = 0;
       lensRef.current?.hide();
       setRangeDraft(null);
+      if (rangeCleanup.current === stop) rangeCleanup.current = null;
     };
-    /* a cancelled drag (the system took the pointer) ends here, marking nothing */
+    /* a cancelled drag (the system took the pointer, the window lost focus, Esc) ends here, marking nothing */
     const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointer) stop(); };
+    const escape = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      stop();
+    };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       stop();
@@ -2194,9 +2223,12 @@ export const Timeline = React.memo(function Timeline({
       else if (typeof clickSeeks === 'function') clickSeeks();
       else if (clickSeeks) commitPlayhead(fromMs);
     };
+    rangeCleanup.current = stop;
     window.addEventListener('pointermove', move, { passive: true });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', stop);
+    window.addEventListener('keydown', escape, true);
   }, [msAtClientX, onRangeChange, playable, totalMs, commitPlayhead, lensPictureAt]);
 
   /**
