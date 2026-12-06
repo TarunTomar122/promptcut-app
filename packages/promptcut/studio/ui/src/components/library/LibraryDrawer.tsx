@@ -16,19 +16,22 @@ import { readKeptValue } from '../../../../../src/brand-compat.mjs';
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, Info, RotateCcw, Type, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, Info, RotateCcw, Type, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { copyFromLibrary, inOrder, packKey, saveToEntry, shelfActions, useLibraryPlaces } from '@/lib/library-places';
-import { SAVED, savedActions, savedSources, starSaved, useSavedListing } from '@/lib/saved';
+import { refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing } from '@/lib/saved';
 import type { Viewed } from '../viewer/AssetViewer';
 import { safeName, type MediaLink, type WorkspaceResource } from '@/lib/workspace-resources';
 import {
-  BUILT_IN, TEXT_COMPONENT, askHere, toggleFavorite, builtInItem, prepareLibraryItem, isLibraryItemReady, libraryDragItem, libraryUrl, mayNeedFetch, nameOf, posterUrl, prepareTemplatePreview, previewUrl, templateExamplePath, templatePreviewUrl,
-  byPromptcut, makerName, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem, type LibraryPack,
+  BUILT_IN, TEXT_COMPONENT, askHere, toggleFavorite, builtInItem, prepareLibraryItem, isLibraryItemReady, libraryDragItem, libraryUrl, mayNeedFetch, nameOf, posterUrl, prepareTemplatePreview, previewUrl, setAdded, templateExamplePath, templatePreviewUrl,
+  byPromptcut, inLibrary, makerName, savePack, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem, type LibraryPack,
 } from '@/lib/library';
+import { openPlugins } from '@/lib/plugins-window';
 import { sideHistory } from '@/lib/side-history';
+import { askShare } from '@/lib/community-share';
 import { OWN_KINDS, ownPackPath, ownPacks, packTitle, useOwnPacks, ownPacksKnown } from '@/lib/own-packs';
+import { COMMUNITY_ICON as Community, FEATURE_KINDS } from '../feature-kinds';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '../ContextMenu';
 import { clearResourceDrag, dragPicture, setResourceDragData, type ResourceKind } from '@/lib/resource-drag';
@@ -54,6 +57,7 @@ import { providerName } from '@/lib/providers';
 import { STARRED, VoicesPane, type VoiceSample } from './VoicesPane';
 import { GENERATABLE, type GenerationActions } from '@/lib/asset-generation';
 import { GenerationPane } from './GenerationPane';
+import { packEntry, useSocial } from '@/lib/community-social';
 
 type OwnCategory = 'media' | 'voice' | 'captions' | 'cover' | 'coverPicture' | LibraryCategory;
 /* what the shown workbench gives the captions and the covers panes (the frame's `captions` and `covers`), which the
@@ -127,11 +131,14 @@ const HOVER_PREVIEW_MS = 280;
 const NEW_TEXT = 'new';
 /* a namespace of the side bar shown whole: Promptcut's own things of the category, or those got from the Community */
 const OFFICIAL_ALL = '@official';
+const COMMUNITY_ALL = '@community';
 const GENERATE = '@generate';
 /* everything of the category in the person's library (Promptcut's own, the Community's got), and what the Community has
    of it that they have not got yet (`@get`, or one of its packs: `@get:<pack>`) */
 const HAVE = '@have';
+const GET = '@get';
 /* 社区's packs the person bookmarked there (not saved: a bookmark is not the Library's) */
+const BOOKMARKED = `${GET}:@bookmarked`;
 /* 资源库's 一级 (where a kind's packs come from, as the Library page has it): all of a source's things (`@src:official`,
    `@src:creators`, `@src:mine`); all of them is HAVE, the starred STARRED */
 const SRC = '@src:';
@@ -246,6 +253,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const lang = useLanguage();
   const index = useLibraryIndex(true);
   /* the community's packs and things the person added: in the library beside Promptcut's own */
+  const added = useLibraryAdded();
   /* the person's folders, the order of the side bar, Promptcut's own packs taken out */
   const { folders, order, hidden } = useLibraryPlaces();
   /* the categories shown, in the person's order, the tabs of the plugins on among them */
@@ -397,33 +405,44 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     }
     return new Set([...seen].filter((g) => !other.has(g)));
   }, [index, cat]);
+  const getting = group === GET || group.startsWith(`${GET}:`);
+  /* the groups of the packs bookmarked in the Community */
+  const social = useSocial();
+  const bookmarked = React.useMemo(() => new Set((index?.packs ?? []).filter((p) => { const entry = packEntry(p); return entry !== null && social.saved.includes(entry); }).map((p) => p.group)),
+    [index, social.saved]);
   const removedItems = useHiddenItems();
   const shown = React.useMemo(() => {
     const [section, of] = group.split(':');
     const named = (item: LibraryItem) => Object.values(item.name).some((n) => n?.toLowerCase().includes(q)) || item.tags?.some((tag) => tag.toLowerCase().includes(q));
     return (index?.items ?? []).filter((item) => {
       if (item.cat !== cat || isClipMotion(item) || hidden.includes(packKey(item.group))) return false;
-      if (removedItems.includes(item.id)) return false;
+      /* 社区: the Community's not got yet; anywhere else: what is in the library */
+      const got = inLibrary(item, added);
+      if (getting ? !item.by || got : !got) return false;
+      /* one the person took out of the pack (right-click › 删除): not theirs any more, the pack's details put it back */
+      if (!getting && removedItems.includes(item.id)) return false;
       const text = cat === 'text' ? textKind(item) : null;
       if (cat === 'text' && !text) return false;
       /* a part of a pack (its 二级): the things it names */
-      if (group.includes('#')) {
+      if (group.includes('#') && !getting) {
         const at = group.indexOf('#');
         const pack = (index?.packs ?? []).find((p) => p.group === group.slice(0, at).replace(/^(?:art|tpl):/, '')) as (LibraryPack & { sections?: { id: string; items: string[] }[] }) | undefined;
         return Boolean(pack?.sections?.find((sec) => sec.id === group.slice(at + 1))?.items.includes(item.id));
       }
+      if (getting) return (cat !== 'text' || text === ART || text === TEMPLATES)
+        && (group === GET || (group === BOOKMARKED ? bookmarked.has(item.group) : item.group === group.slice(GET.length + 1))) && (!q || named(item));
       if (q) return named(item);
       if (group === HAVE) return cat !== 'text' || text === ART || text === TEMPLATES;
       if (group.startsWith(SRC)) return (cat !== 'text' || text === ART || text === TEMPLATES) && itemSource(item) === group.slice(SRC.length);
       /* the starred of this category, whatever their groups */
       if (group === STARRED) return favorites.includes(item.id);
       /* a namespace whole: Promptcut's own, or the Community's got (the text's looks and templates, not its new line) */
-      if (group === OFFICIAL_ALL) return !item.by && (cat !== 'text' || text === ART || text === TEMPLATES);
+      if (group === OFFICIAL_ALL || group === COMMUNITY_ALL) return Boolean(item.by) === (group === COMMUNITY_ALL) && (cat !== 'text' || text === ART || text === TEMPLATES);
       /* the text's looks or templates: Promptcut's own all (a section alone), or a pack's */
       if (cat === 'text') return text === section && (of ? item.group === of : !item.by);
       return item.group === group;
     }).sort((a, b) => Number(Boolean(a.still)) - Number(Boolean(b.still)));
-  }, [index, cat, q, group, hidden, favorites, removedItems]);
+  }, [index, cat, q, group, added, hidden, favorites, getting, bookmarked, removedItems]);
   /* the person's own files starred: under the media's 收藏, beside the library's things starred */
   const mineStarred = false;
   const starredListing = useSavedListing(mineStarred && isShown, true, { view: 'starred' });
@@ -495,13 +514,20 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const own = [...listed.filter((g) => !g.by && !clipMotionGroups.has(g.id)).map((g) => ({ id: g.id, name: nameOf(g.name, lang) })),
     ...unlisted.map((id) => ({ id, name: id }))]
     .sort((a, b) => Number(stillGroup(a.id)) - Number(stillGroup(b.id)));
+  /* the community's packs added (one the index does not list, by its id) */
+  const addedPacks = [...listed
+    .filter((g) => g.by && (index?.items ?? []).some((it) => it.cat === cat && it.group === g.id && inLibrary(it, added)))
+    .map((g) => ({ id: g.id, name: nameOf(g.name, lang), mark: byPromptcut(g.by) })),
+    ...[...new Set((index?.items ?? []).filter((it) => it.cat === cat && it.by && it.group && inLibrary(it, added)).map((it) => it.group))]
+      .filter((id) => !listed.some((g) => g.id === id)).map((id) => ({ id, name: id }))];
+  /* a kind the Community has: more of it found there, and a thing's page there (its preview, its pack) */
+  const inCommunity = (FEATURE_KINDS as readonly string[]).includes(cat);
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
   /* the side bar's own: a line's menu (or the "+" one), a folder being renamed, one being made */
   const [railMenu, setRailMenu] = React.useState<{ x: number; y: number; flipTo?: number; items: ContextMenuItem[] } | null>(null);
   const [, setRenaming] = React.useState<string | null>(null);
   const [making, setMaking] = React.useState(false);
   const [gone, setGone] = React.useState<Line | null>(null);
-  const railNav = React.useRef<HTMLElement>(null);
   const uploadRef = React.useRef<HTMLInputElement>(null);
   const onListMenu = (e: React.MouseEvent) => {
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-library-card], [data-library-audio]');
@@ -521,9 +547,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     /* a media file of the Community's: kept as a file of the person's own too (a copy, theirs to change) */
     const keep = item.kind === 'file' ? saveToEntry(folders, { id: 'save', label: t('saved.add'), many: t('saved.addTo'), icon: <BookmarkPlus size={14} />,
       pick: (into) => keepInMine(`${BUILT_IN}/${item.id}`, into, nameOf(item.name, lang)) }) : [];
-    if (!keep.length) return;
+    const details = inCommunity ? [{ id: 'details', label: t('assetDrawer.seeDetails'),
+      onSelect: () => openPlugins({ line: `kind:${cat as LibraryCategory}`, page: `asset:${item.id}` }) }] : [];
+    if (!keep.length && !details.length) return;
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, items: keep });
+    setMenu({ x: e.clientX, y: e.clientY, items: [...keep, ...details] });
   };
   /* a thing of the library copied into one of the person's folders, said once it is there */
   const keepInMine = (from: string, into: string, name?: string) => {
@@ -532,6 +560,16 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       (error: unknown) => setNotice(error instanceof Error ? error.message : String(error)));
   };
   /* the text category's groups, word art or templates by what they hold */
+  const textGroups = React.useMemo(() => {
+    const of = { [ART]: new Set<string>(), [TEMPLATES]: new Set<string>() };
+    for (const item of index?.items ?? []) {
+      const kind = item.cat === 'text' ? textKind(item) : null;
+      if (kind === ART || kind === TEMPLATES) of[kind].add(item.group);
+    }
+    const named = (ids: Set<string>) => (index?.groups.text ?? []).filter((g) => ids.has(g.id)).map((g) => ({ id: g.id, name: nameOf(g.name, lang), by: g.by }));
+    return { [ART]: named(of[ART]), [TEMPLATES]: named(of[TEMPLATES]) };
+  }, [index, lang]);
+  const railNav = React.useRef<HTMLElement>(null);
   /* the side bar's lines: first what is the person's here (a new line of words, this project, their looks), then their
      folders and the packs as one list in their order */
   /* the media's side bar is where the person's files are (this project, their folders); every other category's is its
@@ -542,13 +580,22 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     ...(sectioned || browse ? [] : [{ key: 'project', kind: 'project' as const, name: t('assetDrawer.railImport'), ...(cat === 'media' ? { icon: Clapperboard } : {}) }]),
     ...(cat === 'text' ? [{ key: PRESETS, kind: 'presets' as const, name: t('assetDrawer.textPresets') }] : []),
   ];
-  const packs: Line[] = own.map((g) => ({ key: packKey(g.id), kind: 'pack', name: g.name, group: g.id, official: true }));
+  const packs: Line[] = cat === 'text'
+    ? [ART, TEMPLATES].flatMap((section) => textGroups[section as TextSection]
+      /* Promptcut's own text is under 官方 as its looks and its templates, not pack by pack: the Community's packs got */
+      .filter((g) => g.by && (added.includes(g.id) || (index?.items ?? []).some((it) => it.cat === 'text' && it.group === g.id && inLibrary(it, added))))
+      .map((g) => ({ key: packKey(g.id), kind: 'pack' as const, name: g.name, group: `${section}:${g.id}` })))
+    /* the media's too: Promptcut's own packs of footage, pictures and sounds, and the Community's got (lines under 社区,
+       not copies in 我的; one is kept there as well from its menu or by a drag) */
+    : [...own.map((g) => ({ key: packKey(g.id), kind: 'pack' as const, name: g.name, group: g.id, official: true })),
+      ...addedPacks.map((g) => ({ key: packKey(g.id), kind: 'pack' as const, name: g.name, group: g.id, ...('mark' in g && g.mark ? { mark: true } : {}) }))];
   const packsShown = packs.filter((p, i) => !hidden.includes(p.key) && packs.findIndex((o) => o.key === p.key) === i);
   /* the person's folders (the media's 我的), in their order; a category's packs (under 官方 and 社区) */
   const movable = sectioned ? packsShown : inOrder(
     folders.map((f): Line => ({ key: f.path, kind: 'folder', name: f.name, icon: f.link ? HardDrive : Folder, ...(f.link ? { link: f.link } : {}) })),
     (line) => line.key, order);
   /* the packs of a category, under its namespaces: Promptcut's own (官方), those got from the Community (社区) */
+  const communityPacks = packsShown.filter((p) => !p.official);
   /* the other projects folded until opened (a person has many) */
   const [folded, setFolded] = React.useState<Record<string, boolean>>(() => ({ [`media:${OTHER_PROJECTS}`]: true, ...readFolded() }));
   const fold = (id: string, closed?: boolean) => setFolded((was) => { const next = { ...was, [`${cat}:${id}`]: closed ?? !was[`${cat}:${id}`] }; keepFolded(next); return next; });
@@ -588,7 +635,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the media's files (this project's, a folder of the person's), unless one of its namespaces is shown (`group`) */
   const ownShown = !ownLines && (current.kind === 'project' || current.kind === 'folder' || current.kind === 'view') && !(cat === 'media' && group !== '');
   /* a namespace shown whole (or the text's looks or templates, Promptcut's): no line in it lit */
-  const wholeShown = group === STARRED || group === GENERATE || group === HAVE || group.startsWith(SRC) || group === OFFICIAL_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
+  const wholeShown = group === STARRED || group === GENERATE || group === HAVE || getting || group.startsWith(SRC) || group === OFFICIAL_ALL || group === COMMUNITY_ALL || (cat === 'text' && (group === ART || group === TEMPLATES));
   const lineOn = (line: Line) => !(q && !ownShown) && (cat === 'media'
     ? (line.kind === 'pack' ? group === line.group : group === '' && line.key === current.key)
     : line.key === current.key && !(sectioned && wholeShown));
@@ -613,6 +660,12 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const ofLine = (line: Line): RailNode => ({ key: line.key, name: line.name, on: lineOn(line), onPick: () => pickLine(line), line });
   /* the voice-over's own: the person's (recording, then their voices cloned), the starred, the services */
   const inMine = cat === 'voice' && (group === MY_VOICES || group === RECORD);
+  /* a category's namespaces: Promptcut's own (shown only when it has some), then the Community's (always: the way to
+     get more); each box shows all it holds, its lines below it one pack each */
+  /* nothing is built in (0.5.0): Promptcut's own are @promptcut's packs among the Community's */
+  const spaces: RailNode[] = [
+    { ...railPick(COMMUNITY_ALL), key: 'community', name: t('assetDrawer.railCommunity'), children: communityPacks.map(ofLine) },
+  ];
   const nodes: RailNode[] = cat === 'voice' ? [
     { ...railPick(STARRED), name: t('assetDrawer.favorites') },
     ...(generationCategory ? [generationNode] : []),
@@ -640,6 +693,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     { ...railPick(STARRED), name: t('assetDrawer.favorites') },
     ...(generationCategory ? [generationNode] : []),
     ...head.filter((l) => l.kind === 'presets').map((l) => ({ ...ofLine(l), name: t('assetDrawer.railMine') })),
+    ...spaces,
   ];
 
   /* the line shown is the pack's or the folder's it says (as the drawer opens, as the category changes) */
@@ -666,6 +720,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       ...(browse ? [{ id: 'part', label: t('assetDrawer.newPart'), icon: <FolderOpen size={14} />, onSelect: () => setNaming({ what: 'part', id: pack.id }) }] : []),
       { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(pack.path) },
       /* shared as it is: the Community's own kind of pack */
+      { id: 'share', label: t('assetDrawer.sharePackOne'), icon: <Upload size={14} />, onSelect: () => askShare([pack.path]) },
       { id: 'delete', label: t('assetDrawer.deletePack'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void savedActions.remove(pack.path) },
     ];
   })() : line.kind === 'view' && line.key.startsWith(OWN_LINE) ? (() => {
@@ -679,12 +734,19 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     { id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(line.key) },
     { id: 'reveal', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, onSelect: () => savedActions.reveal(line.key, Boolean(line.link)) },
     /* a folder of the person's own: its media files, shared with the Community as a pack */
+    { id: 'publish', label: t('assetDrawer.shareToCommunity'), icon: <Upload size={14} />, onSelect: () => askShare([line.key]) },
     { id: 'delete', label: t(line.link ? 'resourceCenter.removeLink' : 'assets.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => setGone(line) },
   ] : line.kind === 'pack' ? [
     /* named for the person alone (the pack keeps its own name: its details say it, and put it back) */
     ...(line.group ? [{ id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setNaming({ what: 'alias', id: line.group!.replace(/^(?:art|tpl):/, '') }) }] : []),
     { id: 'details', label: t('assetDrawer.packDetails'), icon: <Info size={14} />, onSelect: () => { const f = factsOf(line); if (f) setDetails(f); } },
-    { id: 'remove', label: t('assetDrawer.removePack'), icon: <Trash2 size={14} />, onSelect: () => void shelfActions.hide(line.key, true) },
+    /* the Community's packs only: Promptcut's own are not in the Community (they are its 官方) */
+    ...(inCommunity && !line.official ? [{ id: 'community', label: t('assetDrawer.seeInCommunity'), icon: <Community size={14} />, onSelect: () => openPlugins({ line: `kind:${cat as LibraryCategory}` }) }] : []),
+    /* a pack of the Community's media: its files kept as a folder of the person's own too */
+    ...(cat === 'media' && !line.official && line.group ? [{ id: 'save', label: t('assetDrawer.saveToMine'), icon: <BookmarkPlus size={14} />,
+      onSelect: () => { const id = line.group!; void savePack(id, lang).then((path) => { refreshSaved(); setNotice(t('saved.added').replace('{n}', '1').replace('{place}', path.split('/').at(-1) ?? '')); },
+        (error: unknown) => setNotice(error instanceof Error && error.message !== 'failed' ? error.message : t('assetDrawer.mediaSaveFailed'))); } }] : []),
+    { id: 'remove', label: t('assetDrawer.removePack'), icon: <Trash2 size={14} />, onSelect: () => { if (line.official) void shelfActions.hide(line.key, true); else setAdded(line.key.slice(5), false); } },
   ] : [];
   /* where "Upload files…" puts them: the folder or the project shown, else the project */
   const uploadInto = ownShown && current.kind !== 'view' ? current.key : 'project';
@@ -724,7 +786,35 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       ...visible.filter((i) => i.kind === 'group').map(templateExamplePath)]);
   }, [isShown, items, drawn]);
 
-  const takeIn = addWhenHere;
+  /* the side bar of every kind but the voice-over's, the captions' and the cover's (internal/community-library-assets.md):
+     its own first (the media's 本片, the text's new line), the starred, making some, then a line for each pack the
+     person has (Promptcut's, others', their own), each opening to the parts its pack names (二级), and at its end the
+     Community (what it has of this kind not got yet). The Library page's 素材 is this same side, browsed. */
+  const place: 'community' | 'other' = getting ? 'community' : 'other';
+  /* the Community's packs of this kind not got yet (社区's chips) */
+  const morePacks = (() => {
+    const ids = new Set<string>();
+    for (const it of index?.items ?? []) {
+      if (it.cat !== cat || !it.by || !it.group || isClipMotion(it) || inLibrary(it, added)) continue;
+      if (cat === 'text' && textKind(it) !== ART && textKind(it) !== TEMPLATES) continue;
+      ids.add(it.group);
+    }
+    return [...ids].map((id) => { const g = listed.find((x) => x.id === id); return { id, name: g ? nameOf(g.name, lang) : id }; });
+  })();
+  /* a pack of the Community got: in the side bar, shown */
+  const getPack = (id: string) => {
+    setAdded(id, true);
+    const first = (index?.items ?? []).find((it) => it.cat === cat && it.group === id);
+    const at = cat === 'text' && first ? `${textKind(first)}:${id}` : id;
+    SHOWN.line[cat] = packKey(id); setLineKey(packKey(id));
+    pickGroup(at);
+    setNotice(t('assetDrawer.gotToLibrary'));
+  };
+  /* "+" on a thing of the Community not got yet: got (its pack, or it alone), then put in the film */
+  const takeIn = (it: LibraryItem) => {
+    if (it.by && !inLibrary(it, added)) setAdded(it.group || it.id, true);
+    addWhenHere(it);
+  };
   const presetsLine = head.find((l) => l.kind === 'presets');
   /* 一级: each pack, a line of the side (pressed, all of it); its 二级 (the parts it names, if it names any) under it in
      the side, as CapCut's filter library has them: no 全部 among them, the pack's own line is all of it (River, 2026-11-25) */
@@ -805,7 +895,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             <button type="button" aria-label={t('switcher.close')} onClick={() => setDetails(null)} className="-mr-1.5 -mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><X size={15} /></button>
           </div>
           <dl className="m-0 mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2.5 text-[12.5px] leading-5">
-            {row(t('assetDrawer.packAuthor'), by || '—')}
+            {row(t('assetDrawer.packAuthor'), details.by && !details.mine
+              ? <button type="button" onClick={() => { setDetails(null); openPlugins({ line: `author:${details.by}` }); }} className="truncate text-[var(--text)] underline-offset-2 hover:underline">@{details.by}</button>
+              : by || '—')}
             {row(t('assetDrawer.packVersionLabel'), details.version ? `v${details.version}` : '—')}
             {row(t('assetDrawer.packCount'), t('assetDrawer.countItems').replace('{n}', details.count.toLocaleString('en')))}
             {row(t('assetDrawer.packLicense'), details.license || '—')}
@@ -941,6 +1033,30 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const by = from < to && i > from && i <= to ? -size : from > to && i >= to && i < from ? size : 0;
     return { transform: `translateY(${by}px)`, transition: 'transform 160ms cubic-bezier(.2,.8,.2,1)' };
   };
+  const chipOn = (on: boolean) => `${CHIP} ${on ? CHIP_ON : CHIP_OFF}`;
+  const groupChip = (id: string, label: string, onPick: () => void) => (
+    <button key={id} type="button" aria-pressed={group === id && !q} onClick={onPick} className={chipOn(group === id && !q)}>{label}</button>
+  );
+  const morePack = getting && group !== GET && group !== BOOKMARKED ? group.slice(GET.length + 1) : null;
+  /* the Community's: its packs of this kind not got yet, as chips over what they hold */
+  const chipRow = place === 'community' ? (
+    <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2.5" data-drawer-chips="community">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        {[
+          groupChip(GET, t('assetDrawer.all'), () => pickGroup(GET)),
+          /* what was bookmarked in the Community, at hand where it is used (saved as it is put in the film) */
+          groupChip(BOOKMARKED, t('social.saved'), () => pickGroup(BOOKMARKED)),
+          ...morePacks.map((p) => groupChip(`${GET}:${p.id}`, p.name, () => pickGroup(`${GET}:${p.id}`))),
+        ]}
+      </div>
+      {morePack ? <button type="button" onClick={() => getPack(morePack)} className="flex h-7 shrink-0 items-center rounded-md bg-[var(--accent)] px-2.5 text-[12px] font-medium text-[var(--accent-fg,#fff)]">{t('assetDrawer.getPack')}</button> : null}
+      <button type="button" title={t('assetDrawer.openInCommunity')} onClick={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})}
+        className="flex h-7 shrink-0 items-center gap-0.5 rounded-md px-2 text-[12px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+        {t('assetDrawer.openInCommunity')}<ArrowUpRight size={12} strokeWidth={2} aria-hidden />
+      </button>
+    </div>
+  ) : null;
+
   /* The heading opens the first child. The arrow only folds the group. */
   const railNode = (node: RailNode): React.ReactNode => {
     if (!node.children) {
@@ -1215,7 +1331,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>
           {group === GENERATE && generationCategory && actions.generation ? (
             <GenerationPane key={generationCategory} category={generationCategory} actions={actions.generation} />
-          ) : ownShown ? media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat)) : cat === 'captions' ? (captions && CaptionsPane ? <CaptionsPane actions={captions} source={group} /> : null)
+          ) : ownShown ? <>{chipRow}{media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions && CaptionsPane ? <CaptionsPane actions={captions} source={group} /> : null)
             : cat === 'cover' || cat === 'coverPicture' ? (covers && CoversPane ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group} /> : null)
             : (
             <>
@@ -1231,6 +1347,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 </div>
               ) : (
             <>
+              {chipRow}
               {/* a page has its own way back instead */}
               <div className="flex gap-2 px-3 pb-2 pt-2.5">
                 <label data-drawer-search="" className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-[var(--bg-field)] px-2.5 text-[var(--text-muted)] focus-within:ring-1 focus-within:ring-[var(--accent)]">
@@ -1279,6 +1396,12 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                     : group === STARRED ? <Empty icon="star" text={t('assetDrawer.noFavorites')} block
                         action={starWay ? (cat === 'media' ? WORDS.browseLibrary : WORDS.browse.replace('{kind}', kindName.toLocaleLowerCase())) : undefined}
                         onAction={() => { if (starWay) pickLine(starWay); }} />
+                    : group === BOOKMARKED ? <Empty icon="community" text={t('social.savedNone')} />
+                    : getting ? <Empty icon="community" text={t('assetDrawer.communityMoreNone').replace('{kind}', kindName)}
+                        action={t('assetDrawer.openInCommunity')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
+                    /* nothing got from the Community yet: the way to get some, its kind's page there */
+                    : group === COMMUNITY_ALL ? <Empty icon="community" text={t('assetDrawer.communityNone').replace('{kind}', kindName)}
+                        action={t('assetDrawer.getMore')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
                     : cat === 'music' ? <Empty icon="music" text={t('assetDrawer.musicSoon')} action={askMusic ? t('assetDrawer.musicMake') : undefined}
                         onAction={() => askMusic?.({ text: t('assetDrawer.musicAsk'), refs: [] })} />
                         : null

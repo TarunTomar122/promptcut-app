@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,14 @@ import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
 import { coverFolder, coverFrame, coverLook, coverLooks, coverPicture, discardCover, drawCovers, listCovers, mainCover, madeCoverPictures, makeCover, restaged, restoreCover, setMainCover, sharpenCovers } from './covers.mjs';
-import { fetchLibrary } from 'promptcut/kernel/server/library';
+import { fetchLibrary, refreshCommunity } from 'promptcut/kernel/server/library';
+import { officialPacks, published, serveCommunity, useFakeCommunity } from 'promptcut/testing/fake-community';
+
+/* the looks are the cover styles of the packs in the library: a Community of the tests' own, its packs put in */
+const community = await serveCommunity({ pub: published(officialPacks()) });
+const restoreCommunity = useFakeCommunity(community.url);
+await refreshCommunity();
+after(async () => { restoreCommunity(); await community.close(); });
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: hasFfmpeg ? false : 'no ffmpeg' };

@@ -25,13 +25,15 @@ import { ownPackPath, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, refreshSaved, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf } from '@/lib/library-meta';
 import { libraryFileItems } from '@/components/library/LibraryInspector';
-import { Star } from 'lucide-react';
+import { Star, Upload } from 'lucide-react';
+import { askShare } from '@/lib/community-share';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { fileRef, stillUrl } from '@/lib/file-refs';
 import type { MediaListing, MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import type { ResourceKind } from '@/lib/resource-drag';
 import { LibraryDrawer, type LibraryActions } from '@/components/library/LibraryDrawer';
 import { PluginsWindow } from '@/components/PluginsWindow';
+import { CommunityBoundary } from '@/components/CommunityBoundary';
 import { closePlugins, openPlugins } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
 import { MediaPool, type ImportProgress } from '@/components/MediaPool';
@@ -213,7 +215,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     let live = true;
     void sourcesApi.skills(projectId).then((list) => {
       const waiting = list.filter((k) => k.waits).length;
-      if (live && waiting) showToast(t('assetDrawer.projectSkillsWaiting').replace('{n}', String(waiting)), { label: t('assetDrawer.reviewAndAllow'), run: () => openPlugins() });
+      if (live && waiting) showToast(t('assetDrawer.projectSkillsWaiting').replace('{n}', String(waiting)), { label: t('assetDrawer.reviewAndAllow'), run: () => openPlugins({ line: 'mine' }) });
     }, () => {});
     return () => { live = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -222,8 +224,11 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   const starred = useStarredSaved();
   const starMenu = (files: WorkspaceResource[]) => {
     const all = files.length > 0 && files.every((f) => starred.has(f.path));
+    /* plain media of the person's own is theirs to share with the Community (several: as a pack); a saved clip or a page is not media */
+    const media = files.filter((f) => f.kind === 'video' || f.kind === 'image' || f.kind === 'audio');
     return files.length ? [{ id: 'star', label: t(all ? 'assetDrawer.unstar' : 'assetDrawer.star'), icon: <Star size={14} />,
       onSelect: () => { for (const f of files) void starSaved(f.path, !all); } },
+    ...(media.length && media.length === files.length ? [{ id: 'share', label: t('assetDrawer.shareToCommunity'), icon: <Upload size={14} />, onSelect: () => askShare(media.map((f) => f.path)) }] : []),
     { id: 'star-sep', separator: true } as const] : [];
   };
   /* a file of the library here is the Library's too: its stars on its tile, its stars and a collection on its
@@ -362,8 +367,8 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       </WorkspaceLibraryPane>
       {viewing ? <AssetViewer list={viewing.list} at={viewing.at} lang={language} onAt={(at) => setViewing({ ...viewing, at })} onClose={() => setViewing(null)} /> : null}
       {/* the plugins, in a window of their own (lib/plugins-window opens it) */}
-      <PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn}
-        onShowWorkbench={(plugin) => { if (plugin.workbench) { closePlugins(); showWorkbench(plugin.workbench); } }} />
+      <CommunityBoundary><PluginsWindow projectId={projectId} onWorkbenchOn={workbenchOn}
+        onShowWorkbench={(plugin) => { if (plugin.workbench) { closePlugins(); showWorkbench(plugin.workbench); } }} /></CommunityBoundary>
     </>
   );
 }

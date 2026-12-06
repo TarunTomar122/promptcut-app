@@ -50,7 +50,7 @@ test(
       const { folder: archive } = await api('projects/folders', 'POST', { name: 'Archive' });
       const { folder: nested } = await api('projects/folders', 'POST', { name: 'Campaigns', parentId: clients.id });
       await api(`projects/${projects[5].id}/folder`, 'PUT', { folderId: nested.id });
-      browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=swiftshader'] });
+      browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
       const page = await browser.newPage({
         viewport: { width: 1440, height: 960 },
         locale: 'zh-CN',
@@ -73,7 +73,7 @@ test(
             setTitleSlot: () => {},
             setManagerSlot: () => {},
           },
-          settings: { onOpen: (listener) => { window.openSettings = listener; return () => {}; } },
+          settings: { onOpen: (listener) => { window.openAccountSettings = listener; return () => {}; } },
           tabs: {
             list: async () => ({ self: null, tabs: [] }),
             onChange: () => () => {},
@@ -93,22 +93,76 @@ test(
       });
       // Keep poster rendering out of these input tests.
       await page.route('**/api/projects/*/poster*', (route) => route.fulfill({ status: 404, body: '' }));
+      const services = Promise.withResolvers();
+      const identity = { source: 'file', env: 'PROMPTCUT_API_KEY', account: 'editor@example.com', keysUrl: '' };
+      const signingIn = { provider: null, error: null, errorFor: null };
+      const other = { id: 'fixture-other', account: 'other@example.com', profile: { name: 'Other editor', avatar: null } };
+      let others = [other];
+      const accountState = () => ({ providers: [{ id: 'promptcut', name: 'Promptcut', ...identity, profile: { name: 'Studio editor', avatar: null }, others }], signingIn });
+      await page.route('**/api/community/service', route => route.fulfill({ json: { state: 'available' } }));
+      const profile = { name: 'fixture-editor', displayName: 'Studio editor', bio: '', avatar: '/fixture-account-avatar.svg', since: '' };
+      await page.route((url) => url.pathname === '/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile } }));
+      await page.route((url) => url.pathname === profile.avatar, (route) => route.fulfill({
+        contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>',
+      }));
+      await page.route((url) => url.pathname === '/api/providers/promptcut/account', (route) => route.fulfill({ json: { account: { ...identity, others }, signingIn } }));
+      await page.route((url) => url.pathname === '/api/providers', async (route) => {
+        await services.promise;
+        await route.fulfill({ json: accountState() });
+      });
+      const otherAccountPath = `/api/providers/promptcut/accounts/${other.id}`;
+      await page.route((url) => url.pathname === otherAccountPath, async (route) => {
+        assert.equal(route.request().method(), 'DELETE');
+        others = [];
+        await route.fulfill({ json: accountState() });
+      });
       await page.goto(`${studio.origin}/?key=${studio.key}`);
+      /* the window with no project open: its projects page (the Resource center's region), the account in Settings */
       const dialog = page.getByRole('region', { name: 'Resource center', exact: true });
-      await dialog.waitFor();
-      await page.evaluate(() => window.openSettings());
-      const settings = page.getByRole('dialog', { name: 'General', exact: true });
-      assert.equal(await settings.getByRole('heading', { name: 'Account', exact: true }).count(), 0);
-      assert.equal(await settings.getByText('Auto versions', { exact: true }).count(), 0);
-      assert.equal(await settings.getByRole('link', { name: 'Examples', exact: true }).count(), 0);
-      assert.equal(await settings.getByRole('link', { name: 'GitHub', exact: true }).count(), 0);
-      assert.equal(await settings.getByText('Language', { exact: true }).count(), 0);
-      await settings.getByRole('button', { name: 'What’s new in this version' }).click();
-      const release = page.getByRole('dialog', { name: /^What’s new in Promptcut/ });
-      await release.getByText(/menus, templates and sample text are in English/).waitFor();
-      assert.equal(await release.getByRole('link').count(), 0);
-      await release.getByRole('button', { name: 'Got it' }).click();
-      await settings.getByRole('button', { name: 'Done', exact: true }).click();
+      try {
+        await dialog.waitFor();
+        await page.evaluate(() => window.openAccountSettings());
+        const account = page.getByRole('heading', { name: 'Account', exact: true }).locator('..');
+        await account.getByText(identity.account).waitFor();
+        const avatar = account.locator(`img[src="${profile.avatar}"]`);
+        await avatar.evaluate((image) => image.decode());
+        services.resolve();
+        await account.getByText('Studio editor', { exact: true }).waitFor();
+        assert.equal(await account.getByRole('link', { name: 'Manage account' }).count(), 0);
+        await account.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+        assert.equal(await account.getByText(other.account, { exact: true }).count(), 0);
+        assert.equal(await account.getByRole('button', { name: 'Add account', exact: true }).count(), 0);
+        const settings = page.getByRole('dialog', { name: 'General', exact: true });
+        assert.equal(await settings.getByText('Auto versions', { exact: true }).count(), 0);
+        assert.equal(await settings.getByRole('link', { name: 'Examples', exact: true }).count(), 0);
+        assert.equal(await settings.getByRole('link', { name: 'GitHub', exact: true }).count(), 0);
+        assert.equal(await settings.getByText('Language', { exact: true }).count(), 0);
+        await settings.getByRole('button', { name: 'What’s new in this version' }).click();
+        const release = page.getByRole('dialog', { name: /^What’s new in Promptcut/ });
+        await release.getByText(/menus, templates and sample text are in English/).waitFor();
+        assert.equal(await release.getByRole('link').count(), 0);
+        await release.getByRole('button', { name: 'Got it' }).click();
+        await settings.getByRole('button', { name: 'Done', exact: true }).click();
+      } finally { services.resolve(); }
+      const sidebarToggle = page.locator('[data-project-sidebar-trigger]');
+      const accountMenu = page.locator('[data-sidebar-account]');
+      await sidebarToggle.click();
+      await accountMenu.locator(`img[src="${profile.avatar}"]`).waitFor();
+      await accountMenu.click();
+      await page.locator('[data-account-head="switch"]').click();
+      const accounts = page.locator('[data-accounts-menu]');
+      await accounts.getByRole('menuitemradio', { name: 'Other editor' }).waitFor();
+      await accounts.getByRole('menuitem', { name: 'Add account' }).waitFor();
+      const signedOut = page.waitForResponse((response) => new URL(response.url()).pathname === otherAccountPath);
+      await accounts.getByRole('menuitem', { name: 'Sign out of Other editor' }).click();
+      assert.ok((await signedOut).ok());
+      await accountMenu.click();
+      await page.locator('[data-account-head="switch"]').click();
+      await accounts.getByRole('menuitemradio', { checked: true, name: 'Studio editor' }).waitFor();
+      assert.equal(await accounts.getByRole('menuitemradio', { name: 'Other editor' }).count(), 0);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      if (await accountMenu.isVisible()) await sidebarToggle.click();
 
       const item = (name) => dialog.getByRole('option', { name, exact: true });
       const chooseView = async (label, mode) => {

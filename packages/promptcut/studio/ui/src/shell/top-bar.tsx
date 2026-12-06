@@ -23,9 +23,11 @@ import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
 import { HOME_CHAT, HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
+import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { sideHistory } from '@/lib/side-history';
 import { closePlugins, openPlugins, setDesktopOffer, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
+import { NotificationsButton } from '@/components/Notifications';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
 import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation';
 import { LibraryPage } from '@/components/LibraryPage';
@@ -49,7 +51,7 @@ import { topBarTools } from '@/studio/hub';
 import { SpendAsks } from '@/components/SpendAsks';
 import { Tooltip } from '@/components/Tooltip';
 import { shortcutHint } from '@/lib/shortcut-hint';
-import { UpdateButton } from '@/components/UpdateButton';
+import { UpdateButton, WebUpdateButton } from '@/components/UpdateButton';
 import type { useProjectFrame } from './ProjectFrame';
 import { useWiring } from './frame';
 import { useHistoryWindow } from './history';
@@ -224,6 +226,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
           </button>
         </Tooltip>}
         <UpdateButton />
+        <WebUpdateButton />
       </div>
       <div className="min-w-0 flex-1" />
       <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">
@@ -315,16 +318,19 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   const [library, setLibrary] = React.useState(false);
   /* the project whose archived conversations are shown (its More's Archived), or none */
   const [chatsOf, setChatsOf] = React.useState<string | null>(null);
+  /* the person's own profile and their creator studio are shown in the Community's place, but are not the Community: no
+     place is lit for them */
+  const studioLine = pluginsWindow.line === 'studio' || pluginsWindow.line === 'publish';
   /* the home's chat is shown alone only while the chat is open; closed, the home is back on the projects */
   const homeChatShown = home && Boolean(frame.homeChat) && chatOpen;
-  const page: SidePage | null = community ? 'plugins' : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home && !homeChatShown ? 'projects' : null;
+  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home && !homeChatShown ? 'projects' : null;
   const { setProjectsOpen, setLoaded, setHomeChat } = frame;
   React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [community, setProjectsOpen, setHomeChat]);
   React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [frame.projectsOpen]);
   const showPage = (asked: SidePage | null) => {
     setHomeChat?.(false);
     const next = asked ?? (home ? 'projects' : null);
-    if (next === 'plugins') openPlugins(); else closePlugins();
+    if (next === 'community') openPlugins(); else closePlugins();
     setProjectsOpen(next === 'projects');
     setLibrary(next === 'library');
     if (next !== 'chats') setChatsOf(null);
@@ -364,6 +370,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     if (!home && page === null && frame.projectId && session !== undefined) sideHistory.here({ page: 'chat', project: frame.projectId, session });
   }, [home, page, frame.projectId, session]);
   /* the person's Community page read as the window opens: it is there at once when they open it */
+  React.useEffect(() => { prefetchOwnProfile(); }, []);
   /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window; ⌘[ and ⌘] back and on (as Codex
      and the browsers have them); ⌘\ the sidebar shown or put away (⌘B splits a clip in the editor) */
   const [searching, setSearching] = React.useState(false);
@@ -467,7 +474,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       style={{ paddingTop: DESKTOP_TITLEBAR_HEIGHT, width: docked ? workspaceLeft : PROJECT_SIDEBAR_WIDTH }}>
       <ProjectNavigator projectId={frame.projectId} onDismiss={dismissPreview} page={page}
         onPage={next => { dismissPreview(); showPage(next); }} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject} onSearch={() => setSearching(true)}
-        footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /></>} />
+        footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
       {/* the sidebar's top drags the window, as the rest of the bar does */}
       <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
       {/* docked, its right edge is dragged to make it wider or narrower (lib/sidebar-state) */}
