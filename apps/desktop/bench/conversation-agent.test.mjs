@@ -186,9 +186,9 @@ try {
   const editor = page.locator('[data-prompt-editor]');
   const send = async (text) => { await editor.fill(text); await editor.press('Enter'); };
   const composerAction = page.locator('[data-composer-action]');
-  const sendButton = page.getByRole('button', { name: 'Send edit instruction', exact: true });
-  const stop = page.getByRole('button', { name: 'Stop task', exact: true });
-  const resume = page.getByRole('button', { name: 'Continue task', exact: true });
+  const sendButton = page.getByRole('button', { name: 'Send', exact: true });
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  const resume = page.getByRole('button', { name: 'Continue', exact: true });
   const sent = () => app.evaluate(() => globalThis.conversationAgentMessages);
   const waitForSent = async (count) => {
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -336,7 +336,7 @@ try {
   const afterCodex = await waitForSent(beforeCodex + 2);
   assert.deepEqual(JSON.parse(afterCodex.at(-1)), { originalRequest: interrupted, partialReply: 'Codex sent part of the answer.' });
   await page.getByText('Codex continued the answer.', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Send edit instruction', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
   assert.equal(await resume.count(), 0, 'normal completion goes back to Send');
   assert.equal(await page.getByText('Late reply after stop.', { exact: false }).count(), 0);
   assert.equal(await page.getByText(interrupted, { exact: true }).count(), 1);

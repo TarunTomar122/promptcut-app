@@ -140,7 +140,7 @@ export function generationDesign(kind: GenerationKind, answer: string, seconds: 
   const subtitle = words(data.subtitle, 500);
   const background = kind === 'template' ? hex(data.background, '#171719') : 'transparent';
   const foreground = hex(data.foreground, '#eeeeee');
-  const accent = hex(data.accent, '#00bec8');
+  const accent = hex(data.accent, '#9cc9f7');
   const align = data.layout === 'left' ? 'left' : 'center';
   return { kind: 'page', html: `${base}body{display:grid;place-items:center;background:${background};color:${foreground};font:600 6vw system-ui;white-space:pre-line}main{width:80%;text-align:${align};overflow-wrap:anywhere}h1{font:inherit;margin:0}p{font-size:.45em;margin:1em 0 0;color:${accent}}</style></head>
 <body><main><h1 id="title">${escape(title)}</h1>${subtitle ? `<p id="subtitle">${escape(subtitle)}</p>` : ''}</main>

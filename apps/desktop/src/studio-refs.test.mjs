@@ -4,7 +4,7 @@ import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, 
 
 /* references as Studio gives them (its lib/references): the chat knows no kind of thing, only these fields */
 const clip = { id: 'film.html#s3', link: 'film.html#s3', owner: 'edit', kind: 'clip', label: 's3', icon: 'shapes', tone: 'var(--clip-page)', facts: 'clip `s3` (s3.html) · track 0 · 13.600–18.200 s of the film', card: { title: 'Clip', rows: [['Clip', 's3'], ['File', 's3.html']] }, data: { kind: 'clip', id: 's3' } };
-const region = { id: 'edit:region:15.400:576,216,730,594', link: 'film.html#t=15.4&xywh=576,216,730.4,594', owner: 'edit', kind: 'region', label: 'Promptcut', icon: 'crop', tone: '#0fa596', facts: 'region of the picture at 15.400 s in the 1920x1080 stage · clips s3', image: { src: 'data:image/jpeg;base64,AA', crop: { x: 576, y: 216, w: 730, h: 594 }, stage: { w: 1920, h: 1080 } } };
+const region = { id: 'edit:region:15.400:576,216,730,594', link: 'film.html#t=15.4&xywh=576,216,730.4,594', owner: 'edit', kind: 'region', label: 'Promptcut', icon: 'crop', tone: '#4c97ea', facts: 'region of the picture at 15.400 s in the 1920x1080 stage · clips s3', image: { src: 'data:image/jpeg;base64,AA', crop: { x: 576, y: 216, w: 730, h: 594 }, stage: { w: 1920, h: 1080 } } };
 const track = { id: 'edit:track:1', owner: 'edit', kind: 'track', label: 'V1', icon: 'rows', facts: 'track 1 "V1" · clips v1, v2', shows: true };
 const grade = { id: 'grades/main.cube#node-3', link: 'grades/main.cube#node-3', owner: 'local/grade', kind: 'node', label: 'Warm look', icon: 'data:image/svg+xml,%3Csvg/%3E', facts: 'grade node `node-3` · gain 1.05', card: { title: 'Grade node', rows: [['Gain', '1.05']], text: ['A node of the grade'] } };
 
@@ -24,7 +24,7 @@ test('the block after the message: each number\'s link, then what its plugin say
 
 test('a pill: the words, mark, colour and picture its plugin gave, the reference kept without its picture', () => {
   const pill = refPill(undefined, region);
-  assert.deepEqual([pill.id, pill.kind, pill.label, pill.detail, pill.icon, pill.tone], [region.id, 'thing', 'Promptcut', undefined, 'crop', '#0fa596']);
+  assert.deepEqual([pill.id, pill.kind, pill.label, pill.detail, pill.icon, pill.tone], [region.id, 'thing', 'Promptcut', undefined, 'crop', '#4c97ea']);
   assert.deepEqual(pill.image, region.image);
   assert.equal('image' in pill.target, false);
   const { image: _image, ...kept } = region;

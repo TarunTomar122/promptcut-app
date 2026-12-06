@@ -325,11 +325,9 @@ const ConversationTurn = React.memo(function ConversationTurn({
         containIntrinsicSize: `auto ${guessHeight(items)}px`,
       } as React.CSSProperties)}
     >
-      {/* What the user said: a bubble on the right, apart from the agent's full-width, left-aligned side.
-
-          The border is a hairline: the background is already half a step off the panel, and the border only
-          sharpens that edge so two close tones don't blur. Any heavier and it becomes a card, for what is
-          only a sentence. */}
+      {/* What the user said: a bubble on the right, apart from the AI's full-width, left-aligned side. It is tinted
+          with the accent and has no line: yours is the blue side of the conversation. Its corner toward the
+          composer is nearly square, as a message's tail. */}
       {/* A turn the agent started by itself (a background task of its own came back): no message, a line saying so */}
       {entry.origin === 'background' ? (
         <div className="flex items-center gap-2 text-[12px] text-[var(--text-faint)]">
@@ -339,7 +337,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
       ) : (
       <div className="group/ask flex min-w-0 flex-col gap-1">
       <div className="flex justify-end">
-        <div className="flex max-w-[88%] flex-col gap-1.5 rounded-[12px] border border-[var(--border)] bg-[var(--chat-message-bg)] px-3 py-2">
+        <div data-user-message="" className="flex max-w-[86%] flex-col gap-1.5 rounded-[var(--r-xl)] rounded-br-[var(--r-xs)] bg-[var(--chat-message-bg)] px-3.5 py-2">
           {/* files brought in are pills in the sentence, with their thumbnails; a message from before that shows
               them in a row of their own */}
           {entry.attachments.length > 0 && !pillPictures && <TurnAttachments items={entry.attachments} />}
@@ -348,7 +346,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
               render the pills; otherwise the expanded prompt, which is the same for plain text and is all that
               older messages have. */}
           {entry.promptDisplay || entry.prompt.trim() ? (
-            <p className="whitespace-pre-wrap break-words text-[14px] leading-[1.65] text-[var(--text)]">
+            <p className="whitespace-pre-wrap break-words text-[14px] leading-[22px] text-[var(--text)]">
               {entry.promptDisplay
                 ? <PromptWithPills display={entry.promptDisplay} {...(pillPictures ? { pictures: pillPictures } : {})} />
                 : entry.prompt}
@@ -586,17 +584,20 @@ function WorkSummary({ items, durationMs }: { items: AgentActivityItem[]; durati
 
   return (
     <div ref={rootRef} className="min-w-0 py-1">
+      {/* the work folded to one chip, its warm dot the AI's own colour; opened, the steps under it */}
       <button
         type="button"
         aria-expanded={open}
         onClick={toggle}
-        className="flex items-center gap-1 text-[14px] leading-relaxed text-[var(--text-faint)] transition-colors hover:text-[var(--text)]"
+        data-work-summary=""
+        className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-raised)] pl-2.5 pr-2 text-[12.5px] leading-5 text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
       >
-        <span>{label}</span>
-        <ChevronRight size={14} aria-hidden className={`transition-transform ${open ? 'rotate-90' : ''}`} />
+        <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--dawn)]" />
+        <span className="min-w-0 truncate tabular-nums">{label}</span>
+        <ChevronRight size={13} aria-hidden className={`shrink-0 text-[var(--text-faint)] transition-transform ${open ? 'rotate-90' : ''}`} />
       </button>
       {open ? (
-        <div className="mt-1 border-l border-[var(--border)] pl-3">
+        <div className="mt-1.5">
           <AgentActivityList items={items} keyPrefix="work" />
         </div>
       ) : null}
