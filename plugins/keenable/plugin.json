@@ -1,0 +1,55 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "keenable",
+  "description": "Web search and page reading for agents. It works without a key; a key lifts its limits.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "homepage": "https://promptcut.pro",
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "order": 118,
+      "title": {
+        "en": "Keenable"
+      },
+      "summary": {
+        "en": "Web search and page reading for agents. It works without a key; a key lifts its limits."
+      },
+      "about": "Keenable, with the person's own key",
+      "on": false,
+      "service": {
+        "name": "Keenable",
+        "verbs": [
+          "web-search",
+          "web-fetch"
+        ],
+        "models": {
+          "web-search": [
+            {
+              "id": "web",
+              "name": "Web Search"
+            }
+          ]
+        },
+        "key": {
+          "env": "KEENABLE_API_KEY",
+          "hosts": [
+            "api.keenable.ai"
+          ],
+          "urls": [
+            "PROMPTCUT_KEENABLE_URL"
+          ]
+        },
+        "keyless": true,
+        "links": {
+          "keys": "https://app.keenable.ai/console",
+          "billing": "https://app.keenable.ai/console",
+          "pricing": "https://keenable.ai/pricing"
+        },
+        "site": "keenable.ai"
+      }
+    }
+  }
+}
