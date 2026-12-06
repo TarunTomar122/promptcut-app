@@ -96,9 +96,10 @@ import {
 } from 'promptcut/studio/ui';
 import { CoverTile } from './cover/CoverChrome';
 import { toggleClipEdits } from '../lib/film-clip-edits';
-import type { PlaybackClock } from './LiveTime';
+import { LiveText, type PlaybackClock } from './LiveTime';
+import { clockTime } from './ViewerBar';
 import { MarkerGlyph } from './TimelineMarkers';
-import { SoloButton, TrackHeadDividerToggle, TrackResizeHandle } from './timeline-head-extras';
+import { HEAD_QUIET, SoloButton, TrackHeadDividerToggle, TrackResizeHandle } from './timeline-head-extras';
 import { clipAtPoint, clipDropZone, markReplaceTarget, trackDropBand, trackDropEdgePx, type ClipDropTarget } from './replace-drop';
 import { useBlockDrag, type GestureTip } from './useBlockDrag';
 import { fadeEdits, fadeFromPointer, fadeHandleX, type FadeEdge, type FadeMs } from '../lib/clip-fade';
@@ -3258,7 +3259,7 @@ export const Timeline = React.memo(function Timeline({
       /* each head is its own block with gaps between, matching its row one to one */
       <div
         key={track.lane}
-        className={`relative grid w-full items-center ${headsCollapsed ? 'justify-items-center px-0.5' : 'pl-2 pr-1'}`}
+        className={`group/head relative grid w-full items-center ${headsCollapsed ? 'justify-items-center px-0.5' : 'pl-2 pr-1'}`}
         data-lane-reorder={canReorder ? '1' : '0'}
         data-lane-target={targeted ? '1' : '0'}
         data-lane-type={track.kind}
@@ -5324,15 +5325,19 @@ export const Timeline = React.memo(function Timeline({
             totalMs={totalMs}
             scrollRef={scrollRef}
           >
-            <div className="absolute inset-y-0 left-0 w-px -translate-x-1/2 bg-[var(--tl-playhead)]" />
-            {/* The 24×20 hit area makes the knob easier to grab. */}
+            <div className="absolute inset-y-0 left-0 w-[1.5px] -translate-x-1/2 bg-[var(--tl-playhead)]" />
+            {/* its tab on the ruler says the time (`2:22`), a flag from the line to its right, so it is whole at the
+                film's start too; the tab is what is grabbed to scrub (30 × 20 at least, from 6 px left of the line) */}
             <span
               role="presentation"
               onPointerDown={playable ? startScrub : undefined}
               data-zoom-keep=""
-              className={`absolute top-0 left-0 flex h-[20px] w-[24px] -translate-x-1/2 items-start justify-center ${playable ? 'pointer-events-auto cursor-col-resize' : ''}`}
+              data-playhead-tab=""
+              className={`absolute top-0 left-0 flex h-[20px] min-w-[30px] -translate-x-[7px] items-start pl-[6px] ${playable ? 'pointer-events-auto cursor-col-resize' : ''}`}
             >
-              <PlayheadKnob filled={scrubbing} />
+              <span className={`mt-px rounded-[4px] rounded-bl-none px-[5px] text-[10.5px] font-semibold leading-[15px] tabular-nums text-[var(--tl-playhead-ink)] ${scrubbing ? 'bg-[var(--primary-hover)]' : 'bg-[var(--tl-playhead)]'}`}>
+                <LiveText clock={clock} timeMs={scrubMs ?? markerDragMs ?? timeMs} format={clockTime} />
+              </span>
             </span>
           </PlayheadTrack>
         </div>
@@ -5549,21 +5554,6 @@ function GestureLabel({ tip, left, top }: { tip: GestureTip; left: number; top: 
  * The playhead's knob: flat on top, round at the bottom like a pin's head — it points down at the line, which leaves
  * from the bottom of the curve. A capsule would have no direction.
  */
-function PlayheadKnob({ filled }: { filled: boolean }) {
-  /* no taller than the ruler (20 px): the layer clips, and anything above its top is cut */
-  return (
-    <svg width="12" height="17" viewBox="0 0 12 17" aria-hidden="true">
-      <path
-        d="M1.9 3.4a2 2 0 0 1 2-2h4.2a2 2 0 0 1 2 2v5.3a4.1 4.1 0 0 1-8.2 0z"
-        fill={filled ? 'var(--tl-playhead)' : 'var(--bg-panel)'}
-        stroke="var(--tl-playhead)"
-        strokeWidth="1.9"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 /** The CC mark, the same shape as the player's captions button: one thing, one look. */
 /** A toggle on a track head. Its press does not bubble (it would start a track reorder). */
 function TrackHeadButton({
@@ -5583,7 +5573,6 @@ function TrackHeadButton({
     <Tooltip label={label}>
       <button
         type="button"
-        tabIndex={-1}
         aria-label={label}
         aria-pressed={active}
         disabled={disabled}
@@ -5594,13 +5583,18 @@ function TrackHeadButton({
         }}
         onClick={(e) => {
           e.stopPropagation();
-          (e.currentTarget as HTMLButtonElement).blur();
+          /* a press with the pointer leaves no focus behind; one made with the keys keeps it, to be pressed again */
+          if (e.detail > 0) (e.currentTarget as HTMLButtonElement).blur();
           if (!disabled) onToggle();
         }}
+        /* reached with Tab: Space and Enter are the button's here (Space plays everywhere else) */
+        onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') e.stopPropagation(); }}
+        onKeyUp={(e) => { if (e.key === ' ') e.stopPropagation(); }}
         data-head-switch={active ? 'on' : 'off'}
         /* a 28 px target with a fill on hover; on (locked, hidden, muted) is told by its glyph (closed, struck through)
-           and a filled chip, not by its color alone */
-        className={`flex size-7 items-center justify-center rounded-[5px] outline-none ring-0 transition-colors focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 disabled:bg-transparent disabled:text-[var(--editor-control-disabled)] disabled:opacity-100 disabled:hover:bg-transparent ${
+           and a filled chip, not by its color alone. Off, it is shown only while its track's head is pointed at or
+           holds the keyboard (HEAD_QUIET): at rest a head says its name and what is on, nothing else */
+        className={`${active ? '' : HEAD_QUIET} flex size-7 items-center justify-center rounded-[5px] outline-none ring-0 transition-[color,background-color,opacity] focus:outline-none focus:ring-0 focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)] disabled:bg-transparent disabled:text-[var(--editor-control-disabled)] disabled:opacity-100 disabled:hover:bg-transparent ${
           active && !disabled
             ? 'bg-[var(--accent-soft)] text-[var(--accent)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_45%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_24%,transparent)]'
             : 'text-[var(--editor-control)] hover:bg-[var(--bg-hover)]'

@@ -190,7 +190,8 @@ test('the viewer shows the transport and film duration while its first frame loa
     await page.locator('[data-workspace-timeline]').waitFor({ state: 'visible' });
     assert.equal(await page.locator('[data-film-drawn]').count(), 0);
     assert.equal(await page.locator('[data-timeline-empty]').count(), 0);
-    assert.equal(await timecode.innerText(), '00:00:00:00 / 00:00:04:00');
+    /* minutes and seconds, as the bar says a time (the frame-exact timecode shows while it is pointed at) */
+    assert.equal(await timecode.innerText(), '0:00 / 0:04');
     assert.equal(await transport.getByRole('button', { name: 'Play', exact: true }).isEnabled(), true);
     const box = await transport.boundingBox();
     release.resolve();

@@ -392,14 +392,14 @@
       "medium": "Medium",
       "small": "Small"
     },
-    "solo": "Solo: hear this track alone, here only (⌥-click: only this one)",
+    "solo": "Only this track",
     "target": {
       "broadcast": "{lufs} LUFS · broadcast",
       "podcast": "{lufs} LUFS · podcast",
       "web": "{lufs} LUFS · web video"
     },
     "trackHeight": "Track height",
-    "unsolo": "Stop soloing this track"
+    "unsolo": "Hear the other tracks too"
   },
   "exportCenter": {
     "alphaCodecHint": {
@@ -1416,12 +1416,12 @@
     "emptyStudio": "Drag media here to start your film.",
     "expandTrackHeads": "Expand track controls",
     "hasTranscript": "Has a transcript: the captions come from it",
-    "hideTrack": "Turn off this track: no picture or sound",
+    "hideTrack": "Turn off track",
     "hideTrackShort": "Hide track",
     "linkage": "Linkage",
     "linkageOff": "Off: editing the main track moves only the main track",
     "linkageOn": "On: titles, overlays and sound move with the main-track clip under them, and go with it",
-    "lockTrack": "Lock track",
+    "lockTrack": "Lock",
     "magnet": "Main track magnet",
     "magnetOff": "Off: clips on the main track stay where you put them",
     "magnetOn": "On: clips on the main track stay end to end, with no gaps",
@@ -1465,8 +1465,8 @@
     "menuUnmute": "Unmute",
     "modeSelect": "Select",
     "modeSplit": "Split",
-    "muteSoundTrack": "Mute track",
-    "muteTrack": "Turn off original sound",
+    "muteSoundTrack": "Mute",
+    "muteTrack": "Mute",
     "noLength": "no length",
     "noLengthHint": "This clip has no length: it plays no time of its own (a picture, or a page without a duration) and gives none. Pull its end to say how long it plays.",
     "organizeTracks": "Organize tracks",
@@ -1495,7 +1495,7 @@
     "rippleRemove": "Ripple delete",
     "rippleShort": "Clips on another track were in the way: {s} s left open so everything stays in sync.",
     "seek": "Drag the playhead",
-    "showTrack": "Turn this track back on",
+    "showTrack": "Turn on track",
     "showTrackShort": "Show track",
     "snap": "Snap",
     "snapOff": "Off: clips land exactly where you let go",
@@ -1526,9 +1526,9 @@
     },
     "trackControls": "Track controls",
     "trackLocked": "Track locked",
-    "unlockTrack": "Unlock track",
-    "unmuteSoundTrack": "Unmute track",
-    "unmuteTrack": "Turn on original sound",
+    "unlockTrack": "Unlock",
+    "unmuteSoundTrack": "Unmute",
+    "unmuteTrack": "Unmute",
     "zoom": "Zoom",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out"
