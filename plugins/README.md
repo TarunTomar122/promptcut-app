@@ -1,13 +1,8 @@
 # Making a plugin
 
 A plugin teaches Promptcut one more kind of work. It is a folder: what an agent is taught (a skill), and what shows outside the
-conversation (a workbench in Studio, actions). The plugins that come with Promptcut are the folders beside this file: Cut (`cut`), Canvas (`canvas`) and the Browser
-(`browser`), on from the start; the connectors to Dropbox, Frame.io, Notion, Adobe, Canva and Vimeo (`dropbox`,
-`frameio`, `notion`, `adobe`, `canva`, `vimeo`), an `mcp.json` each, which the Community lists as Promptcut's own and the
-person installs; the services media is made with on the person's own key (ElevenLabs, OpenAI, Google, fal.ai and the
-others, a `service` each: below), every one of which Settings › Services lists (services are not in the Community); and the
-film and media libraries they build on (`film`, `media`). They are made the same way as anyone's; Promptcut's other
-plugins reach people as anyone's do, through the Community.
+conversation (a workbench in Studio, actions). Bundled plugins include Cut, Canvas, Browser, and the film and media libraries they build on.
+Plugins & Skills lists the workbenches, skills and connectors available in the app.
 
 Only in the conversation, it is a skill; also outside it, a plugin.
 
@@ -25,8 +20,7 @@ my-plugin/
                     category and profile), `requires`, `workbench`, `tab`, `blocks`, `opens`, `parts`, where the page
                     has its workbench (`start`, `view`, `kept`, `web`, `fixedLayout`, `history`), `formerly`,
                     `extends`, `actions`, `engines` and `permissions`, below. Every field is in one schema, the same for Promptcut's own plugins and
-                    anyone's (packages/promptcut/promptcut.schema.json), checked as a plugin is installed and before it
-                    is shared: `promptcut publish <folder>` says what is not as it says
+                    anyone's (packages/promptcut/promptcut.schema.json), checked as a plugin is installed
   skills/<name>/    its skills, each a folder with a SKILL.md (front matter with `name` and `description`, then the way
                     to work): what an agent is taught. The one named as the plugin is what an agent is taught it by
   mcp.json          its MCP servers (optional), below
@@ -65,7 +59,7 @@ a project before Studio has shown it; a pattern such as `stage/**` marks nothing
 folders each written `<folder>/*`, says that a project in one of those folders is a part of the project around it, and
 listed with it, not on its own (the film library's `["parts/*", "covers/*"]`: a compound clip's film, a cover). With no
 plugin, Studio's id alone makes a project. `shares`, paths (patterns) of the files a plugin keeps in Studio's folder of a
-project (`.promptcut/`) that go with the project when it is shared to the Community or fetched from it (the film
+project (`.promptcut/`) that can go with a copy of the project (the film
 library's settings and subtitles' look, the canvas's boards); the rest of that folder (the project's id, its history,
 its conversations, caches) never does.
 
@@ -86,14 +80,12 @@ Cut's `src/lib/keys.test.ts` does. A person's custom scheme keeps the keys it ga
 is off. Which key the wheel is held with to scroll sideways is the person's (`currentKeyPrefs().wheelSideways`).
 
 Put it in your Skills folder (`~/Movies/Promptcut/Skills` on macOS, `~/Videos/Promptcut/Skills` elsewhere; `PROMPTCUT_SKILLS`
-names another), or in a project's `skills/` folder to keep it with that project. Studio's Community window (the Promptcut
-menu, or the compass beside the chat's "+") lists it under Added with its switch: as a workbench when it has a page,
+names another), or in a project's `skills/` folder to keep it with that project. Studio's Plugins & Skills lists it with its switch: as a workbench when it has a page,
 else as a skill. People see "workbench" and "skill"; "plugin" is the word for those who make them.
 
 ### How it is listed: category and profile
 
-The Community window lists workbenches and skills in the order a film is made (each says its category), and opens on a
-page that sums it up at the top. Promptcut's part of its plugin.json says so (each optional; a skill's promptcut.json the same):
+Plugins & Skills groups workbenches and skills by category and shows details on each entry's page. Promptcut's part of its plugin.json says so (each optional; a skill's promptcut.json the same):
 
 | Field | What it says |
 |---|---|
@@ -137,9 +129,7 @@ So a skill of yours says only what it adds:
   works, changing only what was asked, how to link) it does not say again: it requires that skill;
 - a plugin that adds no way of writing (a new way to see or point at the film) brings no skill at all, only `requires`;
 - a skill's sections are its own: one titled as a section of a skill it requires is a test's failure in Promptcut's own,
-  as is a sentence of one skill said again in another (eight words alike: `src/skill-repeats.mjs`). `promptcut publish`
-  (and Publish in the Community) says where one of yours repeats one of Promptcut's own skills, a low finding
-  (`repeats-promptcut-skill`): require that skill instead;
+  as is a sentence of one skill said again in another (eight words alike: `src/skill-repeats.mjs`);
 - what film.html is, SPEC.md says in full and the `film` skill says for an agent; the reference reading
   (`plugins/film/lib/film-doc.mjs`) is what both name (a test holds the three together: `plugins/film/lib/film-skill.test.mjs`).
 
@@ -263,9 +253,8 @@ plugin's folder); at most eight, each named in lowercase letters, digits, `-` an
 The desktop app signs the person in to a remote server once, in their browser (the MCP authorization flow: OAuth with
 PKCE, Promptcut registering itself with the service's authorization server, a loopback redirect), keeps what it gets
 sealed with the system's keychain, and refreshes it. Every agent reaches the server through a door on 127.0.0.1 that
-puts the person's token on each request (ACP `mcpServers` of `session/new`), so Promptcut's own agent, Claude Code and
-Codex all use it and none holds the credentials; a tool that may change something asks the person first. A plugin with
-only an `mcp.json` and its plugin.json is listed as a connector in the Community, with `examples` (a few things a
+puts the person's token on each request (ACP `mcpServers` of `session/new`), so Claude Code and Codex can use it and none holds the credentials; a tool that may change something asks the person first. A plugin with
+only an `mcp.json` and its plugin.json is listed as a connector in Plugins & Skills, with `examples` (a few things a
 person could say, in each language) offered on its page.
 
 ### A service: `service`
@@ -412,8 +401,7 @@ puts one where the workbench is, and tells it:
 It imports `promptcut/studio` by that name: Studio's page has an import map that names it. It needs no framework and no build.
 
 The module may also export `Preview`, a custom element that draws one file of a kind its workbench opens (its
-manifest's `opens`), only to be looked at: Studio shows a file so where it has no project to open it in (an example's
-board, on its page in the Community, is drawn by the canvas's). Studio finds it by the manifest, defines it, puts one
+manifest's `opens`), only to be looked at: Studio can preview a file outside an open project. Studio finds it by the manifest, defines it, puts one
 in the box the file is shown in and sets two properties, again whenever they change: `content`, the file as read (a
 JSON file's value, else its text), and `fileUrl(path)`, where a file it names is read from.
 
@@ -474,10 +462,7 @@ export default class FileCount extends HTMLElement {
 - `openSettings(section)`: open Promptcut's Settings, on `general`, `agents`, `models` (the services that make media) or
   `developer`. `openPluginSettings(id)`: open a plugin's own settings, the window its button at the top bar's right
   opens (only that plugin's: what it gives Settings and its keys, never in Promptcut's Settings).
-  `connectService(id)`: Settings › Services open on one service's card (its key pasted, or `promptcut`, the account
-  signed in to), as a model menu's greyed line asks. `openCommunity(line, sub)`: the Community, on a place
-  (`plugins` with `services` or `models`: the services that make media with the person's key, the models that run on
-  this computer).
+  `connectService(id)`: opens the selected service's settings.
 - `topBar.set(owner, { tools })`: buttons on the top bar, before the workbench switch, in place of the ones `owner` put there
   before; `topBar.set(owner, null)` takes them off. A tool is `{ id, label, onClick, icon?, text?, pressed?, disabled? }`:
   an icon (a name as a plugin's `icon` gives one: `film`, `folder`, `scissors`, `workflow`, `clapperboard`, `projector`, `spline`, `box`, `audio`,
@@ -704,7 +689,6 @@ left out. The film library fills them all:
 | `drawer.captions`, `drawer.covers` | the library drawer's captions and covers panes |
 | `library.textSample`, `library.lookFilter`, `library.onPicture` | a text look's sample, a look as a CSS filter, a transition or motion played on a picture |
 | `project.create` | what a new project is made with beside its name (the subtitle look the last one had) |
-| `community.film` | a project made a film of the Community: what of it would go (`read`), its render (`render`), it shared (`share`); none, the Community offers no film |
 
 A workbench says what it knows of its project on the project's card (its top bar's `about`: the picture's shape, a few
 facts in the person's words), and the projects page offers to start a project on each workbench that shows one (its
@@ -713,7 +697,7 @@ manifest's `start` or `kept`), by its title and icon.
 In Node (a plugin's tests), `promptcut/studio` gives the part of Studio's page interface that needs no page (a project's
 media fetched one at a time, words, references, links), as `@promptcut/film/page`, `promptcut/make` and `promptcut/color` give
 theirs; Studio's server is `promptcut/server`, its modules a test reaches are `promptcut/kernel/<module>` (WebVTT read and
-written: `promptcut/kernel/webvtt`), and what tests share is `promptcut/testing/…` (`show-workbench`, `fake-community`) and
+written: `promptcut/kernel/webvtt`), and what tests share is `promptcut/testing/…` (`show-workbench`) and
 the film library's `@promptcut/film/testing` (a film served with Studio's stage in it, the browser it is drawn in). A
 plugin's tests import other plugins by their packages, never their files: plugin-boundary.test.mjs holds every plugin
 to it, its tests too. Those of them written in TypeScript (`promptcut/studio`, `@promptcut/film/page`, `promptcut/make`) are for a

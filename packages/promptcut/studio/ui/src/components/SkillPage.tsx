@@ -12,7 +12,7 @@
 import React from 'react';
 import { AppIcon } from './AppIcon';
 import {
-  AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Flag, Folder, GitBranch, Github, Globe, ImagePlus, ShieldCheck, LayoutGrid, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, User, Wand2, Wrench,
+  AudioLines, Blocks, Check, Clapperboard, Coins, Copy, FilePen, FileText, Folder, GitBranch, Github, Globe, ImagePlus, ShieldCheck, MessageSquarePlus, Palette, Power, Puzzle, RefreshCw, Scissors, ScrollText, Shapes, ShieldAlert, SquareTerminal, Tag, Trash2, type LucideIcon, Wand2, Wrench,
 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { usePlugins } from '@/lib/plugins';
@@ -25,15 +25,8 @@ import { ProfileStrip } from './library/PluginProfile';
 import { DocLines, DocOff, DocSection, DocSteps, sortDetails } from './library/DocSections';
 import { SettingsSwitch } from './settings/ui';
 import { PageButton, WorkTabs } from './library/Store';
-import { CommentsSection } from './library/CommunitySocial';
-import { useMyName } from '@/lib/community-profiles';
-import { skillEntry, useSocial } from '@/lib/community-social';
-import { ReportDialog } from './library/ReportDialog';
-import { compactCount, HostList, InstructionsPaper, MediaGallery, PluginPoster, QuietLink, ShareRow, SideBlock, SideRows, SkillTile, WorkButton, WorkCount, WorkMaker, WorkMore, WorkPage, WorkSocial } from './library/WorkPage';
-import { MakerMark } from './library/CommunityHome';
+import { HostList, InstructionsPaper, MediaGallery, PluginPoster, SideBlock, SideRows, SkillTile, WorkButton, WorkMore, WorkPage } from './library/WorkPage';
 import type { ContextMenuEntry } from './ContextMenu';
-import { showPluginsLine } from '@/lib/plugins-window';
-import { workUrl } from '@/lib/work-links';
 
 /** Promptcut's own by their order, then the community's as Discover's index lists them (an author's own order is not theirs to set). */
 /** `/owner/repo` of a GitHub address, said after its host; nothing for another site. */
@@ -65,7 +58,7 @@ export function useSkillWords() {
 /** An official one not installed is in the catalog only; the person's own and a project's are installed already. */
 const installedOf = (skill: SkillEntry) => skill.installed !== false;
 
-export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, onAuthor, onShow, related }: {
+export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, onShow, related }: {
   skill: SkillEntry;
   /** the list it is in: each change shown there at once, then read again */
   setSkills: React.Dispatch<React.SetStateAction<SkillEntry[]>>;
@@ -73,8 +66,6 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   onBack: () => void;
   /** Try now (none: Studio without the app's chat) */
   onTry?: (skill: SkillEntry) => void;
-  /** its maker's name opens their page in the Community (none: their GitHub) */
-  onAuthor?: (owner: string) => void;
   /** it was turned on here */
   onOn?: () => void;
   /** a plugin's Open: its workbench shown in the project (none: no project here) */
@@ -171,20 +162,10 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     finally { setBusy(false); }
   };
   /* how many use it (anonymous counts, the community's): a fact of its strip when known */
-  const [installs, setInstalls] = React.useState<number | null>(null);
-  React.useEffect(() => { let live = true; void sourcesApi.communityStats().then((r) => { if (live) setInstalls(r[skill.uid]?.installs ?? null); }); return () => { live = false; }; }, [skill.uid]);
   const tryOff = skill.off || skill.waits || Boolean(skill.revoked);
 
   const remover = !skill.core && installed ? (skill.source === 'official' ? () => install(false) : () => setRemoving(true)) : null;
-  /* one the Community lists: liked, saved and talked about there */
-  const entry = skill.source === 'official' && !skill.core ? skillEntry(skill.uid) : null;
-  /* the person's own plugin or skill, as the Community lists it: theirs to manage, not to like */
-  const myName = useMyName();
-  const own = Boolean(entry && myName && ownerOf(skill).toLowerCase() === myName.toLowerCase());
-  const social = useSocial();
-  const reportable = ownerOf(skill) !== 'promptcut' && skill.source !== 'mine' && skill.source !== 'project' && !own;
-  const [reporting, setReporting] = React.useState(false);
-  const [tab, setTab] = React.useState<'about' | 'instructions' | 'versions' | 'comments'>('about');
+  const [tab, setTab] = React.useState<'about' | 'instructions' | 'versions'>('about');
   React.useEffect(() => { setTab('about'); }, [skill.uid]);
   /* its SKILL.md and its files, readable before it is got: what its agent is told, as it is */
   const [instructions, setInstructions] = React.useState<{ text: string; files: Array<{ path: string; size: number }>; more: number } | null>(null);
@@ -218,20 +199,17 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
   const moreItems: ContextMenuEntry[] = [
     /* on, an agent takes it up whenever it fits; turned off, never, until turned on again */
     ...(installed && onTry && !skill.core && !skill.waits && !skill.revoked ? [{ id: 'turn', label: t(skill.off ? 'assetDrawer.manageOn' : 'assetDrawer.manageOff'), icon: <Power size={15} />, onSelect: () => turn(Boolean(skill.off)) }] : []),
-    ...(own && entry ? [{ id: 'manage', label: t('ownWork.manage'), icon: <LayoutGrid size={15} />, onSelect: () => showPluginsLine('publish', entry) }] : []),
     ...(source ? [{ id: 'source', label: t('gallery.viewSource'), icon: <Github size={15} />, onSelect: () => { window.open(source, '_blank', 'noreferrer'); } }] : []),
     ...(skill.source === 'mine' ? [
       { id: 'cover', label: t(skill.cover ? 'gallery.changeCover' : 'gallery.chooseCover'), icon: <ImagePlus size={15} />, onSelect: () => coverInput.current?.click() },
       ...(skill.cover ? [{ id: 'uncover', label: t('gallery.removeCover'), onSelect: () => { void changeCover(null); } }] : []),
     ] : []),
-    ...(reportable ? [{ id: 'rule-report', separator: true as const }, { id: 'report', label: t('report.title'), icon: <Flag size={15} />, onSelect: () => setReporting(true) }] : []),
     ...(remover ? [{ id: 'rule-remove', separator: true as const }, { id: 'remove', label: t(skill.source === 'official' ? 'assetDrawer.manageRemove' : 'gallery.remove'), icon: <Trash2 size={15} />, danger: true, onSelect: remover }] : []),
   ];
   const actions = (
     <>
       {main}
       {updating}
-      {entry && !own ? <WorkSocial entry={entry} /> : null}
       <WorkMore items={moreItems} />
     </>
   );
@@ -271,12 +249,9 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
     ]} fallback={bare ? <PluginPoster mark={<AppIcon src={skill.appIcon} kind="plugin" size={128} />} glow={<AppIcon src={skill.appIcon} kind="plugin" size={128} />} points={[]} />
       : <InstructionsPaper title={words.title} text={instructions?.text ?? null} />} />
   );
-  const installsText = installs ? t('assetDrawer.installs').replace('{n}', compactCount(installs, lang)) : null;
-  const likes = entry ? social.counts[entry]?.likes ?? 0 : 0;
-  const maker = communityOf(skill) || skill.source === 'official'
-    ? <WorkMaker name={skill.source === 'official' && !communityOf(skill) ? 'promptcut' : ownerOf(skill)} {...(communityOf(skill) ? { shown: makerOf(skill) } : { shown: 'Promptcut' })} mark={<MakerMark name={skill.source === 'official' && !communityOf(skill) ? 'promptcut' : ownerOf(skill)} size={24} />}
-        {...(onAuthor && communityOf(skill) ? { onOpen: () => onAuthor(ownerOf(skill)) } : {})} after={<TrustMark skill={skill} />} />
-    : <span className="text-[14px] text-[var(--text-muted)]">{t(group)}</span>;
+  const maker = <span className="text-[14px] text-[var(--text-muted)]">
+    {skill.source === 'official' ? makerOf(skill) : t(group)} <TrustMark skill={skill} />
+  </span>;
   const sorted = sortDetails(details ?? undefined);
   const steps = [...(installed ? [t(!plugin ? 'assetDrawer.howSkill' : skill.tab ? 'assetDrawer.howTab' : 'assetDrawer.howWorkbench')] : []), ...sorted.how];
   const hosts = skill.network?.domains ?? [];
@@ -289,18 +264,14 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
         title: words.title,
         facts: [
           { key: 'kind', icon: plugin ? Blocks : ScrollText, text: t(plugin ? 'work.kindPlugin' : 'work.kindSkill') },
-          entry && likes ? { key: 'likes', text: <WorkCount kind="likes" value={likes} /> } : null,
-          installs ? { key: 'users', text: <WorkCount kind="installs" value={installs} /> } : null,
         ],
         maker, actions, status, notice: hasNotice ? notice : undefined,
       }}
       media={media}
-      bar={<>{main}{entry && !own ? <WorkSocial entry={entry} compact /> : null}</>}
       tabs={<WorkTabs tabs={[
         { id: 'about' as const, label: t('work.aboutTab') },
         ...(bare ? [] : [{ id: 'instructions' as const, label: t('work.instructions') }]),
         ...(versionsShown ? [{ id: 'versions' as const, label: t('work.versions') }] : []),
-        ...(entry ? [{ id: 'comments' as const, label: t('social.comments'), count: social.counts[entry]?.comments ?? null }] : []),
       ]} at={tab} onAt={setTab} />}
       side={
         <>
@@ -328,16 +299,13 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
               skill.from ? { key: 'trust', icon: ShieldAlert, text: t('work.unreviewed'), note: hostOf(skill.from) } : null,
               needs ? { key: 'needs', icon: Puzzle, text: <><span className="font-medium">{t('gallery.needs')}</span> {needs}</> } : null,
               skill.version ? { key: 'version', icon: Tag, text: `${t('work.version')} ${skill.version}`, note: skill.update ? t('assetDrawer.factNewer').replace('{version}', skill.update.version) : undefined } : null,
-              installsText ? { key: 'installs', icon: User, text: installsText } : null,
               source ? { key: 'source', icon: Github, text: <a href={source} target="_blank" rel="noreferrer">{hostOf(source)}{githubRepoOf(source)}</a> } : null,
             ]} />
           </SideBlock>
-          {entry ? <SideBlock title={t('work.share')} data="share"><ShareRow url={workUrl(entry)} title={words.title} /></SideBlock> : null}
           {related ? <SideBlock title={t('work.related')} data="related">{related}</SideBlock> : null}
-          {reportable ? <SideBlock data="report"><QuietLink onClick={() => setReporting(true)}><Flag size={13} aria-hidden />{t('report.title')}</QuietLink></SideBlock> : null}
         </>
       }>
-      {tab === 'comments' && entry ? <CommentsSection entry={entry} inTab /> : tab === 'versions' && versionsShown ? <VersionsSection skill={skill} onChanged={reload} />
+      {tab === 'versions' && versionsShown ? <VersionsSection skill={skill} onChanged={reload} />
         : tab === 'instructions' ? <InstructionsView read={instructions} />
         : (
           <div className="flex max-w-[760px] flex-col" data-skill-about="">
@@ -383,7 +351,6 @@ export function SkillPage({ skill, setSkills, projectId, onBack, onTry, onOn, on
       <input ref={coverInput} type="file" accept="image/png,image/jpeg,image/webp" aria-label={t(skill.cover ? 'gallery.changeCover' : 'gallery.chooseCover')} disabled={busy} hidden
         onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void changeCover(file); }} />
       {consent.dialog}
-      {reporting && entry ? <ReportDialog entry={entry} onClose={() => setReporting(false)} /> : reporting ? <ReportDialog entry={skillEntry(skill.uid)} onClose={() => setReporting(false)} /> : null}
       <ConfirmDialog open={growing} title={t('gallery.addsTitle').replace('{version}', skill.update?.version ?? '')}
         description={`${addsText} ${t('gallery.addsNote')}`} confirmLabel={t('gallery.addsGo')}
         onCancel={() => setGrowing(false)} onConfirm={() => { setGrowing(false); update(); }} />
