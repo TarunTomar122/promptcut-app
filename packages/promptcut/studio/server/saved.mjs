@@ -348,6 +348,35 @@ export async function copyFromLibrary(from, into, as) {
   return into ? `${into}/${name}` : name;
 }
 
+/**
+ * A pack of the Community's media (footage, pictures, recordings) kept as a folder of the person's own: a new folder at
+ * the top of the library folder, named after the pack, with each of its files fetched and copied in under its name
+ * (in `lang`, else English), as files the person put there. Returns the folder's place in the library. Throws when
+ * there is no such pack, it has no media, or a file cannot be fetched (the folder keeps what came before it).
+ * @param {unknown} packId @param {unknown} lang
+ */
+export async function savePack(packId, lang) {
+  const index = /** @type {{ packs: { id: string, name: Record<string, string>, items?: string[] }[], items: { id: string, kind: string, name: Record<string, string> }[] }} */ (libraryIndex());
+  const pack = index.packs.find((p) => p.id === packId);
+  if (!pack) throw new SavedError('There is no such pack.', 404);
+  const said = (/** @type {Record<string, string>} */ words) => (typeof lang === 'string' && words[lang]) || words.en || Object.values(words)[0] || '';
+  const files = (pack.items ?? []).map((id) => index.items.find((it) => it.id === id)).filter((it) => it?.kind === 'file');
+  if (!files.length) throw new SavedError('That pack has no media to keep in a folder.', 409);
+  const lib = await libraryRoot();
+  await mkdir(lib, { recursive: true });
+  const name = freeName(lib, cleanName(said(pack.name)) || 'Media');
+  const dir = join(lib, name);
+  await mkdir(dir);
+  for (const item of files) {
+    if (!item) continue;
+    const at = await fetchLibrary(item.id);
+    if (!at) throw new SavedError('A file of that pack could not be fetched: check the connection and try again.', 502);
+    const ext = posix.extname(item.id);
+    await copyFile(at, join(dir, freeName(dir, `${cleanName(said(item.name)) || 'Media'}${ext}`)));
+  }
+  return name;
+}
+
 /** A place made a name a page's address takes as it is, part by part. */
 export const placeName = (/** @type {string} */ rel) => rel.split('/').map((part) => trimEnds(part.normalize('NFKC').replace(/[^\p{L}\p{N}._-]+/gu, '-'), (c) => c === '-') || 'saved').join('/');
 
@@ -391,8 +420,8 @@ export async function takeSaved(root, path, options = {}) {
 async function creditTaken(root, path) {
   if (typeof path !== 'string' || !path.startsWith(`${BUILT_IN}/`)) return;
   const rel = path.slice(BUILT_IN.length + 1);
-  const item = libraryIndex().items.find((it) => it.id === rel);
-  if (!item?.credit || item.license !== 'CC-BY-4.0') return;
+  const item = /** @type {{ items: import('./community-library.mjs').Item[] }} */ (libraryIndex()).items.find((it) => it.id === rel);
+  if (!item?.credit || (!rel.startsWith('community/') && item.license !== 'CC-BY-4.0')) return;
   const source = !item.cid && typeof item.source?.url === 'string' ? ` — ${item.source.url}` : '';
   const line = `- ${item.name?.en ?? item.cid ?? rel} (${item.cid ?? rel}): ${item.credit}${item.license ? ` — ${item.license}` : ''}${source}`;
   const file = inside(root, 'CREDITS.md');

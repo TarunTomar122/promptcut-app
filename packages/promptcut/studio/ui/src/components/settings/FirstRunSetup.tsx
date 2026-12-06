@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Link2, Film, FolderOpen, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
+import { AudioLines, Bot, Loader2, Check, Clapperboard, Copy, Link2, Music2, Film, FolderOpen, Laugh, Layers3, Mic, MousePointer2, Scissors, Sparkle, X } from 'lucide-react';
 import { usePlugins } from '@/lib/plugins';
 import { call } from '@/api';
 import { useHostAgents } from '@/lib/host-agents';
@@ -87,7 +87,7 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
             {step === 1 && <>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>Set up Promptcut</h1>
               <p className={styles.lede}>A few things it needs, downloaded once. Everything runs on this Mac.</p>
-              <Requirements host={host} onAgents={onAgents} onReady={setCanContinue} />
+              <Requirements host={host} onAgents={onAgents} onReady={setCanContinue} gifs={resume} />
             </>}
             {step === 2 && <>
               <h1 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>The basics</h1>
@@ -111,8 +111,10 @@ export function FirstRunSetup({ host, resume, onAgents, onClose }: {
   );
 }
 
-function Requirements({ host, onAgents, onReady }: {
+function Requirements({ host, onAgents, onReady, gifs }: {
   host: Onboarding; onAgents: () => void; onReady: (ready: boolean) => void;
+  /** the optional GIF service: offered in Settings' setup, not on a first run */
+  gifs: boolean;
 }) {
   const agents = useHostAgents();
   const chat = agents?.filter((agent) => agent.id === 'claude' || agent.id === 'codex');
@@ -196,6 +198,8 @@ function Requirements({ host, onAgents, onReady }: {
           {readyAgents.length ? <Ready /> : checking ? <Loader2 size={16} className={styles.spin} aria-label="Checking" /> : <button onClick={onAgents}>Connect</button>}
         </div>
         <LinkDownloader />
+        <LibraryDownload />
+        {gifs ? <ReactionGifs /> : null}
       </div>
     </>
   );
@@ -236,6 +240,90 @@ function LinkDownloader() {
   );
 }
 
+type LibraryState = { bytes: number; ready: boolean; received?: number; error?: string; packs: { name: string; kind: string; files: number; installed: boolean }[] };
+
+/**
+ * Promptcut's music and archive footage (server/library-setup.mjs): downloaded once into the person's Library, the
+ * packs they have already left as they are. Optional: setup goes on without it.
+ */
+function LibraryDownload() {
+  const [state, setState] = React.useState<LibraryState | null>(null);
+  const [problem, setProblem] = React.useState(false);
+  const [sending, setSending] = React.useState(false);
+  const read = React.useCallback(async (method: 'GET' | 'POST' = 'GET') => {
+    try { setState(await call<LibraryState>('library-setup', { method, cache: 'no-store' })); setProblem(false); } catch { setProblem(true); }
+  }, []);
+  const downloading = state?.received !== undefined;
+  React.useEffect(() => {
+    void read();
+    if (!downloading) return undefined;
+    const timer = window.setInterval(() => void read(), 1000);
+    return () => window.clearInterval(timer);
+  }, [downloading, read]);
+  const tracks = state?.packs.filter((p) => p.kind === 'music').reduce((n, p) => n + p.files, 0) ?? 0;
+  const shots = state?.packs.filter((p) => p.kind === 'footage').reduce((n, p) => n + p.files, 0) ?? 0;
+  const what = `${tracks} tracks, ${shots} archive shots`;
+  return (
+    <div className={styles.row}>
+      <Music2 size={18} aria-hidden />
+      <div className={styles.detail}>
+        <strong>Music & footage</strong>
+        <span role="status">
+          {problem ? 'Couldn’t reach Promptcut’s library.' : !state ? 'Checking…' : state.error && !downloading ? state.error
+            : downloading ? `${sizeText(state.received ?? 0)} of ${sizeText(state.bytes)}`
+              : state.ready ? `${what} in your Library` : `${what} · ${sizeText(state.bytes)} · optional`}
+        </span>
+        {downloading && state ? <progress aria-label="Music and footage download" value={state.received} max={state.bytes} /> : null}
+      </div>
+      {problem ? <button onClick={() => void read()}>Retry</button> : state?.ready ? <Ready /> : state && !downloading
+        ? <button disabled={sending} onClick={() => { setSending(true); void read('POST').finally(() => setSending(false)); }}>{sending ? 'Starting…' : state.error ? 'Retry' : 'Download'}</button> : null}
+    </div>
+  );
+}
+
 function Ready() {
   return <span className={styles.ready} aria-label="Ready" role="img"><Check size={13} strokeWidth={2.6} aria-hidden />Ready</span>;
+}
+
+/**
+ * Optional: a GIF service for B-roll reactions (memes). Without one, the B-roll kit shows a still instead. A free GIPHY
+ * key, pasted here, is kept as Settings keeps any service's key (providers' `key`).
+ */
+function ReactionGifs() {
+  const [state, setState] = React.useState<{ ready: boolean; keysUrl: string } | null>(null);
+  const [key, setKey] = React.useState('');
+  const [saving, setSaving] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    let live = true;
+    void call<{ providers?: { id: string; last4?: string | null; keysUrl?: string }[] }>('providers').then((got) => {
+      const gifs = (got.providers ?? []).filter((p) => p.id === 'giphy' || p.id === 'klipy');
+      const giphy = gifs.find((p) => p.id === 'giphy');
+      if (live) setState({ ready: gifs.some((p) => p.last4), keysUrl: giphy?.keysUrl ?? 'https://developers.giphy.com/dashboard/' });
+    }).catch(() => { if (live) setState(null); });
+    return () => { live = false; };
+  }, []);
+  if (!state) return null;
+  const save = async () => {
+    setSaving(true); setFailed(false);
+    try { await call('providers/giphy/key', { method: 'PUT', json: { key: key.trim() } }); setState({ ...state, ready: true }); }
+    catch { setFailed(true); }
+    setSaving(false);
+  };
+  return (
+    <div className={styles.row}>
+      <Laugh size={18} aria-hidden />
+      <div className={styles.detail}>
+        <strong>Reaction GIFs <em className={styles.optional}>optional</em></strong>
+        {state.ready ? <span role="status">GIPHY</span> : (
+          <span className={styles.keyLine}>
+            <input aria-label="GIPHY key" placeholder="Paste a free GIPHY key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} />
+            <a href={state.keysUrl} target="_blank" rel="noreferrer">Get one</a>
+          </span>
+        )}
+        {failed ? <span role="alert">That key didn’t save.</span> : null}
+      </div>
+      {state.ready ? <Ready /> : <button disabled={!key.trim() || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>}
+    </div>
+  );
 }

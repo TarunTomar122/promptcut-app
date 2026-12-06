@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SourceError, createSpeedMeter, fetchErrorKey, followFetch, formatBytes, formatSeconds, looksLikeRepoUrl,
-  pathCrumbs, secondsLeft, seenSkills, sourcesApi, type FetchJob,
+  SourceError, createSpeedMeter, examplesCollapsed, fetchErrorKey, followFetch, formatBytes, formatSeconds, looksLikeRepoUrl,
+  pathCrumbs, secondsLeft, setExamplesCollapsed, seenSkills, sourcesApi, type FetchJob,
   SKILLS_CHANGED, watchSkills, seenCatalog, type SkillEntry,
 } from './project-sources.ts';
 
@@ -180,6 +180,18 @@ test('stopped, it tells nothing more', async () => {
   follow.stop();
   assert.equal(await follow.done, null);
   assert.equal(seen.length, 1);
+});
+
+test('the examples\' fold is kept, and a storage that throws is no fold', () => {
+  const store = new Map<string, string>();
+  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
+  assert.equal(examplesCollapsed(storage), false);
+  setExamplesCollapsed(storage, true);
+  assert.equal(examplesCollapsed(storage), true);
+  setExamplesCollapsed(storage, false);
+  assert.equal(examplesCollapsed(storage), false);
+  assert.equal(examplesCollapsed({ getItem: () => { throw new Error('blocked'); } }), false);
+  assert.equal(examplesCollapsed(null), false);
 });
 
 test('a length past an hour keeps its hours, as the timeline names it', () => {
