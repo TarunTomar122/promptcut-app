@@ -100,8 +100,7 @@ async function skillFolders(dir, { except = [] } = {}) {
 }
 
 /**
- * Promptcut's own skill for agents in a terminal (the repository's skills/promptcut: "run `npx promptcut`, read the
- * manual"), installed in an agent: in the app it is never wanted, as the app tells the agent the same, and its `npx`
+ * Promptcut's own skill for agents in a terminal, installed in an agent: in the app it is never wanted, as the app tells the agent the same, and its `npx`
  * would contradict it. Never shown, never let in.
  */
 export const isOurs = (skill) => currentBrandId(skill.name) === 'promptcut' && isAppSkillDescription(skill.description ?? '');

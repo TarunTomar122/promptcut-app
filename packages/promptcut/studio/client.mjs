@@ -15,7 +15,6 @@ import { agentKeyOf, studioHome, studioKey } from './server/projects.mjs';
 import { projectAround } from '../src/project-folder.mjs';
 
 const MAIN = fileURLToPath(new URL('./server/main.mjs', import.meta.url));
-const UPDATE_PACKAGE = JSON.parse(readFileSync(new URL('../product.json', import.meta.url), 'utf8')).cli?.updatePackage;
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 /** A source checkout (Studio's editor source is here): git pull updates it, not npm. */
 export const FROM_SOURCE = existsSync(new URL('./ui/src', import.meta.url));
@@ -83,40 +82,6 @@ export function olderThanThis(/** @type {string | undefined} */ version, mine = 
   const b = mine.split(/[.-]/).map(Number);
   for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
   return false;
-}
-
-/**
- * What npm has: the latest promptcut (null when it was never learnt) and when it was asked. Asked of the registry at
- * most once a day (the answer kept in Studio's folder) unless `force`, never for more than `waitMs`, and never with
- * `network` false (only what was learnt before). A check that fails is no answer, and nothing else waits on it.
- * PROMPTCUT_NO_UPDATE_CHECK=1: never asked.
- * @param {{ network?: boolean, waitMs?: number, force?: boolean }} [options]
- * @returns {Promise<{ latest: string | null, checkedAt: number | null }>}
- */
-export async function npmPromptcut({ network = true, waitMs = 1500, force = false } = {}) {
-  if (!UPDATE_PACKAGE || appEnv.PROMPTCUT_NO_UPDATE_CHECK) return { latest: null, checkedAt: null };
-  const file = join(studioHome(), 'update.json');
-  /** @type {{ checkedAt?: number, latest?: string }} */
-  let known = {};
-  try { known = JSON.parse(readFileSync(file, 'utf8')); } catch { /* never asked */ }
-  if (network && (force || !(Date.now() - (known.checkedAt ?? 0) < 24 * 3_600_000))) {
-    try {
-      const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(UPDATE_PACKAGE)}/latest`, { signal: AbortSignal.timeout(waitMs), headers: { accept: 'application/json' } });
-      const latest = res.ok ? String((await res.json()).version ?? '') : '';
-      if (/^\d+\.\d+\.\d+/.test(latest)) {
-        known = { checkedAt: Date.now(), latest };
-        mkdirSync(studioHome(), { recursive: true });
-        writeFileSync(file, `${JSON.stringify(known)}\n`);
-      }
-    } catch { /* offline, or slow: asked again next time */ }
-  }
-  return { latest: known.latest ?? null, checkedAt: known.checkedAt ?? null };
-}
-
-/** A newer promptcut on npm than this one, or null (see npmPromptcut). @param {{ network?: boolean, waitMs?: number }} [options] */
-export async function newerPromptcut(options) {
-  const { latest } = await npmPromptcut(options);
-  return latest && olderThanThis(VERSION, latest) ? latest : null;
 }
 
 /** Whether the Studio at `origin` stops answering within `ms`. */
@@ -191,41 +156,6 @@ export async function ensureStudio(say = () => {}, { fresh = false } = {}) {
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`Studio did not start; see ${join(logs, 'studio.log')}`);
-}
-
-/**
- * `promptcut update`: the newest promptcut, and Studio on it. This one is the newest, or the newest is run to do it
- * (`npx -y promptcut@<latest> update` fetches it); then a Studio on an older one is started again on it once it is
- * idle, and the pages open on it come back on the new version. The desktop app's Studio updates with the app, and a
- * source checkout with git pull: each is said instead. `ok` false when it could not be done (offline, Studio busy).
- * @param {(line: string) => void} [say] @returns {Promise<{ ok: boolean, lines: string[] }>}
- */
-export async function updatePromptcut(say = () => {}) {
-  if (FROM_SOURCE) return { ok: true, lines: [`promptcut ${VERSION} runs from a source checkout: git pull updates it.`] };
-  const found = (await running()) ?? (await restarting());
-  if (found?.app) return { ok: true, lines: ['Studio is the Promptcut app\'s: it updates with the app (Promptcut → Check for Updates…).'] };
-  if (!UPDATE_PACKAGE) return { ok: true, lines: ['Promptcut is updated through its desktop installer.'] };
-  const { latest } = await npmPromptcut({ force: true, waitMs: 8000 });
-  if (!latest) return { ok: false, lines: ['Could not reach npm to learn the newest Promptcut: try again when online.'] };
-  if (olderThanThis(VERSION, latest)) {
-    /* the newest does it, fetched by npx; it ran already and is still not the newest: npx gave another */
-    if (appEnv.PROMPTCUT_UPDATING) return { ok: false, lines: [`npx ran promptcut ${VERSION}, not ${latest}.`] };
-    say(`Getting promptcut ${latest}…`);
-    const r = spawnSync('npx', ['-y', `${UPDATE_PACKAGE}@${latest}`, 'update'], {
-      stdio: 'inherit', env: { ...process.env, PROMPTCUT_UPDATING: '1' }, shell: process.platform === 'win32', windowsHide: true,
-    });
-    if (r.error) return { ok: false, lines: [`Could not run npx (it comes with Node.js): ${r.error.message}`] };
-    /* an `promptcut` installed with npm -g is not npx's: it stays as it is until npm updates it */
-    const installed = process.env.npm_command !== 'exec' && !appEnv.PROMPTCUT_RUN;
-    return { ok: r.status === 0, lines: installed && r.status === 0 ? [`The installed Promptcut command is still ${VERSION}. Update it using the package source you installed it from.`] : [] };
-  }
-  if (!found) return { ok: true, lines: [`promptcut ${VERSION} is the newest. Studio starts on it the next time it opens.`] };
-  if (!olderThanThis(found.version)) return { ok: true, lines: [`promptcut ${VERSION} is the newest, and Studio runs it.`] };
-  say(`Updating Promptcut Studio from ${found.version} to ${VERSION}…`);
-  const replaced = await replace(found);
-  if ('stays' in replaced) return { ok: false, lines: [`Studio keeps running ${found.version} for now: ${replaced.stays}. Update again once that is done.`] };
-  await ensureStudio(say);
-  return { ok: true, lines: [`Studio runs promptcut ${VERSION} now${replaced.pages ? `: the ${replaced.pages === 1 ? 'page' : `${replaced.pages} pages`} open on it come back on it` : ''}.`] };
 }
 
 /**

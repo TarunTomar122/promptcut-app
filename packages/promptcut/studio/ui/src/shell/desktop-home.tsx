@@ -14,7 +14,6 @@ import { useHoverOpen } from '@/lib/hover-open';
 import { openProject } from '@/lib/navigate';
 import { useSidePageHost } from '@/lib/side-page';
 import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
-import { CommunityBoundary } from '@/components/CommunityBoundary';
 import { PluginsWindow } from '@/components/PluginsWindow';
 import { ProjectsPopover } from '@/components/ProjectsLibrary';
 import { SettingsModal } from '@/components/settings/SettingsModal';
@@ -72,7 +71,7 @@ export function DesktopHome() {
         <DesktopHeader frame={frame} navigation={navigation} home>{null}</DesktopHeader>
       </div>
       {host ? createPortal(<ProjectsPopover open={projectsOpen} currentProjectId="" embedded onOpen={openProject} onCurrentRemoved={() => {}} onClose={() => setProjectsOpen(true)} />, host) : null}
-      <CommunityBoundary><PluginsWindow projectId={null} /></CommunityBoundary>
+      <PluginsWindow projectId={null} />
       <SettingsModal open={settingsOpen !== null} section={settingsOpen ?? undefined} onClose={() => setSettingsOpen(null)} />
       <div className="fixed"><Toast toast={toast.current} /></div>
     </>
