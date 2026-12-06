@@ -3,7 +3,10 @@
  * in the canvas's box once it is warmed or shown, and what is drawn in it is the canvas's own. It
  * is told the project by its `project-id`, and reaches Studio only through its public interface (`promptcut/studio`,
  * studio/index), as a plugin someone made does: what it shows of the project, the files it brings in, the toast,
- * Settings, and the app's chat. The canvas accepts files and links to nodes, and opens the board when an agent changes it.
+ * Settings, the app's chat; files put in the film are the edit's `add`, and what is asked of the canvas (files put
+ * on it, a node to show, a board to lay down: an example's, which its page in the Community copied into the project)
+ * comes to its own. It shows itself (`open`, a link to the board shown) when an agent changes its board or a board is
+ * laid down.
  */
 import { currentProjectPath } from 'promptcut/kernel/brand-compat';
 import * as React from 'react';
@@ -11,8 +14,9 @@ import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useProject, useProvide, useT } from 'promptcut/studio/react';
 import { addPluginWords, addTo, chat, open, openSettings, parseLink, project, toast } from 'promptcut/studio';
-import { readCanvasDoc } from './lib/canvas';
+import { readCanvasDoc, type CanvasDoc } from './lib/canvas';
 import { nodeReference } from './lib/node-reference';
+import { canvasApi } from './lib/canvas-api';
 import CanvasView, { CanvasPreview } from './components/CanvasView';
 import { CanvasLoading } from './components/CanvasLoading';
 import { LoadBoundary } from './components/LoadBoundary';
@@ -38,9 +42,11 @@ const notice = (message: string) => toast(message);
 function Canvas({ projectId }: { projectId: string }) {
   const t = useT();
   const state = useProject(projectId);
-  /* files to add, or a node to show from a link such as `.promptcut/canvas.json#<node>` */
+  /* what is asked of the canvas, each time anew (`n`): files put on it, a node to show (a link to its board,
+     `.promptcut/canvas.json#<node>`), a board to lay down */
   const [addFiles, setAddFiles] = React.useState<{ paths: string[]; n: number } | null>(null);
   const [focus, setFocus] = React.useState<{ id: string | null; board: string; n: number } | null>(null);
+  const [insert, setInsert] = React.useState<{ doc: CanvasDoc; n: number } | null>(null);
   /* how many times its boards were put back (a version restored, an agent's turn undone): each, read again */
   const [restored, setRestored] = React.useState(0);
   /* the board shown: a link to it shows the canvas as it is (the board kept, nothing selected) */
@@ -48,6 +54,17 @@ function Canvas({ projectId }: { projectId: string }) {
   const showSelf = React.useCallback(() => open(fileOfBoard(board.current)), []);
   useProvide('canvas', {
     add: (paths) => setAddFiles({ paths: [...paths], n: performance.now() }),
+    command: (command) => {
+      if (command.type !== 'take-example') return;
+      /* an example's board (from its page in the Community) laid below what the board shown has, shown: copied into
+         the project first by the canvas's own route */
+      const lay = (board: unknown) => { showSelf(); setInsert({ doc: readCanvasDoc(board), n: Date.now() }); };
+      const example = command.example;
+      void canvasApi.exampleCanvasInto(projectId, example).then((board) => {
+        lay(board);
+        notice(t('plugin.canvas.canvas.exampleCopied').replace('{folder}', `assets/examples/${example}/`));
+      }, (e: unknown) => showError(e instanceof Error ? e.message : String(e)));
+    },
     opens: BOARD_FILES,
     restored: () => setRestored((n) => n + 1),
     show: (link) => {
@@ -62,8 +79,8 @@ function Canvas({ projectId }: { projectId: string }) {
     <LoadBoundary title={t('plugin.canvas.canvas.loadFailed')} action={t('plugin.canvas.canvas.reload')}>
       <React.Suspense fallback={<CanvasLoading />}>
         <CanvasView shown={state.shown === 'canvas'} projectId={projectId} folder={state.folder} files={state.files} sources={state.sources} onAddToFilm={(file) => { addTo('cut', [file.path]); }}
-          onImportFiles={(dropped, progress = () => {}, into = 'assets') => project(projectId).importFiles(dropped, { into, onProgress: progress })} onOpenSettings={() => openSettings('setup')}
-          focus={focus} addFiles={addFiles} onRefer={refer ? (refs) => { for (const ref of refs) refer(nodeReference(ref, fileOfBoard(board.current))); } : undefined}
+          onImportFiles={(dropped, progress = () => {}, into = 'assets') => project(projectId).importFiles(dropped, { into, onProgress: progress })} onOpenSettings={() => openSettings('models')}
+          focus={focus} insert={insert} addFiles={addFiles} onRefer={refer ? (refs) => { for (const ref of refs) refer(nodeReference(ref, fileOfBoard(board.current))); } : undefined}
           onSendToFilm={(list) => { addTo('cut', list.map((file) => file.path), { show: true }); }} onReveal={(path) => project(projectId).showFile(path)}
           {...(state.chat ? { chat: state.chat } : {})}
           onBoard={(id) => { board.current = id; }} onAgentChange={showSelf} restored={restored}
@@ -99,7 +116,7 @@ export default class CanvasWorkbench extends HTMLElement {
 }
 
 /**
- * A board drawn for the shell's FilePreview:
+ * A board drawn only to be looked at (an example's, on its page in the Community), as the shell's FilePreview puts it:
  * told the board as its file holds it (`content`) and where a file it names is read (`fileUrl`), each drawn again as
  * it is told anew.
  */

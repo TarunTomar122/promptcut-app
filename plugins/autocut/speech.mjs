@@ -48,7 +48,7 @@ export async function readSpeech(file, from, duration, tmp, signal) {
   const path = join(tmp, 'source.pcm');
   await ffmpeg(['-ss', String(from), '-i', file, '-map', '0:a:0', '-vn', '-ac', '1',
     '-af', `${sourceAudioClock(SAMPLE_RATE)},apad`, '-t', String(duration), '-f', 's16le', path],
-  { signal, idleTimeoutMs: 60_000, what: 'reading speech for Auto Cut' }).done;
+  { signal, what: 'reading speech for Auto Cut' }).done;
   const bytes = await readFile(path);
   const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2);
   return { pcm, ...measureSpeech(pcm) };
@@ -180,7 +180,7 @@ async function hear(pcm, tmp, signal, preserveFillers) {
     if (/large-v3-turbo/i.test(model)) args.push('-dtw', 'large.v3.turbo', '-nfa');
     // The CLI uses its English model setting by default. Preserve disfluencies in the raw transcript.
     if (preserveFillers) args.push('--prompt', DISFLUENT_PROMPT, '--carry-initial-prompt');
-    const run = () => exec(command, args, { signal, timeout: 600_000, killSignal: 'SIGKILL', maxBuffer: 16 << 20 });
+    const run = () => exec(command, args, { signal, maxBuffer: 16 << 20 });
     try {
       await run();
     } catch (error) {
@@ -195,8 +195,7 @@ async function hear(pcm, tmp, signal, preserveFillers) {
   } else {
     const floats = Float32Array.from(pcm, (sample) => sample / 32768);
     await writeFile(path + '.f32', Buffer.from(floats.buffer));
-    const time = AbortSignal.timeout(600_000);
-    const output = await localSpeech(path + '.f32', signal ? AbortSignal.any([signal, time]) : time, undefined, preserveFillers ? DISFLUENT_PROMPT : undefined);
+    const output = await localSpeech(path + '.f32', signal, undefined, preserveFillers ? DISFLUENT_PROMPT : undefined);
     words = output.words.map(({ token, start, end }) => ({ text: token, start, end }));
   }
   if (words.length && !words.some((word) => word.end > word.start)) throw new Error('The local transcript has no word timings.');

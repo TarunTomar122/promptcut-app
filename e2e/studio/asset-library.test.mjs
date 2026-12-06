@@ -9,7 +9,7 @@ import { editOwnPack } from '../../packages/promptcut/studio/server/own-packs.mj
 import { openProject } from '../../packages/promptcut/studio/server/projects.mjs';
 import { startStudio } from '../../packages/promptcut/studio/server/server.mjs';
 
-test('the library drawer: the media’s side is Import, Favorites, Library, Projects, then local packs, with expandable sections; deleting a pack sends it to the system trash', { timeout: (process.env.PROMPTCUT_BROWSER_TIMEOUT_MS ? 180_000 : 90_000) }, async () => {
+test('the library drawer: the media’s side is Import, Favorites, Library, Projects, then the packs, the person’s folders not among its lines; a section folds from its whole line; other kinds show their packs; deleting a pack sends it to the system trash', { timeout: (process.env.PROMPTCUT_BROWSER_TIMEOUT_MS ? 180_000 : 90_000) }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'pc-library-folders-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const before = new Map(names.map(name => [`PROMPTCUT_${name}`, process.env[`PROMPTCUT_${name}`]]));
@@ -40,7 +40,7 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 1280, h: 720 }, tracks: [] }));
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {} });
-    browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=swiftshader'] });
+    browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en-US', reducedMotion: 'reduce' });
     page.setDefaultTimeout(Number(process.env.PROMPTCUT_BROWSER_TIMEOUT_MS) || 8000);
     const errors = [];
@@ -54,13 +54,27 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
         models: { image: [{ id: 'fast', name: 'Fast' }, { id: 'quality', name: 'Quality' }] } }],
       model: { image: 'fast' }, use: { image: 'fixture' }, custom: [],
     } }));
+    await page.route('**/api/examples', route => route.fulfill({ json: { examples: [] } }));
+    /* two of the Community's packs of stickers the person got; one taken out is no longer among them */
+    let added = ['fixture/city', 'fixture/parks'];
+    await page.route('**/api/library/added', async (route) => {
+      if (route.request().method() === 'PUT') added = route.request().postDataJSON().ids;
+      await route.fulfill({ json: { ids: added } });
+    });
+    await page.route('**/api/library', async (route) => {
+      const response = await route.fetch();
+      const index = await response.json();
+      const packs = [{ id: 'fixture/city', name: { en: 'City' }, by: 'fixture' }, { id: 'fixture/parks', name: { en: 'Parks' }, by: 'fixture' }];
+      (index.groups.sticker ??= []).push(...packs);
+      index.items.push(...packs.map((pack) => ({ id: `test/${pack.id}`, group: pack.id, cat: 'sticker', kind: 'page', by: pack.by, name: pack.name })));
+      await route.fulfill({ response, json: index });
+    });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     const drawer = page.locator('[data-studio-library]');
     const line = key => drawer.locator(`[data-rail-line="${key}"]`);
     const lines = () => drawer.locator('[data-rail-line]').evaluateAll(rows => rows.map(r => r.getAttribute('data-rail-line')));
-    const rail = () => drawer.locator('[data-rail-packs] > *').evaluateAll(rows => rows.map(row => (
-      (row.matches('button') ? row : row.querySelector('button'))?.textContent ?? ''
-    ).trim()));
+    /* the side's lines as it reads them, top to bottom (a section by its heading) */
+    const rail = () => drawer.locator('[data-rail-packs] > *').evaluateAll(rows => rows.map(r => ((r.matches('button') ? r : r.querySelector('button'))?.textContent ?? '').trim()));
     const section = key => drawer.locator(`[data-rail-section="${key}"] > button[aria-expanded]`);
     const shows = path => drawer.locator(`[data-media-path="${path}"]`).first().waitFor();
     const pack = `library:ownpack:${logos.id}`;
@@ -126,6 +140,27 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
       assert.equal(await category.getAttribute('aria-pressed'), 'true');
       assert.equal(await generation.count(), 0, `generation is hidden from ${name}`);
     }
+
+    /* any other kind's side is the starred first, its packs last: no Import, no Library, no pack of media, no folders */
+    await drawer.getByRole('button', { name: 'Stickers', exact: true }).click();
+    await line('pack:fixture/city').waitFor();
+    const sides = await rail();
+    assert.equal(sides[0], 'Favorites');
+    assert.deepEqual(sides.slice(-2), ['City', 'Parks']);
+    for (const name of ['Import', 'Library', 'Projects', 'Logos']) assert.ok(!sides.includes(name), `no ${name} outside the media`);
+    assert.equal(await drawer.locator('[data-rail-section="other-projects"]').count(), 0, 'the projects read for the media are the media\'s alone');
+    assert.deepEqual(await drawer.locator('[data-rail-kind="pack"]').evaluateAll(rows => rows.map(r => r.getAttribute('data-rail-line'))), ['pack:fixture/city', 'pack:fixture/parks']);
+    assert.equal((await lines()).filter((key) => key === 'project' || key.startsWith('library:') || key.startsWith('saved/')).length, 0);
+    assert.equal(await line('pack:fixture/city').getAttribute('aria-pressed'), 'true', 'a kind opens on its first pack');
+    await line('pack:fixture/parks').click();
+    assert.equal(await line('pack:fixture/parks').getAttribute('aria-pressed'), 'true');
+    assert.equal(await line('pack:fixture/city').getAttribute('aria-pressed'), 'false');
+    /* a pack of the Community's taken out of the library: gone from the side, and from what the person has got */
+    await line('pack:fixture/city').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Remove from the library', exact: true }).click();
+    await line('pack:fixture/city').waitFor({ state: 'detached' });
+    for (let i = 0; i < 50 && added.includes('fixture/city'); i++) await page.waitForTimeout(100);
+    assert.deepEqual(added, ['fixture/parks']);
 
     /* A deleted pack goes to the system trash, represented by the test trash directory. */
     await drawer.getByRole('button', { name: 'Media', exact: true }).click();

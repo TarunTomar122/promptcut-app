@@ -13,7 +13,6 @@ import { allocateLanes, containMotion, fadeKeyframes, frameSpan, nleRate, ownLoo
 import { fcpxmlDocument } from './fcpxml.mjs';
 import { pptxParts } from './slides.mjs';
 import { filmSubtitleSrt, parseFilmSubtitleStyle } from './film-subtitle.mjs';
-import { libraryFile } from 'promptcut/kernel/server/library';
 import { zipFiles } from 'promptcut/kernel/server/zip';
 import { launch } from '../lib/host.mjs';
 import { layoutTracks } from '../src/lib/timeline-layout.ts';
@@ -2056,7 +2055,7 @@ test('剪映: the library\'s lines of words are the app\'s own text (its look, i
   cpSync(fileURLToPath(new URL('library/text/text/files/', import.meta.resolve('promptcut/package.json'))), text, { recursive: true });
   /* a font of the project's own (Studio's font menu): the face is bold, so the app's own bold must not be added */
   mkdirSync(join(dir, 'assets'), { recursive: true });
-  cpSync(libraryFile('broll/kit/LilitaOne-Regular.ttf'), join(dir, 'assets', 'Own Face.ttf'));
+  cpSync(join(text, 'fonts', 'ZCOOLKuaiLe.ttf'), join(dir, 'assets', 'Own Face.ttf'));
   writeFileSync(join(text, 'fonts', 'own.css'), "@font-face { font-family: 'Own Face'; src: url('../../../../assets/Own Face.ttf') format('truetype'); font-weight: 900; }");
   writeFileSync(join(dir, 'bg.html'), '<!doctype html><body style="margin:0;background:#d8ecfb"><script>window.film={duration:2,frame(){}}</script></body>');
   const vars = (style) => JSON.stringify([{ at: ':root', style: { '--clip-length': '2s', ...style } }, { at: '.t', text: style.words ?? 'Hi 你好' }]).replace(/'/g, '&#39;');

@@ -3,8 +3,8 @@
 /* a new clip dropping into its place: lit in the accent, then let go */
 .drop {
   position: absolute; border-radius: 4px; box-sizing: border-box;
-  background: color-mix(in srgb, var(--accent, #00bec8) 26%, transparent);
-  box-shadow: inset 0 0 0 2px var(--accent, #00bec8), 0 6px 18px -4px color-mix(in srgb, var(--accent, #00bec8) 70%, transparent);
+  background: color-mix(in srgb, var(--accent, #9cc9f7) 26%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent, #9cc9f7), 0 6px 18px -4px color-mix(in srgb, var(--accent, #9cc9f7) 70%, transparent);
   animation: drop 1.15s cubic-bezier(.2,.8,.25,1) both;
 }
 @keyframes drop {
@@ -33,7 +33,7 @@
 /* a clip moved or trimmed: its outline where it was, sliding to where it is */
 .ghost {
   position: absolute; border-radius: 4px; transform-origin: left top; box-sizing: border-box;
-  border: 1.5px dashed var(--accent, #00bec8); background: color-mix(in srgb, var(--accent, #00bec8) 12%, transparent);
+  border: 1.5px dashed var(--accent, #9cc9f7); background: color-mix(in srgb, var(--accent, #9cc9f7) 12%, transparent);
   animation: slide 1.1s cubic-bezier(.4,0,.2,1) both;
 }
 @keyframes slide {

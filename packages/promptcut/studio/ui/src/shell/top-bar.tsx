@@ -15,7 +15,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Puzzle, Settings } from 'lucide-react';
+import { MonitorDown, Puzzle, Settings } from 'lucide-react';
 import { api, ApiError, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -23,9 +23,11 @@ import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
 import { HOME_CHAT, HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
+import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { sideHistory } from '@/lib/side-history';
-import { closePlugins, openPlugins, usePluginsWindow } from '@/lib/plugins-window';
+import { closePlugins, openPlugins, setDesktopOffer, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
+import { NotificationsButton } from '@/components/Notifications';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
 import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation';
 import { LibraryPage } from '@/components/LibraryPage';
@@ -33,6 +35,7 @@ import { ArchivedChats } from '@/components/ArchivedChats';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
+import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
 import { PLUGIN_ICONS, usePluginWords } from '@/components/library/PluginsPane';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { PluginSettingsDialog, useHasSettings } from '@/components/settings/PluginSettings';
@@ -48,7 +51,7 @@ import { topBarTools } from '@/studio/hub';
 import { SpendAsks } from '@/components/SpendAsks';
 import { Tooltip } from '@/components/Tooltip';
 import { shortcutHint } from '@/lib/shortcut-hint';
-import { UpdateButton } from '@/components/UpdateButton';
+import { UpdateButton, WebUpdateButton } from '@/components/UpdateButton';
 import type { useProjectFrame } from './ProjectFrame';
 import { useWiring } from './frame';
 import { useHistoryWindow } from './history';
@@ -70,7 +73,14 @@ export function usePageWindows(loaded: ProjectRead | null) {
   /* the projects (the desktop's Projects page, the browser's projects window): open or not */
   const [projectsOpen, setProjectsOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = useSettings();
-  return { title, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen };
+  const [desktopOpen, setDesktopOpen] = React.useState(false);
+  /* Studio in a browser has no Community: every way into it says what the desktop app adds (lib/plugins-window) */
+  React.useEffect(() => {
+    if (studioHost) return undefined;
+    setDesktopOffer(() => setDesktopOpen(true));
+    return () => setDesktopOffer(null);
+  }, []);
+  return { title, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen, desktopOpen, setDesktopOpen };
 }
 
 /** The top bar, in the page's grid before the workbench's element: drawn once the project was read. */
@@ -84,7 +94,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const t = useT();
   const bar = useWiring('topBar')?.topBar;
   const {
-    projectId, setLoaded, toast, reveal, title, setProjectsOpen, setSettingsOpen,
+    projectId, setLoaded, toast, reveal, title, setProjectsOpen, setSettingsOpen, desktopOpen, setDesktopOpen,
     nowShown, showWorkbench, benchPlugins, pickBench, toggleBench,
     /* the page's panels are being rearranged (shell/layout): the workbench shown stays the one it is meanwhile */
     layoutEditing,
@@ -205,7 +215,18 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       <div className={desktopTabs ? tabStyles.system : 'pointer-events-auto relative flex min-w-0 items-center'}>{appButton}</div>
       {desktopTabs && <ProjectTabs current={projectTitle} onProjects={() => setProjectsOpen(true)} onRenameCurrent={startRename} />}
       <div className="pointer-events-auto relative flex min-w-0 items-center gap-1">
+        {/* Studio in a browser is the lite edition (the edit and the canvas): the desktop app, first and in the brand's
+            colours, beside Promptcut's mark; what it adds is said in its dialog */}
+        {!studioHost && <Tooltip label={t('desktop.webLimited')} side="bottom" wrap>
+          <button type="button" aria-haspopup="dialog" aria-expanded={desktopOpen} data-desktop-offer="" onClick={() => setDesktopOpen(true)}
+            className="promptcut-brand-button ml-1 flex h-[26px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold"
+            style={{ ...BRAND_FILL, boxShadow: '0 2px 10px -3px var(--accent)' }}>
+            <MonitorDown size={14} strokeWidth={2.1} aria-hidden />
+            {t('nav.desktopGet')}
+          </button>
+        </Tooltip>}
         <UpdateButton />
+        <WebUpdateButton />
       </div>
       <div className="min-w-0 flex-1" />
       <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">
@@ -297,16 +318,19 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   const [library, setLibrary] = React.useState(false);
   /* the project whose archived conversations are shown (its More's Archived), or none */
   const [chatsOf, setChatsOf] = React.useState<string | null>(null);
+  /* the person's own profile and their creator studio are shown in the Community's place, but are not the Community: no
+     place is lit for them */
+  const studioLine = pluginsWindow.line === 'studio' || pluginsWindow.line === 'publish';
   /* the home's chat is shown alone only while the chat is open; closed, the home is back on the projects */
   const homeChatShown = home && Boolean(frame.homeChat) && chatOpen;
-  const page: SidePage | null = community ? 'plugins' : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home && !homeChatShown ? 'projects' : null;
+  const page: SidePage | null = community ? (pluginsWindow.line === 'me' ? 'profile' : studioLine ? 'studio' : 'community') : frame.projectsOpen !== false ? 'projects' : library ? 'library' : chatsOf ? 'chats' : home && !homeChatShown ? 'projects' : null;
   const { setProjectsOpen, setLoaded, setHomeChat } = frame;
   React.useEffect(() => { if (community) { setProjectsOpen(false); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [community, setProjectsOpen, setHomeChat]);
   React.useEffect(() => { if (frame.projectsOpen !== false) { closePlugins(); setLibrary(false); setChatsOf(null); setHomeChat?.(false); } }, [frame.projectsOpen]);
   const showPage = (asked: SidePage | null) => {
     setHomeChat?.(false);
     const next = asked ?? (home ? 'projects' : null);
-    if (next === 'plugins') openPlugins(); else closePlugins();
+    if (next === 'community') openPlugins(); else closePlugins();
     setProjectsOpen(next === 'projects');
     setLibrary(next === 'library');
     if (next !== 'chats') setChatsOf(null);
@@ -346,6 +370,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     if (!home && page === null && frame.projectId && session !== undefined) sideHistory.here({ page: 'chat', project: frame.projectId, session });
   }, [home, page, frame.projectId, session]);
   /* the person's Community page read as the window opens: it is there at once when they open it */
+  React.useEffect(() => { prefetchOwnProfile(); }, []);
   /* the search, over the page: the sidebar's Search, or ⌘K anywhere in the window; ⌘[ and ⌘] back and on (as Codex
      and the browsers have them); ⌘\ the sidebar shown or put away (⌘B splits a clip in the editor) */
   const [searching, setSearching] = React.useState(false);
@@ -449,7 +474,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
       style={{ paddingTop: DESKTOP_TITLEBAR_HEIGHT, width: docked ? workspaceLeft : PROJECT_SIDEBAR_WIDTH }}>
       <ProjectNavigator projectId={frame.projectId} onDismiss={dismissPreview} page={page}
         onPage={next => { dismissPreview(); showPage(next); }} onArchived={id => { dismissPreview(); showArchived(id); }} onRename={renameProject} onSearch={() => setSearching(true)}
-        footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /></>} />
+        footer={<><AppMenu sidebar onSettings={frame.setSettingsOpen} /><NotificationsButton /></>} />
       {/* the sidebar's top drags the window, as the rest of the bar does */}
       <div aria-hidden className={tabStyles.sidebarDrag} style={{ height: DESKTOP_TITLEBAR_HEIGHT }} />
       {/* docked, its right edge is dragged to make it wider or narrower (lib/sidebar-state) */}
@@ -506,9 +531,14 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
   );
 }
 
-/** What an agent asks before it spends: over the page, after everything else on it. */
+/** The desktop app's dialog, and what an agent asks before it spends: over the page, after everything else on it. */
 export function PageAsks({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
-  const { projectId, loaded, failure } = frame;
+  const { projectId, loaded, failure, desktopOpen, setDesktopOpen } = frame;
   if (!loaded || failure) return null;
-  return <SpendAsks projectId={projectId} />;
+  return (
+    <>
+      <DesktopDialog open={desktopOpen} onClose={() => setDesktopOpen(false)} />
+      <SpendAsks projectId={projectId} />
+    </>
+  );
 }

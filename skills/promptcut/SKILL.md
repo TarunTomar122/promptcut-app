@@ -1,0 +1,10 @@
+---
+name: promptcut
+description: Make videos as web pages with Promptcut. Use when the user asks for a video, motion graphics, an animation, a launch film, an explainer, a music video, to edit, cut, check or render a film (film.html and pages with window.film), or to open Promptcut or its Studio.
+---
+
+# Promptcut
+
+Run `promptcut` and follow what it prints: how to work with the person here, and Promptcut's own skills,
+each in a line (how a film is made, its media, its canvas). Read the one a task needs before you start it, and run it
+again whenever you need the list.

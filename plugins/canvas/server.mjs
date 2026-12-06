@@ -24,7 +24,7 @@ import { mergeBoard } from './board-merge.mjs';
 import { CANVAS_FILE, agentCanvasRoute, canvasRoute, readCanvas } from './boards.mjs';
 import { charactersRoute, projectCharactersRoute } from './characters.mjs';
 import { canvasMadeRoute, readMade } from './made.mjs';
-import { projectTemplatesRoute, templatesRoute } from './templates.mjs';
+import { copyBoardInto, projectTemplatesRoute, templatesRoute } from './templates.mjs';
 
 /** @type {import('promptcut/plugin-server').HistoryHooks} */
 export const history = {
@@ -65,6 +65,12 @@ export default (studio) => {
     'DELETE /templates/:id': ({ req, res, params }) => templatesRoute(req, res, [params.id]),
     'POST /projects/:project/templates': async ({ req, res, params }) => answered(await projectTemplatesRoute(req, res, await root(params.project), 'canvas-templates')),
     'POST /projects/:project/templates/:id': async ({ req, res, params }) => answered(await projectTemplatesRoute(req, res, await root(params.project), `canvas-templates/${encodeURIComponent(params.id)}`)),
+
+    'POST /projects/:project/examples/:example': async ({ params }) => {
+      const folder = await studio.exampleFolder(params.example);
+      if (!existsSync(join(folder, CANVAS_FILE))) throw new studio.HttpError(404, 'This example has no canvas.');
+      return copyBoardInto(await root(params.project), folder, await readCanvas(folder), `assets/examples/${params.example}`);
+    },
 
     'POST /agent': ({ req, res }) => agentCanvasRoute(req, res, (at) => studio.emit(at, { changed: true })),
   };
