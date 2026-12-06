@@ -3,12 +3,14 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
-import { captionVtt, hash, lookStyle, readLook, restyleVtt, writeProjectAsset } from './layers.mjs';
+import { hash, lookStyle, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
 import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
 import { verifyPlan } from './verify.mjs';
 import { withLookFile } from './looks.mjs';
 import { findRetakes, restartRanges } from './retakes.mjs';
+import { carryFraming, framing, framingModes, withoutFraming } from './framing.mjs';
+import { carryLoading, loadingBase, loadingForRecut, restyleLoading } from './speed-loading.mjs';
 
 /* what the repeated-take pass finds: a new pass (2: false starts inside lines) is run again on a cut made before it */
 const RETAKES_VERSION = 2;
@@ -45,7 +47,7 @@ const noVerification = () => ({ checked: 0, fixed: 0, restored: 0, remaining_iss
 
 function clipWithoutState(film, clip) {
   const { [STATE]: _, ...attrs } = clip.attrs ?? {};
-  return withoutProcessing(film, { ...clip, attrs });
+  return withoutProcessing(film, withoutFraming(film, { ...clip, attrs }));
 }
 
 /* Sound and voice processing can run between cuts without changing the underlying edit. */
@@ -69,6 +71,15 @@ function fingerprint(film, value, id) {
   return hash(JSON.stringify(owned));
 }
 
+function ownedVideo(film, value, clipId, src) {
+  return value.tracks.filter((track) => track.attrs?.[BROLL_OWNER] !== clipId).flatMap((track) =>
+    track.clips.filter((clip) => clip.src === src && film.kindOf(clip) === 'video' && (clip.id === clipId || clip.attrs?.[OWNER] === clipId)));
+}
+
+function observedFingerprint(film, value, id) {
+  return fingerprint(film, loadingBase(film, value, id), id);
+}
+
 async function sourceOf(root, { clipId, source }) {
   const film = await library('film');
   const current = await film.readProjectFilm(root);
@@ -89,7 +100,7 @@ async function sourceOf(root, { clipId, source }) {
   }
   const saved = await readAutoCutState(root, anchor);
   const drafted = anchor.attrs?.[DRAFT] ? (() => { try { return JSON.parse(anchor.attrs[DRAFT]); } catch { return null; } })() : null;
-  return { root, film, current, anchor, original: saved?.original ?? drafted ?? beforePreview(film, anchor), newClip, saved };
+  return { root, film, current, anchor, original: saved?.original ?? drafted ?? withoutFraming(film, beforePreview(film, anchor)), newClip, saved };
 }
 
 const PREVIEW_BASE = 'data-promptcut-preview-base';
@@ -557,15 +568,11 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
     }
   }
   if (captionsChanged && modules.captions.on && !captions) {
-    const retakesOn = modules.cuts.retakes !== false;
-    const planKey = `${retakesOn ? `${modules.cuts.pace}:retakes${RETAKES_VERSION}` : modules.cuts.pace}:plan${PLAN_VERSION}`;
-    /* the plan the cut was made with: from what its report says it removed (whichever version made it) */
-    const removedSaved = Array.isArray(saved.report?.removed) ? saved.report.removed : null;
-    const plan = modules.cuts.on && removedSaved && saved.report?.duration_before ? cutPlan(saved.report.duration_before, removedSaved) : modules.cuts.on ? saved.analysis?.plans?.[planKey]?.plan : null;
     const words = saved.analysis?.words;
-    if (!words?.length || (modules.cuts.on && !plan)) return null;
+    if (!words?.length || !saved.report?.duration_before) return null;
     progress({ step: 'captions', status: 'running', message: 'Restyling your captions' });
-    const text = captionVtt(words, plan ?? cutPlan(saved.report?.duration_before ?? 0, []), modules.captions.style, original.at ?? 0);
+    const text = timelineCaptionVtt(film, ownedVideo(film, current.value, anchor.id, original.src), words,
+      original.time?.[0] ?? 0, saved.report.duration_before, modules.captions.style);
     captions = text ? await writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text) : null;
     progress({ step: 'captions', status: 'done' });
   }
@@ -586,18 +593,20 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   }
   /* the clips first, then the state that points at them: a cut the person had not changed stays theirs-unchanged (its
      fingerprint follows), one they had changed keeps Auto Cut's (a change of the cut still asks before replacing) */
+  const styleClip = (clip) => {
+    if (!lookChanged || film.kindOf(clip) !== 'video' || (clip.id !== anchor.id && clip.attrs?.[OWNER] !== anchor.id)) return clip;
+    const own = film.declarations(clip.style ?? '').filter(([key]) => !keys.has(key));
+    const style = styleText([...own, ...[...keys].filter((key) => now[key] != null).map((key) => [key, now[key]])]);
+    const next = { ...clip, style };
+    if (!style) delete next.style;
+    return next;
+  };
   for (const track of value.tracks) {
     if (track.attrs?.[BROLL_OWNER] === anchor.id) continue;
-    track.clips = track.clips.map((clip) => {
-      if (film.kindOf(clip) !== 'video' || (clip.id !== anchor.id && clip.attrs?.[OWNER] !== anchor.id)) return clip;
-      const own = film.declarations(clip.style ?? '').filter(([key]) => !keys.has(key));
-      const style = styleText([...own, ...[...keys].filter((key) => now[key] != null).map((key) => [key, now[key]])]);
-      const next = { ...clip, style };
-      if (!style) delete next.style;
-      return next;
-    });
+    track.clips = track.clips.map(styleClip);
   }
-  const state = JSON.stringify({ ...saved, modules, ...(clean ? { fingerprint: fingerprint(film, value, anchor.id) } : {}) });
+  if (lookChanged && clean) restyleLoading(film, value, styleClip);
+  const state = JSON.stringify({ ...saved, modules, ...(clean ? { fingerprint: observedFingerprint(film, value, anchor.id) } : {}) });
   const pointer = hash(state);
   for (const track of value.tracks) track.clips = track.clips.map((clip) => (clip.id === anchor.id ? { ...clip, attrs: { ...clip.attrs, [STATE]: pointer } } : clip));
   await writeProjectAsset(root, `${STORE}/${pointer}.json`, state, { exact: true });
@@ -633,7 +642,9 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   /* the look, the mirror or the captions alone: put on the film as it is, at once, whether the person changed the cut
      by hand or not; never the cut heard, planned or built again, never the sound touched */
   const dressing = ['look', 'mirror', 'captions'];
-  const clean = saved ? fingerprint(film, current.value, anchor.id) === saved.fingerprint : false;
+  let clean = false;
+  if (saved) try { clean = observedFingerprint(film, current.value, anchor.id) === saved.fingerprint; }
+  catch (error) { if (!(error instanceof HttpError)) throw error; }
   /* (the same modules again is Recut: the cut made again, as asked) */
   const unchanged = Object.keys(modules).every((key) => JSON.stringify(previous[key]) === JSON.stringify(modules[key]));
   if (saved && !input.replaceEdits && !unchanged && Object.keys(modules).every((key) => dressing.includes(key) || JSON.stringify(previous[key]) === JSON.stringify(modules[key]))) {
@@ -645,6 +656,14 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     throw new HttpError(409, EDITED);
   }
   if (!Object.hasOwn(PACES, modules.cuts.pace)) throw new HttpError(400, 'Choose loose, natural or tight pace.');
+  const loading = current.value && await loadingForRecut(root, film, current.value, anchor.id, input.replaceEdits);
+  const base = loading ? { ...current, value: loading.value } : current;
+  const liveAnchor = base.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === anchor.id);
+  const underlying = loading && !saved && liveAnchor ? liveAnchor : original;
+  const buildOriginal = liveAnchor ? { ...underlying, at: liveAnchor.at ?? 0 } : underlying;
+  const beforeClips = current.value ? ownedVideo(film, current.value, anchor.id, buildOriginal.src) : [];
+  const hadFraming = beforeClips.some((clip) => framingModes.some((mode) => framing(clip, mode)));
+  const build = { ...selection, original: buildOriginal, current: base };
   const look = await readLook(root, modules.look);
   /* the cut so far on the timeline while the rest of the take is heard (a draft: never in the history, put back if the
      run does not finish); the last draft's revision is the one the finished cut replaces */
@@ -653,9 +672,9 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     const edge = heard - 2;
     const planned = planCuts(words.filter((w) => w.end <= edge), length, { pace: modules.cuts.pace, quiet });
     const removed = planned.removed.filter((cut) => cut.end <= edge);
-    if (!removed.length) return null;
+    if (!removed.length || loading || hadFraming) return null;
     const style = modules.mirror.on ? mirrored(film, original.style) : original.style;
-    const value = makeFilm(selection, { plan: cutPlan(length, removed), from, media }, style, null, modules.punch);
+    const value = makeFilm(build, { plan: cutPlan(length, removed), from, media }, style, null, modules.punch);
     /* the draft's first clip remembers the clip it was cut from, should the run end without putting it back */
     const first = value.tracks.flatMap((track) => track.clips).find((clip) => clip.id === original.id);
     if (first) first.attrs = { ...first.attrs, [DRAFT]: JSON.stringify(original) };
@@ -682,7 +701,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     throw error;
   }
   async function finish() {
-  const analyzed = await analyze(selection, modules, { verify: input.verify !== false, progress, signal, onHeard: input.drafts === true ? onHeard : null });
+  const analyzed = await analyze(build, modules, { verify: input.verify !== false, progress, signal, onHeard: input.drafts === true ? onHeard : null });
   const previousCuts = [...(saved?.report?.restored_cuts ?? []), ...(saved?.report?.removed ?? [])];
   const keep = Array.isArray(modules.cuts.keep) ? keepIntervals(modules.cuts.keep, previousCuts) : null;
   const prepared = withKept(analyzed, keep);
@@ -693,18 +712,23 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   let captions = null;
   /* the same cut and the same caption settings: the captions there now are kept as they are (a word the person fixed
      in them stays fixed), never written again from what was heard */
-  const ownCaptions = current.value?.tracks.find((track) => track.captions && track.attrs?.[OWNER] === anchor.id)?.captions?.src;
+  const ownCaptions = base.value?.tracks.find((track) => track.captions && track.attrs?.[OWNER] === anchor.id)?.captions?.src;
   const sameCut = saved && JSON.stringify(saved.report?.removed ?? null) === JSON.stringify(prepared.report?.removed ?? null);
-  if (modules.captions.on && ownCaptions && sameCut && JSON.stringify(previous.captions) === JSON.stringify(modules.captions)) {
-    captions = ownCaptions;
+  const unchangedCaptions = modules.captions.on && ownCaptions && sameCut && JSON.stringify(previous.captions) === JSON.stringify(modules.captions);
+  let value = makeFilm(build, prepared, style, unchangedCaptions ? ownCaptions : null, modules.punch);
+  if (loading) await carryLoading(root, film, value, anchor.id, loading.edit, prepared.media.duration);
+  const rebuilt = ownedVideo(film, value, anchor.id, buildOriginal.src);
+  if (hadFraming) carryFraming(film, current.value, value, beforeClips, rebuilt);
+  if (unchangedCaptions) {
+    captions = value.tracks.find((track) => track.captions && track.attrs?.[OWNER] === anchor.id)?.captions?.src;
     progress({ step: 'captions', status: 'skipped', reason: 'unchanged' });
   } else if (modules.captions.on && prepared.analysis.words?.length) {
     captions = await stage(progress, 'captions', async () => {
-      const text = captionVtt(prepared.analysis.words, prepared.plan, modules.captions.style, original.at ?? 0);
+      const text = timelineCaptionVtt(film, rebuilt, prepared.analysis.words, prepared.from, prepared.report.duration_before, modules.captions.style);
       return text ? writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text) : null;
     }, { message: `Writing captions for ${prepared.analysis.words.length.toLocaleString('en')} words` });
+    if (captions) value.tracks.unshift({ clips: [], attrs: { [OWNER]: anchor.id }, captions: { kind: 'captions', src: captions, label: 'Auto Cut' } });
   } else progress({ step: 'captions', status: 'skipped', reason: modules.captions.on ? 'no-speech' : 'disabled' });
-  let value = makeFilm(selection, prepared, style, captions, modules.punch);
   const { analysis, report } = prepared;
   let broll = [], pending = [];
   const previousBroll = current.value?.tracks.find((track) => track.attrs?.[BROLL_OWNER] === anchor.id);
@@ -717,12 +741,12 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     mountBroll(value, broll, anchor.id, previousBroll);
     progress({ step: 'broll', status: 'skipped', reason: 'unchanged' });
   } else if (modules.broll.on && modules.broll.sources.length && analysis.words?.length) {
-    ({ clips: broll, pending } = await stage(progress, 'broll', () => autoBroll(root, value, original, prepared, modules.broll, {
+    ({ clips: broll, pending } = await stage(progress, 'broll', () => autoBroll(root, value, buildOriginal, prepared, modules.broll, {
       signal, staged, report: (message) => progress({ step: 'broll', status: 'skipped', reason: message }),
     })));
     mountBroll(value, broll, anchor.id, previousBroll);
   } else progress({ step: 'broll', status: 'skipped', reason: modules.broll.on ? 'no-speech-or-sources' : 'disabled' });
-  const state = JSON.stringify({ version: 1, original, modules, analysis, report, ...(modules.broll.on ? { brollApplied: true } : {}), fingerprint: fingerprint(film, value, anchor.id) });
+  const state = JSON.stringify({ version: 1, original: saved?.original ?? buildOriginal, modules, analysis, report, ...(modules.broll.on ? { brollApplied: true } : {}), fingerprint: observedFingerprint(film, value, anchor.id) });
   const pointer = hash(state);
   const row = value.tracks.flatMap((track) => track.clips).find((clip) => clip.id === anchor.id);
   row.attrs = { ...row.attrs, [STATE]: pointer };
