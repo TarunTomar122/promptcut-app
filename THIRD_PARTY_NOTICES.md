@@ -12,6 +12,9 @@ Studio's editor (`studio/ui/dist`) bundles:
 
 The CLI depends on **playwright-core** (Apache License 2.0), which downloads a headless Chromium on first use.
 
+The Mac app bundles [**whisper.cpp**](https://github.com/ggml-org/whisper.cpp) by the ggml authors under the MIT License.
+Its license is included in the app at `Contents/Resources/runtime/whisper/LICENSE`.
+
 The home page's pictures are photos from Unsplash, used under the Unsplash License (free for commercial use):
 - `plugins/autocut/templates/explainer-poster.jpg` (Talking head explainer): unsplash.com/photos/B8FYNyMRpX0
 - `plugins/autocut/templates/launch-poster.jpg` (Launch film, graded with film grain): unsplash.com/photos/LabLZOb4iTw

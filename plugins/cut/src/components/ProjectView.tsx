@@ -18,12 +18,21 @@ import {
 } from 'promptcut/studio/react';
 import { cut, publishCut, useAdded, wordsIn, type CutChange, type CutClip, type CutState } from '../extend';
 import { PluginBoundary } from '../extend/boundary';
-import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetCuts, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, WHITE_PAGE, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type CutRef, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@promptcut/film/page';
+import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, coversApi, coverThumb, createViewerZoom, cuePlain, cueRule, cutForClick, cutMovesOn, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, headStyle, isLibraryText, joinedStyle, laneOfBlock, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRemoveTransition, planResizeTransition, planRippleTrim, planRoom, planSpeed, planTransition, PLAYBACK_SPEED_MAX, Player, presetCuts, presetsOn, Preview, readMotion, readVtt, restStyle, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, soundOnly, speechClips, srcInto, srcOutOf, stepFrames, takesMotion, textVars, TRANSITION_MS, untouchedSpeech, WHITE_PAGE, usePreviewPrefs, useSettledProblem, withCutMove, withIds, withMotion, withPendingBlocks, withPreset, withStreams, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type ClipFacts, type CoverList, type CutRef, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, type TransitionPlan } from '@promptcut/film/page';
 import { clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, subtitleRef, trackRef, withLibraryLook as withLook, withRootVars, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef } from '@promptcut/film/page';
 import { formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'promptcut/studio';
 import { libraryItemOfClip } from '../lib/library-clip';
 import { JUMP_FRAMES, loopBack, playStart, shuttleRate, type CaptionsActions, type CaptionsMake, type ProjectFilm } from '@promptcut/film/page';
-import { ApiError, appHost as studioHost, attachedBlocks, blockKey, BUILT_IN, builtInItem, comboOf, currentKeymap, defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem, libraryUrl, nameOf, onProjectCoverChange, pageUrl, parseCombo, parseLink, project, projectEvents, resourceKindOf, savedSources, saveToEntry, srcHitsAsset, TEXT_COMPONENT, type BlockPlace, type BlockRoom, type BlockSizer, type Command as StudioCommand, type DockRect, type LibraryActions, type LibraryItem, type MediaSources, type ProjectFile as WorkspaceResource, type ProjectListing as Listing, type Ref as StudioRef, type Reference, type ResourceDragItem, type SavedTaken, type StageBox } from 'promptcut/studio';
+import {
+  ApiError, appHost as studioHost, attachedBlocks, blockKey, BUILT_IN, builtInItem, comboOf, currentKeymap,
+  defaultTextWords, factsOfProbe, isComputerFileDrag, itemByCid, keyAction, libraryDragItem,
+  libraryUrl, makeMedia, nameOf, onProjectCoverChange, pageUrl, parseCombo, parseLink, project, projectEvents, resourceKindOf,
+  savedSources, saveToEntry, srcHitsAsset, TEXT_COMPONENT, type BlockPlace, type BlockRoom, type BlockSizer,
+  type Command as StudioCommand, type DockRect, type FileMade as MediaMade, type LibraryActions, type LibraryItem,
+  type LibraryVoice, type MediaSources, type ProjectFile as WorkspaceResource, type ProjectListing as Listing,
+  type Ref as StudioRef, type Reference, type ResourceDragItem, type SavedTaken, type StageBox, type VoiceAccess,
+  type VoiceSpeech,
+} from 'promptcut/studio';
 import { emptyFilm, useFilm, type OutsideStep, type Step } from '../editor/use-film';
 import { usePreviewRenders } from '../editor/use-preview-renders';
 import { changesPicture, colorFiles } from '../lib/picture-files';
@@ -51,6 +60,7 @@ import { cutPoints, nextCut } from '../lib/timeline-nav';
 import { anyLocked, lockedEdits } from '../lib/track-lock';
 import { placeMedia, type SourceRange } from '../lib/media-place';
 import { LibraryTrial, type TemplatePreviewState } from './library/LibraryTrial';
+import { useLibraryGeneration } from './library/useLibraryGeneration';
 import { hugText } from '../lib/text-box';
 import { apartOnTracks, stackClipEdit, toggleClipEdits, type ClipEdit } from '../lib/film-clip-edits';
 import { readTimelinePrefs, switchesOf } from '../lib/timeline-prefs';
@@ -59,6 +69,8 @@ import { canChangeSpeed } from '../lib/clip-speed';
 import { MIXED } from '../lib/mixed';
 import { fadeMsOf, type FadeMs } from '../lib/clip-fade';
 import { hasSoundToDetach } from '../lib/clip-volume';
+import { voiceChangeOps } from '../lib/voice-change';
+import { ChangeVoiceDialog } from './ChangeVoiceDialog';
 import { splitHalves } from '../lib/timeline-split';
 import { freezeSourceMs } from '../lib/freeze-frame';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '../lib/thumb-cache';
@@ -188,6 +200,7 @@ const isTransitionPage = (src: string | undefined): boolean => {
   const path = src ? currentLibraryPath(src) : '';
   return path.startsWith('saved/promptcut/transitions-') && !WHITE_SAVED_SRC.test(path);
 };
+const LIBRARY_GENERATION_ENABLED = false;
 
 /** An edit-history label naming the clips it was done to (see OperationHistory's stepText): "Deleted slow". */
 const clipStep = (key: string, ids: readonly string[]) => `${key}|${ids.join(', ')}`;
@@ -225,7 +238,7 @@ export function ProjectView({ projectId, onProject }: {
     projectApi, onPick, onBring, onImport,
     slots,
     showWorkbench, keptOpen, workModes,
-    libraryIndex, showFile, saveThings, folders, onLibraryDownloadFailed,
+    libraryIndex, setRevealMedia, showFile, saveThings, folders, onLibraryDownloadFailed,
     title,
     arrangement, openBlock, openLibrary, libraryPane,
   } = useFrame(projectId);
@@ -704,6 +717,8 @@ export function ProjectView({ projectId, onProject }: {
     probeMedia(layoutFilm?.tracks.flatMap((track) => track.clips.map((clip) => clip.src)) ?? []);
   }, [layoutFilm, probeMedia]);
   const [pendingDrops, setPendingDrops] = React.useState<PendingDrop[]>([]);
+  const [generationDrop, setGenerationDrop] = React.useState<PendingDrop | null>(null);
+  const [generationTrack, setGenerationTrack] = React.useState<number | null>(null);
   /* the caption tracks' files, read: their cues are blocks of their rows (lib/caption-blocks) */
   const captionSrcs = React.useMemo(() => (film.film?.tracks ?? []).flatMap((tr) => (tr.captions ? [tr.captions.src] : [])), [film.film]);
   const cuesOf = useCaptionTracksOf(projectId, captionSrcs);
@@ -713,8 +728,9 @@ export function ProjectView({ projectId, onProject }: {
   const timelineTracks = React.useMemo<TimelineTrack[]>(() => {
     if (!film.film) return [];
     const base = withCueBlocks(baseTracks, cuesOf);
-    return pendingDrops.length ? withPendingBlocks(base, pendingDrops) : base;
-  }, [film.film, baseTracks, pendingDrops, cuesOf]);
+    const drops = generationDrop ? [...pendingDrops, generationDrop] : pendingDrops;
+    return drops.length ? withPendingBlocks(base, drops) : base;
+  }, [film.film, baseTracks, pendingDrops, generationDrop, cuesOf]);
   const tracksRef = React.useRef(timelineTracks);
   tracksRef.current = timelineTracks;
   /* the clips' links (`data-link`, by clip id): clips sharing one are edited together (lib/timeline-edit) */
@@ -2671,9 +2687,25 @@ export function ProjectView({ projectId, onProject }: {
      is picked and brought in as the media pane's Import does (pickReplacement, below) */
   const pickReplacementRef = React.useRef<(family: ReplaceFamily) => Promise<string | null>>(async () => null);
   const pickReplacement = React.useCallback((family: ReplaceFamily) => pickReplacementRef.current(family), []);
+  /* ── Change voice (ChangeVoiceDialog, lib/voice-change): one clip's sound spoken in another voice, put in its place ── */
+  const [voiceChanging, setVoiceChanging] = React.useState<TimelineBlock | null>(null);
+  const changeVoice = React.useCallback((block: TimelineBlock) => {
+    if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
+    setVoiceChanging(block);
+  }, [toast, t]);
+  const putChangedVoice = React.useCallback(async (block: TimelineBlock, made: { src: string; seconds: number }): Promise<string | null> => {
+    const clip = filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === block.clipId);
+    if (!clip) return t('plugin.cut.timeline.editFail');
+    if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) return t('plugin.cut.timeline.trackLocked');
+    const ops = voiceChangeOps(editModel(), clip, block.kind === 'video', made);
+    if (!ops.length) return t('plugin.cut.timeline.editFail');
+    const why = await edit(ops, clipStep('plugin.cut.history.stepVoiceChanged', [clip.id]));
+    if (!why) toast.show(t('plugin.cut.voiceChange.done'));
+    return why;
+  }, [edit, editModel, toast, t]);
   const tools = useEditorTools({
     projectId, tracks: timelineTracks, heights: trackHeights, film: film.film, settings, patchSettings, player, timeRef, seek: scrubCommit, edit: editOps, record: film.record,
-    editModel, selectedClipIds: selectedKeys, listing, toast, pickFile: pickReplacement,
+    editModel, selectedClipIds: selectedKeys, listing, toast, pickFile: pickReplacement, onChangeVoice: changeVoice,
   });
   /*
    * ── Change film speed (lib/clip-retime planRetime): every track faster or slower by one factor, picture and sound in
@@ -4311,6 +4343,26 @@ export function ProjectView({ projectId, onProject }: {
     void filmApi.missingMedia(projectId).then((missing) => { if (live) setMissingMedia(missing); }, () => {});
     return () => { live = false; };
   }, [projectId, rawListing, linkMissing, clipMissing]);
+  /* what "Make another" made is picked once the listing has it (it may have it before the run answers, or after) */
+  const [pickWhenListed, setPickWhenListed] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const file = pickWhenListed ? listing?.files.find((f) => f.path === pickWhenListed) : undefined;
+    if (!file) return;
+    setPickWhenListed(null);
+    pickMedia(file);
+    setRevealMedia((cur) => ({ path: file.path, seq: (cur?.seq ?? 0) + 1, highlight: true }));
+  }, [listing, pickWhenListed, pickMedia]);
+  const makeAgain = React.useCallback(async (made: MediaMade) => {
+    const folder = loaded?.project.path;
+    if (!folder || !made.again) return;
+    try {
+      const receipt = JSON.parse(await makeMedia(folder, made.again.verb, made.again.args, { via: made.again.via, ...(made.again.model ? { model: made.again.model } : {}) })) as { src?: string; images?: Array<{ src?: string }> };
+      const path = receipt.src ?? receipt.images?.[0]?.src;
+      if (!path) return;
+      setPickWhenListed(path);
+      toast.show(t('plugin.cut.made.made').replace('{name}', path.slice(path.lastIndexOf('/') + 1)));
+    } catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); }
+  }, [loaded?.project.path, t, toast]);
   /** What the inspector says of how a file of the project was made. */
   const madeFor = (file: WorkspaceResource): MadeProps | undefined => {
     if ((pickedSaved || pickedFrom) && file === pickedMedia) return undefined;
@@ -4319,6 +4371,7 @@ export function ProjectView({ projectId, onProject }: {
       made, sources: mediaSources,
       fileAt: (path) => listing?.files.find((f) => f.path === path),
       onShow: (path) => showFile(path),
+      onAgain: () => makeAgain(made),
     } : undefined;
   };
   React.useEffect(() => projectEvents(projectId, (e) => {
@@ -4431,6 +4484,59 @@ export function ProjectView({ projectId, onProject }: {
     }
     return importAndPlace(files, (items) => assetRunInsert(items, tracksRef.current, hit, atMs, mode, stageRef.current, target), mode);
   }, [importAndPlace, onImport, replaceDroppedAsset, resourceOf, takeSubtitleFiles, projectId]);
+  /* a sound recorded with the timeline's record button: where the playhead was as recording began, on a sound track
+     with room there */
+  /* words spoken in a voice of the library (VoicesPane's Generate), made by Studio's `get tts` as an agent's are (its
+     words timed beside it: its captions come by themselves), put on a sound track at the playhead the same way */
+  /* paid runs left pending when Studio or the network went (asked, never saved in the project): said as the project
+     opens, with the way to collect them; collecting never makes and pays them again (server/get.mjs recoverRuns) */
+  const pendingFolder = loaded?.project.path;
+  React.useEffect(() => {
+    if (!pendingFolder) return;
+    let live = true;
+    const post = (what: 'pending' | 'recover') => fetch(`/api/get/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder: pendingFolder }) })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    void post('pending').then((body: { runs?: unknown[] } | null) => {
+      const n = body?.runs?.length ?? 0;
+      if (!live || !n) return;
+      showToast(t('plugin.cut.media.pendingRuns').replace('{n}', String(n)), { label: t('plugin.cut.media.pendingCollect'), run: () => {
+        showToast(t('plugin.cut.media.pendingCollecting'));
+        void post('recover').then((done: { recovered?: string[]; failed?: { why: string }[] } | null) => {
+          const got = done?.recovered?.length ?? 0, lost = done?.failed?.length ?? 0;
+          showToast(lost ? t('plugin.cut.media.pendingSome').replace('{n}', String(got)).replace('{m}', String(lost)) : t('plugin.cut.media.pendingDone').replace('{n}', String(got)));
+        });
+      } });
+    });
+    return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingFolder]);
+  const speakVoice = React.useCallback(async (voice: LibraryVoice, access: VoiceAccess, text: string): Promise<VoiceSpeech | string> => {
+    const folder = loaded?.project.path;
+    if (!folder) return t('plugin.cut.timeline.editFail');
+    const res = await fetch('/api/get', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        folder, verb: 'tts', via: access.via, ...(access.models[0] ? { model: access.models[0] } : {}),
+        /* named by what it says and in whose voice: asked again after an interruption, the paid take is recovered */
+        args: { text, voice: voice.id, out: `vo-${stableName(`${access.via}\0${voice.id}\0${text}`)}` },
+      }),
+    }).catch(() => null);
+    const body = await res?.json().catch(() => null) as { ok?: boolean; text?: string } | null;
+    if (!body?.ok) return body?.text ?? t('plugin.cut.timeline.editFail');
+    let made: { src?: string; dur?: number } | null = null;
+    try { made = JSON.parse(body.text ?? '') as { src?: string; dur?: number }; } catch { made = null; }
+    if (!made?.src) return t('plugin.cut.timeline.editFail');
+    const durMs = Math.round((made.dur ?? 0) * 1000) || undefined;
+    const items = [{ path: made.src, name: made.src.replace(/^.*\//, ''), kind: 'audio', ...(durMs ? { durationMs: durMs } : {}) } as ResourceDragItem];
+    return { src: made.src, url: new URL(made.src, loaded.folder).href, add: async () => {
+      const atMs = snapToFrame(timeRef.current);
+      const plan = assetRunInsert(items, tracksRef.current, soundLaneHit(tracksRef.current, atMs, assetRunMs(items)), atMs);
+      if ('error' in plan) return plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip');
+      const why = await edit(plan.inserts.map((i): Op => ({ op: 'insert', clip: i.element as never, at: i.at, ...(i.track != null ? { track: i.track } : {}) })), 'plugin.cut.history.stepDrop');
+      if (!why) toast.show(t('plugin.cut.voiceSpeak.made'));
+      return why;
+    } };
+  }, [loaded, edit, toast, t]);
   /* recording from the microphone (voice-over's Record tab): the edit's own, so it goes on while that panel is closed */
   const recorder = useRecorder(React.useMemo(() => ({
     now: () => snapToFrame(timeRef.current),
@@ -5204,12 +5310,41 @@ export function ProjectView({ projectId, onProject }: {
               picked: captionPicked, pick: pickCaptionClip, choosing: setCaptionChoosing,
               speechTrack: speechRow?.badge ?? null, captionTrack: captionRow?.badge ?? null,
               speechAuto: Boolean(speechSrc && cuesOf(speechSrc) && untouchedSpeech(cuesOf(speechSrc)!)),
-              make: (o) => void makeCaptions(o), connect: () => { setSubtitleProblem(null); openSettings('setup'); },
+              make: (o) => void makeCaptions(o), connect: () => { setSubtitleProblem(null); openSettings('models'); },
               fromFile: (file, o) => void captionsFromFile(file, o), addOne: () => void captionHere(),
               addTrack: async () => { await newCaptionTrack(null); },
   });
   const libraryPreview = useSteady({ bar: libraryPreviewBar, picture: fullscreen ? null : libraryPreviewPicture, dismissRef: dismissLibraryPreview, begin: beginLibraryPreview });
-  const libraryActions = useSteady(library.actions);
+  const generationCuts = () => LIBRARY_GENERATION_ENABLED
+    ? pictureCuts(editModelOf(tracksRef.current.filter((track) => !track.hidden), clipLinks), clipFacts)
+    : [];
+  const assetGeneration = useLibraryGeneration({
+    projectId, folder: loaded?.project.path,
+    tracks: () => tracksRef.current,
+    target: () => timelineCommands.current?.target() ?? generationTrack,
+    time: () => timeRef.current,
+    cut: () => {
+      const cuts = generationCuts();
+      if (!cuts.length) return null;
+      const target = library.cutHere()?.cut;
+      return cuts.find((cut) => cut.a === target?.a && cut.b === target.b) ?? null;
+    },
+    canCut: (cut) => generationCuts().some((candidate) => candidate.a === cut.a && candidate.b === cut.b),
+    speech: () => {
+      const at = timeRef.current;
+      const heard = new Set(heardClips.map((clip) => clip.clipId));
+      const rows = tracksRef.current.filter((row) => !row.hidden && !row.muted && !row.locked);
+      const blocks = rows.flatMap((row) => row.blocks).filter((block) => block.clipId && heard.has(block.clipId));
+      return blocks.find((block) => selectedClips.some((b) => b.clipId === block.clipId))
+        ?? blocks.find((block) => block.startMs <= at && at < block.endMs) ?? null;
+    },
+    stage: () => stageRef.current,
+    pending: setGenerationDrop,
+    edit, transition: askTransition,
+    done: (name) => toast.show(t('plugin.cut.assetDrawer.added').replace('{name}', name)),
+  });
+  const generationActions = useSteady(assetGeneration);
+  const libraryActions = useSteady({ ...library.actions, ...(LIBRARY_GENERATION_ENABLED ? { generation: generationActions } : {}) });
   const shellLibrary = useSteady({
     add: (file: WorkspaceResource, saved: boolean) => { if (saved) void placeSaved(file, { atPlayhead: true }); else void addMedia(file, { atPlayhead: true }); },
     pickedPath: pickedMedia?.path ?? null, pickedSaved, pickedFrom: pickedFrom?.project ?? null,
@@ -5222,7 +5357,7 @@ export function ProjectView({ projectId, onProject }: {
     },
     usedSrcs, onDropClipsForAssets: dropClipsForAssets, litPath: chatPoint?.file ?? null,
     actions: libraryActions, tried: libraryTrial?.id ?? null, templateStatus,
-    preview: libraryPreview, captions: libraryCaptions, recorder,
+    preview: libraryPreview, captions: libraryCaptions, speak: speakVoice, recorder,
   });
   /* the top bar is the shell's (shell/top-bar); what the edit has on it is given here, and drawn there in the shell's
      own React root: the edit's own buttons (its export and the exports' tray: the
@@ -5606,6 +5741,7 @@ export function ProjectView({ projectId, onProject }: {
                       layerProps={layerProps}
                       pictures={pictureActions}
                       replaceEntries={tools.replaceEntries}
+                      onChangeVoice={changeVoice}
                       templateSection={templateSection}
                       motionSection={motionSection}
                       clipLookOf={clipLookOf}
@@ -5727,6 +5863,7 @@ export function ProjectView({ projectId, onProject }: {
                     hasClipboard={clipboard.length > 0 || layerBoard != null}
                     selected={selectedIds}
                     onSelectedChange={onTimelineSelected}
+                    onTargetChange={setGenerationTrack}
                     waveUrl={waveUrl}
                     history={timelineHistory}
                     status={runStatus}
@@ -5813,6 +5950,10 @@ export function ProjectView({ projectId, onProject }: {
         onApply={applyRetime}
         onCancel={closeRetime}
       />
+      {voiceChanging && loaded ? (
+        <ChangeVoiceDialog block={voiceChanging} folder={loaded.project.path} folderUrl={loaded.folder}
+          onUse={(made) => putChangedVoice(voiceChanging, made)} onClose={() => setVoiceChanging(null)} />
+      ) : null}
       </>, slots.overLibrary)}
     </>
   );
@@ -5863,6 +6004,13 @@ function createGeometryStore(): GeometryStore {
 function LiveGeometryInspector({ store, ...props }: Omit<React.ComponentProps<typeof FilmInspector>, 'geometry'> & { store: GeometryStore }) {
   const geometry = React.useSyncExternalStore(store.subscribe, store.get, store.get);
   return <FilmInspector {...props} geometry={geometry} />;
+}
+
+/** A short name a text always gives (FNV-1a, base 36): the same request, the same file. */
+function stableName(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
 }
 
 /** A point clicked on the picture (0–1 across and down it), as the color workbench's picker asks; Esc lets go without one. */

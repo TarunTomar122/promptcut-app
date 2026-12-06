@@ -51,66 +51,126 @@ async function withBoard(nodes, run) {
   }
 }
 
-const picture = {
-  node: { id: 'still', x: 0, y: 0, path: 'assets/still.png' },
-  bytes: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN5sAAAAASUVORK5CYII=', 'base64'),
-};
-
-test('Cutout offers no download when the local model is unavailable', { timeout: 120_000 }, async () => {
-  await withBoard([picture.node], async ({ page, url }) => {
-    const root = join(process.env.PROMPTCUT_LIBRARY, 'Board');
-    await mkdir(join(root, 'assets'), { recursive: true });
-    await writeFile(join(root, picture.node.path), picture.bytes);
-    await page.context().route('**/api/local-models', (route) => route.fulfill({ json: { models: [] } }));
-    await page.goto(url);
-    await page.locator('[data-work-mode]').waitFor();
-    await showWorkbench(page, 'canvas');
-    await page.locator('[data-studio-canvas][data-canvas-ready="1"]').waitFor();
-    await page.getByTestId('rf__node-still').click();
-    await page.getByRole('button', { name: 'Remove background', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Cut out on this computer' });
-    await dialog.getByText('None is installed on this computer.', { exact: false }).waitFor();
-    assert.equal(await dialog.getByRole('button', { name: /download|cut out/i }).count(), 0);
-    assert.equal(await dialog.getByRole('button', { name: 'Close', exact: true }).count(), 1);
+test('an open video node picks up a service sign-in without reloading the canvas', { timeout: 120_000 }, async () => {
+  await withBoard([{ id: 'video', x: 0, y: 0, make: 'video', prompt: 'A camera moves toward the sea.' }], async ({ page, url }) => {
+    let status = 'disconnected';
+    /* a model Promptcut's credits run, named by its maker and its id there (Studio's catalog) */
+    const model = 'volcengine/seedance-fast';
+    const name = 'Seedance 2.0 Fast';
+    await page.context().route((requestUrl) => requestUrl.pathname.startsWith('/api/providers'), async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/providers/promptcut/sign-in' && route.request().method() === 'POST') status = 'waiting';
+      const connected = status === 'connected';
+      await route.fulfill({ json: {
+        providers: [{ id: 'promptcut', name: 'Promptcut', verbs: ['video'], models: { video: [{ id: model, name }] },
+          source: connected ? 'file' : null, signIn: true, account: null, keysUrl: '', pricingUrl: '', env: '', envKey: false, last4: null }],
+        catalog: { video: [{ key: model, name, maker: 'volcengine', recommended: true, ways: [{ via: 'promptcut', model, pays: 'credits', ready: connected }] }] },
+        defaults: { video: { key: model, via: connected ? 'promptcut' : null, model, chosen: false } },
+        use: { video: connected ? 'promptcut' : null }, model: { video: connected ? model : null }, custom: [],
+        signingIn: { provider: status === 'waiting' ? 'promptcut' : null, error: null, errorFor: null }, librarySearch: null,
+      } });
+    });
+    const openNode = async (tab) => {
+      await tab.goto(url);
+      await tab.locator('[data-work-mode]').waitFor();
+      await showWorkbench(tab, 'canvas');
+      await tab.locator('[data-studio-canvas][data-canvas-ready="1"]').waitFor();
+      await tab.getByTestId('rf__node-video').click();
+      await tab.getByRole('button', { name: 'Connect a service', exact: true }).waitFor();
+    };
+    await openNode(page);
+    const other = await page.context().newPage();
+    other.setDefaultTimeout(20_000);
+    try {
+      await openNode(other);
+      await page.getByRole('button', { name: 'Connect a service', exact: true }).click();
+      /* the model menu lists it under Promptcut, not connected yet: choosing it opens Settings › Services on Promptcut's card */
+      const line = page.locator(`[data-model="promptcut|${model}"]`);
+      assert.match(await line.textContent(), /Seedance 2\.0 Fast/);
+      await line.click();
+      const settings = page.getByRole('dialog', { name: 'Services', exact: true });
+      const provider = page.getByRole('dialog', { name: 'Promptcut', exact: true });
+      await provider.getByRole('button', { name: 'Connect', exact: true }).click();
+      await provider.getByText('Finish signing in in your browser…').waitFor();
+      await provider.getByRole('button', { name: 'Done', exact: true }).click();
+      await settings.getByRole('button', { name: 'Done', exact: true }).click();
+      status = 'connected';
+      // The modal is gone before the external browser finishes. Both canvases are already open.
+      for (const tab of [page, other]) {
+        await tab.getByRole('button', { name: /^Seedance 2\.0 Fast/ }).waitFor();
+        assert.equal(await tab.getByRole('button', { name: 'Connect a service', exact: true }).count(), 0);
+        assert.equal(await tab.getByPlaceholder(/^Describe how the camera moves/).inputValue(), 'A camera moves toward the sea.');
+      }
+    } finally {
+      await other.close();
+    }
   });
 });
 
-test('Cutout enables an installed model and resumes the edit', { timeout: 120_000 }, async () => {
-  await withBoard([picture.node], async ({ page, url }) => {
-    const root = join(process.env.PROMPTCUT_LIBRARY, 'Board');
-    await mkdir(join(root, 'assets'), { recursive: true });
-    await writeFile(join(root, picture.node.path), picture.bytes);
-    let enabled = false;
-    await page.context().route((url) => url.pathname.startsWith('/api/local-models'), (route) => {
-      if (route.request().method() === 'PUT') {
-        assert.deepEqual(route.request().postDataJSON(), { on: true });
-        enabled = true;
-      }
-      return route.fulfill({ json: { models: [{ id: 'birefnet-lite', name: 'BiRefNet Lite', installed: true, on: enabled }] } });
-    });
+test('new videos keep the ratio picked while the canvas stays open, including their generation requests', { timeout: 120_000 }, async () => {
+  await withBoard([{ id: 'video', x: 0, y: 0, make: 'video', prompt: 'A camera moves toward the sea.' }], async ({ page, url, file }) => {
+    const requests = [];
     await page.context().route('**/api/providers', (route) => route.fulfill({ json: {
-      providers: [], use: { cutout: enabled ? 'local' : null }, model: {}, defaults: {}, catalog: {}, custom: [],
+      providers: [{ id: 'promptcut', name: 'Promptcut', verbs: ['video'], source: 'file',
+        models: { video: [{ id: 'test/test-video', name: 'Test video', spec: { ratios: ['16:9', '9:16', '1:1'], frames: false, refs: 0 } }] } }],
+      catalog: { video: [{ key: 'test/test-video', name: 'Test video', maker: 'test', recommended: true,
+        ways: [{ via: 'promptcut', model: 'test/test-video', pays: 'credits', ready: true, spec: { ratios: ['16:9', '9:16', '1:1'], frames: false, refs: 0 } }] }] },
+      defaults: { video: { key: 'test/test-video', via: 'promptcut', model: 'test/test-video', chosen: true } },
+      use: { video: 'promptcut' }, model: { video: 'test/test-video' }, custom: [],
+      signingIn: { provider: null, error: null, errorFor: null }, librarySearch: null,
     } }));
-    await page.context().route('**/api/get', (route) => route.fulfill({ json: { ok: true, text: '{ "src": "assets/still-cutout.png" }' } }));
+    await page.context().route('**/api/get', async (route) => {
+      requests.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true, text: JSON.stringify({ src: 'assets/test-video.mp4' }) } });
+    });
     await page.goto(url);
-    await page.locator('[data-work-mode]').waitFor();
+    await page.locator('[data-work-mode="cut"]').waitFor();
     await showWorkbench(page, 'canvas');
     await page.locator('[data-studio-canvas][data-canvas-ready="1"]').waitFor();
-    await page.getByTestId('rf__node-still').click();
-    await page.getByRole('button', { name: 'Remove background', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Cut out on this computer' });
-    const action = dialog.getByRole('button', { name: 'Cut out', exact: true });
-    await action.waitFor();
-    const [cutout] = await Promise.all([
-      page.waitForRequest('**/api/get', { timeout: 45_000 }),
-      action.dispatchEvent('click'),
-    ]);
-    assert.equal(enabled, true);
-    const input = cutout.postDataJSON();
-    assert.equal(input.verb, 'cutout');
-    assert.equal(input.via, 'local');
-    assert.equal(input.args.src, picture.node.path);
-    await dialog.waitFor({ state: 'hidden' });
+    await page.getByTestId('rf__node-video').click();
+    const spec = (ratio) => page.getByRole('button', { name: new RegExp(`^${ratio} ·`) });
+    const pickRatio = async (from, to) => {
+      await spec(from).click();
+      await page.getByRole('button', { name: to, exact: true }).click();
+      await spec(to).click();
+    };
+    const make = async (ratio) => {
+      await spec(ratio).waitFor();
+      const response = page.waitForResponse('**/api/get');
+      await page.getByRole('button', { name: 'Make', exact: true }).click();
+      await response;
+      await page.getByRole('button', { name: 'Make', exact: true }).waitFor();
+      assert.equal(requests.at(-1).args['aspect-ratio'], ratio);
+    };
+    const addVideo = async () => {
+      /* the toolbar at the board's foot adds a node of each kind with one click */
+      await page.getByRole('button', { name: 'Video', exact: true }).click();
+      const selected = page.locator('.react-flow__node-make.selected');
+      await selected.waitFor();
+      await page.getByPlaceholder(/^Describe how the camera moves/).fill('Another shot of the sea.');
+      return selected.getAttribute('data-id');
+    };
+    await pickRatio('16:9', '9:16');
+    await make('9:16');
+    await make('9:16');
+    const second = await addVideo();
+    await make('9:16');
+    await pickRatio('9:16', '1:1');
+    const kept = page.waitForResponse((response) => {
+      const request = response.request();
+      if (!response.ok() || request.method() !== 'PUT' || !new URL(request.url()).pathname.endsWith('/boards/main')) return false;
+      const videos = request.postDataJSON().nodes.filter((n) => n.make === 'video');
+      return videos.length === 3 && videos.find((n) => n.id === 'video')?.opts?.ratio === '9:16'
+        && videos.filter((n) => n.opts?.ratio === '1:1').length === 2;
+    });
+    const third = await addVideo();
+    await make('1:1');
+    await kept;
+    const doc = JSON.parse(await readFile(file, 'utf8'));
+    assert.equal(doc.nodes.find((n) => n.id === 'video').opts.ratio, '9:16', 'later picks leave earlier videos unchanged');
+    assert.equal(doc.nodes.find((n) => n.id === second).opts.ratio, '1:1');
+    assert.equal(doc.nodes.find((n) => n.id === third).opts.ratio, '1:1');
+    assert.deepEqual(requests.map((r) => r.args['aspect-ratio']), ['9:16', '9:16', '9:16', '1:1']);
   });
 });
 
