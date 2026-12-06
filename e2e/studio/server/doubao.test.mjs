@@ -14,6 +14,7 @@ const { chooseProvider } = await import('../../../packages/promptcut/studio/serv
 const { runGet } = await import('../../../packages/promptcut/studio/server/get.mjs');
 
 /* Promptcut's service is asked what it offers: nowhere here (a port that refuses at once) */
+process.env.PROMPTCUT_API_URL ??= 'http://127.0.0.1:9';
 
 const fixture = () => ({ audio_info: { duration: 2000 }, result: { text: '你好，AI native。', utterances: [{ words: [
   { text: '你', start_time: 100, end_time: 300 }, { text: '好', start_time: 300, end_time: 600 },

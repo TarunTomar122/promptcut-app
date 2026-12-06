@@ -17,6 +17,7 @@
  * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
 import { askToConnect } from '@/lib/service-connect';
+import { openPlugins } from '@/lib/plugins-window';
 import { api, type MediaMade } from '@/api';
 import { studioHost, type StudioCommand, type StudioRef } from '@/lib/host';
 import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
@@ -183,6 +184,18 @@ export function connectService(provider: string): void {
   askToConnect(provider);
   openSettings('models');
 }
+
+/**
+ * Open the Community, on one of its places (`plugins`, with `sub` one kind of them: `services`, the services that
+ * make media with the person's own key; `models`, the models that run on this computer). In Studio in a browser it
+ * says what the desktop app adds instead.
+ */
+export function openCommunity(line = 'featured', sub: string | null = null): void {
+  openPlugins({ line, sub });
+}
+
+/** Open the Community's publish form for this project. */
+export { askShareFilm as shareFilm } from '@/lib/community-share';
 
 /** Open a plugin's own settings (its button at the top bar's right opens the same window), by its id. */
 export { openPluginSettings } from '@/lib/plugin-settings';
@@ -438,8 +451,8 @@ export type SavedTaken = Awaited<ReturnType<typeof api.takeSaved>>;
  * thing with a model from it (asset-generation: `GenerationActions`, a slot's state, its prompt and file).
  */
 export {
-  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, itemByCid, libraryDragItem, libraryItemByFolder, libraryUrl, nameOf, pageUrl,
-  posterUrl, previewUrl, templatePreviewUrl, type LibraryItem,
+  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, inLibrary, itemByCid, libraryDragItem, libraryItemByFolder, libraryUrl, nameOf, pageUrl,
+  posterUrl, previewUrl, setAdded, templatePreviewUrl, type LibraryItem,
 } from '@/lib/library';
 export type { LibraryActions } from '@/components/library/LibraryDrawer';
 export {
