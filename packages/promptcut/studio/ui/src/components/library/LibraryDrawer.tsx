@@ -1638,7 +1638,7 @@ function LibraryRail({ categories, shown, onShow, onSettings, name, mark, more, 
   const onRail = over && shown && !first.includes(shown) && categories.includes(shown) ? [...first.slice(0, keep - 1), shown] : first;
   const under = categories.filter((id) => !onRail.includes(id));
   const TILE = 'relative flex h-[52px] w-full shrink-0 flex-col items-center justify-center gap-[3px] rounded-[var(--r-md)] px-0.5 text-[12px] font-medium leading-[14px] tracking-[-0.01em] outline-none transition-colors focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)]';
-  const tile = (on: boolean) => `${TILE} ${on ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`;
+  const tile = (on: boolean) => `${TILE} ${on ? 'bg-[var(--accent-soft)] font-semibold text-[var(--primary-hover)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`;
   return (
     <div className="flex w-[68px] shrink-0 flex-col pb-1 pt-0.5" data-library-rail="" data-studio-host-panel="">
       <nav ref={nav} aria-label={more} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden">
