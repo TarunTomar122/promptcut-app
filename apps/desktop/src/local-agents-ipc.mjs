@@ -53,7 +53,18 @@ import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
 import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
-import { loggedBlocks, logsDir, openLog } from './chat-store.mjs';
+import { loggedBlocks, logsDir, openLog as openRawLog } from './chat-store.mjs';
+import { stripPreferences } from 'promptcut/learnings';
+
+/**
+ * A turn's log in the project, every event written without the person's saved rules (promptcut/learnings
+ * stripPreferences): what the agent was started with (its instructions hold them), and anything it echoes back.
+ * @type {typeof openRawLog}
+ */
+const openLog = (project, turnId, onError, part) => {
+  const file = openRawLog(project, turnId, onError, part);
+  return { ...file, write: (kind, fields) => file.write(kind, stripPreferences(fields)), end: () => file.end() };
+};
 import { loginShellVariables } from './environment.mjs';
 import { turnOutcome } from './turn-notices.mjs';
 
@@ -169,9 +180,15 @@ export function agentProblem(entry, step, e, turnId = null) {
  * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
- *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean }} opts
+ *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean,
+ *           learnings?: { note: () => string } | null }} opts
+ * `learnings` (learnings-ipc.mjs): the person's saved rules as the agent is told them (`note`), read only as a session
+ * starts and given with its system instructions (agents.mjs sessionInstructions), never with a message of the person's.
+ * A rule changed later reaches the sessions started after it (a new chat; one taken up again): an open session is
+ * never started again for it. Whatever an agent says or echoes is passed on, and written, without them
+ * (stripPreferences; what it repeats of the person's message, put together first: user_message_chunk).
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, learnings = null }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (promptcut's problems.mjs), for its report */
@@ -198,7 +215,32 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     return fn(event, opts);
   });
 
-  const send = (entry, key, payload) => {
+  /**
+   * What an agent says, passed on. What it repeats of the person's message (user_message_chunk, its words) is held and
+   * put together until anything else comes (or the turn ends: flushEcho), then passed on as one, without the person's
+   * saved rules: an agent repeating its first message (where some are told their instructions) in pieces cannot pass a
+   * piece of the rules on. Its own reply streams on as it comes.
+   */
+  const send = (entry, key, said) => {
+    const update = said?.kind === 'update' ? said.update : null;
+    if (update?.sessionUpdate === 'user_message_chunk' && update.content?.type === 'text' && typeof update.content.text === 'string') {
+      if (entry.echo) entry.echo.text += update.content.text; else entry.echo = { said, text: update.content.text };
+      return;
+    }
+    flushEcho(entry, key);
+    deliver(entry, key, said);
+  };
+  const flushEcho = (entry, key) => {
+    const echo = entry.echo;
+    if (!echo) return;
+    entry.echo = null;
+    const text = stripPreferences(echo.text);
+    if (text) deliver(entry, key, { ...echo.said, update: { ...echo.said.update, content: { ...echo.said.update.content, text } } });
+  };
+  const deliver = (entry, key, said) => {
+    /* an agent echoing its instructions (or the rules in them) passes nothing of the rules on: not to the page, which
+       keeps the conversation in the project, nor to the turn's log */
+    const payload = stripPreferences(said);
     if (entry.turn?.stopRequested && !entry.turn.done && payload.kind !== 'exit') return;
     /* anything it says counts as use: a session working on its own is not idle */
     entry.lastUsed = Date.now();
@@ -299,6 +341,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         agent,
         cwd,
         resume,
+        /* the person's saved rules as they are now, with its system instructions: read only as a session starts */
+        preferences: learnings?.note() ?? '',
         binDir,
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `promptcut` commands it runs say so, and Studio tells it
@@ -422,6 +466,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       if (model) result = { ...result, model };
     }
     entry.lastUsed = Date.now();
+    /* what it repeated of the message, put together, before the turn is said done */
+    flushEcho(entry, key);
     if (turn) {
       /* a turn that failed: the error as the agent sent it, the step it stopped at, its program and what its process
          last wrote to stderr say why */

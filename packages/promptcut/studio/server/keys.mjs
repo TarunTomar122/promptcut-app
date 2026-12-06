@@ -60,7 +60,7 @@ import { keptServices } from './custom-services.mjs';
  * @typedef {{ email: string | null, key: string }} OtherAccount
  * @typedef {{ keys: Record<string, string>, use: Record<string, string>, model: Record<string, string>, pin: string[], off: string[],
  *   custom: import('./custom-services.mjs').CustomService[], accounts: Record<string, string>,
- *   others: Record<string, OtherAccount[]>, libraryOff: boolean }} ProviderSettings
+ *   others: Record<string, OtherAccount[]> }} ProviderSettings
  */
 
 /** Where the keys and choices are kept: ~/.promptcut/providers.json. */
@@ -181,12 +181,12 @@ export async function readSettings(file = providersFile(), { strict = false } = 
     }
     const accounts = currentIdRecord(strings(raw.accounts));
     const pin = Array.isArray(raw.pin) ? raw.pin.filter((verb) => typeof verb === 'string') : [];
-    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, off, custom, accounts, others: readOthers(raw, keys, accounts), libraryOff: raw.libraryOff === true });
+    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), pin, off, custom, accounts, others: readOthers(raw, keys, accounts) });
   } catch (e) {
     /* Non-strict callers can work with defaults. An account read must distinguish a failed read from a missing file. */
     const code = /** @type {NodeJS.ErrnoException} */ (e).code;
     if (strict && code !== 'ENOENT') throw e;
-    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, pin: [], off: [], custom: [], accounts: {}, others: {}, libraryOff: false });
+    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, pin: [], off: [], custom: [], accounts: {}, others: {} });
   }
 }
 

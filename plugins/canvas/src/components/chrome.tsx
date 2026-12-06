@@ -6,16 +6,13 @@
  */
 import React from 'react';
 import { Background, BackgroundVariant, useReactFlow, useStore } from '@xyflow/react';
-import {
-  AudioLines, Clapperboard, Grid3x3, Hand, History, Image as ImageIcon, Keyboard, LayoutTemplate, ListTree, Map as MapIcon, MousePointer2, Palette, Scissors, Search,
-  Shapes, Spline, Type as TypeIcon, Upload, UserRound, Video, X,
-} from 'lucide-react';
+import { Clapperboard, Grid3x3, Hand, History, Keyboard, LayoutTemplate, ListTree, Map as MapIcon, MousePointer2, Scissors, Search, Spline, Type as TypeIcon, Upload, UserRound, X } from 'lucide-react';
 import { useKeyHint, useT, useVideoPlayback } from 'promptcut/studio/react';
 import type { MediaSources, ProjectFile as WorkspaceResource } from 'promptcut/studio';
 import { Popover, Tooltip } from 'promptcut/studio/ui';
 import type { BoardNode, MakeData, SpawnKind } from './board';
 import { KIND_ICON, MAKE_ICON } from './nodes';
-import { MENU, MENU_ICON, MENU_ROW, MENU_TITLE } from './menu-style';
+import { MENU, MENU_ROW } from './menu-style';
 
 const MOD = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const OPT = MOD === '⌘' ? '⌥' : 'Alt+';
@@ -104,8 +101,8 @@ export function Ripples({ taps, onDone }: { taps: ReadonlyArray<{ id: number; x:
 
 /** the nodes the toolbar adds with a click, in the order a film is made: the words, the pictures, the clips, the sound (the edit takes the cut) */
 const KINDS: ReadonlyArray<[SpawnKind, React.ComponentType<{ size?: number; strokeWidth?: number }>, string]> = [
-  ['note', TypeIcon, 'plugin.canvas.canvas.kinds.note'], ['image', ImageIcon, 'plugin.canvas.canvas.start.image'], ['video', Video, 'plugin.canvas.canvas.start.video'],
-  ['music', AudioLines, 'plugin.canvas.canvas.start.audio'],
+  ['note', TypeIcon, 'plugin.canvas.canvas.kinds.note'],
+  ['cut', Clapperboard, 'plugin.canvas.canvas.cut.title'],
 ];
 const ICON = { size: 20, strokeWidth: 1.75 } as const;
 const BAR_LINE = <span className="mx-1 h-5 w-px shrink-0 bg-[var(--cv-bar-line)]" />;
@@ -114,18 +111,15 @@ const BAR_LINE = <span className="mx-1 h-5 w-px shrink-0 bg-[var(--cv-bar-line)]
  * The toolbar at the board's foot: a node of each kind, the libraries (materials, characters, templates, what was made),
  * a file from the computer.
  */
-export function BottomToolbar({ onKind, onUpload, onTemplates, onLibrary, onCharacters, onHistory }: {
+export function BottomToolbar({ onKind, onUpload, onTemplates, onCharacters, onHistory }: {
   /** a node of this kind in the middle of the view */
   onKind: (kind: SpawnKind) => void;
   onUpload: () => void;
   onTemplates: (from: DOMRect) => void;
-  /** the material libraries (styles, effects), the characters, what was made */
-  onLibrary: (which: 'styles' | 'effects') => void;
   onCharacters: () => void;
   onHistory: () => void;
 }) {
   const t = useT();
-  const [library, setLibrary] = React.useState(false);
   return (
     <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center">
       <div className="pointer-events-auto flex items-center gap-0.5 rounded-[14px] border-[0.5px] !border-[var(--cv-bar-line)] bg-[var(--cv-bar)] p-1.5 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">
@@ -135,24 +129,6 @@ export function BottomToolbar({ onKind, onUpload, onTemplates, onLibrary, onChar
           </Tooltip>
         ))}
         {BAR_LINE}
-        {/* the material libraries: styles for pictures, effects (camera moves) for clips */}
-        <Popover open={library} onOpenChange={setLibrary} placement="top" align="center"
-          trigger={(
-            <Tooltip label={t('plugin.canvas.canvas.library.title')} side="top">
-              <button type="button" aria-label={t('plugin.canvas.canvas.library.title')} onClick={() => setLibrary((v) => !v)} className={`${BAR} ${library ? ON : ''}`}><Shapes {...ICON} /></button>
-            </Tooltip>
-          )}>
-          <div className={`${MENU} w-[180px]`}>
-            <div className={MENU_TITLE}>{t('plugin.canvas.canvas.library.title')}</div>
-            {(['styles', 'effects'] as const).map((which) => (
-              <button key={which} type="button" onClick={() => { setLibrary(false); onLibrary(which); }}
-                className={MENU_ROW}>
-                <span className="pc-menu-icon">{which === 'styles' ? <Palette size={MENU_ICON} /> : <Clapperboard size={MENU_ICON} />}</span>
-                <span className="min-w-0 flex-1 truncate">{t(`plugin.canvas.canvas.library.${which}`)}</span>
-              </button>
-            ))}
-          </div>
-        </Popover>
         <Tooltip label={t('plugin.canvas.canvas.characters.title')} side="top">
           <button type="button" aria-label={t('plugin.canvas.canvas.characters.title')} onClick={onCharacters} className={BAR}><UserRound {...ICON} /></button>
         </Tooltip>
@@ -298,7 +274,7 @@ export function CornerBar({ outline, onOutline, map, onMap, wires, onWires, snap
 function nodeRow(n: BoardNode, fileOf: (path: string) => WorkspaceResource | null, sources: MediaSources, t: (key: string) => string) {
   if (n.type === 'note') return { label: n.data.text.trim().split('\n')[0]?.slice(0, 40) || t('plugin.canvas.canvas.kinds.note'), kind: t('plugin.canvas.canvas.kinds.note'), icon: <TypeIcon size={15} /> };
   if (n.type === 'frame') return { label: n.data.label, kind: t('plugin.canvas.canvas.group'), icon: <LayoutTemplate size={15} /> };
-  if (n.type === 'cut') return { label: t('plugin.canvas.canvas.kinds.cut'), kind: t('plugin.canvas.canvas.kinds.cut'), icon: <Scissors size={15} /> };
+  if (n.type === 'cut') return { label: t('plugin.canvas.canvas.cut.title'), kind: t('plugin.canvas.canvas.cut.title'), icon: <Scissors size={15} /> };
   const path = (n.data as { path?: string }).path;
   const file = path ? fileOf(path) : null;
   const src = file ? (file.kind === 'image' ? sources.file(file) : sources.poster?.(file)) : undefined;

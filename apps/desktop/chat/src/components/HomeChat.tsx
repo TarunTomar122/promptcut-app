@@ -5,7 +5,7 @@
  * conversation, whose chat sends the message (App.tsx `firstMessage`), and the agent works in that folder as in any.
  */
 import React from 'react';
-import { CornerDownLeft, ImagePlus, Loader2 } from 'lucide-react';
+import { ArrowUp, ImagePlus, Loader2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import { HOME_CHAT, type HostFirstFile } from 'promptcut/studio-ui/lib/host.ts';
 import { app } from '../app-bridge';
@@ -14,6 +14,7 @@ import { attachmentPill, isAttachmentPill, newAttachmentPillId } from '../lib/at
 import { filesFromTransfer, isImageAttachment, isVideoAttachment, makeAttachmentThumb, readFileDataUrl, transferHasFiles, videoFrameDataUrl } from '../lib/composer-attachments';
 import { PromptEditor, stripPromptReferenceTokens, type PromptEditorHandle } from './prompt-editor';
 import { Tooltip } from './Tooltip';
+import beaver from './beaver-wave.webp';
 
 /** A project made in the projects library for a conversation (Studio's createProject: a taken name gets a number). */
 async function newProjectFor(name: string): Promise<{ id: string }> {
@@ -146,23 +147,24 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
       }}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-panel)]">
       {dropping ? (
-        <div aria-hidden className="pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-[14px] border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--bg-panel)_95%,transparent)] backdrop-blur-[2px]">
+        <div aria-hidden className="pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-[var(--r-xl)] border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--bg-panel)_95%,transparent)] backdrop-blur-[2px]">
           <div className="flex flex-col items-center gap-2 text-[var(--text)]">
             <ImagePlus size={26} className="text-[var(--accent)]" />
             <span className="text-[13px] font-medium">{t('composer.dropHere')}</span>
           </div>
         </div>
       ) : null}
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-        <h2 className="text-[17px] font-semibold text-[var(--text)]">{t('home.title')}</h2>
-        <p className="max-w-[300px] text-[12.5px] leading-relaxed text-[var(--text-muted)]">{t('home.note')}</p>
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <img src={beaver} alt="" width={58} height={59} draggable={false} className="h-[58px] w-auto select-none" />
+        <h2 className="promptcut-display text-[26px] leading-[28px] text-[var(--text)]">{t('home.title')}</h2>
+        <p className="max-w-[300px] text-[13px] leading-[18px] text-[var(--text-muted)]">{t('home.note')}</p>
       </div>
       {/* the chat fills the place right of the sidebar at the home (shell/desktop-home): the composer keeps a width one reads */}
       <div className="mx-auto flex w-full shrink-0 flex-col gap-2 px-3 pb-3" style={{ maxWidth: 760 }}>
         {banners}
-        {error ? <p role="alert" className="px-1 text-[12px] leading-snug text-[var(--danger,#e5484d)]">{error}</p> : null}
-        <div data-prompt-shell="" className="rounded-[14px] border border-[var(--border)] bg-[var(--chat-composer-bg)] transition-colors duration-150 focus-within:border-[var(--border-strong)]">
-          <div className="flex items-end gap-1.5 px-3 py-2.5">
+        {error ? <p role="alert" className="px-1 text-[12px] leading-snug text-[var(--err)]">{error}</p> : null}
+        <div data-prompt-shell="" className="promptcut-composer rounded-[var(--r-xl)] border border-[var(--border-strong)] bg-[var(--chat-composer-bg)] transition-[border-color,box-shadow] duration-150">
+          <div className="flex items-end gap-2 py-2 pl-3.5 pr-2">
             <div className="min-w-0 flex-1">
               <PromptEditor
                 ref={editor}
@@ -176,13 +178,13 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
                 placeholder={t('home.placeholder')}
                 minHeight={22}
                 maxHeight={158}
-                contentClassName="text-[13.5px] leading-[22px] text-[var(--text)]"
+                contentClassName="py-[3px] text-[14px] leading-[22px] text-[var(--text)]"
               />
             </div>
             <Tooltip label={t('home.send')} shortcut="Enter">
               <button type="button" data-home-send="" onClick={() => void start()} disabled={!canStart} aria-label={t('home.send')}
-                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:text-[var(--text-faint)] disabled:hover:bg-transparent">
-                {busy ? <Loader2 size={13} className="animate-spin" /> : <CornerDownLeft size={14} />}
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-100 ${canStart ? 'bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--primary-hover)]' : 'bg-[var(--bg-pressed)] text-[var(--text-faint)]'}`}>
+                {busy ? <Loader2 size={14} className="animate-spin" /> : <ArrowUp size={16} strokeWidth={2.2} />}
               </button>
             </Tooltip>
           </div>
