@@ -4,13 +4,13 @@
 /* heard: the take lit up to where it has got, its leading edge a glowing line */
 .heard {
   position: absolute; border-radius: 4px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent, #9cc9f7) 16%, transparent));
-  box-shadow: inset -2px 0 0 var(--accent, #9cc9f7), 6px 0 18px -4px color-mix(in srgb, var(--accent, #9cc9f7) 70%, transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent, #00bec8) 16%, transparent));
+  box-shadow: inset -2px 0 0 var(--accent, #00bec8), 6px 0 18px -4px color-mix(in srgb, var(--accent, #00bec8) 70%, transparent);
   transition-property: width; transition-timing-function: linear;
 }
 .word {
   position: absolute; transform: translateX(-2px); padding: 1px 6px; border-radius: 6px; white-space: nowrap;
-  font-size: 11px; font-weight: 600; line-height: 16px; color: var(--on-accent, #0b1c2e); background: var(--accent, #9cc9f7);
+  font-size: 11px; font-weight: 600; line-height: 16px; color: #fff; background: color-mix(in srgb, var(--accent, #00bec8) 85%, #000 15%);
   box-shadow: 0 4px 12px rgb(0 0 0 / 30%); animation: wordIn 2.6s cubic-bezier(.2,.8,.2,1) both;
 }
 @keyframes wordIn {
@@ -91,7 +91,7 @@
 @keyframes snipTool { 0% { transform: rotate(-18deg) scale(1.15); } 60% { transform: rotate(8deg); } 100% { transform: none; } }
 .label {
   margin-top: 10px; padding: 3px 8px; border-radius: 7px; white-space: nowrap;
-  font-size: 11.5px; font-weight: 600; line-height: 15px; color: var(--on-accent, #0b1c2e); background: var(--accent, #9cc9f7);
+  font-size: 11.5px; font-weight: 600; line-height: 15px; color: #fff; background: var(--accent, #00bec8);
   animation: labelIn .2s ease-out both;
 }
 @keyframes labelIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }

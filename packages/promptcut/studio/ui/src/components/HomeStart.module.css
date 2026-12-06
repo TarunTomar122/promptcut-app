@@ -1,6 +1,5 @@
-/* Promptcut's home (HomeStart): a serif headline over one prompt and quick starts; the first time a few library videos
-   tilted around it, tall; with videos of one's own, short and plain (data-returning). Under the person's videos, the
-   library of videos to copy (HomeLibrary). Calm like the editor: the morning sky's glow at the top, the theme's colours. */
+/* Promptcut's home (HomeStart): a serif headline over one prompt, a few library videos tilted around it, quick starts,
+   then the library of videos to copy. Calm and dark like the editor: a soft cool glow at the top, the theme's colours. */
 @font-face { font-family: 'Instrument Serif'; src: url('../assets/fonts/instrument-serif.ttf') format('truetype'); font-display: swap; }
 
 .home { position: relative; container-type: inline-size; padding: 0 var(--page-x, 24px) 0; }
@@ -9,17 +8,10 @@
 .hero { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 128px 0 144px; isolation: isolate; }
 .glow {
   position: absolute; z-index: -1; left: 50%; top: -40px; width: min(1100px, 120%); height: 460px; transform: translateX(-50%); pointer-events: none;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--blue-300) 22%, transparent), transparent 75%);
-  opacity: .6;
+  background: radial-gradient(closest-side, color-mix(in srgb, #4d7fb0 30%, transparent), transparent 75%);
+  opacity: .55;
 }
-:global(.light) .glow, :global([data-theme='light']) .glow { background: radial-gradient(closest-side, color-mix(in srgb, var(--blue-200) 60%, transparent), transparent 75%); opacity: .5; }
-/* with videos of one's own: the start is short, so they come up into view */
-.home[data-returning] .hero { padding: 52px 0 28px; }
-.home[data-returning] .glow { height: 300px; top: -60px; }
-.home[data-returning] .title { font-size: 36px; margin-bottom: 22px; }
-.home[data-returning] .chips { margin-top: 16px; }
-/* the library, under the person's videos */
-.below { padding-top: 36px; padding-bottom: 40px; }
+:global(.light) .glow, :global([data-theme='light']) .glow { opacity: .35; }
 
 .float {
   position: absolute; z-index: -1; width: 92px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 12px; pointer-events: none;
@@ -34,16 +26,15 @@
 @container (max-width: 1060px) { .float { display: none; } }
 @media (prefers-reduced-motion: reduce) { .float { animation: none; } }
 
-.title { margin: 0 0 36px; font-family: var(--font-display); font-weight: 400; font-size: 46px; line-height: 1.08; letter-spacing: -0.01em; color: var(--text); }
-.title span { color: var(--accent); }
+.title { margin: 0 0 36px; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 46px; line-height: 1.08; letter-spacing: -0.01em; color: var(--text); }
 @container (max-width: 620px) { .title { font-size: 34px; } }
 
 .prompt {
   width: min(660px, 100%); text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 10px;
-  border-radius: var(--r-xl); border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  border-radius: 18px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
   box-shadow: 0 24px 60px rgb(0 0 0 / .22); backdrop-filter: blur(10px); transition: border-color .15s, box-shadow .15s;
 }
-.prompt:focus-within { border-color: var(--accent-line); box-shadow: var(--focus-ring), 0 24px 60px rgb(0 0 0 / .22); }
+.prompt:focus-within { border-color: var(--border-strong); }
 .prompt textarea {
   resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; line-height: 1.5;
   padding: 4px 6px; min-height: 52px;
@@ -66,13 +57,12 @@
 .promptNote { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .send {
   display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer;
-  background: var(--accent); color: var(--on-accent);
+  background: var(--text); color: var(--bg-app);
 }
-.send:hover:not(:disabled) { background: var(--primary-hover); }
-.send:disabled { opacity: 1; background: var(--bg-pressed); color: var(--text-faint); cursor: default; }
+.send:disabled { opacity: .35; cursor: default; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.error { margin: 10px 0 0; font-size: 13px; color: var(--err); }
+.error { margin: 10px 0 0; font-size: 13px; color: var(--danger, #e5484d); }
 
 .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 24px; }
 .chips button {
@@ -86,14 +76,14 @@
 
 .library { padding: 0; }
 .libHead { display: flex; align-items: center; justify-content: flex-start; gap: 8px 24px; flex-wrap: wrap; margin-bottom: 16px; }
-.libHead h2 { margin: 0; line-height: 28px; font-family: var(--font-display); font-weight: 400; font-size: 24px; letter-spacing: -0.005em; color: var(--text); }
+.libHead h2 { margin: 0; line-height: 28px; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 24px; letter-spacing: -0.005em; color: var(--text); }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .tabs button {
   height: 28px; padding: 0 11px; border-radius: 999px; border: 0; background: transparent; cursor: pointer;
   font: inherit; font-size: 12.5px; color: var(--text-muted);
 }
 .tabs button:hover { color: var(--text); }
-.tabs button[aria-selected='true'] { background: var(--bg-selected, var(--bg-hover)); color: var(--text); font-weight: 550; box-shadow: inset 0 0 0 1px var(--accent-line); }
+.tabs button[aria-selected='true'] { background: var(--bg-selected, var(--bg-hover)); color: var(--text); font-weight: 550; }
 .row { display: grid; grid-auto-flow: column; grid-auto-columns: max(144px, calc((100% - 60px) / 6)); gap: 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
 .row::-webkit-scrollbar { display: none; }
 .card { display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; color: var(--text); }
@@ -121,7 +111,7 @@
 .frame[data-wide] iframe { height: auto; aspect-ratio: 16 / 9; }
 .frame img { width: 100%; display: block; }
 .side { position: relative; width: 280px; padding: 22px 22px 20px; display: flex; flex-direction: column; gap: 8px; }
-.side h3 { margin: 18px 0 0; font-family: var(--font-display); font-weight: 400; font-size: 26px; line-height: 1.1; }
+.side h3 { margin: 18px 0 0; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 26px; line-height: 1.1; }
 .meta { margin: 0; font-size: 12.5px; color: var(--text-faint); }
 .about { margin: 6px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--text-muted); }
 .close {
@@ -130,7 +120,7 @@
 }
 .close:hover { background: var(--bg-hover); color: var(--text); }
 .copy {
-  margin-top: auto; height: 40px; border-radius: var(--r-md); border: 0; cursor: pointer; font: inherit; font-size: 14px; font-weight: 600;
-  background: var(--accent); color: var(--on-accent);
+  margin-top: auto; height: 40px; border-radius: 11px; border: 0; cursor: pointer; font: inherit; font-size: 14px; font-weight: 600;
+  background: var(--text); color: var(--bg-app);
 }
-.copy:hover { background: var(--primary-hover); }
+.copy:hover { opacity: .9; }

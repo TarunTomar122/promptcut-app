@@ -5,17 +5,12 @@ Promptcut includes MIT-licensed code; its copyright notice is in LICENSE.
 
 Studio's editor (`studio/ui/dist`) bundles:
 
-- **Geist** by The Geist Project Authors (https://github.com/vercel/geist-font, the variable web font of release
-  v1.9.2) and **Instrument Serif** by The Instrument Serif Project Authors
-  (https://github.com/Instrument/instrument-serif): SIL Open Font License 1.1 (https://openfontlicense.org). Each
-  font's license is beside it in `packages/promptcut/studio/ui/src/assets/fonts/`.
+- **Inter** by Rasmus Andersson, via `@fontsource-variable/inter`: SIL Open Font License 1.1
+  (https://openfontlicense.org).
 - **React** and **React DOM**: MIT License, © Meta Platforms, Inc. and affiliates.
 - **Lucide** icons (`lucide-react`): ISC License, © Lucide Contributors.
 
 The CLI depends on **playwright-core** (Apache License 2.0), which downloads a headless Chromium on first use.
-
-The Mac app bundles [**whisper.cpp**](https://github.com/ggml-org/whisper.cpp) by the ggml authors under the MIT License.
-Its license is included in the app at `Contents/Resources/runtime/whisper/LICENSE`.
 
 The home page's pictures are photos from Unsplash, used under the Unsplash License (free for commercial use):
 - `plugins/autocut/templates/explainer-poster.jpg` (Talking head explainer): unsplash.com/photos/B8FYNyMRpX0

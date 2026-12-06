@@ -2,7 +2,7 @@
  * The parts of `window.promptcutDesktop` that are this app's own (src/preload-chat.cjs); the parts the copied chat code
  * uses (localAgents, pathForFile) are typed in lib/desktop-bridge.ts.
  */
-import type { ConversationManagerSlot, HostAttach, HostConversationEdit, HostFirstFile, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'promptcut/studio-ui/lib/host.ts';
+import type { CommunityItem, ConversationManagerSlot, HostConversationEdit, HostFirstFile, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'promptcut/studio-ui/lib/host.ts';
 import type { FileChange } from './lib/file-changes';
 
 /* what Studio and the chat say to each other about what the person points at is Studio's own contract (its lib/host.ts,
@@ -55,18 +55,17 @@ interface AppBridge {
   /** take the person to what a link of the project names (`film.html#<clip>`, `film.html#t=12.5`, a file), in Studio */
   openInStudio?(link: string): void;
   /** an example's folder on this computer, fetched when needed (a reference to one, as its message is sent) */
+  exampleFolder?(id: string): Promise<string>;
   /** the examples over the film (Studio's), to point at one or a part of one, or name a skill */
   /** a folder of this computer picked in the system's dialog: its path, or null when none was */
   pickFolder?(options?: { title?: string; button?: string }): Promise<string | null>;
   /** the Community over the film; `open`: on that skill's or example's page */
-  showSkill?(name: string): void;
+  showExamples?(open?: CommunityItem): void;
   /** a skill picked in the examples, to be named in the message */
   /** a skill picked or tried in Studio's skills: named in the message being written (`newConversation`: in a new one) */
   onUseSkill?(listener: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => void): () => void;
   /** a question Studio writes for the person (lib/host.ts `ask`): its words in the composer, then its references */
   onAsk?(listener: (request: { text: string; refs: Reference[]; send?: boolean }) => void): () => void;
-  /** files Studio hands to the message being written (lib/host.ts `attach`: a marked frame): pills at the caret, then its words */
-  onAttach?(listener: (request: HostAttach) => void): () => void;
   /** "Add a skill" in the examples */
   onAddSkill?(listener: () => void): () => void;
   /** name a skill in the message being written (as one picked in the examples) */
@@ -151,41 +150,11 @@ interface AppBridge {
     discard(id: string): Promise<unknown>;
     reveal(): Promise<unknown>;
   };
-  /** the person's saved rules, given to every agent in every project (apps/desktop/src/learnings-ipc.mjs); absent in an
-      app from before them */
-  learnings?: LearningsBridge;
   /** Settings → Developer: `logs`, each turn shows its full log; `changes`, what it changed in the files, under its reply */
   developer: { get(): Promise<DeveloperPrefs>; onChange(listener: (prefs: DeveloperPrefs) => void): () => void };
 }
 
 export interface DeveloperPrefs { logs: boolean; changes: boolean }
-
-/** One of the person's saved rules, in the order saved. */
-export interface LearningRule { id: string; text: string; at: number }
-/** Which proposal (a `[[learn: …]]` line of a turn's reply: lib/learning-markers): its conversation, turn, place. */
-export interface LearningProposalRef { conversation: string; turnId: string; index: number }
-/** A proposal the person answered: saved (in these words) or dismissed. */
-export interface LearningHandled extends LearningProposalRef { action: 'saved' | 'dismissed'; text: string; at: number }
-/** Every rule, and the answered proposals of the conversation asked for. `error`: the saved rules could not be read,
-    and nothing is changed until the person starts fresh. */
-export interface Learnings { rules: LearningRule[]; handled: LearningHandled[]; error?: 'unreadable' }
-/** Why a change was refused: no words, over 300 characters, 50 kept already, kept already, not one here (or answered
-    already), the file cannot be read, or the disk refused the write. */
-export type LearningError = 'empty' | 'long' | 'full' | 'duplicate' | 'missing' | 'unreadable' | 'write';
-export type LearningOutcome = { ok: true; learnings: Learnings } | { ok: false; error: LearningError; learnings: Learnings };
-export interface LearningsBridge {
-  list(conversation?: string | null): Promise<Learnings>;
-  add(text: string): Promise<LearningOutcome>;
-  edit(id: string, text: string): Promise<LearningOutcome>;
-  remove(id: string): Promise<LearningOutcome>;
-  /** a proposal saved as a rule in the words given, or dismissed: only in a conversation of this page's project */
-  save(proposal: LearningProposalRef, text: string): Promise<LearningOutcome>;
-  dismiss(proposal: LearningProposalRef, text: string): Promise<LearningOutcome>;
-  /** Start fresh: the unreadable file moved aside (never deleted), nothing kept from then on */
-  reset(): Promise<{ ok: boolean; movedTo?: string }>;
-  /** the rules changed: told the rules; the rest is listed again */
-  onChange(listener: (changed: { rules: LearningRule[] }) => void): () => void;
-}
 
 /** One of Promptcut's skills: the project's, the person's own, or official (promptcut/src/skills.mjs). */
 export interface SkillInfo {

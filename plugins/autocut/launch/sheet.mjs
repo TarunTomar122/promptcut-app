@@ -5,36 +5,20 @@
  * drawn from a small pixel font of our own.
  */
 import { spawn } from 'node:child_process';
-import { kill } from 'promptcut/kernel/media-tools';
 
 /** ffmpeg run to its end: its stdout as bytes (or text). */
-export function ffmpeg(args, { signal, input, text = false, timeoutMs = 0, idleMs = 0 } = {}) {
+export function ffmpeg(args, { signal, input, text = false } = {}) {
   return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...args], { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', ...args], { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'], signal });
     const out = [], err = [];
-    let failure;
-    const cancel = () => kill(proc);
-    const expire = (message) => { failure = new Error(message); kill(proc); };
-    const timer = timeoutMs && setTimeout(() => expire('ffmpeg timed out.'), timeoutMs);
-    const idle = idleMs && setTimeout(() => expire('ffmpeg stopped reporting progress.'), idleMs);
-    signal?.addEventListener('abort', cancel, { once: true });
-    proc.stdout.on('data', (chunk) => { idle && idle.refresh(); out.push(chunk); });
+    proc.stdout.on('data', (chunk) => out.push(chunk));
     proc.stderr.on('data', (chunk) => { if (err.length < 64) err.push(chunk); });
-    proc.on('error', (error) => { failure ??= error; });
+    proc.on('error', reject);
     proc.on('close', (code) => {
-      clearTimeout(timer);
-      clearTimeout(idle);
-      signal?.removeEventListener('abort', cancel);
-      if (signal?.aborted) reject(signal.reason);
-      else if (failure) reject(failure);
-      else if (code === 0) { const bytes = Buffer.concat(out); resolve(text ? bytes.toString('utf8') : bytes); }
+      if (code === 0) { const bytes = Buffer.concat(out); resolve(text ? bytes.toString('utf8') : bytes); }
       else reject(new Error(`ffmpeg failed: ${Buffer.concat(err).toString('utf8').trim().slice(-300)}`));
     });
-    if (input) {
-      proc.stdin.on('error', (error) => { if (error.code !== 'EPIPE') failure ??= error; });
-      proc.stdin.end(input);
-    }
+    if (input) proc.stdin.end(input);
   });
 }
 
@@ -42,9 +26,9 @@ export function ffmpeg(args, { signal, input, text = false, timeoutMs = 0, idleM
 export const picture = (w, h, fill = 0) => ({ w, h, data: Buffer.alloc(w * h * 3, fill) });
 
 /** One frame of a video at `t` seconds, fitted into `w` × `h` (letterboxed in black). */
-export async function grab(file, t, w, h, { signal, timeoutMs = 30_000 } = {}) {
+export async function grab(file, t, w, h, { signal } = {}) {
   const fit = `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
-  const data = await ffmpeg(['-ss', String(Math.max(0, t)), '-i', file, '-frames:v', '1', '-vf', fit, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { signal, timeoutMs });
+  const data = await ffmpeg(['-ss', String(Math.max(0, t)), '-i', file, '-frames:v', '1', '-vf', fit, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { signal });
   if (data.length < w * h * 3) throw new Error(`No frame at ${t} s.`);
   return { w, h, data: data.subarray(0, w * h * 3) };
 }
@@ -147,8 +131,8 @@ export function sheet(tiles, cols, { names = [], marks = true, gap = 6 } = {}) {
 }
 
 /** A raw picture written as a JPEG. */
-export async function writeJpeg(pic, file, { signal, timeoutMs = 30_000 } = {}) {
-  await ffmpeg(['-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${pic.w}x${pic.h}`, '-i', 'pipe:0', '-frames:v', '1', '-q:v', '4', file], { signal, timeoutMs, input: pic.data });
+export async function writeJpeg(pic, file, { signal } = {}) {
+  await ffmpeg(['-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${pic.w}x${pic.h}`, '-i', 'pipe:0', '-frames:v', '1', '-q:v', '4', file], { signal, input: pic.data });
 }
 
 /** Where a film's shots change (seconds), by ffmpeg's scene score, read at a small size so it is quick. */

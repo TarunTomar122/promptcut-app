@@ -6,20 +6,17 @@
 import type { TimelineBlock, TimelineTrack } from '@promptcut/film/page';
 
 /**
- * Captions and text clips: a quiet slate, on purpose (a talking video has hundreds of them), apart from the video's
- * blue and far quieter than the accent, which stays the loudest thing on the timeline. The theme's own
- * (globals.css `--clip-text`): white words on it 11:1 in dark, 6.4:1 in light.
+ * Captions and text clips: a muted violet, apart from the video's blue and quieter than the accent (teal) and the B-roll
+ * spots' yellow, which stay the loudest things on the timeline. White words on it: 7.2:1 (90% white: 6.2:1).
+ * globals.css `--clip-text` is the same.
  */
-export const CAPTION_CLIP_COLOR = 'var(--clip-text)';
-/** Voice clips: a quiet green, so the accent's blue keeps meaning "picked / on" (globals.css `--clip-audio`). */
-export const AUDIO_CLIP_COLOR = 'var(--clip-audio)';
-/** Music and sound effects, each apart from the voice (globals.css `--clip-music`, `--clip-sfx`). */
-export const MUSIC_CLIP_COLOR = 'var(--clip-music)';
-export const SFX_CLIP_COLOR = 'var(--clip-sfx)';
+export const CAPTION_CLIP_COLOR = '#55508F';
+/** Sound clips: a quiet green, so the app's accent (teal) keeps meaning "selected / on" (globals.css `--clip-audio`). */
+export const AUDIO_CLIP_COLOR = '#2F6B4F';
 /** A sound clip's waveform, brighter than the white-on-color default so it reads on the green. */
 export const AUDIO_WAVE_COLOR = 'rgba(196, 240, 214, 0.82)';
-/** Auto Cut's joins: a hairline at each, on the track and in the ruler, in the colour of what the AI did (red read as an error). */
-export const AUTO_CUT_JOIN_COLOR = 'var(--dawn)';
+/** Auto Cut's joins: a hairline at each, on the track and in the ruler. */
+export const AUTO_CUT_JOIN_COLOR = '#F2554F';
 /**
  * A clip's length and other details on its info strip: 85% white, at least 4.5:1 on every clip color (the lightest,
  * the light theme's video blue, 4.9:1); the `--tl-clip-detail` token's 55% read at 3.8:1 on the dark theme's blue.

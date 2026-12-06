@@ -16,8 +16,10 @@
  * (`Frame`, `Wiring`, below) are given as they are, the wiring still naming the edit's library panes (the film plugin's
  * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
+import { askToConnect } from '@/lib/service-connect';
+import { openPlugins } from '@/lib/plugins-window';
 import { api, type MediaMade } from '@/api';
-import { studioHost, type HostAttach, type StudioCommand, type StudioRef } from '@/lib/host';
+import { studioHost, type StudioCommand, type StudioRef } from '@/lib/host';
 import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
 import { OWN_KIND_OWNER, referenceOf } from '@/lib/own-references';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
@@ -174,6 +176,27 @@ export function openSettings(section: SettingsSection = 'general'): void {
   frameStore.get()?.setSettingsOpen(section);
 }
 
+/**
+ * Connect a service: Settings → Services opens with its card, where its key is pasted or its account signed in to
+ * (`promptcut` for the person's Promptcut account, which runs models with credits). What a model menu's greyed line asks.
+ */
+export function connectService(provider: string): void {
+  askToConnect(provider);
+  openSettings('models');
+}
+
+/**
+ * Open the Community, on one of its places (`plugins`, with `sub` one kind of them: `services`, the services that
+ * make media with the person's own key; `models`, the models that run on this computer). In Studio in a browser it
+ * says what the desktop app adds instead.
+ */
+export function openCommunity(line = 'featured', sub: string | null = null): void {
+  openPlugins({ line, sub });
+}
+
+/** Open the Community's publish form for this project. */
+export { askShareFilm as shareFilm } from '@/lib/community-share';
+
 /** Open a plugin's own settings (its button at the top bar's right opens the same window), by its id. */
 export { openPluginSettings } from '@/lib/plugin-settings';
 
@@ -207,8 +230,7 @@ function asSelection(given: ReferenceSelection): ReferenceSelection {
  * agent is told of it. `refer`: put in the message being written; `unrefer`: taken out of it again. `select`: what is
  * selected now, the stretch marked and where the person is (the chat's "@current selection", "@current range",
  * "@current time"). `hover`: what the pointer is over (null: nothing), whose pills the chat lights. `ask`: words for the
- * chat with references, sent when the person sends them. `attach`: files for the message being written (a marked frame
- * of the film), pills at its caret as pasted ones are, then words after them; nothing sent.
+ * chat with references, sent when the person sends them.
  */
 export const chat: {
   readonly refer: ((reference: Reference | Ref) => void) | undefined;
@@ -216,7 +238,6 @@ export const chat: {
   readonly select: ((selection: ReferenceSelection) => void) | undefined;
   readonly hover: ((reference: Reference | Ref | null) => void) | undefined;
   readonly ask: ((request: { text: string; refs: ReadonlyArray<Reference | Ref>; send?: boolean }) => void) | undefined;
-  readonly attach: ((request: HostAttach) => void) | undefined;
 } = {
   get refer() {
     const refer = studioHost?.refer;
@@ -237,9 +258,6 @@ export const chat: {
   get ask() {
     const ask = studioHost?.ask;
     return ask && ((request: { text: string; refs: ReadonlyArray<Reference | Ref>; send?: boolean }) => ask({ text: request.text, refs: request.refs.flatMap((ref) => asReference(ref) ?? []), ...(request.send ? { send: true } : {}) }));
-  },
-  get attach() {
-    return studioHost?.attach;
   },
 };
 
@@ -325,6 +343,8 @@ export { normalizeWavePeaks } from '@/lib/waveform-columns';
 /** A file dragged between Studio's panes (the library, a workbench) or from the computer, and what is said of it. */
 export * from '@/lib/resource-drag';
 /** The voices to speak with, as the library lists them: who each is, a sample of it, its language and its look. */
+export { languageOf, sampleUrl, voiceLook, type LibraryVoice, type LibraryVoices, type VoiceAccess, type VoiceSpeech } from '@/lib/library-voices';
+export type { PrivateVoice } from '@/lib/private-voices';
 /** A video the page cannot decode (`cannotDecode`), and its playable copy made (`prepareVideoCopy`). */
 export { cannotDecode, prepareVideoCopy } from '@/lib/video-playback';
 
@@ -427,13 +447,17 @@ export type SavedTaken = Awaited<ReturnType<typeof api.takeSaved>>;
  * `libraryItemByFolder`), its name in the person's language (`nameOf`), its files (`libraryUrl`, `pageUrl`, `posterUrl`,
  * `previewUrl`, `templatePreviewUrl`), a drag of it (`libraryDragItem`), what the person added (`inLibrary`, `setAdded`;
  * `useLibraryAdded`); `BUILT_IN`, where Saved names it; the text component and its first words (`TEXT_COMPONENT`,
- * `defaultTextWords`). The library drawer's: what a workbench does with a thing of it (`LibraryActions`).
+ * `defaultTextWords`). The library drawer's: what a workbench does with a thing of it (`LibraryActions`), and making a
+ * thing with a model from it (asset-generation: `GenerationActions`, a slot's state, its prompt and file).
  */
 export {
-  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, itemByCid, libraryDragItem, libraryItemByFolder, libraryUrl, nameOf, pageUrl,
-  posterUrl, previewUrl, templatePreviewUrl, type LibraryItem,
+  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, inLibrary, itemByCid, libraryDragItem, libraryItemByFolder, libraryUrl, nameOf, pageUrl,
+  posterUrl, previewUrl, setAdded, templatePreviewUrl, type LibraryItem,
 } from '@/lib/library';
 export type { LibraryActions } from '@/components/library/LibraryDrawer';
+export {
+  GENERATION_VERBS, generationDesign, generationFile, generationPrompt, type GenerationActions, type GenerationInput, type GenerationStatus,
+} from '@/lib/asset-generation';
 
 /*
  * What the editor's places take (studio/parts: what a plugin's page module fills as it is activated), and what such a

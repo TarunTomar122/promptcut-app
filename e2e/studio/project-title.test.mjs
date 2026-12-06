@@ -35,7 +35,7 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     const portrait = await coverRequest('', { name: 'portrait', color: '#223344', stage: { w: 720, h: 1280 } });
     const landscape = await coverRequest('', { name: 'landscape', color: '#aa3322', stage: { w: 1280, h: 720 } });
     await coverRequest('/main', { folder: portrait.folder });
-    browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=swiftshader'] });
+    browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
     const page = await context.newPage();
     let posterRequests = 0;
@@ -114,7 +114,7 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     const menu = page.getByRole('menu');
     await menu.getByRole('menuitem', { name: 'Open', exact: true }).waitFor();
     assert.ok(Math.abs((await menu.boundingBox()).x - (await more.boundingBox()).x) < 1, 'the menu aligns with the left edge of More');
-    for (const name of ['Change cover…', 'Set current frame as cover']) {
+    for (const name of ['Change cover…', 'Set current frame as cover', 'Share to the Community…']) {
       assert.equal(await menu.getByRole('menuitem', { name, exact: true }).count(), 0, `${name} is absent from the project list`);
     }
     await page.keyboard.press('Escape');
@@ -148,8 +148,7 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
 
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const exports = page.getByRole('dialog', { name: 'Export', exact: true });
-    await exports.waitFor();
-    assert.equal(await exports.getByRole('button', { name: 'Share to the Community…', exact: true }).count(), 0);
+    await exports.getByRole('button', { name: 'Share to the Community…', exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await exports.waitFor({ state: 'detached' });
 

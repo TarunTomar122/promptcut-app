@@ -202,11 +202,11 @@ const svg = (name, size = 16) => `<svg width="${size}" height="${size}" viewBox=
 const CSS = `
 * { box-sizing: border-box; scrollbar-width: none; } ::-webkit-scrollbar { display: none; }
 :host { display: block !important; position: relative !important; flex: 1 1 auto; min-width: 0; min-height: 0; height: 100% !important; width: 100%;
-  font: 13px/1.45 var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif); letter-spacing: -0.003em; color: var(--text); -webkit-font-smoothing: antialiased;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: antialiased;
   --r: 10px; --line: color-mix(in srgb, var(--border) 85%, transparent); --soft: color-mix(in srgb, var(--text) 5%, transparent);
-  /* secondary words: never dimmer than the theme's muted text */
-  --text-2: var(--text-muted); --text-1: color-mix(in srgb, var(--text) 92%, var(--bg-raised, #191d23));
-  --on: var(--switch-on, var(--accent)); --picked: var(--bg-selected, color-mix(in srgb, var(--accent) 16%, transparent)); }
+  /* secondary words: never dimmer than the theme's muted text (#adadad on the dark panels) */
+  --text-2: var(--text-muted); --text-1: color-mix(in srgb, var(--text) 92%, var(--bg-raised, #202020));
+  --on: var(--switch-on, var(--accent)); --picked: color-mix(in srgb, var(--accent) 16%, transparent); }
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
@@ -223,8 +223,6 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 .pick:hover { border-color: var(--border-strong, var(--border)); }
 .pick span { padding-left: 10px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .pick select { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 26px 0 6px; font-weight: 600; font-size: 13px; outline: none; cursor: pointer; text-overflow: ellipsis; }
-/* the select draws no ring of its own (it fills the picker): the picker shows it, when reached by keyboard */
-.pick:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pick svg { position: absolute; right: 9px; pointer-events: none; color: var(--text-2); transform: rotate(90deg); }
 .stat { border-radius: 12px; padding: 12px 12px 12px; background: var(--bg-raised); border: 1px solid var(--line); display: grid; gap: 6px; }
 .stat .big { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
@@ -664,7 +662,7 @@ export default class PromptcutModules extends HTMLElement {
           <button type="submit" class="go" ${busy ? 'disabled' : ''}>${this.state.customBusy ? 'Making your style…' : 'Make my style'}</button>
           <button type="button" class="quiet-btn" data-custom-cancel ${busy ? 'disabled' : ''}>Cancel</button>
         </div>
-        ${this.state.customBusy ? '<p class="hint">Looking at your example and picking colors, type and shapes. Under a minute.</p>' : ''}
+        ${this.state.customBusy ? '<p class="hint">Looking at your example and picking colours, type and shapes. Under a minute.</p>' : ''}
       </form>` : '';
     return tiles ? `<div class="bstyles" role="group" aria-label="B-roll style">${tiles}${own}</div>${form}
       <p class="hint">The look of the B-roll the chat makes for you: stats, lists, titles, screenshots.</p>` : '<p class="hint">Loading the styles…</p>';

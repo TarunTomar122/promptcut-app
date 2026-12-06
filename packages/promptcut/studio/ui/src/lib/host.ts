@@ -48,9 +48,6 @@ export interface ConversationManagerSlot { node: HTMLElement; dismissSidebar: ()
  */
 export interface HostFirstFile { id: string; name: string; type: string; size: number; path?: string; bytes?: ArrayBuffer | Uint8Array; thumb?: string }
 
-/** Files handed to the message being written (StudioHost `attach`): their bytes, then words after their pills. */
-export interface HostAttach { files: Array<{ name: string; type: string; bytes: ArrayBuffer }>; text?: string }
-
 /** Settings → Developer, as the app keeps it (`developer` below). */
 export interface HostDeveloper { logs: boolean; changes: boolean }
 
@@ -131,12 +128,6 @@ export interface StudioHost {
    * are the request, as a B-roll spot's "Make it").
    */
   ask?: (request: { text: string; refs: Reference[]; send?: boolean }) => void;
-  /**
-   * Files for the message being written, as if the person had pasted them there (a frame of the film marked on the
-   * viewer): each a pill at the composer's caret, then `text` after them; the composer focused, nothing sent, nothing
-   * already written there taken out. Bytes only: the chat keeps them in the project as it keeps a pasted file.
-   */
-  attach?: (request: HostAttach) => void;
   /**
    * A picture of part of the window as it is on screen (`rect` in the page's pixels: the viewer's picture, as a cover
    * starts from it), a JPEG as a data URL; null when it cannot be taken. Overlays marked `data-capture-hide` step aside
@@ -514,8 +505,12 @@ export interface StudioRefImage { src?: string; viewer?: boolean; crop?: StageBo
  *
  *   · file     a file of the project (the media pane): its path, kind, and length / size when known; when a service
  *              made it (studio/server/media-made.mjs), how (`made`: the words it was asked with, who made it, the model)
- *   · example  a saved reference to an example or segment from an older chat
- *   · voice    a saved reference to a voice from an older chat
+ *   · example  an example (the Community's), or a part of it (`start`–`end`, a `segment` it names): where it comes
+ *              from (`url`), and its folder on this computer to read how it is made (`folder`: fetched by the app when
+ *              the message is sent, if not yet); `files`, the files of it a plugin keeps beside the rest (its board…)
+ *   · voice    a voice of the library (the assets drawer's Voices) to speak a voice-over in: its service (`provider`,
+ *              named `service`), its `id` there, and how the agent speaks in it now (`via`: the provider `promptcut get tts`
+ *              runs, `models`: those it may name; none: not connected yet)
  */
 export type StudioRef = (
   | { kind: 'file'; path: string; fileKind: string; duration?: number; w?: number; h?: number; made?: { prompt?: string; by?: string; model?: string } }
@@ -552,7 +547,7 @@ export type StudioCommand =
   | { type: 'settings'; section?: 'agents' | 'providers' }
   /* the app's chat shows the plugins' window (the installed, Discover, or a skill's page) or the projects window's
      examples (an example's page); none: the examples */
-  | { type: 'show-skill'; name: string };
+  | { type: 'show-examples'; open?: CommunityItem };
 
 export interface HostWorkbench {
   projectId: string;
@@ -566,6 +561,10 @@ export interface HostWorkbench {
  * `discover`, Promptcut's skills to install (an empty project's "More skills"); or `examples`, the examples to start
  * from (its "Start from an example").
  */
+export type CommunityItem = { kind: 'skill'; name: string } | { kind: 'example'; id: string } | { kind: 'discover' } | { kind: 'plugins' } | { kind: 'examples' }
+  /* the Community's plugins or skills: what the person has of them, then what there is to add */
+  | { kind: 'community'; tab: 'plugins' | 'skills' };
+
 const hostOfPage = (): StudioHost | null => (globalThis as { promptcutHost?: StudioHost }).promptcutHost ?? null;
 /**
  * The app Studio is embedded in, read as Studio's modules start and again as its page starts (applyStudioHost): a page
