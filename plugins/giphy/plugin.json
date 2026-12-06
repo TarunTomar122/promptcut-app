@@ -1,0 +1,41 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "giphy",
+  "description": "Search GIPHY GIFs using your key. Results link to the original GIF pages.",
+  "author": {
+    "name": "Promptcut",
+    "url": "https://promptcut.pro"
+  },
+  "license": "MIT",
+  "extensions": {
+    "dev.promptcut": {
+      "title": {
+        "en": "GIPHY"
+      },
+      "summary": {
+        "en": "Search GIPHY GIFs using your key. Results link to the original GIF pages."
+      },
+      "order": 132,
+      "on": false,
+      "service": {
+        "name": "GIPHY",
+        "verbs": [
+          "gif-search"
+        ],
+        "key": {
+          "env": "GIPHY_API_KEY",
+          "hosts": [
+            "api.giphy.com"
+          ]
+        },
+        "links": {
+          "keys": "https://developers.giphy.com/dashboard/",
+          "billing": "https://developers.giphy.com/dashboard/",
+          "pricing": "https://developers.giphy.com/docs/api/"
+        },
+        "site": "api.giphy.com"
+      },
+      "about": "GIPHY GIF discovery with the person’s key"
+    }
+  }
+}

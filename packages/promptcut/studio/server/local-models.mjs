@@ -14,7 +14,7 @@
  * or turned on or off moves what Settings → Services chose for its kind (providers/index.mjs localModelsChanged).
  */
 import { HttpError, json, readJson } from './http.mjs';
-import { modelBuiltIn, modelEntries, modelEntry, modelOn, modelReady, removeModel, setModelOn } from '../../src/local-models.mjs';
+import { modelBuiltIn, modelBytesHere, modelEntries, modelEntry, modelError, modelFailed, modelFetching, modelOn, modelReady, removeModel, setModelOn } from '../../src/local-models.mjs';
 import { localModelsChanged } from './providers/index.mjs';
 
 /**
@@ -34,6 +34,7 @@ const ABOUT = {
 export function localModels() {
   return modelEntries().filter((m) => ABOUT[m.id]).map((m) => {
     const ready = modelReady(m);
+    const coming = !ready && modelFetching(m);
     return {
       id: m.id,
       ...ABOUT[m.id],
@@ -41,7 +42,9 @@ export function localModels() {
       installed: ready,
       on: ready && modelOn(m),
       builtIn: ready && modelBuiltIn(m),
+      ...(coming ? { installing: { bytes: modelBytesHere(m) } } : {}),
       /* its last download failed (offline, or a file that did not check) */
+      ...(!ready && !coming && modelFailed(m) ? { failed: true, error: modelError(m) } : {}),
     };
   });
 }

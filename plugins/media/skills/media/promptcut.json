@@ -5,9 +5,9 @@
     "en": "Media"
   },
   "summary": {
-    "en": "Find project media and bundled music, stickers, transitions and effects. Source public images, video, GIFs and captures for B-roll."
+    "en": "Music, sound effects and stickers from the library; voice-over, pictures, video and transcripts made for the film."
   },
   "details": {
-    "en": "Start with the person’s own media and Promptcut’s bundled library. For B-roll, search public sources or capture a page, post or app icon. Keep the selected assets in the project and record their source and attribution."
+    "en": "When it is used: when music, a sound effect or a sticker goes in, or when voice-over, pictures, video or captions are made, or the web is searched.\nWhat it teaches: to look in Promptcut's own library first (free, offline, CC0); when nothing there fits, to use the services you connected in Settings; and to keep what it gets in the project's assets folder.\nWho needs it: the agent gets it while a plugin that uses media is on (the edit, the canvas)."
   }
 }
