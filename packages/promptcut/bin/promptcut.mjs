@@ -12,7 +12,6 @@ ${[
   ...(IN_APP ? [] : ['  promptcut open    [folder | url]      start or open a project; Studio shows it to the person']),
   '{actions}',
   '  promptcut skills                      the skills installed for this film; `promptcut skill <name>` prints one',
-  ...(IN_APP ? ['  promptcut learn "<rule>"              propose saving a lasting preference of the person\'s as a rule; they save it or not'] : []),
   '  promptcut publish [folder]            check a skill or a workbench as the community\'s review will, before you publish it in Promptcut',
   '  promptcut <name> [command] …          a command a plugin or a skill brings; its skill or its --help says what it does',
   ...(IN_APP ? [] : ['  promptcut update                      how this installation receives updates']),
@@ -103,7 +102,7 @@ if (RAW[0] !== 'update' && !readEnv('PROMPTCUT_PLUGIN')) await updateNotice(RAW[
 /* the words that are Promptcut's own; any other is a plugin's: one of its actions (src/action-cli.mjs: the film's look and
    render, the media's get, Cut's add…), else a command a plugin someone made brings (src/plugin-commands.mjs), every
    word after its name its own */
-const OWN = ['open', 'skills', 'skill', 'learn', 'publish', 'update', 'doctor', 'mcp', 'actions'];
+const OWN = ['open', 'skills', 'skill', 'publish', 'update', 'doctor', 'mcp', 'actions'];
 const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
   ? await (await import('../src/action-cli.mjs')).runActionCommand(RAW, RUN) ?? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN)
   : null;
@@ -118,12 +117,6 @@ if (ofPlugin != null) {
   await (await import('../src/mcp-server.mjs')).serveMcp({ run: RUN });
 } else if (RAW[0] === 'actions') {
   for (const line of await (await import('../src/action-cli.mjs')).actionsList(RUN)) console.log(line);
-} else if (RAW[0] === 'learn') {
-  /* a rule proposed to the person, never saved by the agent (src/learn-cli.mjs); every word after it is the rule's */
-  const { LEARN_HELP, learnCommand } = await import('../src/learn-cli.mjs');
-  const result = RAW[1] === '--help' || RAW[1] === '-h' ? { ok: true, lines: [LEARN_HELP.replace(/^promptcut/, RUN)] } : learnCommand(RAW.slice(1), RUN);
-  for (const line of result.lines) (result.ok ? console.log : console.error)(line);
-  process.exitCode = result.ok ? 0 : result.usage ? 2 : 1;
 } else if (RAW[0] === 'publish') {
   /* it only checks: sharing is in Promptcut (--help: src/publish-cli.mjs publishHelp) */
   const result = await (await import('../src/publish-cli.mjs')).publishCommand(RAW.slice(1), RUN);

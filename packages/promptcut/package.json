@@ -25,7 +25,6 @@
     "./node-program": "./src/node-program.mjs",
     "./plugins": "./src/plugins.mjs",
     "./skills": "./src/skills.mjs",
-    "./learnings": "./src/learnings.mjs",
     "./skills-cli": "./src/skills-cli.mjs",
     "./system-prompt": "./src/system-prompt.mjs",
     "./studio": "./studio/ui/src/studio/model.ts",
