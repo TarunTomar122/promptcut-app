@@ -16,6 +16,7 @@ import { ProjectConversation, TurnRevertContext, TurnUndoContext, primeStoredTra
 import { ConversationMenuProvider, type ConversationTarget } from '@/components/ConversationMenu';
 import { LearningsDialog } from '@/components/LearningsDialog';
 import { LearningsOpenContext } from '@/components/LearningProposalCard';
+import { PlanActionsContext, planActions } from '@/components/PlanCard';
 import { setLearningsConversation } from '@/lib/learnings';
 import type { ProjectVersion } from '@/components/project-version';
 import { ProjectStarters } from '@/components/ProjectStarters';
@@ -95,7 +96,8 @@ import { Divider } from './components/Divider';
 import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
 import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
-import { chatTurns, dropChatTurns, putChatTurn, useProjectChat } from './lib/chat-store';
+import { chatTurns, dropChatTurns, projectPlanFirst, putChatTurn, setProjectPlanFirst, useProjectChat, useProjectPlanFirst } from './lib/chat-store';
+import { planFirstNote } from './lib/plan-first';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
@@ -1108,11 +1110,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       touchSession(conversation, () => ({ promptcutSkills: keep }));
       return note;
     }) ?? Promise.resolve('')).catch(() => '');
+    /* the project's Plan first, while it is not the default, and once when it is back to it (lib/plan-first) */
+    const planFirst = projectPlanFirst(projectKey);
+    const planNote = planFirstNote(planFirst, session?.planFirstTold);
+    if ((session?.planFirstTold ?? 'big') !== planFirst) touchSession(conversation, () => ({ planFirstTold: planFirst }));
     /* each finished by its workbench as it is sent (an example's folder fetched) */
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
     const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation), switched])
       .then(async ([{ pictures, images }, skills, kept, switches]) => ({
-        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
+        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + planNote + skills.map((s) => `\n\n${s.text}`).join('')),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
         skills: skills.map((s) => s.name),
         said: kept.said,
@@ -1172,6 +1178,34 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     void sendMessage(message, files);
   }
   submitRef.current = submitFollowUp;
+
+  /**
+   * A message of the person's that is not in the composer (a plan card's Go ahead): sent as one written there would be,
+   * waiting its turn if the agent is at work. False when it cannot go now (the chat not read yet, offline).
+   */
+  function sendWords(text: string): boolean {
+    if (!chatRestored || !navigator.onLine) return false;
+    const message: ChatMessage = {
+      id: makeLocalAgentTurnId(), sessionId, agent, instruction: text,
+      display: buildPromptDisplay(text, []), refs: [], skills: [], files: [],
+    };
+    setFollowUpError(null);
+    if (busyHere()) {
+      messageQueue.add(projectKey, sessionId, { id: message.id, message, files: [], draft: { text, studio: new Map(), files: [], skills: [] } });
+      return true;
+    }
+    void sendMessage(message, []);
+    return true;
+  }
+  const sendWordsRef = React.useRef(sendWords);
+  sendWordsRef.current = sendWords;
+  /* a plan card's buttons (components/PlanCard): Go ahead sends its message, Change it quotes the plan in the composer */
+  const planButtons = React.useMemo(() => planActions({
+    send: (text) => sendWordsRef.current(text),
+    composer: () => composerRef.current,
+    draft: () => latestDraft.current,
+  }), []);
+  const planFirst = useProjectPlanFirst(projectKey);
 
   /** Whether a message written now in the conversation shown waits: a turn of it runs, is about to be taken up again,
       or messages written before already wait. Read live: Enter twice in a row sees the turn the first one opened. */
@@ -1574,6 +1608,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   return (
     <ChatProjectContext.Provider value={projectKey}>
      <LearningsOpenContext.Provider value={openLearnings}>
+     <PlanActionsContext.Provider value={planButtons}>
       <PromptPillHoverContext.Provider value={pillHover.hover}>
         <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
           <StickToBottomContext.Provider value={thread}>
@@ -1631,6 +1666,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   onNew={() => { onNewSession(); }}
                   editorHidden={editorHidden} onToggleEditor={toggleEditor}
                   onLearnings={openLearnings ?? undefined}
+                  planFirst={planFirst} onPlanFirst={(mode) => setProjectPlanFirst(projectKey, mode)}
                   placement={placement} onPlace={app.setPlacement ? (next, openAssets) => { app.setPlacement!(next); if (openAssets) app.setAssetsOpen(true); } : undefined} />, titleSlot)}
                 {managerSlot && createPortal(<ConversationManager dismissSidebar={managerSlot.dismissSidebar}
                   sessions={shownSessions}
@@ -1788,6 +1824,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       </PromptPillHoverContext.Provider>
       {/* the person's saved rules, from the conversation's … menu or a saved proposal's See all */}
       <LearningsDialog open={learningsOpen} onClose={closeLearnings} />
+     </PlanActionsContext.Provider>
      </LearningsOpenContext.Provider>
     </ChatProjectContext.Provider>
   );

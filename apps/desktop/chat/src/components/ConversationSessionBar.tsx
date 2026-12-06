@@ -1,13 +1,14 @@
 'use client';
 
 import React from 'react';
-import { Archive, ArchiveRestore, BookMarked, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookMarked, Check, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
 import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@promptcut/shared';
 import { Popover, keepFocus } from './Popover';
 import { Tooltip } from './Tooltip';
 import { useT } from '@/i18n';
 import type { ProjectSessionItem } from '@/lib/project-sessions';
 import type { ChatPlacement } from '@/app-bridge';
+import { PLAN_FIRST_MODES, type PlanFirst } from '@/lib/plan-first';
 import { useClickOpen } from 'promptcut/studio-ui/lib/click-open.ts';
 import { keyedLine } from 'promptcut/studio-ui/lib/menu-keys.ts';
 import { ConfirmDialog } from 'promptcut/studio-ui/components/ConfirmDialog.tsx';
@@ -76,7 +77,7 @@ export const NewChatIcon = Plus;
  * of the window, and the assets over the chat or above it: the app's, the same for every editor, so an editor's Layout
  * menu places its own panels only).
  */
-export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor, onLearnings }: {
+export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor, onLearnings, planFirst, onPlanFirst }: {
   sessionId: string; title: string; pinned: boolean; unread: boolean; running: boolean;
   /** archived: its menu puts it back */
   archived?: boolean;
@@ -98,6 +99,9 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
   onToggleEditor?: () => void;
   /** the person's saved rules, for every agent and project (LearningsDialog) */
   onLearnings?: () => void;
+  /** the project's Plan first (lib/plan-first): whether its agents show a plan before they change the film */
+  planFirst?: PlanFirst;
+  onPlanFirst?: (mode: PlanFirst) => void;
 }) {
   const t = useT();
   const [editing, setEditing] = React.useState(false);
@@ -147,6 +151,24 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
     ...(onDelete ? [{ id: 'delete', icon: <Trash2 aria-hidden />, label: t('projectMenu.delete'), shortcut: 'D', run: () => setDeleting(true), danger: true,
       disabled: running, title: running ? t('projectMenu.deleteBusy') : undefined }] : []),
   ];
+  /* Plan first, three choices under a heading, before the Learnings (both are how the agents work here) */
+  const planAt = (() => { const at = lines.findIndex((line) => ['learnings', 'archive', 'delete'].includes(line.id)); return at < 0 ? lines.length : at; })();
+  const planLabel: Record<PlanFirst, string> = { big: t('projectMenu.planFirstBig'), always: t('projectMenu.planFirstAlways'), never: t('projectMenu.planFirstNever') };
+  const planGroup = planFirst && onPlanFirst ? (
+    <React.Fragment key="plan-first">
+      <div role="separator" className="pc-menu-sep" />
+      <div role="group" aria-labelledby={`${menuId}-plan`} data-plan-first={planFirst}>
+        <div id={`${menuId}-plan`} className="pc-menu-header">{t('projectMenu.planFirst')}</div>
+        {PLAN_FIRST_MODES.map((mode) => (
+          <button key={mode} type="button" role="menuitemradio" aria-checked={mode === planFirst} className="pc-menu-item"
+            data-plan-first-mode={mode} onClick={act(() => onPlanFirst(mode))}>
+            <span className="pc-menu-icon" aria-hidden /><span className={LABEL}>{planLabel[mode]}</span>
+            {mode === planFirst ? <Check aria-hidden /> : null}
+          </button>
+        ))}
+      </div>
+    </React.Fragment>
+  ) : null;
   return (
     <div data-conversation-bar data-studio-host-panel className="flex min-w-0 flex-1 items-center gap-2">
       <div data-conversation-title={sessionId} className="relative inline-flex min-w-0 max-w-full">
@@ -195,7 +217,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
               const keyed = keyedLine(lines, { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, isComposing: event.nativeEvent.isComposing });
               if (keyed) { event.preventDefault(); event.stopPropagation(); act(keyed.run)(); }
             }}>
-            {lines.map(line => <React.Fragment key={line.id}>
+            {lines.map((line, index) => <React.Fragment key={line.id}>
+              {index === planAt ? planGroup : null}
               {line.before ? <div role="separator" className="pc-menu-sep" /> : null}
               <button type="button" role="menuitem" className="pc-menu-item" aria-keyshortcuts={line.shortcut} disabled={line.disabled} title={line.title}
                 data-danger={line.danger ? '' : undefined} onClick={act(line.run)}>
@@ -203,6 +226,7 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
                 <span className="pc-menu-hint" aria-hidden>{line.shortcut}</span>
               </button>
             </React.Fragment>)}
+            {planAt === lines.length ? planGroup : null}
           </div>
         </Popover>
       </div>
