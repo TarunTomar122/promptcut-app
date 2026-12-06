@@ -1,6 +1,7 @@
 'use client';
 
-import { shownReply } from '@/lib/plan-markers';
+import { shownReply, writingPlan } from '@/lib/plan-markers';
+import { WritingPlan } from './PlanCard';
 import * as React from 'react';
 import {
   AudioLines, Captions, ChevronDown, CornerDownRight, ChevronRight, Circle, CircleCheck, CircleDot, Clapperboard, Ear, Eye, FilePen, FileSearch,
@@ -184,10 +185,13 @@ const AgentActivityRow = React.memo(function AgentActivityRow({
     /* a rule it proposes (`[[learn: …]]`, lib/learning-markers) and its plan (`[[plan]]`, lib/plan-markers) show as
        cards under the reply, not as words */
     const text = shownReply(item.text ?? '', { streaming: Boolean(item.pending) });
-    if (!text.trim()) return null;
+    /* a plan still being written: a line saying so in its place, until its card comes */
+    const planning = Boolean(item.pending) && writingPlan(item.text ?? '');
+    if (!text.trim() && !planning) return null;
     return (
       <div className="py-1.5">
-        <Markdown text={text} />
+        {text.trim() ? <Markdown text={text} /> : null}
+        {planning ? <WritingPlan /> : null}
       </div>
     );
   }

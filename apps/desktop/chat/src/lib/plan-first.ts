@@ -2,9 +2,9 @@
  * Plan first, a project's setting (the chat's … menu): whether its agents show a plan before they change the film.
  * `big` (the default): for bigger changes only, as the system prompt says (packages/promptcut/SYSTEM_PROMPT.md);
  * `always`: before any change; `never`: no plan, the changes made at once. Kept with the project's chat record
- * (lib/chat-store: its .promptcut/chat/sessions.json). The agent is told the setting with each message while it is not
- * the default, and once when it goes back to it (planFirstNote), so it works the same for every kind of agent and for
- * a conversation already open. What the plan card's two buttons do (components/PlanCard) is here too: planActions.
+ * (lib/chat-store: its .promptcut/chat/sessions.json). The app gives it to each agent with its system instructions as a
+ * session starts (apps/desktop/src/plan-first.mjs), never in a message: a change applies to new chats. What the plan
+ * card's two buttons do (components/PlanCard) is here too: planActions.
  * Reads nothing, so `node --test` can use it.
  */
 
@@ -14,23 +14,18 @@ export const PLAN_FIRST_MODES: readonly PlanFirst[] = ['big', 'always', 'never']
 /** A kept value as a setting: anything but `always` or `never` is the default. */
 export const planFirstOf = (value: unknown): PlanFirst => (value === 'always' || value === 'never' ? value : 'big');
 
+/**
+ * What a plan card offers: Go ahead and Change it (`answer`) only for a plan written whole (`closed`), on the
+ * conversation's `last` turn, which ended well (`completed`: not stopped, not failed) and `changed` none of the project's
+ * files; one whose turn changed files anyway says it is `applied`; any other is only `shown`.
+ */
+export function planCardState({ closed, last, completed, changed }: { closed: boolean; last: boolean; completed: boolean; changed: boolean }): 'answer' | 'applied' | 'shown' {
+  if (changed) return 'applied';
+  return closed && last && completed ? 'answer' : 'shown';
+}
+
 /** What Go ahead on a plan card sends, as a message of the person's. */
 export const GO_AHEAD_MESSAGE = 'Go ahead with the plan.';
-
-const NOTES: Record<PlanFirst, string> = {
-  always: 'The person set Plan first to Always in this project: before you change the film for a request, reply with only a plan (between `[[plan]]` and `[[/plan]]`) and wait. A message saying to go ahead with the plan is their go-ahead.',
-  never: 'The person set Plan first to Never in this project: don\'t stop to show a plan, make the changes they ask for.',
-  big: 'The person set Plan first back to Big changes in this project: show a plan first only for a bigger change, as your instructions say.',
-};
-
-/**
- * What the agent is told with a message in a conversation whose last message told it `told` (none yet: the default):
- * the setting while it is not the default, and the default once when it is back to it; '' when nothing is to be said.
- */
-export function planFirstNote(mode: PlanFirst, told: PlanFirst | undefined): string {
-  if (mode === 'big' && (told ?? 'big') === 'big') return '';
-  return `\n\n<studio_note>${NOTES[mode]}</studio_note>`;
-}
 
 /**
  * The composer's text for Change it: the plan quoted, a line each, then a blank line for the change, then what was

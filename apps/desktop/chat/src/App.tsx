@@ -96,8 +96,7 @@ import { Divider } from './components/Divider';
 import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, selectionMoment, selectionRange, selectionRefs, studioReferencesText } from './studio-refs';
 import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
-import { chatTurns, dropChatTurns, projectPlanFirst, putChatTurn, setProjectPlanFirst, useProjectChat, useProjectPlanFirst } from './lib/chat-store';
-import { planFirstNote } from './lib/plan-first';
+import { chatTurns, dropChatTurns, putChatTurn, setProjectPlanFirst, useProjectChat, useProjectPlanFirst } from './lib/chat-store';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
@@ -1110,15 +1109,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       touchSession(conversation, () => ({ promptcutSkills: keep }));
       return note;
     }) ?? Promise.resolve('')).catch(() => '');
-    /* the project's Plan first, while it is not the default, and once when it is back to it (lib/plan-first) */
-    const planFirst = projectPlanFirst(projectKey);
-    const planNote = planFirstNote(planFirst, session?.planFirstTold);
-    if ((session?.planFirstTold ?? 'big') !== planFirst) touchSession(conversation, () => ({ planFirstTold: planFirst }));
     /* each finished by its workbench as it is sent (an example's folder fetched) */
     const completed = refs.length && app.completeInStudio ? app.completeInStudio(refs).catch(() => refs) : Promise.resolve(refs);
     const prepared = completed.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, conversation), switched])
       .then(async ([{ pictures, images }, skills, kept, switches]) => ({
-        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + planNote + skills.map((s) => `\n\n${s.text}`).join('')),
+        text: soFar(instruction + studioReferencesText(ready, { pictures }) + kept.text + notesOfUndo.take(conversation, by) + switches + skills.map((s) => `\n\n${s.text}`).join('')),
         images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
         skills: skills.map((s) => s.name),
         said: kept.said,

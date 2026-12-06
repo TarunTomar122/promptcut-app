@@ -24,7 +24,8 @@ const CLOSE = /^ {0,3}\[\[\/plan\]\][ \t]*$/i;
 /** a step's own mark, left out: `-`, `*`, `+`, or a number and `.` or `)` */
 const STEP_MARK = /^\s*(?:[-*+]|\d{1,3}[.)])\s+/;
 
-export interface MarkedPlan { steps: string[] }
+/** `closed`: written whole, its closing line there (one never closed is read to the reply's end, and only shown) */
+export interface MarkedPlan { steps: string[]; closed: boolean }
 
 /** each block: its opening line, and its closing line (or the line count, when it has none) */
 interface Block { start: number; end: number }
@@ -56,9 +57,16 @@ export function timelinePlan(reply: string): MarkedPlan | null {
   const lines = reply.split('\n');
   for (const block of blocks(lines)) {
     const steps = stepsOf(lines, block);
-    if (steps.length) return { steps };
+    if (steps.length) return { steps, closed: block.end < lines.length };
   }
   return null;
+}
+
+/** Whether a reply still being written is in the middle of its plan: a block opened at its top level, not closed yet. */
+export function writingPlan(text: string): boolean {
+  if (!text || !text.includes('[[')) return false;
+  const lines = text.split('\n');
+  return blocks(lines).some((block) => block.end >= lines.length);
 }
 
 /** Whether a reply's last line, still being written, may yet become an opening line: `[[`, `[[pl`, `[[PLAN`. */

@@ -396,7 +396,8 @@ const ConversationTurn = React.memo(function ConversationTurn({
       )}
 
       {/* the plan its agent wrote before a bigger change (its `[[plan]]` block): Go ahead or Change it on the last turn */}
-      {settled ? <TurnPlan turnId={entry.assetId} reply={turnReply(items)} open={isLast} /> : null}
+      {settled ? <TurnPlan turnId={entry.assetId} reply={turnReply(items)} last={isLast}
+        completed={entry.status === 'ready' && !entry.outcome} changed={Boolean(entry.fileChanges?.length)} /> : null}
 
       {/* What this turn changed in the project's files, as a coding agent's app lists them (Settings → Developer
           turns it off). No "version N · switch to it" link: going back belongs to the top bar's history. */}
