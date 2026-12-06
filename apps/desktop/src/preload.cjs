@@ -118,13 +118,13 @@ contextBridge.exposeInMainWorld('promptcutNative', {
   /* the chat's record of a project (chat-store.mjs): conversations, finished turns (.promptcut/chat), each turn's log (.promptcut/logs) */
   chat: {
     load: (project) => ipcRenderer.invoke('desktop:chat:load', { project }),
-    saveSessions: (project, sessions, last) => ipcRenderer.invoke('desktop:chat:sessions', { project, sessions, last }),
+    saveSessions: (project, sessions, last, planFirst) => ipcRenderer.invoke('desktop:chat:sessions', { project, sessions, last, planFirst }),
     deleteSession: (project, sessionId) => ipcRenderer.invoke('desktop:chat:delete', { project, sessionId }),
     saveTurn: (project, turn, items) => ipcRenderer.invoke('desktop:chat:turn', { project, turn, items }),
     log: (project, turnId, since) => ipcRenderer.invoke('desktop:chat:log', { project, turnId, since }),
     reveal: (project, turnId) => ipcRenderer.invoke('desktop:chat:reveal', { project, turnId }),
     saveRefImage: (project, turnId, n, bytes) => ipcRenderer.invoke('desktop:chat:ref-image', { project, turnId, n, bytes }),
-    saveAttachment: (project, name, bytes) => ipcRenderer.invoke('desktop:chat:attachment', { project, name, bytes }),
+    saveAttachment: (project, name, bytes, options) => ipcRenderer.invoke('desktop:chat:attachment', { project, name, bytes, picture: options?.picture === true }),
     describePaths: (paths) => ipcRenderer.invoke('desktop:chat:paths', { paths }),
     unsaved: (project, except) => ipcRenderer.invoke('desktop:chat:unsaved', { project, except }),
     snapshot: (project, turnId, recover) => ipcRenderer.invoke('desktop:chat:snapshot', { project, turnId, recover }),

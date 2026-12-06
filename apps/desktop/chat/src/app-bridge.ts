@@ -2,7 +2,7 @@
  * The parts of `window.promptcutDesktop` that are this app's own (src/preload-chat.cjs); the parts the copied chat code
  * uses (localAgents, pathForFile) are typed in lib/desktop-bridge.ts.
  */
-import type { ConversationManagerSlot, HostConversationEdit, HostFirstFile, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'promptcut/studio-ui/lib/host.ts';
+import type { ConversationManagerSlot, HostAttach, HostConversationEdit, HostFirstFile, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'promptcut/studio-ui/lib/host.ts';
 import type { FileChange } from './lib/file-changes';
 
 /* what Studio and the chat say to each other about what the person points at is Studio's own contract (its lib/host.ts,
@@ -65,6 +65,8 @@ interface AppBridge {
   onUseSkill?(listener: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => void): () => void;
   /** a question Studio writes for the person (lib/host.ts `ask`): its words in the composer, then its references */
   onAsk?(listener: (request: { text: string; refs: Reference[]; send?: boolean }) => void): () => void;
+  /** files Studio hands to the message being written (lib/host.ts `attach`: a marked frame): pills at the caret, then its words */
+  onAttach?(listener: (request: HostAttach) => void): () => void;
   /** "Add a skill" in the examples */
   onAddSkill?(listener: () => void): () => void;
   /** name a skill in the message being written (as one picked in the examples) */
@@ -104,8 +106,9 @@ interface AppBridge {
   setMenuOpen(open: boolean): void;
   /** the project's chat record, in its folder: conversations and finished turns (.promptcut/chat), each turn's log (.promptcut/logs) */
   chat: {
-    load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[] }>;
-    saveSessions(project: string, sessions: unknown[], last: string | null): Promise<unknown>;
+    /** `planFirst`: the project's Plan first, when it is not the default (lib/plan-first) */
+    load(project: string): Promise<{ sessions: unknown[]; last: string | null; turns: unknown[]; planFirst?: string }>;
+    saveSessions(project: string, sessions: unknown[], last: string | null, planFirst?: string): Promise<unknown>;
     /** a conversation deleted: its files to the system's trash (`failed`: those it did not take), then it off the list */
     deleteSession(project: string, sessionId: string): Promise<{ ok: boolean; trashed: string[]; failed: string[] }>;
     saveTurn(project: string, turn: unknown, items: unknown[]): Promise<unknown>;
@@ -115,7 +118,8 @@ interface AppBridge {
     /** a picture a message's reference points at, kept for its agent: .promptcut/refs/<turn>-<n>.jpg (its path in the project) */
     saveRefImage(project: string, turnId: string, n: number, bytes: ArrayBuffer): Promise<{ path: string }>;
     /** a file pasted into a message (it has no path of its own), kept for its agent: .promptcut/attachments/<name> */
-    saveAttachment(project: string, name: string, bytes: ArrayBuffer): Promise<{ path: string }>;
+    /** `picture`: one Studio handed over (host `attach`), kept only as a picture of the kinds and size taken (src/attach-limits.mjs) */
+    saveAttachment(project: string, name: string, bytes: ArrayBuffer, options?: { picture?: boolean }): Promise<{ path: string }>;
     /** what each path dragged into a message is, where it is (nothing is copied) */
     describePaths(paths: string[]): Promise<Array<{ path: string; folder: boolean; size?: number } | { path: string; error: string }>>;
     /** the turns with a log and no saved record (src/chat-store.mjs unsavedTurns), but those of `except` */

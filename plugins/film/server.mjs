@@ -52,7 +52,7 @@ import {
   patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, settleProjectFilm, writePartFilm,
 } from './lib/film-core.mjs';
 import {
-  CoverFilmError, ExportError, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, compoundFolder,
+  CoverFilmError, ExportError, closeCoverFilm, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, compoundFolder,
   compoundSound, createExports, draftApps, exportCapabilities, filmPoster, mixLoudness, mixedWaveform, pageClipLook, pageFacts,
   pageFrame, projectSizes, renderDefaults, captionTrackRoutes, clearPreviews, coverFolder, coverFrame, coverLook, coverLooks, coverPeek, coverPicture,
   discardCover, drawCovers, ensurePreviews, knownLate, listCovers, mainCover, madeCoverPictures, makeCover, pausePreviews, restoreCover,
@@ -251,10 +251,11 @@ export const written = (root, before, after, o) => filesWritten(root, before, af
  */
 export const pages = FILM_PAGES;
 
-/** Studio stops: a running export stops (its half-made files go first), and the preview's renders and the pages drawn for frames. */
+/** Studio stops: a running export stops (its half-made files go first), and the preview's renders, the pages drawn for frames and the film's page kept for the covers' moments. */
 export async function close() {
   const exporting = exportQueue?.stopAll();
   for (const project of await listProjects().catch(() => [])) cancelPreviews(project.path);
+  closeCoverFilm();
   await closePageFrames();
   await exporting;
 }
