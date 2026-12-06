@@ -9,4 +9,4 @@ For “speed through the install” or “speed up the boring loading parts,” 
 
 The tool uses frame differences, audio quietness, and available timed words. It makes separate speed-adjusted pieces and moves later clips and caption timings back with the edit. It skips stretches with overlapping edits or speech. It reports the new ranges and seconds saved. The project can have one loading edit revised this way at a time. Repeat the tool to revise it, or use `remove: true` to restore it. If the pieces have since been edited manually, use the project's edit history to revisit the original.
 
-Run `promptcut speed-loading "<note>" [--clip-id ID] [--rate 6] [--min-seconds 2.5] [--from SECONDS] [--to SECONDS] [--remove]` from the project folder.
+In the project folder, run `promptcut speed-loading "<note>"`. Use `--clip-id`, `--rate`, `--min-seconds`, `--from` or `--to` to narrow the edit. Use `--remove` to restore the affected ranges.

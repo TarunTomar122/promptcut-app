@@ -15,7 +15,7 @@
 import { readKeptValue } from 'promptcut/kernel/brand-compat';
 import {
   AlertTriangle, AudioLines, Captions, ChevronDown, ChevronRight, Clapperboard, Film, FolderArchive, FolderOpen, Images, Layers, Loader2,
-  SlidersHorizontal, Sparkles, Upload, X,
+  SlidersHorizontal, Sparkles, X,
 } from 'lucide-react';
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -23,7 +23,7 @@ import { createPortal } from 'react-dom';
 import { useLanguage, useT } from 'promptcut/studio/react';
 import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, shapeOf, sizeTargetBitrate, sizeTargetLeast, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes } from '@promptcut/film/page';
 import { type FilmRange } from '@promptcut/film/page';
-import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'promptcut/studio';
+import { appHost as studioHost, pickFolder } from 'promptcut/studio';
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE, MenuSelect } from 'promptcut/studio/ui';
 import { CustomFrame } from '../FramePicker';
 import { applyRangeDelivery, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
@@ -264,7 +264,6 @@ const PICTURE_EXPORTS: ReadonlySet<Dest> = new Set(['video', 'alpha', 'gif', 'im
 export function ExportCenter(props: ExportCenterProps) {
   const { open, onClose, timelineRange, durationMs: totalMs } = props;
   const t = useT();
-  const communityFilm = usePart('community.film');
   const language = useLanguage();
   /** the platforms offered in this language (a platform picked in another and not offered here is not exported) */
   const presets = React.useMemo(() => exportPresetsFor(language), [language]);
@@ -717,12 +716,10 @@ export function ExportCenter(props: ExportCenterProps) {
     captionTracks ? EXPORT_COPY.subtitlesDrawn : s.video.burn ? EXPORT_COPY.subtitlesBurned : EXPORT_COPY.subtitlesNotBurned,
     s.video.sidecar !== 'none' && videoCodec !== 'png' ? EXPORT_COPY.subtitlesFile.replace('{format}', s.video.sidecar.toUpperCase()) : '',
   ].filter(Boolean).join(' ') : '';
-  const shareHere = Boolean(communityFilm) && !props.focusClipId;
   const rendersHere = ['video', 'alpha', 'gif', 'nle'].includes(dest);
   /* what the disclosure holds, said on it while it is closed */
   const advancedHint = [
     dest === 'video' ? EXPORT_COPY.advancedHintVideo : rendersHere ? EXPORT_COPY.advancedHintRender : '',
-    shareHere ? EXPORT_COPY.advancedHintShare : '',
   ].filter(Boolean).join(' · ');
 
   return createPortal(
@@ -1458,17 +1455,6 @@ export function ExportCenter(props: ExportCenterProps) {
                           <Hint>{EXPORT_COPY.renderSpeedHint}</Hint>
                         </Field>
                       )}
-                      {/* sharing is its own errand, away from Export: here, not beside the primary button */}
-                      {shareHere ? (
-                        <Field label={EXPORT_COPY.share}>
-                          <button type="button" disabled={Boolean(working)} onClick={() => { onClose(); shareFilm(props.projectId); }}
-                            className="flex h-9 items-center gap-2 self-start rounded-lg border border-[var(--border)] px-3 text-[13px] text-[var(--text)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] disabled:opacity-40">
-                            <Upload size={14} />
-                            {t('assetDrawer.shareFilm')}
-                          </button>
-                          <Hint>{EXPORT_COPY.shareHint}</Hint>
-                        </Field>
-                      ) : null}
                     </div>
                   ) : null}
                 </div>
