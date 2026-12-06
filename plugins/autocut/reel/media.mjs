@@ -14,7 +14,7 @@ const exec = promisify(execFile);
 
 /** ffprobe's JSON of a file: its format, streams and their side data. */
 export async function probeJson(file, signal) {
-  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file], { signal, maxBuffer: 8 << 20 });
+  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file], { signal, timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 8 << 20 });
   return JSON.parse(stdout);
 }
 

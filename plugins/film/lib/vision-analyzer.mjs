@@ -50,6 +50,31 @@ const faceTask = () =>
     throw error;
   }));
 
+function personMask(task, frame) {
+  let person;
+  task.segment(frame, (result) => {
+    const labels = task.getLabels(), index = Math.max(0, labels.findIndex((name) => /person|foreground/i.test(name)));
+    const mask = result.confidenceMasks[index], values = mask.getAsFloat32Array();
+    const invert = result.confidenceMasks.length === 1 && /background/i.test(labels[0] ?? '');
+    person = { w: mask.width, h: mask.height, data: Uint8Array.from(values, (v) => Math.round(255 * (invert ? 1 - v : v))) };
+  });
+  return person;
+}
+
+/** Presence and normalized face boxes for a still frame. */
+export async function frameSubjects(frame, withPerson) {
+  const faces = (await faceTask()).detect(frame).faceLandmarks.map((points) => {
+    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  });
+  if (!withPerson || faces.length) return { faces, person: faces.length > 0 };
+  const mask = personMask(await personTask(), frame);
+  return { faces, person: mask.data.filter((value) => value >= 179).length >= mask.data.length * 0.035 };
+}
+
+/** The bundled face model, shared with frame analysis. */
+export async function faceLandmarks(frame) { return (await faceTask()).detect(frame).faceLandmarks; }
+
 /** Shared directly with the compositor worker: masks no longer cross a second worker boundary every frame. */
 export async function analyzeFrame({ frame, src, time, settings, preview = false }, progress = () => {}) {
   const beauty = hasBeauty(settings);
@@ -68,12 +93,7 @@ export async function analyzeFrame({ frame, src, time, settings, preview = false
   const face = (beauty && !facial) || (settings.cutout && (settings.mode === 4 || settings.personPreview) && !savedMatte) ? await faceTask() : null;
   const faces = face ? face.detect(frame).faceLandmarks : [];
   analysis = savedMatte ? { person: savedMatte } : {};
-  if (person) person.segment(frame, (result) => {
-    const labels = person.getLabels(), index = Math.max(0, labels.findIndex((name) => /person|foreground/i.test(name)));
-    const mask = result.confidenceMasks[index], values = mask.getAsFloat32Array();
-    const invert = result.confidenceMasks.length === 1 && /background/i.test(labels[0] ?? '');
-    analysis.person = { w: mask.width, h: mask.height, data: Uint8Array.from(values, (v) => Math.round(255 * (invert ? 1 - v : v))) };
-  });
+  if (person) analysis.person = personMask(person, frame);
   if (settings.cutout && !savedMatte && settings.mode > 0 && settings.mode < 3)
     analysis.person = await matte(frame, settings.mode, progress, preview, settings.analysisSize ?? 384);
   if (settings.personPreview && analysis.person && !savedMatte)
