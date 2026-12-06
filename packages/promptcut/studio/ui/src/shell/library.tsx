@@ -191,11 +191,12 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     libraryHere, filesTo, libraryOwner, requestFiles,
     refOfFile, referOutside, onLibraryDownloadFailed, saveFiles,
     mediaScope, switchMedia, folders, revealMedia, mediaRevealed, scopedListing, savedListing, savedImport, setSavedDirectory, setSavedQuery, askedInHand, libraryPlace, shelf, ownPackAt, ownPackName,
-    toast, showWorkbench,
+    toast, showWorkbench, setSettingsOpen,
     libraryPane: pane, updateWorkspace, setPanelWidth,
   } = frame;
   const paneOpen = pane.open && (pane.dock === 'chat' || pane.dock === 'top' || frame.newWorkbenchTab !== 'active');
   /* Settings › Services, where a voice's service is connected */
+  const openServices = React.useCallback(() => { setSettingsOpen('models'); }, [setSettingsOpen]);
   /* a file of the media pane clicked is taken in hand by the workbench shown (its viewer shows it): by none, nothing */
   const pickFile = React.useCallback((file: WorkspaceResource | null) => { wiringStore.get()?.library?.pick(file); }, []);
   const pickSavedFile = React.useCallback((file: WorkspaceResource | null) => { wiringStore.get()?.library?.pick(file, { saved: true }); }, []);
@@ -359,7 +360,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
             onPreviewStart={libraryHere ? library?.preview.begin ?? nothing : pauseWorkbench} onDownloadFailed={onLibraryDownloadFailed} shown={paneOpen} under={pane.under} beside={pane.beside}
             onUpload={(files, into) => { if (into === 'project') void onImport(files, 'assets', () => {}); else void savedImport(files, into, () => {}).catch((e: unknown) => toast.showError(e instanceof Error ? e.message : String(e))); }}
             onKeep={(path, name, into) => saveFiles([{ path, name } as WorkspaceResource], into)}
-            captions={library?.captions} covers={library?.covers} recorder={library?.recorder}
+            captions={library?.captions} covers={library?.covers} speak={library?.speak} recorder={library?.recorder} onServices={openServices}
             projectId={projectId} folder={loaded.project.path}
             onPickSaved={pickSavedFile}
             onAddSaved={filesTo ? (file) => { void requestFiles(filesTo, file.path, true); } : library ? (file) => library.add(file, true) : undefined} />

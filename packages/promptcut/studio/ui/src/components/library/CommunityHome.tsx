@@ -24,6 +24,7 @@ import { SidePageMenuButton, useSidePageLead } from '../SidePage';
 import { CommunityPageHead } from '../CommunityFrame';
 import { Shelf, ShelfCards } from './CommunityShelf';
 import { MakerPicture, WorkCount } from './WorkPage';
+import { BenchmarkPanel } from './ModelBenchmark';
 import { ReportButton, ReportDialog } from './ReportDialog';
 import { FilmCard as CommunityFilmCard } from './FilmCard';
 import type { FilmExample } from '@/lib/film-pages';
@@ -220,6 +221,7 @@ export function CommunityHome({ status, heroTiles, films, plugins, skills, asset
         <Shelf title={t('communityHome.creators')} all={() => showPluginsLine('creators')}>
           <ShelfCards grid={styles.gridCreators} cards={makers.slice(0, 6).map(m => <FeaturedCreatorCard key={m.name} {...m} />)} />
         </Shelf>
+        <BenchmarkPanel top={6} onAll={() => showPluginsLine('benchmark')} />
         <PublishBand onPublish={() => showPluginsLine('publish')} />
       </div>
     </div>

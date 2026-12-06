@@ -15,7 +15,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Puzzle, Settings } from 'lucide-react';
+import { MonitorDown, Puzzle, Settings } from 'lucide-react';
 import { api, ApiError, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -25,7 +25,7 @@ import { leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
 import { prefetchOwnProfile } from '@/lib/community-profiles';
 import { sideHistory } from '@/lib/side-history';
-import { closePlugins, openPlugins, usePluginsWindow } from '@/lib/plugins-window';
+import { closePlugins, openPlugins, setDesktopOffer, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
 import { NotificationsButton } from '@/components/Notifications';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
@@ -35,6 +35,7 @@ import { ArchivedChats } from '@/components/ArchivedChats';
 import { SearchPalette } from '@/components/SearchPalette';
 import { SidebarEdge } from '@/components/SidebarEdge';
 import { SideSteps } from '@/components/SidePage';
+import { BRAND_FILL, DesktopDialog } from '@/components/DesktopDialog';
 import { PLUGIN_ICONS, usePluginWords } from '@/components/library/PluginsPane';
 import { ModeSwitcher } from '@/components/ModeSwitcher';
 import { PluginSettingsDialog, useHasSettings } from '@/components/settings/PluginSettings';
@@ -72,7 +73,14 @@ export function usePageWindows(loaded: ProjectRead | null) {
   /* the projects (the desktop's Projects page, the browser's projects window): open or not */
   const [projectsOpen, setProjectsOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = useSettings();
-  return { title, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen };
+  const [desktopOpen, setDesktopOpen] = React.useState(false);
+  /* Studio in a browser has no Community: every way into it says what the desktop app adds (lib/plugins-window) */
+  React.useEffect(() => {
+    if (studioHost) return undefined;
+    setDesktopOffer(() => setDesktopOpen(true));
+    return () => setDesktopOffer(null);
+  }, []);
+  return { title, projectsOpen, setProjectsOpen, settingsOpen, setSettingsOpen, desktopOpen, setDesktopOpen };
 }
 
 /** The top bar, in the page's grid before the workbench's element: drawn once the project was read. */
@@ -86,7 +94,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const t = useT();
   const bar = useWiring('topBar')?.topBar;
   const {
-    projectId, setLoaded, toast, reveal, title, setProjectsOpen, setSettingsOpen,
+    projectId, setLoaded, toast, reveal, title, setProjectsOpen, setSettingsOpen, desktopOpen, setDesktopOpen,
     nowShown, showWorkbench, benchPlugins, pickBench, toggleBench,
     /* the page's panels are being rearranged (shell/layout): the workbench shown stays the one it is meanwhile */
     layoutEditing,
@@ -207,6 +215,16 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       <div className={desktopTabs ? tabStyles.system : 'pointer-events-auto relative flex min-w-0 items-center'}>{appButton}</div>
       {desktopTabs && <ProjectTabs current={projectTitle} onProjects={() => setProjectsOpen(true)} onRenameCurrent={startRename} />}
       <div className="pointer-events-auto relative flex min-w-0 items-center gap-1">
+        {/* Studio in a browser is the lite edition (the edit and the canvas): the desktop app, first and in the brand's
+            colours, beside Promptcut's mark; what it adds is said in its dialog */}
+        {!studioHost && <Tooltip label={t('desktop.webLimited')} side="bottom" wrap>
+          <button type="button" aria-haspopup="dialog" aria-expanded={desktopOpen} data-desktop-offer="" onClick={() => setDesktopOpen(true)}
+            className="promptcut-brand-button ml-1 flex h-[26px] shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold"
+            style={{ ...BRAND_FILL, boxShadow: '0 2px 10px -3px var(--brand-wind-mid)' }}>
+            <MonitorDown size={14} strokeWidth={2.1} aria-hidden />
+            {t('nav.desktopGet')}
+          </button>
+        </Tooltip>}
         <UpdateButton />
         <WebUpdateButton />
       </div>
@@ -513,9 +531,14 @@ export function PageWindows({ frame }: { frame: ReturnType<typeof useProjectFram
   );
 }
 
-/** What an agent asks before it spends: over the page, after everything else on it. */
+/** The desktop app's dialog, and what an agent asks before it spends: over the page, after everything else on it. */
 export function PageAsks({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
-  const { projectId, loaded, failure } = frame;
+  const { projectId, loaded, failure, desktopOpen, setDesktopOpen } = frame;
   if (!loaded || failure) return null;
-  return <SpendAsks projectId={projectId} />;
+  return (
+    <>
+      <DesktopDialog open={desktopOpen} onClose={() => setDesktopOpen(false)} />
+      <SpendAsks projectId={projectId} />
+    </>
+  );
 }
