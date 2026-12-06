@@ -17,10 +17,9 @@
  */
 import * as React from 'react';
 
-import { applyDrag, dragCompanions, dragLifted, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX, snapTargetsFor, sourceLeftMs, timecodeFps, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@promptcut/film/page';
+import { applyDrag, dragCompanions, dragLifted, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX, snapTargetsFor, sourceLeftMs, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@promptcut/film/page';
 import { type Op } from '@promptcut/film/page';
 import { edgeHeld, speedDragEdge, speedForLength, speedRoomMs } from '../lib/clip-speed';
-import { fineTrimDeltaMs } from '../lib/scrub-lens';
 import { switchesOf, type TimelinePrefs } from '../lib/timeline-prefs';
 import { trackDropBand, type ClipDropTarget } from './replace-drop';
 
@@ -66,8 +65,6 @@ export interface GestureTip {
   lengthMs?: number;
   /** A trim that reached the end of the clip's source on that side: it can go no further. */
   sourceEnd?: boolean;
-  /** ⇧ held on a trim: the edge steps one frame at a time (lib/scrub-lens fineTrimDeltaMs), snapping aside. */
-  fine?: boolean;
   /** Where to show it: this film time, on this row. */
   atMs: number;
   lane: number;
@@ -318,16 +315,6 @@ export function useBlockDrag(opts: {
     let lastEv: PointerEvent | null = null;
     /* ⌥ while moving: the other edit mode (insert ↔ overwrite) */
     let altNow = false;
-    /* ⇧ while trimming: the edge a frame at a time from where it was when ⇧ went down (`fineFrom`); let go, the hand
-       goes on from where the edge is (`coarseOffsetMs`), so neither way does the edge jump */
-    const trimming = mode === 'trim-start' || mode === 'trim-end';
-    let fineNow = trimming && e.shiftKey;
-    /* held from the press: frames count from the edge where it is */
-    let fineFrom: { x: number; deltaMs: number } | null = fineNow ? { x: startX, deltaMs: 0 } : null;
-    let coarseOffsetMs = 0;
-    let lastDeltaMs = 0;
-    /* how far the edge really went last (snapped, stopped): ⇧ pressed mid-drag starts from what is on screen */
-    let lastEdgeMs = 0;
     let edgeRaf = 0;
 
     /** A plan's places by block id (the halves an edit cuts off are not blocks yet: not drawn until written). */
@@ -348,20 +335,8 @@ export function useBlockDrag(opts: {
       /* while auto-scrolling the pointer stands still: add what was scrolled, or the clip stops at the window edge */
       const scrolled = (latest.current.scrollEl?.current?.scrollLeft ?? startScrollLeft) - startScrollLeft;
       const scrolledY = (latest.current.scrollEl?.current?.scrollTop ?? startScrollTop) - startScrollTop;
-      const handMs = (ev.clientX - startX + scrolled) / pxPerMs;
-      let deltaMs = handMs + coarseOffsetMs;
-      if (trimming && fineNow && edgeMs != null) {
-        fineFrom ??= { x: ev.clientX, deltaMs: lastEdgeMs };
-        deltaMs = fineTrimDeltaMs({ edgeMs, anchorDeltaMs: fineFrom.deltaMs, anchorX: fineFrom.x, x: ev.clientX, fps: timecodeFps() });
-      } else if (fineFrom) {
-        coarseOffsetMs = lastDeltaMs - handMs;
-        deltaMs = lastDeltaMs;
-        fineFrom = null;
-      }
-      lastDeltaMs = deltaMs;
-      const fine = fineFrom != null;
-      /* frame by frame, nothing pulls the edge to a clip's edge or a marker */
-      const snapping = p.snap && !fine;
+      const deltaMs = (ev.clientX - startX + scrolled) / pxPerMs;
+      const snapping = p.snap;
       const follows = p.linkage && riders.length > 0;
       const snapKey = `${latest.current.playheadMs}:${follows}`;
       if (snapping && !snapCache.has(snapKey)) {
@@ -435,7 +410,6 @@ export function useBlockDrag(opts: {
           ? planRippleTrim(m, ids, edge, want, switchesOf(p))
           : planEdges(m, ids.map((id) => ({ id, kind: edge })), want, switchesOf(p));
         const snappedTo = plan.deltaMs === want ? out.snappedTo : null;
-        lastEdgeMs = plan.deltaMs;
         const own = plan.placed.get(block.clipId!);
         /* While a magnetic head trim is held, show the head moving under the hand and leave following clips in
            place. On release the ripple plan closes the gap and shifts what follows. */
@@ -448,7 +422,6 @@ export function useBlockDrag(opts: {
           kind: ripple ? 'ripple' : 'trim', deltaMs: plan.deltaMs, lengthMs: own ? own.endMs - own.startMs : geom.endMs - geom.startMs,
           atMs: edge === 'end' ? endMs : startMs, lane: homeLaneIndex,
           ...(left < 1 ? { sourceEnd: true } : {}),
-          ...(fine ? { fine: true } : {}),
         };
         lastPlan = plan;
         document.body.style.cursor = 'ew-resize';
@@ -642,7 +615,6 @@ export function useBlockDrag(opts: {
       }
       lastEv = ev;
       if (mode === 'move') altNow = ev.altKey;
-      if (trimming) fineNow = ev.shiftKey;
       scheduleApply();
       if (!edgeRaf) edgeRaf = window.requestAnimationFrame(nudgeScroll);
     };
@@ -650,12 +622,6 @@ export function useBlockDrag(opts: {
     /* pressing or releasing ⌥ sends no pointer move, yet people press it to see the result at once */
     const key = (ev: KeyboardEvent): void => {
       if (ev.key === 'Escape') { ev.preventDefault(); cancel(); return; }
-      /* ⇧ on a trim: frame by frame from here (the lens shows it), at once */
-      if (ev.key === 'Shift' && trimming) {
-        fineNow = ev.type === 'keydown';
-        if (dragging) scheduleApply();
-        return;
-      }
       if (ev.key !== 'Alt' || !dragging || mode !== 'move') return;
       altNow = ev.type === 'keydown';
       scheduleApply();

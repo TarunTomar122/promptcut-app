@@ -272,6 +272,9 @@ async function keptFilm(root, scale, run) {
   }
 }
 
+/** The film's page kept open for the covers' moments, closed now (Studio stops: film/server.mjs `close`). */
+export function closeCoverFilm() { closeKept(); }
+
 function closeKept() {
   const was = kept;
   kept = null;
