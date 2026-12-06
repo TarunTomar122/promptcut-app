@@ -53,9 +53,7 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
   const searchLabel = t(browser ? 'canvas.newTabSearchUrl' : 'canvas.newTabSearch');
   const editors = frame.benchPlugins.filter(plugin => !needle || words(plugin).title.toLocaleLowerCase().includes(needle)
     || plugin.workbench!.toLocaleLowerCase().includes(needle));
-  /* the Community's editors (its plugins, at the editors); with words typed, the Community searched for them */
-  const editorsInCommunity = () => openPlugins({ line: 'plugins', sub: 'editors' });
-  const community = () => (needle ? openPlugins({ line: 'plugins', query: query.trim() }) : editorsInCommunity());
+  const managePlugins = () => openPlugins({ sub: 'editors', query: query.trim() });
   const visit = () => {
     if (!browser || !address) return;
     frame.pickNewWorkbench('browser');
@@ -84,12 +82,12 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
                 event.preventDefault();
                 if (address) visit();
                 else if (editors[0]) frame.pickNewWorkbench(editors[0].workbench!);
-                else if (needle) community();
+                else if (needle) managePlugins();
               }} />
           </label>
           <div className="mb-3 mt-12 flex h-7 items-center justify-between">
             <h2 id={titleId} className="text-[15px] font-normal text-[var(--text-muted)]">{t('canvas.newTabOpen')}</h2>
-            <EditorPreferences plugins={frame.benchPlugins} onCommunity={editorsInCommunity} onError={frame.toast.showError} />
+            <EditorPreferences plugins={frame.benchPlugins} onCommunity={managePlugins} onError={frame.toast.showError} />
           </div>
           {address ? (
             <button type="button" data-new-workbench-url onClick={visit}
@@ -112,7 +110,7 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
             })}
           </div> : <div className="flex flex-col items-start gap-2 text-[13px] text-[var(--text-muted)]">
             {needle && <p role="status">{t('canvas.newTabNoMatch')}</p>}
-            <button type="button" className="rounded-md px-0 text-[var(--text)] underline-offset-2 hover:underline" onClick={community}>
+            <button type="button" className="rounded-md px-0 text-[var(--text)] underline-offset-2 hover:underline" onClick={managePlugins}>
               {needle ? t('canvas.newTabCommunity').replace('{query}', query.trim()) : t('canvas.newTabMore')}
             </button>
           </div>}

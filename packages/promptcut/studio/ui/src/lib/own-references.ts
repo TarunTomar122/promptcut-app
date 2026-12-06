@@ -161,18 +161,10 @@ export function studioRefOf(reference: Pick<Reference, 'owner' | 'kind' | 'data'
  * Where one of Studio's own things takes the person (its pill pressed): the file, in the library; an example on its
  * page; a voice in Settings › Services, where its service is connected.
  */
-export function commandOfOwn(ref: StudioRef): StudioCommand {
+export function commandOfOwn(ref: StudioRef): StudioCommand | null {
   switch (ref.kind) {
     case 'file': return { type: 'show-file', path: ref.path };
-    case 'example': return { type: 'show-examples', open: { kind: 'example', id: ref.id } };
     case 'voice': return { type: 'settings', section: 'providers' };
+    case 'example': return null;
   }
-}
-
-/** An example's folder on this computer, fetched by Studio when it is not there yet. */
-export async function exampleFolder(id: string): Promise<string> {
-  const res = await fetch(`/api/examples/${encodeURIComponent(id)}/folder`, { method: 'POST' });
-  const body = await res.json().catch(() => ({})) as { folder?: string; error?: string };
-  if (!res.ok || !body.folder) throw new Error(body.error ?? `Studio answered ${res.status}`);
-  return body.folder;
 }

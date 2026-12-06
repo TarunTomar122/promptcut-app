@@ -1130,61 +1130,6 @@
           "command": "archive-footage",
           "run": "actions.mjs#footage"
         },
-        "footage-index": {
-          "title": { "en": "Index project footage" },
-          "description": "Build or refresh the local shot index for this project's video. Detects cuts, saves keyframes, reads timed speech, measures motion and detects faces and people. Optionally asks the person's agent to describe batches of keyframes. Reuses work for unchanged files. Progress goes to stderr.",
-          "effects": "write",
-          "input": {
-            "type": "object",
-            "properties": {
-              "source": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Only index this project-relative video path" },
-              "agent": { "type": "boolean", "description": "Ask the person's agent to describe frames (default true)" },
-              "background": { "type": "boolean", "description": "Start indexing in a separate process and return the progress log path" }
-            },
-            "additionalProperties": false
-          },
-          "command": "footage index",
-          "run": "actions.mjs#localFootage"
-        },
-        "footage-find": {
-          "title": { "en": "Find shots in project footage" },
-          "description": "Find shots in the project by what they show or say. Builds missing cache entries locally. Returns ranked matches with source-relative in and out seconds, evidence and project-relative keyframe paths.",
-          "effects": "write",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": { "type": "string", "minLength": 1, "maxLength": 300 },
-              "source": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Only search this project-relative video path" },
-              "count": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum matches (default 12)" },
-              "agent": { "type": "boolean", "description": "Ask the person's agent to describe uncatalogued frames (default true)" }
-            },
-            "required": ["query"],
-            "additionalProperties": false
-          },
-          "args": ["query"],
-          "command": "footage find",
-          "run": "actions.mjs#localFootage"
-        },
-        "moments": {
-          "title": { "en": "Make clips from the best moments" },
-          "description": "Find self-contained excerpts in one local speech recording by transcript, hook, topic and audio energy. Optionally asks the person's agent to pick from a shortlist. Writes a separate editable project per moment inside moments/. Shorts are 9:16 and framed around a detected face when possible.",
-          "effects": "write",
-          "input": {
-            "type": "object",
-            "properties": {
-              "query": { "type": "string", "minLength": 1, "maxLength": 300, "description": "What to look for in the recording" },
-              "source": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Project-relative recording path (default longest recording with audio)" },
-              "count": { "type": "integer", "minimum": 1, "maximum": 20, "description": "How many excerpts to make (default 5)" },
-              "length": { "type": "string", "pattern": "^[0-9]+-[0-9]+$", "maxLength": 7, "description": "Shortest-longest duration in seconds (default 30-60, max 180)" },
-              "for": { "type": "string", "enum": ["shorts", "clips"], "description": "Vertical shorts or source-aspect clips (default clips)" },
-              "agent": { "type": "boolean", "description": "Ask the person's agent to rank the shortlist (default true)" }
-            },
-            "additionalProperties": false
-          },
-          "args": ["query"],
-          "command": "moments",
-          "run": "actions.mjs#moments"
-        },
         "launch": {
           "title": {
             "en": "Make a launch film"

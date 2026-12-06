@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { chooseProvider, listProviders, servicesReady, shownChoices } from './index.mjs';
 
 /* Promptcut's service is asked what it offers: nowhere here (a port that refuses at once) */
-process.env.PROMPTCUT_API_URL ??= 'http://127.0.0.1:9';
 
 before(async () => {
   /* the services, from their plugins */
@@ -20,7 +19,7 @@ const settings = (keys = {}, use = {}) => ({ keys, use, model: {} });
 const id = async (promise) => (await promise)?.id ?? null;
 
 test('the own-key providers, then Local services, in the order Settings lists them', () => {
-  assert.deepEqual(listProviders().map((p) => p.id), ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'keenable', 'giphy', 'klipy', 'promptcut', 'local']);
+  assert.deepEqual(listProviders().map((p) => p.id), ['elevenlabs', 'inworld', 'cartesia', 'openai', 'google', 'fal', 'openrouter', 'pexels', 'pixabay', 'brave', 'tavily', 'groq', 'azure', 'keenable', 'giphy', 'klipy', 'local']);
 });
 
 test('each provider paid with a key of its own links its own pricing page; Promptcut\'s service and Local services none', () => {
