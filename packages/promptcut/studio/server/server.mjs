@@ -1645,13 +1645,6 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const binding = await savedCall(() => addLibraryAsset(project.path, source, mode));
       return json(res, 200, binding);
     }
-    /* the film's description, its README.md at the top (any case): what Publish's Details shows and writes (through
-       `page` below, by the path said here), which goes with the film (community-share filmParts). None yet: its text
-       empty, no rev, the name it will have */
-    if (rest === 'readme' && req.method === 'GET') {
-      const name = (await readdir(project.path).catch(() => [])).find((n) => README.test(n));
-      return json(res, 200, name ? { path: name, ...(await readPage(project.path, name)) } : { path: 'README.md', text: '', rev: null });
-    }
     /* a page as text, read and written by what Studio writes into a page (layers pasted, page-text.mjs) */
     if (rest === 'page' && req.method === 'GET') return json(res, 200, await readPage(project.path, url.searchParams.get('path')));
     if (rest === 'page' && req.method === 'PUT') {
