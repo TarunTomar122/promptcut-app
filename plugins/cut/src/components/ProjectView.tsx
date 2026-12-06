@@ -72,7 +72,6 @@ import { canvasFor, firstPictureSize, fitToCanvas } from '../lib/canvas-fit';
 import { positionOf } from '../lib/stage-crop';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, type DraftMarks, type PictureMarks } from '../lib/chat-marks';
 import { filmChat } from '../lib/film-chat';
-import { FrameMarkLayer } from './FrameMarkLayer';
 import { focusedSpot, focusSpot, onSpotFocus, setSpotPlayer, useFocusedSpot } from '../lib/spot-focus';
 import { usePageChanges } from './use-page-changes';
 import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
@@ -985,6 +984,12 @@ export function ProjectView({ projectId, onProject }: {
   /* a B-roll spot shown in it (lib/spot-focus) is something in hand: the inspector is not idle */
   const spotInHand = Boolean(useFocusedSpot());
   const inspectorIdle = inspectorContent === 'selection' && !stageElement && !selectedBlocks.length && !spotInHand;
+  /* a file of the library in hand: its properties are asked for (the viewer's settings button) where the row is short,
+     as they would take the library's place while it is being browsed */
+  const inspectorFile = typeof inspectorContent === 'object';
+  /* asked for by its button with nothing picked (the film's own settings) or a file in hand, where the row is short */
+  const [inspectorAsked, setInspectorAsked] = React.useState(false);
+  React.useEffect(() => { if (!inspectorOpen) setInspectorAsked(false); }, [inspectorOpen]);
   const filmRead = Boolean(layoutFilm);
   /**
    * How the edit's blocks are drawn where the panels are docked, in `room` (the row's width beside the viewer, the
@@ -1005,22 +1010,30 @@ export function ProjectView({ projectId, onProject }: {
         : Math.min(timelineHeight ?? TIMELINE_H, timelineFit + TIMELINE_SPARE);
     const timelineShownHeight = Math.max(timelineMinHeight, preferredTimelineHeight);
     const rowNarrow = rowWidth > 0 && rowWidth < MIN_VIEWER + DEFAULT_INSPECTOR + 240;
-    const inspectorShown = Boolean(places.inspector?.open) && (Boolean(free) || !(rowNarrow && inspectorIdle));
     const inspectorWanted = places.inspector?.size ?? DEFAULT_INSPECTOR;
-    /* the picture comes first: the inspector narrows (to its least) before the viewer goes under a comfortable width */
+    /* the picture comes first. With the library's pane beside the work and a row too short for the inspector and the
+       picture's share of the window both (`room.library.keep`), the inspector is drawn in the library's place while
+       something of the film is picked, and the library is back once nothing is: two panes beside the picture, never
+       three. A file of the library in hand, or nothing picked, is shown there only when asked for by the button */
+    const beside = !free && rowWidth > 0 ? room.library : undefined;
+    const inspectorShort = beside != null && rowWidth - inspectorWanted - DOCK_GAP < beside.keep;
+    const inspectorOver = inspectorShort && Boolean(places.inspector?.open) && ((!inspectorIdle && !inspectorFile) || inspectorAsked);
+    const inspectorShown = inspectorShort ? inspectorOver : Boolean(places.inspector?.open) && (Boolean(free) || !(rowNarrow && inspectorIdle));
+    /* beside the picture, the inspector narrows (to its least) before the viewer goes under a comfortable width */
     const viewerFloor = COMFORTABLE_VIEWER;
-    const inspectorShownWidth = free?.inspector?.width ?? (rowWidth && inspectorShown ? Math.max(200, Math.min(inspectorWanted, Math.max(MIN_INSPECTOR, rowWidth - viewerFloor - 8), rowWidth - MIN_VIEWER - 8)) : inspectorWanted);
+    const inspectorShownWidth = inspectorOver ? beside!.width
+      : free?.inspector?.width ?? (rowWidth && inspectorShown ? Math.max(200, Math.min(inspectorWanted, Math.max(MIN_INSPECTOR, rowWidth - viewerFloor - 8), rowWidth - MIN_VIEWER - 8)) : inspectorWanted);
     const layersWidth = places.layers?.size ?? 240;
-    const layersRoom = rowWidth - (inspectorShown ? inspectorShownWidth : 0) - MIN_VIEWER - 16;
+    const layersRoom = rowWidth - (inspectorShown && !inspectorOver ? inspectorShownWidth : 0) - MIN_VIEWER - 16;
     const layersShownWidth = free?.layers?.width ?? (rowWidth ? Math.min(layersWidth, layersRoom) : layersWidth);
     const layersFit = Boolean(free) || !rowWidth || layersShownWidth >= 180;
     const layersShown = Boolean(places.layers?.open) && layersFit;
     return {
-      timelineShownHeight, timelineMinHeight, timelineShown: Boolean(places.timeline?.open) && filmRead, inspectorShown, inspectorShownWidth,
+      timelineShownHeight, timelineMinHeight, timelineShown: Boolean(places.timeline?.open) && filmRead, inspectorShown, inspectorShownWidth, inspectorOver, inspectorShort,
       layersWidth, layersShownWidth, layersFit, layersShown,
     };
-  }, [timelineFit, timelineMin, inspectorIdle, filmRead]);
-  const { inspectorShown, inspectorShownWidth, layersShownWidth, layersFit, layersShown } = editSizes(arrangement.room, own.places, own.free);
+  }, [timelineFit, timelineMin, inspectorIdle, inspectorFile, inspectorAsked, filmRead]);
+  const { inspectorShown, inspectorShownWidth, inspectorShort, layersShownWidth, layersFit, layersShown } = editSizes(arrangement.room, own.places, own.free);
 
   /* ── edits: the timeline's and the inspector's, turned into the server's operations by clip id ── */
   /* the picture's controls, set by FilmStageSelect (declared here: every edit asks it to write its arrow keys' first) */
@@ -5185,7 +5198,7 @@ export function ProjectView({ projectId, onProject }: {
     return {
       viewer: { shown: true, size: 0 },
       layers: { shown: drawn.layersShown, size: drawn.layersShown ? drawn.layersShownWidth : drawn.layersWidth, seam: { min: 180, minRest: MIN_VIEWER, label: t('plugin.cut.layers.resize') } },
-      inspector: { shown: drawn.inspectorShown, size: drawn.inspectorShownWidth, seam: { min: MIN_INSPECTOR, minRest: MIN_VIEWER, label: t('plugin.cut.inspector.resize') } },
+      inspector: { shown: drawn.inspectorShown, size: drawn.inspectorShownWidth, seam: { min: MIN_INSPECTOR, minRest: MIN_VIEWER, label: t('plugin.cut.inspector.resize') }, ...(drawn.inspectorOver ? { over: 'library' as const } : {}) },
       timeline: { shown: drawn.timelineShown, size: drawn.timelineShownHeight, seam: { min: drawn.timelineMinHeight, minRest: MIN_STAGE_H, label: t('plugin.cut.timeline.resize') }, fit: timelineFit },
     };
   }, [editSizes, timelineFit, t]);
@@ -5255,7 +5268,9 @@ export function ProjectView({ projectId, onProject }: {
     shape: { w: stageW, h: stageH },
     facts: [formatDuration(totalMs), `${stageW} × ${stageH}`, `${Math.round(projectFps * 100) / 100} fps`, filmClips === 1 ? t('plugin.cut.switcher.oneClip') : t('plugin.cut.switcher.clips').replace('{n}', String(filmClips))],
   }), [totalMs, stageW, stageH, projectFps, filmClips, t]);
-  const shellTopBar = React.useMemo(() => ({ tools: topBarTools, menu: null, about: topBarAbout }), [topBarTools, topBarAbout]);
+  /* whether every edit is written: the bar says Saved, Saving while one is on its way, and that the last one was not */
+  const savedState = film.error ? 'failed' as const : film.saving ? 'saving' as const : 'saved' as const;
+  const shellTopBar = React.useMemo(() => ({ tools: topBarTools, menu: null, about: topBarAbout, saved: savedState }), [topBarTools, topBarAbout, savedState]);
   usePublishWiring('cut', React.useMemo(() => ({
     reloadPicture: () => preview.current?.reload?.(),
     srcsInUse: () => blocksRef.current.flatMap((b) => (b.src ? [b.src] : [])),
@@ -5477,8 +5492,6 @@ export function ProjectView({ projectId, onProject }: {
                               </button>
                             ) : null}
                           </Preview>
-                          {/* a paused frame marked for the chat: over the picture, nothing written */}
-                          {!fullscreen && !coverLiveOn ? <FrameMarkLayer projectId={projectId} stage={shownStage} timeMs={timeMs} playing={playing || preparingPlayback} ready={viewerReady && !empty && !filmProblem} /> : null}
                           {/* a thing of the library tried from the assets drawer: over the picture, nothing written */}
                           {libraryTrial && !fullscreen ? <LibraryTrial key={libraryTrialRound} item={libraryTrial} frame={libraryFrame}
                             target={libraryPreviewBar} onLetGo={() => dismissLibraryPreview.current()} onTemplateState={onTemplateState}
@@ -5556,10 +5569,18 @@ export function ProjectView({ projectId, onProject }: {
                       <ViewerZoomButton store={viewerZoom} />
                     </>}
                     after={own.places.inspector ? (
-                      <Tooltip label={t(inspectorOpen ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}>
-                        <button type="button" onClick={() => setInspectorOpen(!inspectorOpen)} onMouseDown={(e) => e.preventDefault()}
-                          aria-label={t(inspectorOpen ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}
-                          className={`${PANE_TOGGLE} ${inspectorOpen ? PANE_BTN_ON : ''}`}>
+                      <Tooltip label={t((inspectorShort ? inspectorShown : inspectorOpen) ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}>
+                        <button type="button" onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            /* where the inspector takes the library's place, the button asks for it whatever is in hand, and gives the library back */
+                            if (!inspectorShort) { setInspectorOpen(!inspectorOpen); return; }
+                            if (inspectorShown) { setInspectorAsked(false); setInspectorOpen(false); return; }
+                            setInspectorAsked(true);
+                            setInspectorOpen(true);
+                          }}
+                          aria-pressed={inspectorShort ? inspectorShown : inspectorOpen}
+                          aria-label={t((inspectorShort ? inspectorShown : inspectorOpen) ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}
+                          className={`${PANE_TOGGLE} ${(inspectorShort ? inspectorShown : inspectorOpen) ? PANE_BTN_ON : ''}`}>
                           <Settings2 size={PANE_TOGGLE_ICON} />
                         </button>
                       </Tooltip>

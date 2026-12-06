@@ -2,7 +2,7 @@
  * The parts of `window.promptcutDesktop` that are this app's own (src/preload-chat.cjs); the parts the copied chat code
  * uses (localAgents, pathForFile) are typed in lib/desktop-bridge.ts.
  */
-import type { ConversationManagerSlot, HostAttach, HostConversationEdit, HostFirstFile, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'promptcut/studio-ui/lib/host.ts';
+import type { ConversationManagerSlot, HostConversationEdit, HostFirstFile, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'promptcut/studio-ui/lib/host.ts';
 import type { FileChange } from './lib/file-changes';
 
 /* what Studio and the chat say to each other about what the person points at is Studio's own contract (its lib/host.ts,
@@ -65,8 +65,6 @@ interface AppBridge {
   onUseSkill?(listener: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => void): () => void;
   /** a question Studio writes for the person (lib/host.ts `ask`): its words in the composer, then its references */
   onAsk?(listener: (request: { text: string; refs: Reference[]; send?: boolean }) => void): () => void;
-  /** files Studio hands to the message being written (lib/host.ts `attach`: a marked frame): pills at the caret, then its words */
-  onAttach?(listener: (request: HostAttach) => void): () => void;
   /** "Add a skill" in the examples */
   onAddSkill?(listener: () => void): () => void;
   /** name a skill in the message being written (as one picked in the examples) */

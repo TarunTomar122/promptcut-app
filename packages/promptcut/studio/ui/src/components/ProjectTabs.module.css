@@ -10,8 +10,8 @@
   align-items: stretch;
   min-width: 0;
   padding-inline-end: var(--titlebar-right-x);
+  /* on the window's ground, as the panes under it are: no line below it */
   background: var(--bg-titlebar);
-  border-bottom: 1px solid var(--frame-line);
 }
 /* macOS draws the window's 1px outline over the bar's top: what is in the bar is on the middle of the 34px between that
    outline and the bar's line, as the window's controls are (lib/workspaces DESKTOP_TITLEBAR_HEIGHT) */
@@ -30,14 +30,18 @@
 }
 .chatHeader[data-edge='outer'] { --edge-offset: -1px; }
 .header[data-nav-first]:not([data-sidebar-docked]) { padding-left: var(--corner-width); }
+/* a project's bar with the sidebar put away: the corner is the beaver alone (it goes home) */
+.header[data-home-mark] { --corner-width: calc(var(--corner-inset) + 34px); }
+.homeButton { position: relative; z-index: 2; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-md, 8px); }
+.homeButton img { display: block; width: 22px; height: 22px; border-radius: 6px; pointer-events: none; }
+.homeButton:hover { background: var(--bg-hover); }
+.homeButton:active { background: var(--bg-pressed); }
+.homeButton:focus-visible { outline: none; box-shadow: var(--focus-ring), 0 0 0 1px var(--accent); }
+.homeButton:disabled { opacity: .45; }
 .header[data-chat-right] { padding-inline-end: 0; }
 .header[data-chat-right] .chatHeader { order: 1; padding-inline-end: var(--titlebar-right-x); }
 .header[data-chat-right] .chatHeader[data-edge]::after { left: var(--edge-offset, 0px); right: auto; }
 .editorHeader { flex: 1; gap: 4px; padding-inline-end: 6px; }
-/* With the chat and sidebar closed, separate the first workbench tab from the navigation controls. */
-.header:not([data-sidebar-docked], :has(> .chatHeader)) .editorHeader > [data-workbench-tabs] {
-  border-inline-start: 1px solid var(--frame-line);
-}
 .header[data-editor-hidden] .chatHeader { flex: 1; max-width: none; }
 .header[data-editor-hidden] .editorHeader { display: none; }
 /* docked, the steps are at the sidebar's top right: the corner is the window's controls and the sidebar's button */
@@ -110,7 +114,7 @@
 .header[data-side-page] :is(.chatHeader, .editorHeader) { display: none; }
 /* and no bar of its own: the page runs to the window's top and drags the window itself (components/SidePage), so the
    header keeps to its corner (the docked sidebar's width, set where it is drawn) and is not over the page's own bar */
-.header[data-side-page] { right: auto; width: var(--corner-width); background: transparent; border-bottom-color: transparent; }
+.header[data-side-page] { right: auto; width: var(--corner-width); background: transparent; }
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;

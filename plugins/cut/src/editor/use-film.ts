@@ -58,6 +58,8 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const brokenRev = useRef<string | null>(null);
   /** edits applied here and not yet written */
   const pending = useRef(0);
+  /* an edit is being written (the top bar says Saving, then Saved) */
+  const [writing, setWriting] = useState(false);
   const [steps, setStepsState] = useState<Steps<Step>>({ done: [], undone: [] });
   /* the steps as they are now, ahead of the render: an undo pressed right after an edit (a nudge written the moment
      before it) undoes that edit, not the one before */
@@ -248,6 +250,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     setError(null);
     changed.current(after, 'edit');
     pending.current += 1;
+    setWriting(true);
     const step: Step = { undo: inverse(before, after, ops), redo: ops, label, at: Date.now(), ...(outside ? { outside } : {}) };
     setSteps((s) => (record === 'do' ? pushStep(s, step) : one ? moveStep(s, one, record) : s));
     const written = queue.current.then(async (): Promise<string | null> => {
@@ -257,6 +260,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
         if (typeof done?.rev !== 'string' || !done.value) throw new Error('Studio did not return the saved film.');
       } catch (e) {
         pending.current -= 1;
+        if (!pending.current) setWriting(false);
         const why = e instanceof ApiError ? e.message : String(e);
         /* what was not written is not a step to undo */
         if (record === 'do') setSteps((s) => ({ ...s, done: s.done.filter((x) => x !== step) }));
@@ -279,6 +283,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
         return why;
       }
       pending.current -= 1;
+      if (!pending.current) setWriting(false);
       const here = ref.current;
       if (!here) return null;
       /* Every edit here written: the folder's film is the truth (another write came in under this one). */
@@ -365,7 +370,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const forget = useCallback(() => setSteps(() => ({ done: [], undone: [] })), [setSteps]);
 
   return {
-    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, refresh, savedRevision, error, broken, edit, record, undo, redo, rollbackTo, forget, steps,
+    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, refresh, savedRevision, error, broken, saving: writing, edit, record, undo, redo, rollbackTo, forget, steps,
     canUndo: steps.done.length > 0, canRedo: steps.undone.length > 0, settled: () => queue.current,
   };
 }

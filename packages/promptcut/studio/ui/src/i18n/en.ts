@@ -39,7 +39,7 @@ export const en = {
   work: { related: "Related", mayDo: "What it does once installed", aboutTab: "About", more: "More", copyLink: "Copy link", linkCopied: "Link copied", previous: "Previous", next: "Next", coreSkill: "Part of Promptcut: always here, turned off with its plugin", kindPlugin: "Plugin", kindSkill: "Skill", details: "Details", share: "Share", byPromptcut: "Made by Promptcut", reviewed: "Reviewed by Promptcut", reviewedNote: "Read by a person before it was listed; every version is checked", unreviewed: "Not reviewed", networkSome: "Reaches {n} sites only", basedOn: "Builds on {names}", basedOnNote: "Comes with it: nothing to get or set up", listJoin: ", ", writesOnly: "Writes only the files it names ({n})", spends: "Can spend money through your connected services: asks each time", version: "Version", instructions: "Instructions", versions: "Versions", lines: "{n} lines", copy: "Copy", copied: "Copied", files: "Files", script: "Script", moreFiles: "{n} more files", free: "Free", comesWith: "Comes with Promptcut", comesWithNote: "Installs at once, works offline, updates with the app", connectorNote: "Connects Promptcut to another service", editorNote: "A workbench of the project window", allItems: "All {n}", checked: "Checked by the Community", checkedNote: "Every file was checked when it was shared", licenseNote_assets: "Use it in anything, no credit needed" },
   searchPalette: { clearSearch: "Clear search", placeholder: "Search projects, chats and actions", all: "All", projects: "Projects", chats: "Chats", actions: "Actions", recent: "Recent", results: "Results", none: "Nothing found", close: "Close", type: "Change type", open: "Open", newProject: "New project", inProject: "in {name}" },
   projectTabs: {"label": "Open projects", "new": "Open another project", "closeNamed": "Close {name}", "revealFailed": "Could not open the project folder.", "coverCurrent": "Switch to this tab to use its current frame as the cover."},
-  switcher: { label: 'Switch project', open: 'Other open projects', all: 'All projects…', close: 'Close', working: 'Working', asking: 'Waiting for you', exporting: 'Exporting {n}%', cover: 'Set current frame as cover', coverShort: "Set cover", reveal: 'Show folder' },
+  switcher: { label: 'Switch video', open: 'Other open videos', all: 'All videos', sidebar: 'Chats and library', saved: 'Saved', saving: 'Saving…', notSaved: 'Not saved', home: 'Home', chatShow: 'Show chat', chatHide: 'Hide chat', close: 'Close', working: 'Working', asking: 'Waiting for you', exporting: 'Exporting {n}%', cover: 'Set current frame as cover', coverShort: "Set cover", reveal: 'Show folder' },
   /** a provider's name where a language says it otherwise (its own name elsewhere) */
   providerNames: { volcengine: 'Volcengine', doubao: 'Volcengine' },
   launcher: { projects: 'Projects', examples: 'Examples' },
@@ -463,7 +463,7 @@ export const en = {
     more: 'More',
     open: 'Open',
     rename: 'Rename',
-    history: 'Version history',
+    history: 'History',
     delete: 'Delete',
   },
   exportCenter: {
@@ -882,6 +882,7 @@ export const en = {
     removedPacks: "Removed packs",
     removePack: "Remove from the library",
     catsMore: 'More categories',
+    catsMoreShort: 'More',
     catsStart: 'Back to the first',
     cat_media: 'Media',
     cat_sound: 'Sounds',
@@ -1525,6 +1526,7 @@ export const en = {
     responsiveLibrary: "Temporarily docked below to fit this window. Your preferred position is kept.",
     closeLibrary: "Hide library",
     resizeLibrary: "Resize library",
+    backToLibrary: "Library",
   },
   /* what a workbench is for and how it is used (components/WorkbenchGuide) */
   guide: {

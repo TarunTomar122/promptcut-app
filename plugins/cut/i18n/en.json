@@ -1210,21 +1210,6 @@
     "arg_orientation": "orientation",
     "arg_n": "count"
   },
-  "mark": {
-    "arrow": "Arrow",
-    "at": "at {time}",
-    "box": "Box",
-    "clear": "Clear",
-    "failed": "The frame could not be sent: {reason}",
-    "leave": "Done marking",
-    "noFrame": "the frame could not be drawn",
-    "pen": "Draw",
-    "send": "Send to chat",
-    "sending": "Preparing…",
-    "start": "Mark this frame for the chat",
-    "toolbar": "Mark the frame",
-    "undo": "Undo mark"
-  },
   "media": {
     "cannotPreview": "This file cannot be previewed here.",
     "findMissing": "Find it…",
