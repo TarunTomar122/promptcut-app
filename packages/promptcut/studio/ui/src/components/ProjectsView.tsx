@@ -876,7 +876,8 @@ export function ProjectsView({
                   {entries.map(renderEntry)}
                 </div>
               </div>
-            ) : (
+            ) : !entries.length && inPage && !folderId && !query ? null : (
+              /* (the home with no video yet draws no empty grid: its padding was an empty band over the library) */
               <div
                 className={styles.grid}
                 role="listbox"

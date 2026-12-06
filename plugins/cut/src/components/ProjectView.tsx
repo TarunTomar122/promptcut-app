@@ -10,7 +10,7 @@ import { readKeptValue } from 'promptcut/kernel/brand-compat';
 import { currentLibraryPath } from 'promptcut/kernel/brand-compat';
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
-import { BookmarkPlus, ClipboardCopy, ClipboardPaste, FolderOpen, Gauge, Layers, LibraryBig, MessageSquarePlus, Plus, Settings2, TriangleAlert, Upload } from 'lucide-react';
+import { BookmarkPlus, ClipboardCopy, ClipboardPaste, FolderOpen, Gauge, Info, Layers, LibraryBig, MessageSquarePlus, Plus, Settings2, TriangleAlert, Upload } from 'lucide-react';
 import { keyedBox, poseAt } from '../lib/motion-keys';
 import { CoverDesigner, type CoverLivePlace, type CoverPlayer } from './cover/CoverDesigner';
 import {
@@ -5413,6 +5413,21 @@ export function ProjectView({ projectId, onProject }: {
                   <div className={`absolute inset-x-0 bottom-0 z-20 ${!studioHost || (own.places.layers && !APP) ? 'top-8' : 'top-0'}`}>
                     {/* a bundle of Saved plays its page as its clip had it; any other bundle shows its picture */}
                     <SourcePreview file={pickedSaved && pickedMedia.bundle && !pickedMedia.bundle.page && !pickedMedia.bundle.file ? { ...pickedMedia, kind: 'image' } : pickedMedia} saved={pickedSaved} sources={pickedFrom?.sources ?? (pickedSaved ? savedSources : mediaSources)} onClose={() => pickMedia(null)} onPlace={placeFromSource} />
+                    {/* where the file's properties would take the library's place, they are asked for here: the
+                        film's own bar (and its settings button) is under this preview. The library's way back
+                        leaves the file in hand and the list where it was */}
+                    {inspectorShort && own.places.inspector ? (
+                      <button type="button" data-source-properties="" aria-pressed={inspectorShown}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          if (inspectorShown) { setInspectorAsked(false); return; }
+                          setInspectorAsked(true);
+                          setInspectorOpen(true);
+                        }}
+                        className={`absolute right-2 top-2 z-30 flex h-7 items-center gap-1.5 rounded-[var(--r-md)] px-2.5 text-[12px] font-medium outline-none ring-1 ring-inset ring-[var(--border-strong)] backdrop-blur transition focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)] ${inspectorShown ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[color-mix(in_srgb,var(--bg-overlay)_88%,transparent)] text-[var(--text)] hover:bg-[var(--bg-overlay)]'}`}>
+                        <Info size={13} aria-hidden />{t('plugin.cut.assets.props')}
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
                 {dropped?.length || undone.length ? (

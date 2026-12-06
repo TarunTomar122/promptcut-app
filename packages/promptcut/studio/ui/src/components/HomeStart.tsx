@@ -156,7 +156,7 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
           ) : null}
           <textarea
             ref={box} rows={2} value={text} disabled={Boolean(shownBusy)}
-            placeholder={files.length ? 'What should we make with it? Or just press enter to cut it.' : 'Describe your video, or drop your footage…'}
+            placeholder={files.length ? 'What should we make with it? Or just press enter to cut it.' : returning ? 'Describe your video, or drop your footage…' : 'Describe your video…'}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }}
             aria-label="Describe your video"

@@ -5409,8 +5409,10 @@ export const Timeline = React.memo(function Timeline({
               className={`absolute top-0 left-0 h-[20px] w-[24px] -translate-x-1/2 ${playable ? 'pointer-events-auto cursor-col-resize' : ''}`}
             />
             {/* its tab on the ruler says the time (`2:22`): a flag from the line to its right, so it is whole at the
-                film's start too. Only said, never pressed */}
-            <span data-zoom-keep="" data-playhead-tab="" className="pointer-events-none absolute top-0 left-0 flex h-[20px] -translate-x-px items-start">
+                film's start too. All of what is painted is grabbed to scrub, as the line's own 24 px is: a drag begun
+                on the flag's right side moves the playhead, it does not mark a range on the ruler under it */}
+            <span data-zoom-keep="" data-playhead-tab="" role="presentation" onPointerDown={playable ? startScrub : undefined}
+              className={`absolute top-0 left-0 flex h-[20px] -translate-x-px items-start ${playable ? 'pointer-events-auto cursor-col-resize' : 'pointer-events-none'}`}>
               <span className={`mt-px rounded-[4px] rounded-bl-none px-[5px] text-[10.5px] font-semibold leading-[15px] tabular-nums text-[var(--tl-playhead-ink)] ${scrubbing ? 'bg-[var(--primary-hover)]' : 'bg-[var(--tl-playhead)]'}`}>
                 <LiveText clock={clock} timeMs={scrubMs ?? markerDragMs ?? timeMs} format={clockTime} />
               </span>

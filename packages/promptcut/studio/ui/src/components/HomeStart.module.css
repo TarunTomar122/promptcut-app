@@ -22,24 +22,6 @@
 /* the library, under the person's videos */
 .below { padding-top: 36px; padding-bottom: 40px; }
 
-.title { font-size: 36px; margin-bottom: 22px; }
-.home[data-returning] .chips { margin-top: 16px; }
-/* the library, under the person's videos */
-.below { padding-top: 36px; padding-bottom: 40px; }
-
-.float {
-  position: absolute; z-index: -1; width: 92px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 12px; pointer-events: none;
-  box-shadow: 0 18px 40px rgb(0 0 0 / .35); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); opacity: .9;
-  animation: bob 7s ease-in-out infinite alternate;
-}
-.float[data-at='0'] { left: 3%; top: 88px; width: 84px; --r: -9deg; transform: rotate(var(--r)); }
-.float[data-at='1'] { left: 11%; top: auto; bottom: 96px; width: 70px; --r: 7deg; transform: rotate(var(--r)); animation-delay: -2s; }
-.float[data-at='2'] { right: 3%; top: 88px; width: 84px; --r: 8deg; transform: rotate(var(--r)); animation-delay: -4s; }
-.float[data-at='3'] { right: 11%; top: auto; bottom: 96px; width: 70px; --r: -6deg; transform: rotate(var(--r)); animation-delay: -1s; }
-@keyframes bob { from { transform: rotate(var(--r)) translateY(0); } to { transform: rotate(var(--r)) translateY(-8px); } }
-@container (max-width: 1060px) { .float { display: none; } }
-@media (prefers-reduced-motion: reduce) { .float { animation: none; } }
-
 .title { margin: 0 0 36px; font-family: var(--font-display); font-weight: 400; font-size: 46px; line-height: 1.08; letter-spacing: -0.01em; color: var(--text); }
 .title span { color: var(--accent); }
 @container (max-width: 620px) { .title { font-size: 34px; } }
@@ -94,7 +76,7 @@
 
 /* the first time (no video yet): the page's own start, not a centred greeting. The beaver and the headline at the
    left, the prompt under them, and beside the prompt a place to drop footage */
-.home:not([data-returning]) .hero { align-items: stretch; text-align: left; width: min(980px, 100%); margin: 0 auto; padding: 72px 0 64px; }
+.home:not([data-returning]) .hero { align-items: stretch; text-align: left; width: min(980px, 100%); margin: 0 auto; padding: 64px 0 20px; }
 .home:not([data-returning]) .glow { left: 30%; }
 .lead { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; }
 .lead .title { margin: 0; }

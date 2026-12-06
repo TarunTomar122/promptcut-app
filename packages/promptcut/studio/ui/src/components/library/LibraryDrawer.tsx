@@ -1619,6 +1619,20 @@ function LibraryRail({ categories, shown, onShow, onSettings, name, mark, more, 
   const nav = React.useRef<HTMLElement>(null);
   const [room, setRoom] = React.useState(0);
   const [menu, setMenu] = React.useState(false);
+  /* More's menu takes the keyboard as it opens (its first row), ↑ ↓ go through its rows, and closed (a row picked,
+     Esc, a click elsewhere) the keyboard is back on More's button */
+  const moreButton = React.useRef<HTMLButtonElement>(null);
+  const wasOpen = React.useRef(false);
+  React.useEffect(() => {
+    if (menu) { wasOpen.current = true; return; }
+    if (wasOpen.current) { wasOpen.current = false; moreButton.current?.focus(); }
+  }, [menu]);
+  /* the menu is put in the page a moment after it opens (the popover places it first): its first row takes the
+     keyboard once it is there, unless a row of it has it already */
+  const focusMenu = React.useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    requestAnimationFrame(() => { if (el.isConnected && !el.contains(document.activeElement)) el.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); });
+  }, []);
   React.useLayoutEffect(() => {
     const el = nav.current;
     if (!el) return undefined;
@@ -1651,12 +1665,21 @@ function LibraryRail({ categories, shown, onShow, onSettings, name, mark, more, 
         {under.length ? (
           <Popover open={menu} onOpenChange={setMenu} placement="top" align="start"
             trigger={(
-              <button type="button" data-library-more="" aria-label={more} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} className={tile(false)}>
+              <button ref={moreButton} type="button" data-library-more="" aria-label={more} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} className={tile(false)}>
                 <span className="flex h-5 items-center justify-center"><MoreHorizontal size={20} strokeWidth={1.6} aria-hidden /></span>
                 <span className="max-w-full truncate">{moreShort}</span>
               </button>
             )}>
-            <div role="menu" aria-label={more} className="pc-menu" style={{ minWidth: 176 }}>
+            <div ref={focusMenu} role="menu" aria-label={more} className="pc-menu" style={{ minWidth: 176 }}
+              onKeyDown={(e) => {
+                const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+                const at = rows.indexOf(document.activeElement as HTMLElement);
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMenu(false); return; }
+                const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : null;
+                if (to == null) return;
+                e.preventDefault();
+                rows[(to + rows.length) % rows.length]?.focus();
+              }}>
               {under.map((id) => (
                 <button key={id} type="button" role="menuitem" className="pc-menu-item" onClick={() => { setMenu(false); onShow(id); }}>
                   <span className="pc-menu-icon">{mark(id, false)}</span><span className="min-w-0 flex-1 truncate">{name(id)}</span>
