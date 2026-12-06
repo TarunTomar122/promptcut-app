@@ -14,7 +14,7 @@ import { flushSync } from 'react-dom';
 import type { HostSkillKept, HostSkillLook } from 'promptcut/studio-ui/lib/host.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'promptcut/studio-ui/lib/workspaces.ts';
-import type { HostAgent, HostAsk, ConversationManagerSlot, HostFfmpegStatus, HostConversationEdit, HostConversationList, HostFirstFile, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'promptcut/studio-ui/lib/host.ts';
+import type { HostAgent, HostAsk, HostAttach, ConversationManagerSlot, HostFfmpegStatus, HostConversationEdit, HostConversationList, HostFirstFile, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'promptcut/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -258,6 +258,8 @@ const unrefer = events<Reference>();
 const skillPicked = events<{ name: string; description: string; title?: string; newConversation?: boolean }>();
 const skillAdd = events<void>();
 const asked = events<{ text: string; refs: Reference[]; send?: boolean }>();
+/* files for the message being written (a frame marked on the viewer), with words after them */
+const attached = events<HostAttach>();
 /** what the pointer is over in Studio (null: nothing), for the chat to light its pills that point at it */
 const hover = signal<Reference | null>(null);
 /** what Studio answers about references (StudioHost `serve`): what a link names, where a picture is taken from */
@@ -490,6 +492,7 @@ export const host: StudioHost = {
     discard: async (id) => { await (native.skills['discard'] as unknown as (id: string) => Promise<unknown>)(id); },
   },
   ask: (request) => { setChatOpen(true); asked.set(request); },
+  attach: (request) => { setChatOpen(true); attached.set(request); },
 };
 (window as unknown as { promptcutHost: StudioHost }).promptcutHost = host;
 exposeLegacyHost(window, host);
@@ -572,6 +575,7 @@ const ready = hello.then((h) => {
   showSkill: (name: string) => command?.({ type: 'show-skill', name }),
   onUseSkill: skillPicked.on,
   onAsk: asked.on,
+  onAttach: attached.on,
   onAddSkill: skillAdd.on,
   useSkill: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => skillPicked.set(skill),
   /* a reference made in the chat (⌘L there, the @ menu) gets its picture as Studio's own do */

@@ -48,6 +48,9 @@ export interface ConversationManagerSlot { node: HTMLElement; dismissSidebar: ()
  */
 export interface HostFirstFile { id: string; name: string; type: string; size: number; path?: string; bytes?: ArrayBuffer | Uint8Array; thumb?: string }
 
+/** Files handed to the message being written (StudioHost `attach`): their bytes, then words after their pills. */
+export interface HostAttach { files: Array<{ name: string; type: string; bytes: ArrayBuffer }>; text?: string }
+
 /** Settings → Developer, as the app keeps it (`developer` below). */
 export interface HostDeveloper { logs: boolean; changes: boolean }
 
@@ -128,6 +131,12 @@ export interface StudioHost {
    * are the request, as a B-roll spot's "Make it").
    */
   ask?: (request: { text: string; refs: Reference[]; send?: boolean }) => void;
+  /**
+   * Files for the message being written, as if the person had pasted them there (a frame of the film marked on the
+   * viewer): each a pill at the composer's caret, then `text` after them; the composer focused, nothing sent, nothing
+   * already written there taken out. Bytes only: the chat keeps them in the project as it keeps a pasted file.
+   */
+  attach?: (request: HostAttach) => void;
   /**
    * A picture of part of the window as it is on screen (`rect` in the page's pixels: the viewer's picture, as a cover
    * starts from it), a JPEG as a data URL; null when it cannot be taken. Overlays marked `data-capture-hide` step aside

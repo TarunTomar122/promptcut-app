@@ -715,6 +715,20 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     });
   }), [takeStudioRefs]);
 
+  /* files Studio hands over (a frame marked on the viewer): pills at the caret as pasted files are (kept in the
+     project, lib/desktop-attachments), its words after them, the composer focused for the person to go on; nothing
+     already written is taken out, nothing is sent */
+  const addFilesRef = React.useRef(composerFiles.add);
+  addFilesRef.current = composerFiles.add;
+  React.useEffect(() => app.onAttach?.((request) => {
+    const added = addFilesRef.current(request.files.map((f) => new File([f.bytes], f.name, { type: f.type })));
+    requestAnimationFrame(() => {
+      if (added.length) composerRef.current?.insertReferences(added.map(attachmentPill));
+      if (request.text) composerRef.current?.insertText(request.text);
+      composerRef.current?.focus();
+    });
+  }), []);
+
   /* Studio's things pasted into the composer, or dropped on its words: pills there */
   const onTransferReferences = React.useCallback((data: DataTransfer) => {
     const refs = studioRefsFromTransfer(data);

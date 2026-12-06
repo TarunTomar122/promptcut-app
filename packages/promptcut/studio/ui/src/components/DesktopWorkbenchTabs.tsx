@@ -167,9 +167,7 @@ export function DesktopWorkbenchTabs({ projectId, conversation = null, now, init
   /* where the dragged tab would land, unless that is where it is */
   const from = dragging ? tabs.findIndex(tab => tab.name === dragging.name) : -1;
   const marker = dragging?.index != null && dragging.index !== from && dragging.index !== from + 1 ? dragging.index : null;
-  /* one editor open and no other being picked: nothing to go between, so in the app (which opens no tab by hand) the
-     strip is not shown; with two it is a small switch */
-  return <div className={styles.strip} data-workbench-tabs data-lone={tabs.length === 1 && newTab === null ? '' : undefined}>
+  return <div className={styles.strip} data-workbench-tabs>
     <div ref={list} className={tabStyles.list} role="tablist" aria-label={t('canvas.workspaceLabel')}>
       {tabs.map(({ name, title, Icon }, index) => {
         const selected = name === now && !newTabActive;

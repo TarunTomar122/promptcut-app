@@ -7,9 +7,7 @@ import tabStyles from './ProjectTabs.module.css';
 
 const TITLE = 'box-border h-[26px] min-w-0 px-2 text-left text-[13px] font-medium leading-5 text-[var(--text-muted)]';
 
-export function ProjectTitle({ name, editing, draft, onDraft, onRename, onCommit, onCancel, onAll, facts, actions, tab = false, align }: {
-  /** where its card opens (ProjectCard `align`) */
-  align?: 'start' | 'center';
+export function ProjectTitle({ name, editing, draft, onDraft, onRename, onCommit, onCancel, onAll, facts, actions, tab = false }: {
   name: string;
   editing: boolean;
   draft: string;
@@ -54,7 +52,7 @@ export function ProjectTitle({ name, editing, draft, onDraft, onRename, onCommit
   </div>;
 
   return <div data-project-title className="relative inline-flex min-w-0 max-w-[28ch]">
-    <ProjectCard name={name} facts={facts} actions={actions} onAll={onAll} disabled={editing} align={align}
+    <ProjectCard name={name} facts={facts} actions={actions} onAll={onAll} disabled={editing}
       trigger={(popup, activity) => <div aria-hidden={editing || undefined} className={`flex h-[26px] min-w-0 max-w-[28ch] items-center rounded-md transition-colors hover:bg-[var(--bg-hover)] ${editing ? 'invisible' : ''}`}>
         <button data-project-title-name type="button" aria-label={t('switcher.label')} aria-haspopup="dialog" aria-expanded={popup.open && !editing} tabIndex={editing ? -1 : undefined}
           onClick={event => { event.stopPropagation(); popup.toggle(); }}
