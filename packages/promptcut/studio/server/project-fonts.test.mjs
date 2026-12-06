@@ -85,20 +85,20 @@ test('a font file added for the lines of words: declared in the text component\'
   const dir = join(root, 'saved/promptcut/text-text/fonts');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'own.css'), '/* the project\'s own fonts */\n');
-  const library = new URL('../../library/text/text/files/fonts/', import.meta.url);
-  writeFileSync(join(dir, 'My Font.ttf'), readFileSync(new URL('ZCOOLKuaiLe.ttf', library)));
-  writeFileSync(join(dir, 'Smile.woff2'), readFileSync(new URL('SmileySans.woff2', library)));
+  const font = new URL('../ui/src/assets/fonts/instrument-serif.ttf', import.meta.url);
+  writeFileSync(join(dir, 'My Font.ttf'), readFileSync(font));
+  writeFileSync(join(dir, 'Smile.woff2'), Buffer.from('wOF2'));
   const css = 'saved/promptcut/text-text/fonts/own.css';
-  assert.equal(await addTextFont(root, css, 'saved/promptcut/text-text/fonts/My Font.ttf'), 'ZCOOL KuaiLe');
+  assert.equal(await addTextFont(root, css, 'saved/promptcut/text-text/fonts/My Font.ttf'), 'Instrument Serif');
   /* a WOFF's name table is compressed: its family is its file's name */
   assert.equal(await addTextFont(root, css, 'saved/promptcut/text-text/fonts/Smile.woff2'), 'Smile');
-  assert.equal(await addTextFont(root, css, 'saved/promptcut/text-text/fonts/My Font.ttf'), 'ZCOOL KuaiLe');
+  assert.equal(await addTextFont(root, css, 'saved/promptcut/text-text/fonts/My Font.ttf'), 'Instrument Serif');
   const sheet = readFileSync(join(root, css), 'utf8');
   assert.match(sheet, /^\/\* the project's own fonts \*\//);
   assert.equal(sheet.match(/@font-face/g)?.length, 2);
   assert.deepEqual(parseFontFaces(sheet, css).map((f) => [f.family, f.src[0]?.path]), [
     ['Smile', 'saved/promptcut/text-text/fonts/Smile.woff2'],
-    ['ZCOOL KuaiLe', 'saved/promptcut/text-text/fonts/My Font.ttf'],
+    ['Instrument Serif', 'saved/promptcut/text-text/fonts/My Font.ttf'],
   ]);
   assert.equal(isFontFile('a.OTF'), true);
   assert.equal(isFontFile('a.exe'), false);

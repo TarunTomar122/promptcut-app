@@ -37,7 +37,6 @@ import { agentMark } from '@/lib/provider-marks';
 import { SettingsSelect } from './SettingsSelect';
 import { SettingsButton, SettingsField, SettingsGroup, SettingsInset, SettingsItem, SettingsLinkButton, SettingsPage, SettingsStatus, SettingsSwitch, settingsError } from './ui';
 import { AgentConnectionHelp } from './AgentConnectionHelp';
-import { PromptcutAgentDialog } from './PromptcutAgentDialog';
 
 /** The person's own agents (the app's AGENTS), in the roster's order. */
 const OWN: readonly HostAgentId[] = ['codex', 'claude', 'copilot', 'cursor', 'opencode', 'codebuddy', 'qwen', 'kimi', 'minimax', 'deepseek', 'antigravity',
@@ -111,7 +110,6 @@ export function AgentsSection() {
   const [checkingUpdates, setCheckingUpdates] = React.useState(false);
   const [refreshError, setRefreshError] = React.useState<string | null>(null);
   const [keyOpen, setKeyOpen] = React.useState(false);
-  const [promptcutOpen, setPromptcutOpen] = React.useState(false);
   const [diagnosis, setDiagnosis] = React.useState<{ id: HostAgentId; report: HostAgentDiagnosis | null; checking?: boolean; copied?: boolean } | null>(null);
   /* the agent whose installer the person is asked about */
   const [confirming, setConfirming] = React.useState<HostAgentId | null>(null);
@@ -198,7 +196,7 @@ export function AgentsSection() {
     if (agent.connectionIssue && (agent.status === 'ready' || agent.status === 'off')) return t(`settings.agents.${agent.connectionIssue.kind === 'quota' ? 'quotaReached' : 'modelCredentials'}`);
     switch (agent.status) {
       case 'off': return t(agent.shown ? 'settings.agents.off' : 'settings.agents.available');
-      case 'sign-in': return t(agent.id === 'promptcut' ? 'settings.agents.off' : 'settings.agents.signedOut');
+      case 'sign-in': return t('settings.agents.signedOut');
       case 'waiting': return t('settings.agents.waiting');
       case 'missing':
         if (agent.setupRequired === 'code-tab') return t('settings.agents.claudeSetup');
@@ -231,7 +229,7 @@ export function AgentsSection() {
     if (agent.status === 'ready' && chosen) {
       return <>
         {offerSwitch(agent) ? <SettingsButton variant="quiet" disabled={working || switching === agent.id} onClick={() => { if (inHelp) setHelp(null); setSwitching(agent.id); }}>{t('settings.agents.switchAccount')}</SettingsButton> : null}
-        <SettingsButton variant="quiet" disabled={working} title={t(agent.id === 'promptcut' ? 'settings.agents.promptcutDisconnect' : 'settings.agents.disconnectHint')} onClick={() => act(agent.id, () => host.disconnect(agent.id))}>{t('settings.agents.disconnect')}</SettingsButton>
+        <SettingsButton variant="quiet" disabled={working} title={t('settings.agents.disconnectHint')} onClick={() => act(agent.id, () => host.disconnect(agent.id))}>{t('settings.agents.disconnect')}</SettingsButton>
       </>;
     }
     if (agent.status === 'missing') {
@@ -252,7 +250,6 @@ export function AgentsSection() {
       );
     }
     if (agent.status === 'key') return <SettingsButton onClick={() => setKeyOpen(true)}>{t('settings.agents.setUpKey')}</SettingsButton>;
-    if (agent.status === 'unavailable' || agent.status === 'offline') return agent.id === 'promptcut' ? <SettingsButton disabled={working} onClick={() => act(agent.id, () => host.connect(agent.id))}>{t('settings.agents.connect')}</SettingsButton> : null;
     if (agent.status === 'checking') return <Loader2 size={16} className="animate-spin text-[var(--text-muted)]" aria-hidden />;
     if (agent.status === 'waiting') return (
       <SettingsButton variant="quiet" disabled={working} onClick={() => act(agent.id, () => host.cancelSignIn ? host.cancelSignIn(agent.id) : host.disconnect(agent.id))}>
@@ -276,14 +273,14 @@ export function AgentsSection() {
     const problem = agent.status === 'ready' && agent.problem ? agent.problem : null;
     /* older than the chat was tried with: it works, but may not list the newest models; how to update it */
     const outdated = chosen && agent.status === 'ready' && agent.outdated ? agent.outdated : null;
-    const said = error?.id === agent.id ? error.text : agent.id === 'promptcut' ? undefined : agent.error ?? (problem ? `${t('settings.agents.unreadable')} ${problem}` : undefined);
+    const said = error?.id === agent.id ? error.text : agent.error ?? (problem ? `${t('settings.agents.unreadable')} ${problem}` : undefined);
     const open = agent.id === 'byok' && keyOpen;
     /* where it is not found: why, on asking (Claude Code waiting for its app's Code tab is not lost) */
     const showHelper = OWN.includes(agent.id) || agent.id === 'byok';
     const description = agent.connectionIssue ? statusLine(agent) : agent.status === 'ready' ? chosen ? accountLine(agent) : t('settings.agents.available') : statusLine(agent);
-    const helpLabel = agent.id === 'promptcut' ? t('settings.agents.promptcutInfo') : t('settings.agents.helpFor').replace('{name}', ownKey ? t('settings.agents.byokName') : agent.name);
-    const helpButton = showHelper || agent.id === 'promptcut' ? <button type="button" aria-label={helpLabel} title={helpLabel}
-      onClick={() => agent.id === 'promptcut' ? setPromptcutOpen(true) : setHelp(agent.id)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><CircleHelp size={15} aria-hidden /></button> : null;
+    const helpLabel = t('settings.agents.helpFor').replace('{name}', ownKey ? t('settings.agents.byokName') : agent.name);
+    const helpButton = showHelper ? <button type="button" aria-label={helpLabel} title={helpLabel}
+      onClick={() => setHelp(agent.id)} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"><CircleHelp size={15} aria-hidden /></button> : null;
     const connectedStatus = agent.status === 'ready' && chosen && !problem && !agent.connectionIssue
       ? <SettingsStatus>{t('settings.agents.ready')}</SettingsStatus> : null;
     /* what is left of its plan: while being asked, and once told (an agent that can't say shows nothing) */
@@ -372,7 +369,7 @@ export function AgentsSection() {
               <SettingsInset>
                 <p className="text-[14px] leading-relaxed text-[var(--text)]">
                   {switchHow === 'here'
-                    ? t(agent.id === 'promptcut' ? 'settings.agents.promptcutSwitch' : 'settings.agents.switchConfirm').replaceAll('{name}', agent.name)
+                    ? t('settings.agents.switchConfirm').replaceAll('{name}', agent.name)
                     : t('settings.agents.switchElsewhere').replaceAll('{name}', agent.name).replace('{where}', where)}
                 </p>
                 <div className="flex justify-end gap-1.5">
@@ -414,10 +411,9 @@ export function AgentsSection() {
   const helpError = helpAgent ? error?.id === help ? error.text : helpAgent.error ?? (helpAgent.problem ? `${t('settings.agents.unreadable')} ${helpAgent.problem}` : undefined) : undefined;
   const byId = (id: HostAgentId) => list.find((a) => a.id === id);
   /* always listed: Codex, Claude Code, Promptcut and your own key; the others appear here once switched on */
-  const always = (['codex', 'claude', 'promptcut', 'byok'] as const).map(byId).filter((a): a is HostAgent => Boolean(a));
+  const always = (['codex', 'claude', 'byok'] as const).map(byId).filter((a): a is HostAgent => Boolean(a));
   const others = list.filter((a) => OWN.includes(a.id) && !always.includes(a));
   const more = others.filter((a) => !a.shown).sort((a, b) => (MORE_ORDER[a.id] ?? 2) - (MORE_ORDER[b.id] ?? 2));
-  const promptcutAgent = byId('promptcut');
   return (
     <SettingsPage note={t('settings.agents.intro')}>
       <div className="mb-3 flex justify-end gap-2">
@@ -431,13 +427,6 @@ export function AgentsSection() {
         {[...always, ...others.filter((a) => a.shown)].map((a) => row(a))}
       </SettingsGroup>
       {more.length ? <SettingsGroup title={t('settings.agents.groupMore')}>{more.map((a) => row(a, false))}</SettingsGroup> : null}
-      {promptcutOpen && promptcutAgent ? <PromptcutAgentDialog agent={promptcutAgent} onClose={() => setPromptcutOpen(false)}
-        connectionStatus={dialogStatus(promptcutAgent)}
-        connectionError={error?.id === 'promptcut' ? error.text : promptcutAgent.error}
-        actions={promptcutAgent.status === 'ready' ? <>
-          <SettingsButton variant="quiet" disabled={busy === 'promptcut'} title={t('settings.agents.promptcutDisconnect')}
-            onClick={() => act('promptcut', () => host.disconnect('promptcut'))}>{t('settings.providers.disconnect')}</SettingsButton>
-        </> : action(promptcutAgent)} /> : null}
       {helpAgent ? <AgentConnectionHelp key={helpAgent.id} agent={helpAgent}
         actions={action(helpAgent, always.includes(helpAgent) || helpAgent.shown, true)} connectionStatus={dialogStatus(helpAgent)}
         status={helpAgent.status === 'ready' && !helpAgent.connectionIssue ? t('settings.agents.ready') : statusLine(helpAgent)}

@@ -17,7 +17,6 @@ import { lstat, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/prom
 import { join } from 'node:path';
 import { projectMarks } from '../../src/project-folder.mjs';
 import { requireOutsideInstallation } from '../../src/locations.mjs';
-import { fetchHostedProject, parseHosted } from './fetch-hosted.mjs';
 import { SKILL_FILE, holdsSkills } from '../../src/skills.mjs';
 import { FetchError } from './fetch-error.mjs';
 import { downloadFiles, listFiles, resolveCommit } from './fetch-github.mjs';
@@ -41,20 +40,6 @@ const SEGMENT = /^[^\u0000-\u001f\u007f*?[\]\\]+$/;
  *   known only from the repository's refs, see resolveRef); null: the whole repository, its default branch. `github`:
  *   its owner and name on GitHub, fetched over https (fetch-github.mjs); none: through git.
  */
-
-/**
- * Said to the Community that this account made a film its own (做同款): its page counts each account once. Nothing
- * signed out, and nothing said when the service does not answer: the project is the person's either way. The sharing
- * module is loaded here, when it is needed, not with this one: it reaches the providers, whose local one reads
- * src/local-models.mjs as it loads, and that reads the library, which reads this through src/skills.mjs.
- * @param {{ owner: string, name: string }} film
- */
-async function remixed(film) {
-  const { accountKey, ask } = await import('./community-share.mjs');
-  const key = await accountKey().catch(() => null);
-  if (!key) return;
-  await ask('PUT', `/v1/community/remixes?id=${encodeURIComponent(`example:${film.owner}/${film.name}`)}`, { key, timeoutMs: 15_000 }).catch(() => {});
-}
 
 /**
  * What a pasted address points at. A repository (`https://github.com/owner/repo`, `.git` or not), or a folder in one
@@ -400,24 +385,20 @@ export function createFetches({ library, open, maxBytes, timeoutMs }) {
   return {
     /** Start fetching `url` (refused at once when it is not an address Studio fetches). */
     start(/** @type {unknown} */ url) {
-      /* a film shared in the Community from Promptcut is in no repository: Promptcut's service has its files (fetch-hosted.mjs) */
-      const hosted = parseHosted(url);
-      const source = hosted ? null : parseRepoUrl(url);
+      const source = parseRepoUrl(url);
       const id = randomBytes(8).toString('base64url');
       const control = new AbortController();
-      const label = hosted ? `${hosted.owner} / ${hosted.name}` : source ? [source.web.replace(/^https:\/\/[^/]+\//, ''), ...(source.tree ?? []).slice(1)].join(' / ') : '';
+      const label = [source.web.replace(/^https:\/\/[^/]+\//, ''), ...(source.tree ?? []).slice(1)].join(' / ');
       /** @type {FetchJob} */
       const job = { id, url: String(url).trim(), label, state: 'running', phase: 'lookup', percent: null, bytes: 0, total: null };
       jobs.set(id, { job, control });
-      const fetched = hosted
-        ? fetchHostedProject(hosted, { library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), onProgress: (p) => Object.assign(job, p) })
-        : fetchProject(/** @type {RepoSource} */ (source), {
+      const fetched = fetchProject(source, {
           library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), ...(timeoutMs ? { timeoutMs } : {}),
           onProgress: (p) => Object.assign(job, p),
         });
       void fetched
         .then(open)
-        .then((project) => { Object.assign(job, { state: 'done', project }); if (hosted) remixed(hosted).catch(() => {}); })
+        .then((project) => { Object.assign(job, { state: 'done', project }); })
         .catch((e) => Object.assign(job, { state: 'failed', error: e instanceof Error ? e.message : String(e), code: e instanceof FetchError ? e.code : 'failed' }))
         .finally(() => setTimeout(() => jobs.delete(id), KEEP_MS).unref());
       return { ...job };

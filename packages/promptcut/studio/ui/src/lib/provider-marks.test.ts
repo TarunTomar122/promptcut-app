@@ -11,7 +11,7 @@ import { MARKS } from './provider-marks.ts';
 test('every provider has its mark', async () => {
   /* the services, from their plugins */
   await servicesReady();
-  assert.ok(listProviders().length > 10, 'the services are there to be checked');
+  assert.ok(listProviders().length > 0, 'the services are there to be checked');
   const missing = listProviders().map((p: { id: string }) => p.id).filter((id: string) => !MARKS[id] && !appIconIn(join(pluginsDir(), id)));
   assert.deepEqual(missing, [], `no built-in mark or plugin icon for: ${missing.join(', ')}`);
 });

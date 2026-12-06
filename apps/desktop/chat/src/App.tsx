@@ -14,9 +14,6 @@ import { useT, useUiLocale } from '@/i18n';
 import { ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
 import { ProjectConversation, TurnRevertContext, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
 import { ConversationMenuProvider, type ConversationTarget } from '@/components/ConversationMenu';
-import { LearningsDialog } from '@/components/LearningsDialog';
-import { LearningsOpenContext } from '@/components/LearningProposalCard';
-import { setLearningsConversation } from '@/lib/learnings';
 import type { ProjectVersion } from '@/components/project-version';
 import { ProjectStarters } from '@/components/ProjectStarters';
 import { HomeChat } from '@/components/HomeChat';
@@ -752,7 +749,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const revealPill = React.useCallback((pill: { id: string; label: string; target?: Record<string, unknown> }) => {
     /* a skill: its page in the library; anything else: where it is in Studio */
     const name = skillReferencePackage(pill.id);
-    if (name) { app.showExamples?.({ kind: 'skill', name }); return; }
+    if (name) { app.showSkill?.(name); return; }
     /* a file brought in opens to look at: a picture large, a video played, a text read; a folder, shown where it is */
     const file = attachmentOf(pill);
     if (file) {
@@ -1353,12 +1350,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const titleSlot = React.useSyncExternalStore(app.onConversationTitleSlot, app.conversationTitleSlot);
   /* where this column is (its side, the assets in it or beside it): set from its … menu */
   const placement = React.useSyncExternalStore(app.onPlacement ?? noPlacementChange, () => app.placement?.());
-  /* the person's saved rules (Learnings): an app from before them has none to show */
-  const [learningsOpen, setLearningsOpen] = React.useState(false);
-  const openLearnings = React.useMemo(() => (app.learnings ? () => setLearningsOpen(true) : null), []);
-  const closeLearnings = React.useCallback(() => setLearningsOpen(false), []);
-  /* the proposals listed are the conversation shown's (the app keeps each to its project and conversation) */
-  React.useEffect(() => { setLearningsConversation(sessionId); }, [sessionId]);
   const workbench = React.useSyncExternalStore(app.onWorkbench, app.workbench);
   const editorHidden = Boolean(workbench?.hidden);
   const toggleEditor = workbench?.projectId === project.id && (workbench.current || editorHidden) && app.setEditorHidden
@@ -1563,7 +1554,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
 
   return (
     <ChatProjectContext.Provider value={projectKey}>
-     <LearningsOpenContext.Provider value={openLearnings}>
       <PromptPillHoverContext.Provider value={pillHover.hover}>
         <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.permission || spendAsk)}>
           <StickToBottomContext.Provider value={thread}>
@@ -1620,7 +1610,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   onFork={(shownSessions.find(item => item.id === sessionId)?.turns ?? 0) > 0 ? (id) => onForkSession(id) : undefined}
                   onNew={() => { onNewSession(); }}
                   editorHidden={editorHidden} onToggleEditor={toggleEditor}
-                  onLearnings={openLearnings ?? undefined}
                   placement={placement} onPlace={app.setPlacement ? (next, openAssets) => { app.setPlacement!(next); if (openAssets) app.setAssetsOpen(true); } : undefined} />, titleSlot)}
                 {managerSlot && createPortal(<ConversationManager dismissSidebar={managerSlot.dismissSidebar}
                   sessions={shownSessions}
@@ -1776,9 +1765,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           </StickToBottomContext.Provider>
         </WaitingContext.Provider>
       </PromptPillHoverContext.Provider>
-      {/* the person's saved rules, from the conversation's … menu or a saved proposal's See all */}
-      <LearningsDialog open={learningsOpen} onClose={closeLearnings} />
-     </LearningsOpenContext.Provider>
     </ChatProjectContext.Provider>
   );
 }
@@ -1788,4 +1774,3 @@ function LiveConversation({ store, ...rest }: { store: LocalTranscriptStore } & 
   const transcript = React.useSyncExternalStore(store.subscribe, store.get, store.get);
   return <ProjectConversation {...rest} liveTranscript={transcript} />;
 }
-

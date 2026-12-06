@@ -2,8 +2,7 @@
 /**
  * Where a skill says again what another says: stretches of RUN words alike, case, markdown's marks and the frontmatter
  * aside. An agent given both reads it twice, and the two drift apart; a skill that builds on another requires it (its
- * promptcut.json `requires`) and says only what it adds. Promptcut's own skills are held to it (src/skills.test.mjs),
- * and `promptcut publish` says where one of the person's repeats one of them (publish-cli.mjs publishCheck).
+ * promptcut.json `requires`) and says only what it adds. Promptcut's own skills are held to it (src/skills.test.mjs).
  */
 import { readFileSync } from 'node:fs';
 import { coreSkills } from './skills.mjs';
