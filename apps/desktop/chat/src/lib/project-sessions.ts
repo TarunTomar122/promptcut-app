@@ -1,5 +1,6 @@
 import type { LocalAgentId } from './desktop-bridge';
 import type { SkillsGiven } from './skill-pages';
+import type { PlanFirst } from './plan-first';
 
 /**
  * A project's sessions: their shape on the client.
@@ -24,6 +25,8 @@ export interface ProjectSessionItem {
   skillsGiven?: SkillsGiven;
   /** Promptcut's skills its agent had at its last message (lib/plugin-switches): what is turned on or off since is told. */
   promptcutSkills?: string[];
+  /** The project's Plan first its agent was told with its last message (lib/plan-first): told again when it changes. */
+  planFirstTold?: PlanFirst;
   /** Kept on top of the history. */
   pinned?: boolean;
   /** Out of the history's list, under Archived at its foot; still opened from there. */
