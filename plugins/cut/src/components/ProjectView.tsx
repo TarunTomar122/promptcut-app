@@ -73,8 +73,6 @@ import { voiceChangeOps } from '../lib/voice-change';
 import { ChangeVoiceDialog } from './ChangeVoiceDialog';
 import { splitHalves } from '../lib/timeline-split';
 import { freezeSourceMs } from '../lib/freeze-frame';
-import { clipSourceMs, frameRequestMs } from '../lib/scrub-lens';
-import type { LensFrameSource } from './ScrubLens';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '../lib/thumb-cache';
 import { clipThumbId, overridesToken } from '../lib/thumb-frame';
 import { useLoadedThumbs } from '../lib/use-loaded-thumbs';
@@ -5103,42 +5101,6 @@ export function ProjectView({ projectId, onProject }: {
     const unit = stepMs < 100 ? 1000 / 30 : 100;
     return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src)}&ms=${Math.round(Math.round(into / unit) * unit)}&w=${w}&v=${version}${filmSrcIsPage(b.src) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(b.clipId!)}` : ''}`;
   }, [projectId, folder, mtimeOf, tweakTokens, pageFilesTick]);
-  /* the timeline's scrub lens (components/ScrubLens): a clip's picture at a film time, along the clip's own source
-     times even past its edges (a trim pulls them out). Not exact: the timeline's own picture of the clip nearest it,
-     within half a second, from memory; exact: that frame cut by the frame server (asked for on the frame's own
-     millisecond, lib/scrub-lens frameRequestMs), which the browser then keeps */
-  const lensThumbs = React.useRef<{ from: ReadonlyMap<string, string>; by: Map<string, [number, string][]> } | null>(null);
-  const lensSource = React.useMemo((): LensFrameSource => ({
-    aspect: (film.film?.stage?.w ?? 16) / (film.film?.stage?.h ?? 9),
-    frame: (b, ms, exact) => {
-      if ((b.kind !== 'video' && b.kind !== 'mg') || b.src == null || b.cue || b.noLength) return null;
-      const version = mtimeOf.get(b.src) ?? 0;
-      if (PICTURE_FILE.test(b.src)) return `${folder}${b.src.split('/').map(encodeURIComponent).join('/')}?v=${version}`;
-      const token = b.clipId ? tweakTokens.get(b.clipId) : undefined;
-      const into = clipSourceMs(b, ms);
-      if (!exact) {
-        const loaded = loadedThumbsRef.current;
-        if (lensThumbs.current?.from !== loaded) lensThumbs.current = { from: loaded, by: new Map() };
-        const prefix = `${version}${token ? `.${token}` : ''}:${clipThumbId(b)}@`;
-        let shots = lensThumbs.current.by.get(prefix);
-        if (!shots) {
-          shots = [];
-          for (const [key, url] of loaded) {
-            if (key.startsWith(prefix)) shots.push([Number(key.slice(prefix.length, key.indexOf('#', prefix.length))), url]);
-          }
-          lensThumbs.current.by.set(prefix, shots);
-        }
-        let near: string | null = null;
-        let best = 500;
-        for (const [at, url] of shots) {
-          const d = Math.abs(at - into);
-          if (d <= best) { best = d; near = url; }
-        }
-        return near;
-      }
-      return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src)}&ms=${frameRequestMs(into)}&w=400&v=${version}${filmSrcIsPage(b.src) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(b.clipId!)}` : ''}`;
-    },
-  }), [film.film?.stage?.w, film.film?.stage?.h, projectId, folder, mtimeOf, tweakTokens, pageFilesTick]);
   const coverShots = React.useMemo(() => {
     const main = timelineTracks.find((tr) => tr.main);
     return [...new Set((main?.blocks ?? []).filter((b) => (b.kind === 'video' || b.kind === 'mg') && !b.cue).map((b) => Math.round(b.startMs)))].sort((a, b) => a - b);
@@ -5859,7 +5821,6 @@ export function ProjectView({ projectId, onProject }: {
                     onPlayRange={playRange}
                     thumbs={shownThumbs}
                     posters={shownPosters}
-                    lens={lensSource}
                     mediaTrouble={timelineTrouble}
                     relinkCandidates={relinkCandidates}
                     onRelink={(block, path) => void relinkBlock(block, path)}
