@@ -63,11 +63,18 @@ test('a plan card: its steps, Go ahead sends the message, Change it quotes the p
       assert.equal(await card.getByRole('heading').innerText(), 'Plan');
       const words = await page.locator('[data-turn="t2"] > div').first().innerText();
       assert.equal(words.trim(), 'This touches most of the video, so here is what I will change first:');
-      assert.equal((await page.locator('[data-streaming]').innerText()).trim(), 'Here is the plan:');
+      /* still being written: its intro, then a line saying a plan is on its way, no half steps */
+      assert.equal((await page.locator('[data-streaming]').innerText()).trim(), 'Here is the plan:\n\nWriting a plan…');
+      assert.equal(await page.locator('[data-streaming] [data-plan-writing]').getAttribute('role'), 'status');
+      assert.equal(await card.getByText('Nothing changes yet.').count(), 1);
       assert.ok(!(await page.locator('body').innerText()).includes('[['), 'no marker shows anywhere');
       /* an earlier turn's plan stays, without its buttons */
       assert.equal(await page.locator('[data-plan-card="t1"] button').count(), 0);
       assert.deepEqual(await page.locator('[data-plan-card="t1"] li').allInnerTexts(), ['Trim the intro to 0:08']);
+      assert.equal(await page.locator('[data-plan-card="t1"] [data-plan-applied]').count(), 0);
+      /* a turn that changed files anyway: no buttons, and it says so */
+      assert.equal(await page.locator('[data-plan-card="t0"] button').count(), 0);
+      assert.equal(await page.locator('[data-plan-card="t0"] [data-plan-applied]').innerText(), 'Already applied');
     });
     if (SHOTS) {
       await page.locator('.pc-chat').first().screenshot({ path: join(SHOTS, 'plan-card-light.png') });
@@ -102,6 +109,7 @@ test('a plan card: its steps, Go ahead sends the message, Change it quotes the p
       const group = page.getByRole('group', { name: 'Plan first' });
       await group.waitFor();
       assert.deepEqual(await group.getByRole('menuitemradio').allInnerTexts(), ['Big changes', 'Always', 'Never']);
+      assert.equal(await group.locator('[data-plan-first-note]').innerText(), 'Applies to new chats.');
       assert.equal(await group.getByRole('menuitemradio', { name: 'Big changes' }).getAttribute('aria-checked'), 'true');
       if (SHOTS) await page.screenshot({ path: join(SHOTS, 'plan-first-menu.png') });
       await group.getByRole('menuitemradio', { name: 'Always' }).click();

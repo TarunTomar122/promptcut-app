@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAN_STEPS_SHOWN, copiedReply, shownReply, timelinePlan, withoutPlanMarkers } from '../chat/src/lib/plan-markers.ts';
+import { learningProposals, withoutLearnMarkers } from '../chat/src/lib/learning-markers.ts';
+import { PLAN_STEPS_SHOWN, copiedReply, shownReply, timelinePlan, withoutPlanMarkers, writingPlan } from '../chat/src/lib/plan-markers.ts';
 
 const PLAN = [
   'Here is what I will change:',
@@ -18,10 +19,10 @@ const PLAN = [
 test('a reply shows its plan as lines between `[[plan]]` and `[[/plan]]`: each step its words, without its own mark', () => {
   assert.deepEqual(timelinePlan(PLAN), { steps: [
     'Cut the long pause at 0:42', 'Music under the intro, 0:00 to 0:18', 'B-roll of the [app](assets/app.png) at 1:05',
-  ] });
+  ], closed: true });
   /* any case, up to three spaces in; the first block with a step is the plan */
-  assert.deepEqual(timelinePlan('  [[PLAN]]\n1.   Tighten   the cuts\n   [[/Plan]]\n[[plan]]\n1. second\n[[/plan]]'), { steps: ['Tighten the cuts'] });
-  assert.deepEqual(timelinePlan('[[plan]]\n\n[[/plan]]\n[[plan]]\n1. the one with steps\n[[/plan]]'), { steps: ['the one with steps'] });
+  assert.deepEqual(timelinePlan('  [[PLAN]]\n1.   Tighten   the cuts\n   [[/Plan]]\n[[plan]]\n1. second\n[[/plan]]'), { steps: ['Tighten the cuts'], closed: true });
+  assert.deepEqual(timelinePlan('[[plan]]\n\n[[/plan]]\n[[plan]]\n1. the one with steps\n[[/plan]]'), { steps: ['the one with steps'], closed: true });
   /* none: no block, an empty one, or the marker inside a line */
   for (const reply of ['', 'Done.', '[[plan]]\n[[/plan]]', 'The [[plan]] is inline.', '[[plan]] 1. on its line']) assert.equal(timelinePlan(reply), null, reply);
   /* at most PLAN_STEPS_SHOWN steps on the card */
@@ -29,8 +30,8 @@ test('a reply shows its plan as lines between `[[plan]]` and `[[/plan]]`: each s
   assert.equal(timelinePlan(long).steps.length, PLAN_STEPS_SHOWN);
 });
 
-test('a plan never closed is read to the reply\'s end once the reply is done', () => {
-  assert.deepEqual(timelinePlan('Plan:\n\n[[plan]]\n1. Cut at 0:42\n2. Music'), { steps: ['Cut at 0:42', 'Music'] });
+test('a plan never closed is read to the reply\'s end once the reply is done, and says it was not closed', () => {
+  assert.deepEqual(timelinePlan('Plan:\n\n[[plan]]\n1. Cut at 0:42\n2. Music'), { steps: ['Cut at 0:42', 'Music'], closed: false });
   assert.equal(withoutPlanMarkers('Plan:\n\n[[plan]]\n1. Cut at 0:42\n2. Music'), 'Plan:');
 });
 
@@ -58,7 +59,7 @@ test('only an opening line at the reply\'s top level counts: not in a fenced cod
   assert.equal(withoutPlanMarkers(reply), reply, 'nothing taken out');
   /* and the real one after them still counts */
   const both = `${reply}\n\n[[plan]]\n1. the real step\n[[/plan]]`;
-  assert.deepEqual(timelinePlan(both), { steps: ['the real step'] });
+  assert.deepEqual(timelinePlan(both), { steps: ['the real step'], closed: true });
   assert.equal(withoutPlanMarkers(both), reply);
 });
 
@@ -93,4 +94,28 @@ test('the words shown leave out both kinds of card: its rules and its plan', () 
   assert.equal(shownReply('Done.\n\n[[lea', { streaming: true }), 'Done.');
   assert.equal(shownReply('Done.\n\n[[pla', { streaming: true }), 'Done.');
   assert.ok(!copiedReply(reply).includes('[[learn'));
+});
+
+test('a reply still writing its plan says so: an opened block not closed yet, at the top level', () => {
+  assert.equal(writingPlan('Here is the plan:\n\n[[plan]]'), true);
+  assert.equal(writingPlan('Here is the plan:\n\n[[plan]]\n1. Cut the pa'), true);
+  assert.equal(writingPlan('Here is the plan:\n\n[[plan]]\n1. Cut\n[[/plan]]'), false, 'closed: the card comes');
+  assert.equal(writingPlan('Here is the plan:\n\n[[pl'), false, 'not opened yet');
+  assert.equal(writingPlan('```\n[[plan]]\n1. x'), false, 'in a code block');
+  assert.equal(writingPlan(''), false);
+});
+
+test('a marker indented under a list item after a blank line is the item\'s, not the reply\'s: no plan, no rule', () => {
+  const plan = ['Steps:', '', '1. Look at the footage', '', '   [[plan]]', '   1. inside the item', '   [[/plan]]'].join('\n');
+  assert.equal(timelinePlan(plan), null);
+  assert.equal(withoutPlanMarkers(plan), plan);
+  assert.equal(writingPlan('- item\n\n  [[plan]]\n  1. x'), false);
+  const learn = ['- keep the laughs', '', '  [[learn: inside the item]]'].join('\n');
+  assert.deepEqual(learningProposals(learn), []);
+  assert.equal(withoutLearnMarkers(learn), learn);
+  /* back at the left edge, the list is over: they count again */
+  assert.deepEqual(learningProposals(`${learn}\n\n[[learn: keep the laughs]]`), [{ index: 0, text: 'keep the laughs' }]);
+  assert.deepEqual(timelinePlan(`${plan}\n\n[[plan]]\n1. the real one\n[[/plan]]`), { steps: ['the real one'], closed: true });
+  /* one space in is not under the item */
+  assert.deepEqual(learningProposals('- item\n\n [[learn: one space]]'), [{ index: 0, text: 'one space' }]);
 });

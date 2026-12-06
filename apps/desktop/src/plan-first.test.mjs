@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GO_AHEAD_MESSAGE, PLAN_FIRST_MODES, planActions, planFirstNote, planFirstOf, quotedPlan } from '../chat/src/lib/plan-first.ts';
+import { GO_AHEAD_MESSAGE, PLAN_FIRST_MODES, planActions, planCardState, planFirstOf, quotedPlan } from '../chat/src/lib/plan-first.ts';
+import { learningsNote, stripPreferences } from 'promptcut/learnings';
+import { planFirstInstruction, projectPlanFirst } from './plan-first.mjs';
+import { INSTRUCTIONS, sessionInstructions } from './agents.mjs';
+import { withSystemPreferences } from './pi-config.mjs';
 import { joinKept } from '../chat/src/lib/chat-kept.ts';
 import { chatDir, loadChat, readSessions, saveSessions } from './chat-store.mjs';
 
@@ -13,15 +17,39 @@ test('Plan first is Big changes, Always or Never; anything else kept reads as th
   for (const other of [undefined, null, '', 'ALWAYS', 1, {}]) assert.equal(planFirstOf(other), 'big');
 });
 
-test('the agent is told the setting with each message while it is not the default, and once when it goes back to it', () => {
-  assert.equal(planFirstNote('big', undefined), '', 'the default: the system prompt says it');
-  assert.equal(planFirstNote('big', 'big'), '');
-  const always = planFirstNote('always', undefined);
-  assert.match(always, /^\n\n<studio_note>The person set Plan first to Always in this project: .*`\[\[plan\]\]`.*wait\. A message saying to go ahead with the plan is their go-ahead\.<\/studio_note>$/);
-  assert.equal(planFirstNote('always', 'always'), always, 'every message: a conversation\'s agent may not remember it');
-  assert.match(planFirstNote('never', 'big'), /Plan first to Never in this project: don't stop to show a plan, make the changes they ask for\./);
-  assert.match(planFirstNote('big', 'never'), /Plan first back to Big changes/);
-  assert.match(planFirstNote('big', 'always'), /Plan first back to Big changes/);
+test('the project\'s Plan first goes with the agent\'s system instructions as a session starts, as a block the logs leave out', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'promptcut-plan-first-session-'));
+  try {
+    assert.equal(projectPlanFirst(dir), 'big', 'nothing kept: the default');
+    saveSessions(dir, { sessions: [], last: null, planFirst: 'always' });
+    assert.equal(projectPlanFirst(dir), 'always');
+    const line = planFirstInstruction(projectPlanFirst(dir));
+    assert.match(line, /^\n\n<standing_preferences id="pc-[0-9a-f]{16}">\nPlan first in this project: always \(a plan first for every change to the film, however small\)\.\n<\/standing_preferences>$/);
+    assert.match(planFirstInstruction('big'), /Plan first in this project: big changes \(the default/);
+    assert.match(planFirstInstruction('never'), /Plan first in this project: never \(no plan: make the changes they ask for\)\./);
+    /* with the saved rules, after the app's own lines (local-agents-ipc.mjs `preferences`): never in a message */
+    const preferences = `${learningsNote([{ text: 'captions lowercase' }])}${line}`;
+    const told = sessionInstructions(null, preferences);
+    assert.ok(told.startsWith(INSTRUCTIONS) && told.includes('Plan first in this project: always'));
+    /* the app's own agent: in its system message (pi-config withSystemPreferences) */
+    const [system] = withSystemPreferences([{ role: 'system', content: 'You are…' }, { role: 'user', content: 'Cut it' }], preferences);
+    assert.ok(system.content.includes('Plan first in this project: always'));
+    /* whatever keeps what an agent saw leaves it out, as it leaves the rules out */
+    assert.equal(stripPreferences(`Cut it${line}`), 'Cut it');
+    assert.equal(stripPreferences(JSON.stringify({ text: `Cut it${line}` })), JSON.stringify({ text: 'Cut it' }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a plan card offers Go ahead and Change it only for a whole plan on the last turn that ended well and changed nothing', () => {
+  const base = { closed: true, last: true, completed: true, changed: false };
+  assert.equal(planCardState(base), 'answer');
+  assert.equal(planCardState({ ...base, closed: false }), 'shown', 'never closed');
+  assert.equal(planCardState({ ...base, last: false }), 'shown', 'an earlier turn');
+  assert.equal(planCardState({ ...base, completed: false }), 'shown', 'stopped or failed');
+  assert.equal(planCardState({ ...base, changed: true }), 'applied', 'it changed files anyway');
+  assert.equal(planCardState({ ...base, last: false, changed: true }), 'applied');
 });
 
 test('Go ahead sends a message of the person\'s; Change it puts the plan in the composer, quoted, before what was written', () => {

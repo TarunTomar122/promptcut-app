@@ -8,6 +8,7 @@ import '../shell/bridge.ts';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Markdown } from '../chat/src/components/Markdown';
+import { AgentActivityList } from '../chat/src/components/AgentActivityRow';
 import { PlanActionsContext, TurnPlan } from '../chat/src/components/PlanCard';
 import { PromptEditor, type PromptEditorHandle } from '../chat/src/components/prompt-editor';
 import { ConversationTitle } from '../chat/src/components/ConversationSessionBar';
@@ -30,16 +31,15 @@ const REPLY = [
 ].join('\n');
 const STREAMING = 'Here is the plan:\n\n[[plan]]\n1. Cut the pa';
 
-type Fixture = { sent: string[]; streamed: string };
+type Fixture = { sent: string[] };
 const fixture = window as unknown as Fixture;
 fixture.sent = [];
-fixture.streamed = shownReply(STREAMING, { streaming: true });
 
-function Turn({ id, reply, last }: { id: string; reply: string; last: boolean }) {
+function Turn({ id, reply, last, completed = true, changed = false }: { id: string; reply: string; last: boolean; completed?: boolean; changed?: boolean }) {
   return (
     <div data-turn={id} className="flex min-w-0 flex-col gap-2">
       <div className="py-1.5"><Markdown text={shownReply(reply)} /></div>
-      <TurnPlan turnId={id} reply={reply} open={last} />
+      <TurnPlan turnId={id} reply={reply} last={last} completed={completed} changed={changed} />
     </div>
   );
 }
@@ -64,12 +64,14 @@ function Fixture() {
       </div>
       <PlanActionsContext.Provider value={actions}>
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-4 py-3">
+          <Turn id="t0" reply={'[[plan]]\n1. Louder music\n[[/plan]]\n\nDone: the music is louder.'} last={false} changed />
           <Turn id="t1" reply={'[[plan]]\n1. Trim the intro to 0:08\n[[/plan]]'} last={false} />
           <Turn id="t2" reply={REPLY} last={sent.length === 0} />
           {sent.map((text, i) => (
             <div key={i} data-sent className="self-end rounded-[var(--r-xl)] rounded-br-[var(--r-xs)] bg-[var(--chat-message-bg)] px-3.5 py-2 text-[14px]">{text}</div>
           ))}
-          <div data-streaming className="py-1.5"><Markdown text={fixture.streamed} /></div>
+          {/* a reply still writing its plan, as the turn's rows show it */}
+          <div data-streaming><AgentActivityList items={[{ kind: 'text', label: '', id: 'live', text: STREAMING, pending: true }]} /></div>
         </div>
       </PlanActionsContext.Provider>
       <div className="m-3 rounded-[16px] border border-[var(--border-strong)] bg-[var(--chat-composer-bg)] px-3 py-2" data-composer>

@@ -315,6 +315,7 @@ export const enUS = {
     planFirstBig: 'Big changes',
     planFirstAlways: 'Always',
     planFirstNever: 'Never',
+    planFirstNote: 'Applies to new chats.',
     markUnread: 'Mark as unread',
     markRead: 'Mark as read',
     fork: 'Duplicate',
@@ -518,6 +519,8 @@ export const enUS = {
   plan: {
     title: 'Plan',
     hint: 'Nothing changes yet.',
+    applied: 'Already applied',
+    writing: 'Writing a plan…',
     goAhead: 'Go ahead',
     change: 'Change it',
   },

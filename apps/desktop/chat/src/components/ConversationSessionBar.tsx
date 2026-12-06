@@ -157,7 +157,7 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
   const planGroup = planFirst && onPlanFirst ? (
     <React.Fragment key="plan-first">
       <div role="separator" className="pc-menu-sep" />
-      <div role="group" aria-labelledby={`${menuId}-plan`} data-plan-first={planFirst}>
+      <div role="group" aria-labelledby={`${menuId}-plan`} aria-describedby={`${menuId}-plan-note`} data-plan-first={planFirst}>
         <div id={`${menuId}-plan`} className="pc-menu-header">{t('projectMenu.planFirst')}</div>
         {PLAN_FIRST_MODES.map((mode) => (
           <button key={mode} type="button" role="menuitemradio" aria-checked={mode === planFirst} className="pc-menu-item"
@@ -166,6 +166,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
             {mode === planFirst ? <Check aria-hidden /> : null}
           </button>
         ))}
+        {/* told to an agent as its session starts (apps/desktop/src/plan-first.mjs): a chat already open goes on as it was */}
+        <div id={`${menuId}-plan-note`} className="pc-menu-header" data-plan-first-note>{t('projectMenu.planFirstNote')}</div>
       </div>
     </React.Fragment>
   ) : null;
