@@ -131,7 +131,7 @@ test('into another page: the layer as it looks, last in its body, with new ids, 
   const page = '<html><head></head><body>\n<h2 id="g-copy">Two</h2>\n</body></html>';
   const base = 'http://127.0.0.1:1/p1/';
   const shot = {
-    html: `<div id="card" style="position: absolute; left: 10px; top: 20px; translate: 100px 0px; background-image: url(&quot;${base}assets/a%20b.png&quot;)"><img src="${base}assets/logo.png"><svg><linearGradient id="g"></linearGradient><rect fill="url(&quot;#g&quot;)"></rect></svg><a href="https://promptcut.dev">x</a></div>`,
+    html: `<div id="card" style="position: absolute; left: 10px; top: 20px; translate: 100px 0px; background-image: url(&quot;${base}assets/a%20b.png&quot;)"><img src="${base}assets/logo.png"><svg><linearGradient id="g"></linearGradient><rect fill="url(&quot;#g&quot;)"></rect></svg><a href="https://example.test">x</a></div>`,
     fonts: [`@font-face { font-family: Brand; src: url("${base}fonts/b.woff2"); }`],
     base,
   };
@@ -139,7 +139,7 @@ test('into another page: the layer as it looks, last in its body, with new ids, 
   assert.deepEqual(out.ats, ['#card-copy']);
   assert.equal(out.text, '<html><head><style>@font-face { font-family: Brand; src: url("../pasted/p1/fonts/b.woff2"); }</style>\n</head><body>\n<h2 id="g-copy">Two</h2>\n'
     + '<div id="card-copy" style="position: absolute; left: 10px; top: 20px; translate: 100px 0px; background-image: url(&quot;../pasted/p1/assets/a b.png&quot;); translate: 124px 24px">'
-    + '<img src="../pasted/p1/assets/logo.png"><svg><linearGradient id="g-copy-2"></linearGradient><rect fill="url(&quot;#g-copy-2&quot;)"></rect></svg><a href="https://promptcut.dev">x</a></div>\n</body></html>');
+    + '<img src="../pasted/p1/assets/logo.png"><svg><linearGradient id="g-copy-2"></linearGradient><rect fill="url(&quot;#g-copy-2&quot;)"></rect></svg><a href="https://example.test">x</a></div>\n</body></html>');
   assert.equal(pastedElsewhere(page, 'two.html', [layer()], 0), null, 'copied before its look was known');
 });
 

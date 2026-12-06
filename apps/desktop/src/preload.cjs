@@ -65,7 +65,6 @@ contextBridge.exposeInMainWorld('promptcutNative', {
     switchAccount: (id) => ipcRenderer.invoke('desktop:agents:switch-account', { id }),
     usage: (id, fresh) => ipcRenderer.invoke('desktop:agents:usage', { id, fresh: fresh === true }),
     setShown: (id, shown) => ipcRenderer.invoke('desktop:agents:shown', { id, shown: shown === true }),
-    savePromptcutModels: (config) => ipcRenderer.invoke('desktop:agents:promptcut-models', { config }),
     saveAgentModels: (id, config) => ipcRenderer.invoke('desktop:agents:model-menu', { id, config }),
     refreshModels: (id, options) => ipcRenderer.invoke('desktop:agents:model-refresh', { id, ...options }),
     locate: (id, words) => ipcRenderer.invoke('desktop:agents:locate', { id, words }),
@@ -146,18 +145,6 @@ contextBridge.exposeInMainWorld('promptcutNative', {
     discard: (id) => ipcRenderer.invoke('desktop:skills:discard', { id }),
     reveal: () => ipcRenderer.invoke('desktop:skills:reveal'),
   },
-  /* the person's saved rules, for every project and agent (learnings-ipc.mjs); a proposal is answered in a conversation
-     of this page's project: `proposal` { conversation, turnId, index } */
-  learnings: {
-    list: (conversation) => ipcRenderer.invoke('desktop:learnings:list', { conversation }),
-    add: (text) => ipcRenderer.invoke('desktop:learnings:add', { text }),
-    edit: (id, text) => ipcRenderer.invoke('desktop:learnings:edit', { id, text }),
-    remove: (id) => ipcRenderer.invoke('desktop:learnings:remove', { id }),
-    save: (proposal, text) => ipcRenderer.invoke('desktop:learnings:save', { ...proposal, text }),
-    dismiss: (proposal, text) => ipcRenderer.invoke('desktop:learnings:dismiss', { ...proposal, text }),
-    reset: () => ipcRenderer.invoke('desktop:learnings:reset'),
-    onChange: on('desktop:learnings'),
-  },
   /* the app's own preferences (Settings → Developer) */
   prefs: {
     get: () => ipcRenderer.invoke('desktop:prefs'),
@@ -197,9 +184,6 @@ contextBridge.exposeInMainWorld('promptcutNative', {
   onToggleChat: on('desktop:toggle-chat'),
   /* Native Settings menu and Cmd/Ctrl+,; no renderer can invoke a privileged action here. */
   onOpenSettings: on('desktop:open-settings'),
-  /* an promptcut:// link (deep-links.mjs): the one that opened the app, taken once; those that come while it runs */
-  takeLink: () => ipcRenderer.invoke('desktop:take-link'),
-  onOpenLink: on('desktop:open-link'),
   onStudioBrowser: on('desktop:studio-browser'),
   onFfmpeg: on('desktop:ffmpeg'),
   retryFfmpeg: () => ipcRenderer.invoke('desktop:ffmpeg:retry'),
