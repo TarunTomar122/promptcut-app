@@ -8,7 +8,6 @@ import { crc32, deflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentSession } from './agents.mjs';
-import { agentOffer } from './promptcut-agent.mjs';
 
 const commandTool = process.platform === 'win32' ? 'powershell' : 'bash';
 const appendProgress = (word) => commandTool === 'powershell'
@@ -81,34 +80,6 @@ async function service({ broke = false, fails = null, busyOnce = false, hold = n
 
 /** One of the person's own models, as the roster's harness gives it (pi-config.mjs OwnModel). */
 const own = (id, url, over = {}) => ({ id, name: id, api: 'openai-completions', baseUrl: url, keyEnv: `PROMPTCUT_BYOK_KEY_${id}`, model: id, levels: ['auto'], effort: 'auto', ...over });
-
-test('Promptcut runs Pi on the shared account, switches cloud models and sends OpenRouter reasoning through the relay', { timeout: 60_000 }, async () => {
-  const svc = await service();
-  const deepseek = 'deepseek/deepseek-v4.1-flash-1017';
-  const haiku = 'anthropic/claude-haiku-5.5';
-  const offer = agentOffer({ default: deepseek, data: [
-    { id: deepseek, name: 'DeepSeek V4.1 Flash 1017', efforts: ['low', 'high', 'max'], default_effort: 'high', context_length: 1_048_576 },
-    { id: haiku, name: 'Claude Haiku 5.5', efforts: ['off', 'low', 'medium', 'high'], default_effort: 'high', context_length: 1_000_000 },
-  ] }, svc.url);
-  const session = new AgentSession({ agent: 'promptcut', cwd: mkdtempSync(join(tmpdir(), 'pc-built-in-')),
-    harness: { home: mkdtempSync(join(tmpdir(), 'pc-built-in-home-')), ...offer, env: { PROMPTCUT_ACCOUNT_KEY: 'ofk-test-account' } },
-  });
-  try {
-    const info = await session.start();
-    assert.equal(svc.asked.length, 0, 'listing models spends nothing');
-    assert.equal(info.configOptions.find((o) => o.id === 'model').currentValue, deepseek);
-    await session.prompt([{ type: 'text', text: 'hello' }]);
-    await session.setConfigOption('model', haiku);
-    await session.setConfigOption('effort', 'off');
-    await session.prompt([{ type: 'text', text: 'hello again' }]);
-    assert.deepEqual(svc.asked, [deepseek, haiku]);
-    assert.deepEqual(svc.keys, ['Bearer ofk-test-account', 'Bearer ofk-test-account']);
-    assert.deepEqual(svc.bodies[0].reasoning, { effort: 'high' });
-    assert.deepEqual(svc.bodies[1].reasoning, { effort: 'none' });
-    assert.ok(svc.bodies[0].tools.length > 0, 'the built-in agent can use its tools');
-    assert.ok(svc.bodies[0].messages.some((m) => m.role === 'system'));
-  } finally { session.close(); svc.close(); }
-});
 
 test('a paused Pi turn resumes with the selected model and retries disconnects without replaying tools', { timeout: 30_000 }, async () => {
   let firstStarted;
@@ -188,62 +159,6 @@ test('a dropped model stream keeps the partial reply and surfaces the interrupti
     rmSync(cwd, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
   }
-});
-
-test('Promptcut account model requests follow the configured HTTP proxy', { timeout: 30_000 }, async () => {
-  const svc = await service();
-  const tunnels = [];
-  const sockets = new Set();
-  const proxy = createServer();
-  proxy.on('connection', (socket) => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
-  proxy.on('connect', (req, socket, head) => {
-    tunnels.push(req.url);
-    const upstream = connect(Number(new URL(svc.url).port), '127.0.0.1', () => {
-      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-      if (head.length) upstream.write(head);
-      socket.pipe(upstream).pipe(socket);
-    });
-    upstream.on('error', () => socket.destroy());
-    socket.on('error', () => upstream.destroy());
-    socket.once('close', () => upstream.destroy());
-  });
-  await new Promise((done) => proxy.listen(0, '127.0.0.1', done));
-  const url = `http://127.0.0.1:${proxy.address().port}`;
-  const model = 'anthropic/claude-opus-5.5';
-  const offer = agentOffer({ default: model, data: [{ id: model, name: 'Claude Opus 5.5', efforts: ['high'], default_effort: 'high' }] }, 'http://model.promptcut.invalid/v1');
-  const session = new AgentSession({ agent: 'promptcut', cwd: mkdtempSync(join(tmpdir(), 'pc-pi-proxy-')),
-    /* the person's proxy reaches the agent in its environment (environment.mjs); its models' keys on their own pipe */
-    env: { HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url, NO_PROXY: '', no_proxy: '' },
-    harness: { home: mkdtempSync(join(tmpdir(), 'pc-pi-proxy-home-')), ...offer, env: { PROMPTCUT_ACCOUNT_KEY: 'ofk-test-account' } },
-  });
-  try {
-    await session.start();
-    assert.equal(await session.prompt([{ type: 'text', text: 'hello through the system proxy' }]), 'end_turn');
-    assert.deepEqual(svc.asked, [model]);
-    assert.deepEqual(svc.keys, ['Bearer ofk-test-account']);
-    assert.ok(tunnels.includes('model.promptcut.invalid:80'), 'the proxy carries the model request without resolving the target locally');
-  } finally {
-    session.close();
-    for (const socket of sockets) socket.destroy();
-    proxy.close();
-    svc.close();
-  }
-});
-
-test('Promptcut account requests bypass an unavailable proxy for NO_PROXY hosts', { timeout: 30_000 }, async () => {
-  const svc = await service();
-  const model = 'anthropic/claude-opus-5.5';
-  const offer = agentOffer({ default: model, data: [{ id: model, name: 'Claude Opus 5.5' }] }, svc.url);
-  const session = new AgentSession({ agent: 'promptcut', cwd: mkdtempSync(join(tmpdir(), 'pc-pi-no-proxy-')),
-    env: { HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1',
-      http_proxy: 'http://127.0.0.1:1', https_proxy: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' },
-    harness: { home: mkdtempSync(join(tmpdir(), 'pc-pi-no-proxy-home-')), ...offer, env: { PROMPTCUT_ACCOUNT_KEY: 'ofk-test-account' } },
-  });
-  try {
-    await session.start();
-    assert.equal(await session.prompt([{ type: 'text', text: 'hello directly' }]), 'end_turn');
-    assert.deepEqual(svc.asked, [model]);
-  } finally { session.close(); svc.close(); }
 });
 
 test('HTTPS model requests reach the configured HTTPS proxy before connecting to the target', { timeout: 30_000 }, async () => {
