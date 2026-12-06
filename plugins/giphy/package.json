@@ -1,0 +1,14 @@
+{
+  "name": "@promptcut/giphy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test giphy.test.mjs"
+  },
+  "peerDependencies": {
+    "promptcut": "workspace:*"
+  },
+  "devDependencies": {
+    "promptcut": "workspace:*"
+  }
+}

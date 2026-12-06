@@ -1,23 +1,47 @@
 // @ts-check
 /**
- * Optional skill catalog configured with PROMPTCUT_SKILLS_INDEX, a file or HTTPS address.
- * Downloads use the Git repository and pinned commit in that catalog. Installed skills keep their source
- * metadata and up to three earlier versions locally. The standard build has no configured catalog.
+ * The skills Discover shows: the Community's index, read from Promptcut's service (community-index.mjs). The index names
+ * each skill: one shared from Promptcut by its account and its files, one listed from a repository by that repository,
+ * its folder there and the commit it is pinned to;
+ * each skill at that commit is kept here so Discover shows its picture and words without asking again, and works
+ * offline with what it last read. Discover is empty until the index has been read once: Promptcut comes with no copy.
+ *
+ * Installing one copies it, at the commit Discover shows, among the installed skills (src/skills.mjs officialSkillsDir),
+ * with where it came from (`.source.json`): it stays that commit, offline too, until the person updates it. When the
+ * index pins a newer commit, it says so (`update`, with what changed and the oldest Promptcut it works in), and it updates
+ * by itself unless the person turned that off for it, went back to an earlier version of it, or the update would take
+ * more than it has (`adds`: then it asks) or needs a newer Promptcut (autoUpdateSkills). The versions it had are kept
+ * beside it (skills-previous/), and any version the Community keeps can be put back (rollbackSkill). One the index no longer has
+ * stays installed and works, said to be retired (`retired`); one not installed is gone from Discover. One the index
+ * withdraws (its `revoked`: malware, impersonation, rights…) stops, wherever a copy of it is (src/skills.mjs revocationOf).
+ *
+ *   ~/.promptcut/skill-catalog/index.json                       what the index said, and when it was read
+ *   ~/.promptcut/skill-catalog/<owner>/<name>@<commit>/         a skill at the commit it named
+ *   ~/.promptcut/skills-installed/<owner>-<name>/               an installed one, its `.source.json` beside it
+ *   ~/.promptcut/skills-previous/<owner>-<name>/<version>-<commit>/   the versions it had before, the newest three
+ *
+ * PROMPTCUT_SKILLS_INDEX names another index: an https address, or a file on this computer.
  */
-import { appEnv } from '../../src/brand-compat.mjs';
+import { appEnv, currentBrandId } from '../../src/brand-compat.mjs';
 import { VERSION } from '../../src/plugin-rules.mjs';
 import { assertInstallable } from '../../src/plugin-check.mjs';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setSharedPref, setSharedPrefs, sharedHome, sharedPref } from '../../src/locations.mjs';
-import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, TRUSTED_FILE, discoverDir, discoverFolder, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn, trustedUids } from '../../src/skills.mjs';
+import { REVOKED_FILE, SKILL_NAME, SOURCE_FILE, TRUSTED_FILE, discoverDir, discoverFolder, hostedRepo, officialSkillsDir, readSkill, revocations, skillSource, skillUid, skillsIn, trustedUids } from '../../src/skills.mjs';
+import { communityService, fetchCommunityIndex } from './community-index.mjs';
 import { approvedByPromptcut, trustedSigned } from '../../src/trust.mjs';
 import { downloadFiles, listFiles } from './fetch-github.mjs';
 import { moveToTrash } from './trash.mjs';
 import { recycle } from './recycle-bin.mjs';
 
+/**
+ * Promptcut's own index, the one Discover reads, from Promptcut's service (community-index.mjs). This word names it where
+ * the other indexes a person adds are named by their addresses.
+ */
+export const OWN_INDEX = 'promptcut';
 /** How long what the index said is fresh enough not to read it again when Discover opens. */
 export const FRESH_MS = 10 * 60 * 1000;
 /** The largest skill fetched for the catalog. */
@@ -27,8 +51,9 @@ export const REFRESH_TIMEOUT_MS = 15_000;
 /** @typedef {{ path: string, size: number, sha256: string }} CatalogFile */
 /** @typedef {{ name: string, repo: string, path: string, version: string, commit: string, files?: CatalogFile[], from?: string, via?: 'promptcut', owner?: string, notes?: string, minPromptcut?: string, approval?: { signature: string } }} IndexEntry
  *  `notes`: what changed in this version, in its author's words; `minPromptcut`: the oldest Promptcut it works in
- *  The via and owner fields describe previously installed records.
- */
+ *  `from`: the address of the other community index it came from (none: Promptcut's own). `via`: shared
+ *  from Promptcut, its files Promptcut's service serves; `owner` its account in the Community, `repo` that account's page,
+ *  `commit` the digest of its files (hostedCommit) */
 /** @typedef {{ read: string, entries: IndexEntry[], listed?: IndexEntry[], incomplete?: string[] }} Catalog usable entries, the current index, and failed downloads */
 
 export const catalogDir = discoverDir;
@@ -90,6 +115,17 @@ export function manifestFiles(value) {
 const KNOWN_KINDS = new Set(['skill', 'workbench']);
 /* a folder of a repository: names joined by slashes, none of them `.` or `..`; or the repository's top */
 const REPO_PATH = /^(?:[\w.-]+(?:\/[\w.-]+)*)?$/;
+const ACCOUNT = /^[a-z0-9][a-z0-9_-]{1,38}[a-z0-9]$/;
+
+/**
+ * A skill shared from Promptcut stands at the digest of its files, as one from GitHub stands at a commit: the SHA-256 of
+ * the JSON of `[path, size, sha256]` for each file in the order of their paths, its first 40 hex digits.
+ * @param {CatalogFile[]} files
+ */
+export function hostedCommit(files) {
+  const rows = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map((f) => [f.path, f.size, f.sha256]);
+  return createHash('sha256').update(JSON.stringify(rows)).digest('hex').slice(0, 40);
+}
 
 /**
  * The entries of an index that are well formed (as promptcut/community checks them); the rest are left out. A skill
@@ -110,11 +146,36 @@ export function indexEntries(index) {
   });
   return skills.flatMap((e) => {
     if (!known(e)) return [];
+    if (currentBrandId(e.via) === 'promptcut') {
+      const files = typeof e.owner === 'string' && ACCOUNT.test(e.owner) ? manifestFiles(e.files) : null;
+      return files ? [{ name: e.name, repo: hostedRepo(e.owner), path: '', version: e.version, commit: hostedCommit(files), files, via: /** @type {const} */ ('promptcut'), owner: e.owner, ...from(e) }] : [];
+    }
     if (typeof e.repo !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(e.repo) || typeof e.path !== 'string' || !REPO_PATH.test(e.path)
       || e.path.split('/').some((/** @type {string} */ p) => p === '.' || p === '..') || typeof e.commit !== 'string' || !/^[0-9a-f]{40}$/.test(e.commit)
       || (e.files !== undefined && !manifestFiles(e.files))) return [];
     return [{ name: e.name, repo: e.repo, path: e.path, version: e.version, commit: e.commit, ...(e.files ? { files: /** @type {CatalogFile[]} */ (manifestFiles(e.files)) } : {}), ...from(e) }];
   });
+}
+
+/**
+ * A skill shared from Promptcut, its files fetched from Promptcut's service into `dir`, each the size and SHA-256 its
+ * entry says. @param {IndexEntry} e @param {string} dir @param {{ signal: AbortSignal, get: typeof fetch }} options
+ */
+async function downloadHosted(e, dir, { signal, get }) {
+  const res = await get(`${communityService()}/v1/community/skills/${e.owner}/${e.name}`, { signal, headers: { accept: 'application/json' } });
+  if (!res.ok) throw new Error(`Promptcut's service answered ${res.status} for ${e.owner}/${e.name}.`);
+  const served = /** @type {{ skill?: { files?: Array<{ path: string, sha256: string, url: string }> } }} */ (await res.json()).skill?.files ?? [];
+  for (const file of e.files ?? []) {
+    const at = served.find((f) => f.path === file.path && f.sha256 === file.sha256)?.url;
+    if (typeof at !== 'string' || !/^https?:\/\//.test(at)) throw new Error(`${file.path} is not served.`);
+    const got = await get(at, { signal });
+    if (!got.ok) throw new Error(`${file.path}: ${got.status}`);
+    const bytes = Buffer.from(await got.arrayBuffer());
+    if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error(`${file.path} is not the file it should be.`);
+    const parts = file.path.split('/');
+    await mkdir(join(dir, ...parts.slice(0, -1)), { recursive: true });
+    await writeFile(join(dir, ...parts), bytes);
+  }
 }
 
 /**
@@ -132,6 +193,7 @@ export function communitySources(/** @type {string} */ home = sharedHome()) {
 export function setCommunitySources(list, home = sharedHome()) {
   const bad = list.find((a) => typeof a !== 'string' || !SOURCE_ADDRESS.test(a));
   if (bad !== undefined) throw new Error(`Not an index address: ${String(bad)} (an https address, or a file on this computer).`);
+  if (list.some((a) => a.replace(/\/+$/, '') === `${communityService()}/v1/community/index`)) throw new Error('Promptcut\'s own community is always read.');
   setSharedPref('communitySources', [...new Set(list)].slice(0, 10), home);
 }
 /** Where each listed skill came from, by uid: the other index's address (none: Promptcut's own). @param {Catalog | null} [catalog] */
@@ -170,11 +232,11 @@ export async function refreshCatalog({ signal: caller, timeoutMs = REFRESH_TIMEO
 /** @param {{ signal: AbortSignal, hosts?: import('./fetch-github.mjs').GitHubHosts, get: typeof fetch }} options @returns {Promise<Catalog>} */
 async function refresh({ signal, hosts, get }) {
   const before = readCatalog();
-  const from = appEnv.PROMPTCUT_SKILLS_INDEX;
-  if (!from || !SOURCE_ADDRESS.test(from)) throw new Error('No skill catalog is configured.');
+  const from = currentBrandId(appEnv.PROMPTCUT_SKILLS_INDEX) || OWN_INDEX;
   /** @param {string} at */
   const readIndex = async (at) => {
     /* Promptcut's own: its service */
+    if (at === OWN_INDEX) return (await fetchCommunityIndex(get, { signal })).raw;
     let read;
     if (/^https:\/\//.test(at)) {
       /* asked past any cache between (a file host may keep one for minutes): what the index says now */
@@ -213,11 +275,17 @@ async function refresh({ signal, hosts, get }) {
     const at = repoOf(e.repo);
     const work = `${folder}.fetching-${process.pid}-${randomUUID()}`;
     try {
-      const files = e.files ?? await listFiles(at, e.commit, e.path ? e.path.split('/') : [], { signal, hosts });
-      if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
-      await mkdir(work, { recursive: true });
-      await downloadFiles(at, e.commit, e.path ? e.path.split('/') : [], files, { dir: work, signal, hosts });
-      await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ repo: e.repo, path: e.path, commit: e.commit, version: e.version }, null, 2)}\n`);
+      if (e.via === 'promptcut') {
+        await mkdir(work, { recursive: true });
+        await downloadHosted(e, work, { signal, get });
+        await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ via: 'promptcut', owner: e.owner, commit: e.commit, version: e.version }, null, 2)}\n`);
+      } else {
+        const files = e.files ?? await listFiles(at, e.commit, e.path ? e.path.split('/') : [], { signal, hosts });
+        if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
+        await mkdir(work, { recursive: true });
+        await downloadFiles(at, e.commit, e.path ? e.path.split('/') : [], files, { dir: work, signal, hosts });
+        await writeFile(join(work, SOURCE_FILE), `${JSON.stringify({ repo: e.repo, path: e.path, commit: e.commit, version: e.version }, null, 2)}\n`);
+      }
       if (!complete(e, work)) throw new Error('The skill download is incomplete.');
       await rm(folder, { recursive: true, force: true });
       await rename(work, folder);
@@ -412,20 +480,31 @@ function previousKept(uid, version) {
   return null;
 }
 
-/** Versions already kept on this computer. @param {string} uid */
-export async function skillVersions(uid) {
+/* the Community's id of a skill of Promptcut's index (cloud community-catalog.ts uidOf): its account's, or its repository owner's */
+const entryIdOf = (/** @type {IndexEntry} */ e) => `skill:${e.via === 'promptcut' ? e.owner : (repoOf(e.repo).owner ?? '').toLowerCase()}/${e.name}`;
+
+/**
+ * Every version of an installed skill the Community keeps, newest first, with what changed in each; and how it updates
+ * here: by itself (`auto`), or held at the version the person went back to (`pinned`). Not asked of another index.
+ * @param {string} uid @param {{ get?: typeof fetch }} [options]
+ * @returns {Promise<{ installed: string | null, auto: boolean, pinned: string | null, versions: Array<{ version: string, at: string, notes?: string, minPromptcut?: string, commit?: string, here: boolean, meets: boolean }> }>}
+ */
+export async function skillVersions(uid, { get = fetch } = {}) {
   const there = installedOne(uid);
   const installed = there ? skillSource(there.folder)?.version ?? null : null;
   const pinned = /** @type {Record<string, string>} */ (sharedPref('skillPinned') ?? {})[uid] ?? null;
-  const dir = previousDir(uid);
-  const versions = safeList(dir).flatMap((name) => {
-    const folder = join(dir, name);
-    const source = skillSource(folder);
-    return source?.version && readSkill(folder, 'official')
-      ? [{ version: source.version, at: statSync(folder).mtime.toISOString(), here: true, meets: true }]
-      : [];
-  }).sort((a, b) => compareVersions(b.version, a.version));
-  return { installed, auto: autoUpdates(uid), pinned, versions };
+  const entry = (readCatalog()?.listed ?? readCatalog()?.entries ?? []).find((e) => uidOf(e) === uid);
+  /** @type {Array<{ version: string, at: string, notes?: string, minPromptcut?: string, commit?: string }>} */
+  let versions = [];
+  if (entry && !entry.from) {
+    const res = await get(`${communityService()}/v1/community/versions?entry=${encodeURIComponent(entryIdOf(entry))}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) });
+    if (res.ok) versions = (/** @type {{ versions?: any[] }} */ (await res.json()).versions ?? []).filter((v) => typeof v?.version === 'string' && typeof v?.at === 'string');
+  }
+  return {
+    installed, auto: autoUpdates(uid), pinned,
+    versions: versions.map((v) => ({ version: v.version, at: v.at, ...(v.notes ? { notes: v.notes } : {}), ...(v.minPromptcut ? { minPromptcut: v.minPromptcut } : {}), ...(v.commit ? { commit: v.commit } : {}),
+      here: Boolean(previousKept(uid, v.version)) || v.version === installed, meets: promptcutMeets(v.minPromptcut) })),
+  };
 }
 
 /** Whether a skill updates by itself: unless the person turned that off for it, or went back to an earlier version. @param {string} uid */
@@ -439,8 +518,14 @@ export function setAutoUpdate(uid, on) {
   setSharedPrefs({ skillAutoUpdateOff: off, skillPinned: pinned });
 }
 
-/** Restore an installed skill from its local history. @param {string} uid @param {string} version */
-export async function rollbackSkill(uid, version) {
+/**
+ * Put an earlier version of an installed skill back: the one kept here, else the Community's (Promptcut's service for
+ * one shared from Promptcut, its repository at that version's commit for one from GitHub). The one installed is kept
+ * as an earlier version; the skill then stays at this one, not updating by itself, until the person turns that on
+ * again. → the skill as it is now. @param {string} uid @param {string} version
+ * @param {{ get?: typeof fetch, hosts?: import('./fetch-github.mjs').GitHubHosts }} [options]
+ */
+export async function rollbackSkill(uid, version, { get = fetch, hosts } = {}) {
   if (!SEMVER.test(version)) throw Object.assign(new Error('version: as the skill gives it, 1.2.0'), { status: 400 });
   const there = installedOne(uid);
   if (!there) throw Object.assign(new Error('That skill is not installed.'), { status: 404 });
@@ -450,7 +535,39 @@ export async function rollbackSkill(uid, version) {
   const kept = previousKept(uid, version);
   try {
     if (kept) await cp(kept, staging, { recursive: true });
-    else throw Object.assign(new Error(`Version ${version} is not on this computer.`), { status: 404 });
+    else {
+      const entry = (readCatalog()?.listed ?? readCatalog()?.entries ?? []).find((e) => uidOf(e) === uid);
+      if (!entry || entry.from) throw Object.assign(new Error('Only versions Promptcut\'s Community keeps can be put back.'), { status: 404 });
+      const { versions } = await skillVersions(uid, { get });
+      const asked = versions.find((v) => v.version === version);
+      if (!asked) throw Object.assign(new Error(`The Community keeps no version ${version} of it.`), { status: 404 });
+      if (!asked.meets) throw Object.assign(new Error(`Version ${version} needs Promptcut ${asked.minPromptcut} or later.`), { status: 409 });
+      await mkdir(staging, { recursive: true });
+      if (entry.via === 'promptcut') {
+        const res = await get(`${communityService()}/v1/community/skills/${entry.owner}/${entry.name}?version=${encodeURIComponent(version)}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(60_000) });
+        if (!res.ok) throw Object.assign(new Error(`Promptcut's service has no version ${version} of it (${res.status}).`), { status: 404 });
+        const served = /** @type {{ skill?: { files?: Array<{ path: string, bytes: number, sha256: string, url: string }> } }} */ (await res.json()).skill?.files ?? [];
+        const files = served.map((f) => ({ path: f.path, size: f.bytes, sha256: f.sha256 }));
+        if (!manifestFiles(files)) throw new Error('Promptcut\'s service named files no skill holds.');
+        for (const file of served) {
+          const got = await get(file.url, { signal: AbortSignal.timeout(60_000) });
+          const bytes = Buffer.from(await got.arrayBuffer());
+          if (!got.ok || bytes.length !== file.bytes || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error(`${file.path} is not the file it should be.`);
+          const parts = file.path.split('/');
+          await mkdir(join(staging, ...parts.slice(0, -1)), { recursive: true });
+          await writeFile(join(staging, ...parts), bytes);
+        }
+        await writeFile(join(staging, SOURCE_FILE), `${JSON.stringify({ via: 'promptcut', owner: entry.owner, commit: hostedCommit(files), version }, null, 2)}\n`);
+      } else {
+        if (!asked.commit) throw Object.assign(new Error(`The Community does not say which commit version ${version} was.`), { status: 404 });
+        const at = repoOf(entry.repo);
+        const parts = entry.path ? entry.path.split('/') : [];
+        const files = await listFiles(at, asked.commit, parts, { signal: AbortSignal.timeout(60_000), hosts });
+        if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) throw new Error('The skill is too large.');
+        await downloadFiles(at, asked.commit, parts, files, { dir: staging, signal: AbortSignal.timeout(120_000), hosts });
+        await writeFile(join(staging, SOURCE_FILE), `${JSON.stringify({ repo: entry.repo, path: entry.path, commit: asked.commit, version }, null, 2)}\n`);
+      }
+    }
     if (!readSkill(staging, 'official')) throw new Error(`Version ${version} is not a skill.`);
     await keepPrevious(uid, to);
     await rename(staging, to);
