@@ -69,3 +69,13 @@ test("`promptcut --help` in the app leaves out what is never run there: opening 
     assert.ok(!/promptcut canvas|transition/.test(text), 'a plugin\'s actions are its own to say; no transitions');
   }
 });
+
+test('in the app a bigger request is planned first, in a `[[plan]]` block the chat shows as a card; a small clear one is just done', () => {
+  const app = systemPrompt('app');
+  assert.match(app, /A small, clear change \("delete the clip at 2:14", "make captions bigger"\): just do it\./);
+  assert.match(app, /A bigger one \(several edits, B-roll, a recut, music, many clips\): first reply with only a plan between lines `\[\[plan\]\]` and `\[\[\/plan\]\]`/);
+  assert.match(app, /at most 6 numbered steps in plain words, each saying where \(m:ss\) and what changes\. Change nothing until they say go ahead\./);
+  assert.ok(!/don't present a plan/i.test(app), 'no rule against plans left over');
+  /* a terminal has no card to show it in */
+  assert.ok(!systemPrompt('terminal').includes('[[plan]]'));
+});
