@@ -11,7 +11,7 @@ export function checkedRange({ from, to }, minimum = 0.001) {
   return [round(from), round(to)];
 }
 
-export async function pictureSpans(root, film, value, { from, to, clipId, factsOf = film.mediaFacts } = {}) {
+export async function pictureSpans(root, film, value, { from, to, clipId } = {}) {
   const known = new Map();
   const spans = [];
   for (const track of value.tracks) {
@@ -22,7 +22,7 @@ export async function pictureSpans(root, film, value, { from, to, clipId, factsO
       if (to !== undefined && at >= to) continue;
       const speed = film.clipSpeed(clip);
       if (from !== undefined && clip.time?.length === 2 && at + (clip.time[1] - clip.time[0]) / speed <= from) continue;
-      if (!known.has(clip.src)) known.set(clip.src, Promise.resolve().then(() => factsOf(readable(root, clip.src))).catch(() => null));
+      if (!known.has(clip.src)) known.set(clip.src, Promise.resolve().then(() => film.mediaFacts(readable(root, clip.src))).catch(() => null));
       const facts = await known.get(clip.src);
       if (!facts?.w) continue;
       const { from: trim, to: out, length: duration } = film.clipSpan(clip, facts.duration, clip.id);

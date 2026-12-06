@@ -46,7 +46,7 @@ const tar = (args) => execFileSync('tar', args, { encoding: 'utf8', maxBuffer: 6
  * tests' helpers (`promptcut/testing/*`). Nothing the package runs imports them; the plugins in the checkout and their
  * tests do.
  */
-const REPO_ONLY_EXPORTS = { promptcut: new Set(['./studio', './make', './testing/show-workbench']) };
+const REPO_ONLY_EXPORTS = { promptcut: new Set(['./studio', './make', './testing/fake-community', './testing/show-workbench']) };
 
 /** The files a package.json points at, as tarball paths (patterns with `*` are left out). */
 function pointedAt(manifest) {

@@ -53,7 +53,18 @@ import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
 import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
-import { loggedBlocks, logsDir, openLog } from './chat-store.mjs';
+import { loggedBlocks, logsDir, openLog as openRawLog } from './chat-store.mjs';
+import { stripPreferences } from 'promptcut/learnings';
+
+/**
+ * A turn's log in the project, every event written without the person's saved rules (promptcut/learnings
+ * stripPreferences): what the agent was started with (its instructions hold them), and anything it echoes back.
+ * @type {typeof openRawLog}
+ */
+const openLog = (project, turnId, onError, part) => {
+  const file = openRawLog(project, turnId, onError, part);
+  return { ...file, write: (kind, fields) => file.write(kind, stripPreferences(fields)), end: () => file.end() };
+};
 import { loginShellVariables } from './environment.mjs';
 import { turnOutcome } from './turn-notices.mjs';
 
@@ -169,9 +180,14 @@ export function agentProblem(entry, step, e, turnId = null) {
  * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, browserDoorFor?: (sender: import('electron').WebContents, agent: string) => Promise<{ name: string, type: string, url: string } | null>,
- *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean }} opts
+ *             actionsDoorFor?: (sender: import('electron').WebContents) => Promise<{ name: string, type: string, url: string, headers?: Record<string, string> } | null> } | null, isAgentUpdating?: (id: string) => boolean,
+ *           learnings?: { note: () => string } | null }} opts
+ * `learnings` (learnings-ipc.mjs): the person's saved rules as the agent is told them (`note`), read as each session
+ * starts and given with its system instructions (agents.mjs sessionInstructions), never with a message of the person's.
+ * Changed, they reach the next session: refreshPreferences closes the open ones. Whatever an agent says or echoes is
+ * passed on, and written, without them (stripPreferences).
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, learnings = null }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (promptcut's problems.mjs), for its report */
@@ -198,7 +214,12 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     return fn(event, opts);
   });
 
-  const send = (entry, key, payload) => {
+  /** the conversations closed because the rules changed, by agent and its own session id: told the rules again */
+  const retell = new Set();
+  const send = (entry, key, said) => {
+    /* an agent echoing its instructions (or the rules in them) passes nothing of the rules on: not to the page, which
+       keeps the conversation in the project, nor to the turn's log */
+    const payload = stripPreferences(said);
     if (entry.turn?.stopRequested && !entry.turn.done && payload.kind !== 'exit') return;
     /* anything it says counts as use: a session working on its own is not idle */
     entry.lastUsed = Date.now();
@@ -299,6 +320,9 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         agent,
         cwd,
         resume,
+        /* the person's saved rules, now: with its system instructions; told again to a conversation taken up after they changed */
+        preferences: learnings?.note() ?? '',
+        preferencesChanged: Boolean(resume) && retell.delete(`${agent}:${resume}`),
         binDir,
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `promptcut` commands it runs say so, and Studio tells it
@@ -638,6 +662,18 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     refreshSkills: (agent) => {
       for (const [key, entry] of [...sessions]) {
         if (agent && entry.agent !== agent) continue;
+        if (entry.running > 0) entry.stale = true; else close(key);
+      }
+    },
+    /**
+     * The person saved, changed or deleted a rule: every session closes (one at work once its turn ends), and the next
+     * message takes its conversation up again with the rules now. Claude Code, Codex and the app's own agent are given
+     * them with their system instructions as they start again; any other was told them in its first message, so it is
+     * told them again (retell), or that there are none now.
+     */
+    refreshPreferences: () => {
+      for (const [key, entry] of [...sessions]) {
+        if (entry.info?.sessionId) retell.add(`${entry.agent}:${entry.info.sessionId}`);
         if (entry.running > 0) entry.stale = true; else close(key);
       }
     },

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentName, agentWho, ensureStudio, olderThanThis, openInStudio } from '../../packages/promptcut/studio/client.mjs';
+import { agentName, agentWho, ensureStudio, olderThanThis, openInStudio, updatePromptcut } from '../../packages/promptcut/studio/client.mjs';
 
 /* Studio's port, and the film's next to it, both free. They are below the range every system hands out on its own
    (Linux from 32768, macOS and Windows from 49152), so no connection or other server takes them while one Studio
@@ -120,6 +120,30 @@ test('`promptcut open` never makes the current folder a project unasked, nor a c
     const run = JSON.parse(readFileSync(join(scratch, 'home', 'run.json'), 'utf8'));
     await fetch(`${run.origin}/api/quit`, { method: 'POST', headers: { 'x-studio-key': run.key } });
   }
+});
+
+test('a newer promptcut on npm is told from what was learnt (no network when not asked), never an older one', async () => {
+  const { newerPromptcut } = await import('../../packages/promptcut/studio/client.mjs');
+  const home = mkdtempSync(join(tmpdir(), 'pc-update-'));
+  const was = process.env.PROMPTCUT_HOME, wasOff = process.env.PROMPTCUT_NO_UPDATE_CHECK;
+  process.env.PROMPTCUT_HOME = home;
+  /* the check itself is what is tested: whoever runs the tests may have it turned off */
+  delete process.env.PROMPTCUT_NO_UPDATE_CHECK;
+  try {
+    writeFileSync(join(home, 'update.json'), JSON.stringify({ checkedAt: Date.now(), latest: '99.0.0' }));
+    assert.equal(await newerPromptcut({ network: false }), '99.0.0');
+    writeFileSync(join(home, 'update.json'), JSON.stringify({ checkedAt: Date.now(), latest: '0.0.1' }));
+    assert.equal(await newerPromptcut({ network: false }), null);
+  } finally {
+    if (was === undefined) delete process.env.PROMPTCUT_HOME; else process.env.PROMPTCUT_HOME = was;
+    if (wasOff !== undefined) process.env.PROMPTCUT_NO_UPDATE_CHECK = wasOff;
+  }
+});
+
+test('`promptcut update` in a source checkout says git pull updates it, and touches nothing', async () => {
+  const said = await updatePromptcut();
+  assert.equal(said.ok, true);
+  assert.match(said.lines[0], /source checkout: git pull updates it/);
 });
 
 test('what an agent puts on the canvas is marked with its name and its conversation; nothing outside an agent', () => {

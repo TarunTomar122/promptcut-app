@@ -33,9 +33,11 @@ import * as acp from '@agentclientprotocol/sdk';
 import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, formatDimensionNote, resizeImage } from '@earendil-works/pi-coding-agent';
 import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici';
 import { agentSessionsDir, openLog } from './chat-store.mjs';
+import { appendFileSync, closeSync as closeFd, openSync as openFd, writeFileSync as writeFd } from 'node:fs';
+import { stripPreferences } from 'promptcut/learnings';
 import { connectorTools } from './pi-connectors.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
-import { IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isModelConnectionError, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isModelConnectionError, withSystemPreferences, modelOption, modelsJson, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /* stdout is the protocol's: anything else Pi or a library prints goes to stderr */
 console.log = console.info = console.warn = console.debug = (...args) => process.stderr.write(`${args.map(String).join(' ')}\n`);
@@ -129,13 +131,15 @@ function modelLog(cwd, turnId) {
       while (prefix < keys.length && prefix < all.length && keys[prefix] === all[prefix]) prefix += 1;
       const toolsKey = JSON.stringify(toolsNow);
       const systemKey = JSON.stringify(answer?.systemPrompt ?? null);
-      file.write('call', {
+      /* the person's saved rules are never in what it was given to log (they join the request after: promptcut-preferences);
+         taken out all the same, should the model have repeated them */
+      file.write('call', stripPreferences({
         startedAt, ms: Date.now() - startedAt, prefix, messages: messages.slice(prefix),
         ...(imageContext?.removed ? { imageContext } : {}),
         ...(modelConnection ? { modelConnection } : {}),
         ...(toolsKey !== tools ? { tools: toolsNow } : {}), ...(systemKey !== system ? { systemPrompt: answer?.systemPrompt ?? null } : {}),
         answer: answer?.message ?? null,
-      });
+      }));
       keys = all;
       tools = toolsKey;
       system = systemKey;
@@ -144,11 +148,42 @@ function modelLog(cwd, turnId) {
   };
 }
 
+/**
+ * Pi's transcript of a conversation is kept in the project (agentSessionsDir): each entry is written without the person's
+ * saved rules (promptcut/learnings stripPreferences), as the turn's logs are. They are never in it (they join each
+ * request's system message only as it goes: promptcut-preferences), so this is a second guard, for a model that repeats
+ * them. Only what is written is changed: the entries the session works from stay as they are. Pi's own writers
+ * (SessionManager `_persist`, `_rewriteFile`, of the version the app carries) are replaced by the same, redacting.
+ * @template T @param {T} manager @returns {T}
+ */
+function redactedTranscript(manager) {
+  const m = /** @type {any} */ (manager);
+  if (typeof m._persist !== 'function' || typeof m._rewriteFile !== 'function') return manager;
+  const line = (/** @type {unknown} */ entry) => `${JSON.stringify(stripPreferences(entry))}\n`;
+  m._rewriteFile = function rewrite() {
+    if (!this.persist || !this.sessionFile) return;
+    const fd = openFd(this.sessionFile, 'w');
+    try { for (const entry of this.fileEntries) writeFd(fd, line(entry)); } finally { closeFd(fd); }
+  };
+  m._persist = function persist(/** @type {unknown} */ entry) {
+    if (!this.persist || !this.sessionFile) return;
+    if (!this.flushed) {
+      if (!this._hasConversation()) return;
+      const fd = openFd(this.sessionFile, 'wx');
+      try { for (const e of this.fileEntries) writeFd(fd, line(e)); } finally { closeFd(fd); }
+      this.flushed = true;
+    } else {
+      appendFileSync(this.sessionFile, line(entry));
+    }
+  };
+  return manager;
+}
+
 async function open(client, cwd, resumeId, mcpServers = []) {
   const sessionDir = agentSessionsDir(cwd);
   const file = resumeId ? SessionManager.findById(cwd, resumeId, sessionDir) : null;
   if (resumeId && !file) throw new Error('That conversation is not here any more.');
-  const sessionManager = file ? SessionManager.open(file, sessionDir) : SessionManager.create(cwd, sessionDir);
+  const sessionManager = redactedTranscript(file ? SessionManager.open(file, sessionDir) : SessionManager.create(cwd, sessionDir));
   const settingsManager = SettingsManager.inMemory({ httpIdleTimeoutMs: WAIT_MS, retry: { enabled: true, maxRetries: 2 } });
   /* the request about to go: its whole context, for the turn's log */
   let pending = null;
@@ -238,6 +273,12 @@ async function open(client, cwd, resumeId, mcpServers = []) {
           transport.attempt = { startedAt, wire: null };
           pending = { startedAt, messages: event.messages,
             imageContext: { keptBytes: imagesSent, removed: imagesRemoved, pruned: imagesPruned, reason: imagePruneReason } };
+        });
+      } },
+      { name: 'promptcut-preferences', hidden: true, factory: (pi) => {
+        pi.on('context_with_system', (event) => {
+          const messages = withSystemPreferences(event.messages, config.preferences ?? '');
+          return messages === event.messages ? undefined : { messages };
         });
       } },
       { name: 'promptcut-ask', hidden: true, factory: (pi) => pi.registerTool(askTool(client, () => sessionId, (waiting) => { awaitingAnswer = waiting; })) },
