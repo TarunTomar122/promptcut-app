@@ -12,11 +12,12 @@ import { sizeText } from 'promptcut/studio';
 /** the model that cuts out on this computer */
 const MODEL = 'birefnet-lite';
 
-export function CutoutSetup({ onReady, onClose }: {
+export function CutoutSetup({ onReady, onClose, onSettings }: {
   /** the cut-out can be made now */
   onReady: () => void;
   onClose: () => void;
   /** another service, in Settings → Services */
+  onSettings: () => void;
 }) {
   const t = useT();
   const local = useLocalModels();
@@ -89,6 +90,8 @@ export function CutoutSetup({ onReady, onClose }: {
           ) : null}
         </div>
         <div className="flex items-center justify-end gap-2 border-t !border-[var(--cv-float-line)] px-5 py-3.5">
+          <button type="button" onClick={onSettings}
+            className="h-9 rounded-full px-3.5 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('plugin.canvas.canvas.cutout.other')}</button>
           <button type="button" disabled={busy || !local.models} onClick={start}
             className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--cv-invert)] px-4 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:opacity-40">
             <Scissors size={13} />{t(model?.installed ? 'plugin.canvas.canvas.cutout.go' : model?.failed ? 'plugin.canvas.canvas.cutout.retry' : 'plugin.canvas.canvas.cutout.install')}

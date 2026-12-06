@@ -7,11 +7,11 @@
  * its other words, and each thing of the kind asked is scored by what it shares with it — a tag its names say counts
  * most, then a tag it carries, a word of its names, a word of what it is about — each the more the fewer things have
  * it. Music and sounds are also matched on how lively they are (`calm`, `soft`, `energetic` against their energy), a
- * tempo asked (`120 bpm`) and the length asked (--sec).
+ * tempo asked (`120 bpm`) and the length asked (--sec). Online, what is meant counts too (library-semantic.mjs).
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { BUILT_IN, bundledLut, builtInRoot, libraryFile, libraryIndex, resolveLibraryId } from '../studio/server/library.mjs';
+import { BUILT_IN, bundledLut, builtInRoot, fetchLibrary, libraryFile, libraryIndex, refreshCommunity, resolveLibraryId } from '../studio/server/library.mjs';
 import { CJK, fold, readText, stem, tagsIn, vocabulary, wordsOf } from './library-words.mjs';
 import { projectAround } from './project-folder.mjs';
 import { runtimeDirectory } from './runtime-path.mjs';
@@ -228,10 +228,49 @@ const tooShort = (item, duration) => Boolean(duration && item.cat === 'music' &&
 const inOrder = (/** @type {(r: Found) => number} */ by) => (/** @type {Found} */ a, /** @type {Found} */ b) =>
   Number(a.short) - Number(b.short) || Number(b.named) - Number(a.named) || by(b) - by(a) || a.item.id.localeCompare(b.item.id);
 
-/** Search this installation's library by keywords. */
-export async function searchLibrary(/** @type {keyof typeof KINDS} */ kind, /** @type {string} */ query, /** @type {{ duration?: number, limit?: number }} */ o = {}) {
-  const found = findInLibrary(kind, query, o);
-  return { found, worded: found.length > 0 };
+/* how far down a list a place still counts in the merge, and how much the first places count more (reciprocal rank) */
+const DEPTH = 50;
+const RRF_K = 60;
+
+/**
+ * The keyword search's results and the semantic search's nearest things (library-semantic.mjs) as one list, each
+ * thing scored by its places in both (reciprocal rank fusion): a thing high in either comes up, one high in both
+ * first. The keyword search alone when the model is not ready here. A vector is near something whatever is asked
+ * (`qwzxv` is as near some music as `sad goodbye at a train station`), so `worded` says whether any words matched.
+ * @param {keyof typeof KINDS} kind @param {string} query @param {{ duration?: number, limit?: number }} [o]
+ * @returns {Promise<{ found: Found[], worded: boolean }>}
+ */
+export async function searchLibrary(kind, query, o = {}) {
+  if (kind === 'broll' || kind === 'look') {
+    const found = findInLibrary(kind, query, o);
+    return { found, worded: found.length > 0 };
+  }
+  // Return shipped music matches on a cold search without opening a connection.
+  if (kind === 'music' && ![...library().items.values()].some((item) => item.cat === 'music' && item.cid)) {
+    const found = findInLibrary(kind, query, o);
+    if (found.length) return { found, worded: true };
+  }
+  // The catalog and semantic query share one deadline, including cold fallback from v2 to v1.
+  const deadline = AbortSignal.timeout(1100);
+  await refreshCommunity(deadline);
+  const words = findInLibrary(kind, query, { ...o, limit: DEPTH });
+  const at = library();
+  const { nearest } = await import('./library-semantic.mjs');
+  /* what the service has that this catalog has not (a newer library's) is left out */
+  /* the service knows Promptcut's own by the ids they had before they were the Community's: each by its id now */
+  const near = (await nearest(query, KINDS[kind], DEPTH, deadline))?.map(([id, cos]) => /** @type {[string, number]} */ ([at.items.has(id) ? id : resolveLibraryId(id) ?? id, cos]))
+    .filter(([id]) => at.items.get(id)?.cat === KINDS[kind]);
+  if (!near) return { found: words.slice(0, o.limit ?? 8), worded: words.length > 0 };
+  /** @type {Map<string, Found & { fused: number }>} */
+  const all = new Map(words.map((r, i) => [r.item.id, { ...r, fused: 1 / (RRF_K + i) }]));
+  near.forEach(([id], i) => {
+    const was = all.get(id);
+    if (was) { was.fused += 1 / (RRF_K + i); return; }
+    const d = docOf(at, id);
+    if (!d) return;
+    all.set(id, { item: d.item, score: 0, tags: [...d.tags], named: false, short: tooShort(d.item, o.duration), fused: 1 / (RRF_K + i) });
+  });
+  return { found: [...all.values()].sort(inOrder((r) => /** @type {Found & { fused: number }} */ (r).fused)).slice(0, o.limit ?? 8), worded: words.length > 0 };
 }
 
 /** The language a query is written in, when its script says (CJK); else English. @param {string} text */
@@ -315,7 +354,7 @@ export async function libraryGet(verb, flags) {
   const count = limit === undefined ? 8 : Number(limit);
   if (!(Number.isInteger(count) && count >= 1 && count <= 50)) return wrong(`--limit is a whole number from 1 to 50, not ${limit}`);
   const query = prompt.trim();
-  const { found } = await searchLibrary(spec.kind, query, { duration: seconds, limit: count });
+  const { found, worded } = await searchLibrary(spec.kind, query, { duration: seconds, limit: count });
   const make = spec.makes ? `make one with \`promptcut get ${spec.makes}\`` : 'write it yourself, as a page or CSS';
   if (!found.length) return { code: 0, lines: [`Nothing in Promptcut's library for “${query}”: ${make}.`] };
   const lang = languageOf(query);
@@ -325,7 +364,8 @@ export async function libraryGet(verb, flags) {
   /** @type {string[]} */
   let kept = [];
   try { if (root) kept = readdirSync(join(root, 'assets')); } catch { /* none yet */ }
-  const lines = [`Matches for “${query}” in Promptcut's library:`, ''];
+  const lines = [worded ? `${found.length} in Promptcut's library for “${query}”, the best first (free to use in any film):`
+    : `No words of “${query}” are in Promptcut's library; the ${found.length} nearest in meaning, which may not fit:`, ''];
   found.forEach(({ item, tags }, i) => {
     const name = lang === 'en' || !item.name[lang] ? item.name.en : `${item.name[lang]} (${item.name.en})`;
     const facts = [
@@ -371,6 +411,8 @@ const EXAMPLES = /** @type {Record<string, string>} */ ({
  */
 async function takeOne(verb, asked) {
   const given = asked.replace(new RegExp(`^(?:promptcut|${BUILT_IN})/`), '');
+  /* by its place in the library, or its name in the Community (`sticker/emoji-heart`) */
+  if (!library().items.has(given) && !resolveLibraryId(given)) await refreshCommunity();
   const id = library().items.has(given) ? given : resolveLibraryId(given) ?? given;
   const item = library().items.get(id);
   if (!item || item.cat !== KINDS[LIBRARY_VERBS[verb].kind]) {
@@ -378,6 +420,10 @@ async function takeOne(verb, asked) {
   }
   const root = projectAround('.');
   if (!root) return { code: 2, lines: [`promptcut get: ${resolve('.')} is not in a project; \`promptcut open\` makes one`] };
+  if (item.kind === 'sound' && !(await fetchLibrary(item.id))) {
+    const make = LIBRARY_VERBS[verb].makes;
+    return { code: 1, lines: [`promptcut get ${verb}: ${item.name.en}'s file could not be fetched (some library audio requires a download). Try again online, or make one with \`promptcut get ${make}\`.`] };
+  }
   /* a transition made of fades or of keyframes is written on the clips themselves: nothing to copy */
   if (item.cat === 'transition' && (item.kind === 'fade' || item.kind === 'motion')) return { code: 0, lines: cutRecipe(item) };
   const { takeSaved } = await import('../studio/server/saved.mjs');

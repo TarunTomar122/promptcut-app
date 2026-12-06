@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "canvas",
-  "description": "Making material: ideas, references and shots laid out on a board.",
+  "description": "Making material: ideas, references and shots laid out and generated on a board.",
   "author": {
     "name": "Promptcut",
     "url": "https://promptcut.pro"
@@ -16,16 +16,24 @@
         "en": "Canvas"
       },
       "summary": {
-        "en": "Making material: ideas, references and shots laid out on a board."
+        "en": "Making material: ideas, references and shots laid out and generated on a board."
       },
       "details": {
-        "en": "When to use it: before the edit, to lay out ideas, references and the shots you need on one board.\nWhat your agent does: lays out a storyboard and characters from what you describe; you pick what you like and send it to the timeline."
+        "en": "When to use it: before the edit, to lay out ideas, references and the shots you need on one board, and generate pictures, video and sound.\nWhat your agent does: lays out a storyboard and characters from what you describe; you pick what you like and send it to the timeline.\nCost: generating pictures, video and sound is charged by the service; laying things out and writing notes costs nothing."
       },
       "examples": {
         "en": [
           {
             "say": "Break this script into a 6-shot storyboard",
-            "does": "Lays out six shot notes with framing and camera directions."
+            "does": "Lays out 6 shot cards on the board, each with its picture, framing and camera move."
+          },
+          {
+            "say": "Make the lead's turnaround in this reference's style",
+            "does": "Makes three pictures from the reference, linked after it, for you to pick one."
+          },
+          {
+            "say": "Turn shot 2 into a 5-second video",
+            "does": "Makes a video from that picture; generating costs money, so it tells you how much first."
           }
         ]
       },
@@ -36,6 +44,11 @@
               "icon": "workflow",
               "title": "Everything on one board",
               "text": "Ideas, references, characters and shots side by side, linked in order."
+            },
+            {
+              "icon": "image",
+              "title": "Make pictures and video",
+              "text": "Pick a model, describe it, start from a reference and compare versions."
             },
             {
               "icon": "pen",
@@ -54,9 +67,9 @@
       "category": "material",
       "difficulty": 2,
       "ease": 4,
-      "cost": "free",
+      "cost": "generation",
       "audience": {
-        "en": "People organizing references, storyboards and shots"
+        "en": "People who generate pictures, shots and characters"
       },
       "workbench": "canvas",
       "kept": true,
@@ -92,7 +105,7 @@
           "title": {
             "en": "Read the canvas"
           },
-          "description": "Read the project's canvas nodes and wires, including notes, project files, and groups. Nothing on it is in the film until it is put on the timeline.",
+          "description": "The project's canvas, the board beside the film where the person lays out notes, the project's files and nodes that make a picture, a clip or a sound, wired into each other, as JSON: nodes (id, x, y; a note's text, a file's path, a group's name and color, a making node's make, prompt, model, opts, versions and the one shown, path) and wires (from, to, order: what goes into a node, in that order). Nothing on it is in the film until it is put on the timeline.",
           "effects": "read",
           "default": true,
           "input": {
@@ -106,7 +119,7 @@
           "title": {
             "en": "Change the canvas"
           },
-          "description": "Apply steps on the canvas: {op:add, kind: note|file|cut|group, id, text | path, name, color, x, y, w, h, group, inputs: [ids], around: [ids]}, {op:set, id, …}, {op:remove, id}, {op:wire, from, to}, {op:unwire, from, to}. Wire existing clips into a cut in timeline order.",
+          "description": "Steps on the canvas, all taken or none, which the person sees on the board at once: {op:add, kind: note|file|image|video|sfx|music|tts|cut|group, id, text | path | prompt, via, model, preset, opts: {ratio, sec, mode, quality, size, count, voice}, name, color, x, y, w, h, group, inputs: [ids], around: [ids]} adds a node (its id names it for later steps; without x, y it goes right of its inputs, wired into it in that order, else below the rest; a group made around nodes holds them); {op:set, id, …}; {op:remove, id}; {op:wire, from, to}; {op:unwire, from, to}; {op:version, id, path} puts a file made with get as a making node's newest version. The person presses Make, or you make it with get and add the file as a version.",
           "effects": "write",
           "args": [
             "steps"
