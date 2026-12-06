@@ -1,4 +1,4 @@
-import { LEGACY_METADATA, LEGACY_SERVICE } from '../../packages/promptcut/src/brand-compat.mjs';
+import { LEGACY_METADATA } from '../../packages/promptcut/src/brand-compat.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, symlinkSync } from 'node:fs';
@@ -391,7 +391,10 @@ test("a cover's format is what its bytes are, and a cover chosen before goes whe
 test("Promptcut's own skills: in order, each listed after the system prompt, printed with the command as run here, never in the library", async () => {
   const manual = promptSkills(mkdtempSync(join(tmpdir(), 'pc-prompt-skills-')));
   const core = coreSkills();
-  assert.deepEqual(core.map((s) => s.uid), ['promptcut/film', 'promptcut/media', 'promptcut/canvas', 'promptcut/autocut'], 'in the order they are listed');
+  assert.deepEqual(core.map((s) => s.uid), [
+    'promptcut/film', 'promptcut/media', 'promptcut/canvas', 'promptcut/autocut', 'promptcut/best-moments', 'promptcut/footage-search',
+    'promptcut/punch-in', 'promptcut/screen-zoom', 'promptcut/speed-loading',
+  ], 'in the order they are listed');
   for (const s of core) {
     assert.ok(s.shown?.title.en && s.shown.summary.en, `${s.name} has a title and a summary for people`);
     const name = `- \`${s.name}\`${s.requires ? ` (after ${s.requires.map((n) => `\`${n}\``).join(', ')})` : ''}: ${s.description}`;
@@ -426,8 +429,8 @@ test("a skill's uid, owner/name: whose it is read from where it came from, never
   assert.equal(skillUid('mine', 'look'), 'local/look', 'made here');
   assert.equal(skillUid('mine', 'x', { from: 'link', address: 'not an address' }), 'local/x');
   assert.equal(skillUid('project', 'brand'), 'project/brand');
-  /* one shared from Promptcut is its maker's in the Community, underscores and all */
-  assert.equal(skillUid('official', 'beat-cut', { from: 'link', address: `${LEGACY_SERVICE}/@river_chen` }), 'river_chen/beat-cut');
+  /* an older installed skill keeps its maker's identifier, including underscores */
+  assert.equal(skillUid('official', 'beat-cut', { from: 'link', address: 'local-skill:river_chen' }), 'river_chen/beat-cut');
   assert.ok(SKILL_UID.test('river_chen/beat-cut'));
   assert.ok(SKILL_UID.test('promptcut/edit') && !SKILL_UID.test('promptcut') && !SKILL_UID.test('a/b/c'));
 });

@@ -20,8 +20,7 @@
  *   PROMPTCUT_DOOR     the door to the service the plugin brings (its manifest's `service`), with the same token in it:
  *                     `$PROMPTCUT_DOOR/https/<host>/<path>` is a request to the service, its key put where the request
  *                     writes `{key}` and its signature made, for the service's own hosts only (service-programs.mjs)
- * and none of the services' keys this process may have from its environment (`secrets`: ELEVENLABS_API_KEY and the
- * like), so a program reaches a service only through the door;
+ * Credentials stay in Studio's environment so the program reaches a service through its door.
  * and `node` and `promptcut` first on its PATH: Promptcut's Node (node-program.mjs: in the desktop app, the one it
  * brings) and this Studio's own command, so a plugin needs nothing installed. It is ready once it answers on its port
  * (READY_MS at most), and is stopped, with all it started, when the plugin is turned off or no longer let run, and
@@ -122,6 +121,8 @@ export function startPluginPrograms({ bin, mayRun, readyMs = READY_MS, events, d
       /* the services' keys this process has from its environment stay here: a program reaches a service by the door */
       const env = { ...node.env };
       for (const name of secrets()) delete env[name];
+      // Former providers can still have credentials in the launch environment.
+      for (const name of Object.keys(env)) if (/(?:_API_KEY|_SPEECH_KEY)$/i.test(name) || name === 'FAL_KEY') delete env[name];
       const child = spawn(node.command, [node.file(RUNNER), plugin.program], {
         cwd: plugin.folder, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
         env: { ...env, PATH: `${path}${delimiter}${process.env.PATH ?? ''}`, PORT: String(port), HOST: '127.0.0.1', PROMPTCUT_PROJECT: project.path, PROMPTCUT_PLUGIN: plugin.folder, PROMPTCUT_RUN: run, ...told },

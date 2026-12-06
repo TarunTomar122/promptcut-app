@@ -48,14 +48,21 @@ let nativeError;
 let cliCheck;
 let checkedAt = 0;
 
-export async function speechSetupRoute(req, res, parts) {
-  if (parts.length || !['GET', 'POST'].includes(req.method)) throw new HttpError(404, 'No such setup action.');
-
+function checkWhisperCli() {
   if (!cliCheck || Date.now() - checkedAt > 5000) {
     checkedAt = Date.now();
-    cliCheck = findWhisperCli();
+    cliCheck = findWhisperCli().then((cli) => {
+      if (!cli) checkedAt = 0;
+      return cli;
+    });
   }
-  const cli = await cliCheck;
+  return cliCheck;
+}
+
+export async function speechSetupRoute(req, res, parts, checkCli = checkWhisperCli) {
+  if (parts.length || !['GET', 'POST'].includes(req.method)) throw new HttpError(404, 'No such setup action.');
+
+  const cli = await checkCli();
   if (cli && whisperModel()) return json(res, 200, { name: NATIVE_NAME, bytes: TURBO.bytes, ready: true });
 
   const speech = localModels().filter((m) => m.kind === 'asr');
@@ -67,6 +74,10 @@ export async function speechSetupRoute(req, res, parts) {
   let local = speech.find((m) => m.installing)
     ?? speech.findLast((m) => m.installed)
     ?? speech.find((m) => m.id === 'whisper-small');
+  /* the tool missing matters only when no local model is installed or coming: one that is can still be turned on */
+  if (process.platform === 'darwin' && !cli && !nativeDownload && !local?.installed && !local?.installing) {
+    return json(res, 200, { missingTool: true });
+  }
   if (!nativeDownload && (local?.installed || local?.installing || !cli)) {
     if (!local) throw new HttpError(503, 'The local speech model is unavailable.');
     if (req.method === 'POST') {
