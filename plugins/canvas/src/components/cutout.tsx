@@ -1,4 +1,8 @@
-/** Set up Cutout when a local model is already present. */
+/**
+ * Cutting a picture out when nothing here does it yet: the model that does it on this computer (Local services,
+ * BiRefNet Lite), fetched with one press, free and offline, and the cut-out made as soon as it is in. Another service
+ * that cuts out is connected in Settings instead.
+ */
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Cpu, Scissors, X } from 'lucide-react';
@@ -8,10 +12,12 @@ import { sizeText } from 'promptcut/studio';
 /** the model that cuts out on this computer */
 const MODEL = 'birefnet-lite';
 
-export function CutoutSetup({ onReady, onClose }: {
+export function CutoutSetup({ onReady, onClose, onSettings }: {
   /** the cut-out can be made now */
   onReady: () => void;
   onClose: () => void;
+  /** another service, in Settings → Services */
+  onSettings: () => void;
 }) {
   const t = useT();
   const local = useLocalModels();
@@ -21,10 +27,11 @@ export function CutoutSetup({ onReady, onClose }: {
   const done = React.useRef(false);
   const ready = Boolean(model?.installed && model.on && providers.state?.use.cutout);
 
-  /* The model change can finish before the provider status updates. */
+  /* installed but off: on; once Studio says it cuts out with it, the cut-out is made */
   React.useEffect(() => {
     if (!asked || !model?.installed) return;
-    if (model.on && !providers.state?.use.cutout) { void providers.reload(); return; }
+    if (!model.on) { void local.turn(MODEL, true); return; }
+    if (!providers.state?.use.cutout) { void providers.reload(); return; }
   }, [asked, model?.installed, model?.on, providers.state?.use.cutout]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     if (!ready || !asked || done.current) return;
@@ -37,7 +44,13 @@ export function CutoutSetup({ onReady, onClose }: {
     return () => window.removeEventListener('keydown', key, true);
   }, [onClose]);
 
-  const busy = asked && !local.problem;
+  const start = () => {
+    setAsked(true);
+    if (model && !model.installed && !model.installing) void local.install(MODEL);
+  };
+  const coming = model?.installing;
+  const share = coming && model.bytes ? Math.min(1, coming.bytes / model.bytes) : asked && model?.installed ? 1 : 0;
+  const busy = asked && !model?.failed;
 
   return createPortal(
     <div className="cv-fade fixed inset-0 z-[2010] flex items-center justify-center bg-black/45 p-6" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -50,35 +63,40 @@ export function CutoutSetup({ onReady, onClose }: {
             <Scissors size={20} strokeWidth={1.75} />
           </div>
           <h2 className="text-[16px] font-semibold tracking-[-0.01em]">{t('plugin.canvas.canvas.cutout.title')}</h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--cv-ink-2)]">
-            {t(model?.installed ? 'plugin.canvas.canvas.cutout.body' : !local.models && !local.problem
-              ? 'plugin.canvas.canvas.cutout.preparing' : 'plugin.canvas.canvas.cutout.unavailable')}
-          </p>
-          {model?.installed ? (
-            <div className="mt-4 flex items-center gap-3 rounded-[12px] bg-[var(--cv-chip)] px-3.5 py-3">
-              <Cpu size={16} className="shrink-0 text-[var(--cv-ink-3)]" />
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-medium">{model.name}</div>
-                <div className="mt-0.5 truncate text-[11.5px] text-[var(--cv-ink-3)]">
-                  {[model.bytes ? sizeText(model.bytes) : null, model.license, model.by].filter(Boolean).join(' · ')}
-                </div>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--cv-ink-2)]">{t('plugin.canvas.canvas.cutout.body')}</p>
+          {/* the model: what it is, how large, under which license */}
+          <div className="mt-4 flex items-center gap-3 rounded-[12px] bg-[var(--cv-chip)] px-3.5 py-3">
+            <Cpu size={16} className="shrink-0 text-[var(--cv-ink-3)]" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium">{model?.name ?? 'BiRefNet Lite'}</div>
+              <div className="mt-0.5 truncate text-[11.5px] text-[var(--cv-ink-3)]">
+                {[model?.bytes ? sizeText(model.bytes) : null, model?.license, model?.by].filter(Boolean).join(' · ')}
               </div>
-              <span className="shrink-0 text-[11.5px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.cutout.here')}</span>
+            </div>
+            {model?.installed ? <span className="shrink-0 text-[11.5px] text-[var(--cv-ink-3)]">{t('plugin.canvas.canvas.cutout.here')}</span> : null}
+          </div>
+          {busy ? (
+            <div className="mt-4">
+              <div className="h-1.5 overflow-hidden rounded-full bg-[var(--cv-chip)]">
+                <div className="h-full rounded-full bg-[var(--cv-edge-lit)] transition-[width] duration-500" style={{ width: `${Math.max(4, share * 100)}%` }} />
+              </div>
+              <div className="mt-1.5 text-[11.5px] tabular-nums text-[var(--cv-ink-3)]">
+                {coming ? t('plugin.canvas.canvas.cutout.installing').replace('{n}', String(Math.round(share * 100))) : t('plugin.canvas.canvas.cutout.preparing')}
+              </div>
             </div>
           ) : null}
-          {local.problem ? <p role="alert" className="mt-3 text-[12px] text-[var(--err)]">{local.problem}</p> : null}
+          {model?.failed || local.problem ? (
+            <p className="mt-3 text-[12px] leading-relaxed text-[var(--err)]">{t('plugin.canvas.canvas.cutout.failed').replace('{error}', model?.error ?? local.problem ?? '')}</p>
+          ) : null}
         </div>
-        {model?.installed ? (
-          <div className="flex items-center justify-end gap-2 border-t !border-[var(--cv-float-line)] px-5 py-3.5">
-            <button type="button" disabled={busy} onClick={() => {
-              setAsked(true);
-              if (!model.on) void local.turn(MODEL, true);
-            }}
-              className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--cv-invert)] px-4 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:opacity-40">
-              <Scissors size={13} />{t(busy ? 'plugin.canvas.canvas.cutout.preparing' : 'plugin.canvas.canvas.cutout.go')}
-            </button>
-          </div>
-        ) : null}
+        <div className="flex items-center justify-end gap-2 border-t !border-[var(--cv-float-line)] px-5 py-3.5">
+          <button type="button" onClick={onSettings}
+            className="h-9 rounded-full px-3.5 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">{t('plugin.canvas.canvas.cutout.other')}</button>
+          <button type="button" disabled={busy || !local.models} onClick={start}
+            className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--cv-invert)] px-4 text-[13px] font-medium text-[var(--cv-on-invert)] transition hover:opacity-90 disabled:opacity-40">
+            <Scissors size={13} />{t(model?.installed ? 'plugin.canvas.canvas.cutout.go' : model?.failed ? 'plugin.canvas.canvas.cutout.retry' : 'plugin.canvas.canvas.cutout.install')}
+          </button>
+        </div>
       </div>
     </div>,
     document.body,

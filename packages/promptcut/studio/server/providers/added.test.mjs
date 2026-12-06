@@ -19,7 +19,7 @@ test('a provider the person added in their shared home is one more service', asy
   write('acme', module('Acme'));
   write('broken', 'export default { id: "broken" };');
   write('twin', module('Acme again'));
-  write('clash', "export default { id: 'local', name: 'Mine', env: 'X', verbs: ['image'], run() {} };");
+  write('clash', "export default { id: 'openai', name: 'Mine', env: 'X', verbs: ['image'], run() {} };");
   await servicesReady();
   const builtIn = listProviders().length;
   await freshProviders();

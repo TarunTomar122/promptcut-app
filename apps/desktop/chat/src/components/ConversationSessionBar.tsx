@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Archive, ArchiveRestore, BookMarked, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, History, ChevronRight, GitFork, MessageCircle, MessageSquareDot, MoreHorizontal, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 'lucide-react';
 import { limitTitleWidth, SESSION_TITLE_MAX_WIDTH } from '@promptcut/shared';
 import { Popover, keepFocus } from './Popover';
 import { Tooltip } from './Tooltip';
@@ -76,7 +76,7 @@ export const NewChatIcon = Plus;
  * of the window, and the assets over the chat or above it: the app's, the same for every editor, so an editor's Layout
  * menu places its own panels only).
  */
-export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor, onLearnings }: {
+export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor }: {
   sessionId: string; title: string; pinned: boolean; unread: boolean; running: boolean;
   /** archived: its menu puts it back */
   archived?: boolean;
@@ -96,8 +96,6 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
   onPlace?: (next: ChatPlacement, openAssets?: boolean) => void;
   editorHidden?: boolean;
   onToggleEditor?: () => void;
-  /** the person's saved rules, for every agent and project (LearningsDialog) */
-  onLearnings?: () => void;
 }) {
   const t = useT();
   const [editing, setEditing] = React.useState(false);
@@ -139,7 +137,6 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
     ...place,
     ...(onToggleEditor ? [{ id: 'editor', icon: <EditorIcon aria-hidden />, label: t(editorHidden ? 'projectMenu.showEditor' : 'projectMenu.hideEditor'), shortcut: 'H',
       run: () => { onToggleEditor(); moreButton.current?.focus(); } }] : []),
-    ...(onLearnings ? [{ id: 'learnings', icon: <BookMarked aria-hidden />, label: t('learnings.menu'), shortcut: 'L', run: onLearnings, before: true }] : []),
     ...(onArchive ? [archived
       ? { id: 'archive', icon: <ArchiveRestore aria-hidden />, label: t('projectMenu.unarchive'), shortcut: 'A', run: () => onArchive(sessionId, false), before: true }
       : { id: 'archive', icon: <Archive aria-hidden />, label: t('projectMenu.archive'), shortcut: 'A', run: () => onArchive(sessionId, true), before: true,
