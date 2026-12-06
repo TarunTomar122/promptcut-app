@@ -73,7 +73,7 @@ import { voiceChangeOps } from '../lib/voice-change';
 import { ChangeVoiceDialog } from './ChangeVoiceDialog';
 import { splitHalves } from '../lib/timeline-split';
 import { freezeSourceMs } from '../lib/freeze-frame';
-import { clipSourceMs, frameRequestMs } from '../lib/scrub-lens';
+import { clipSourceMs, frameRequestMs, sourceFrameMs } from '../lib/scrub-lens';
 import type { LensFrameSource } from './ScrubLens';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '../lib/thumb-cache';
 import { clipThumbId, overridesToken } from '../lib/thumb-frame';
@@ -5136,9 +5136,12 @@ export function ProjectView({ projectId, onProject }: {
         }
         return near;
       }
-      return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src)}&ms=${frameRequestMs(into)}&w=400&v=${version}${filmSrcIsPage(b.src) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(b.clipId!)}` : ''}`;
+      /* the source frame on screen then, on the file's own frame grid (its probed rate; the timeline's until it is
+         probed; a page is drawn at any moment) */
+      const grid = filmSrcIsPage(b.src) ? null : facts.get(b.src)?.fps ?? projectFps;
+      return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src)}&ms=${frameRequestMs(sourceFrameMs(into, grid))}&w=400&v=${version}${filmSrcIsPage(b.src) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(b.clipId!)}` : ''}`;
     },
-  }), [film.film?.stage?.w, film.film?.stage?.h, projectId, folder, mtimeOf, tweakTokens, pageFilesTick]);
+  }), [film.film?.stage?.w, film.film?.stage?.h, projectId, folder, mtimeOf, tweakTokens, pageFilesTick, facts, projectFps]);
   const coverShots = React.useMemo(() => {
     const main = timelineTracks.find((tr) => tr.main);
     return [...new Set((main?.blocks ?? []).filter((b) => (b.kind === 'video' || b.kind === 'mg') && !b.cue).map((b) => Math.round(b.startMs)))].sort((a, b) => a - b);
