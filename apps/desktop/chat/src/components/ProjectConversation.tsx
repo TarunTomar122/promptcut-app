@@ -27,6 +27,7 @@ import { relativeTime, useMinuteTick } from '@/lib/relative-time';
 import { isPendingAssetId } from '@/lib/asset-lists';
 import { TurnLogButton } from './TurnLog';
 import { FileChangesList } from './FileChangesList';
+import { TurnLearnings } from './LearningProposalCard';
 import { ChatProjectContext, useDeveloperMode, useShowChanges } from '@/lib/developer';
 import { isVideoAttachment } from '@/lib/composer-attachments';
 import { desktopBridge } from '@/lib/desktop-bridge';
@@ -393,6 +394,9 @@ const ConversationTurn = React.memo(function ConversationTurn({
         <FileChangesList changes={entry.fileChanges} undone={entry.changesUndone === true}
           onUndo={!isLast && !running && entry.undoable && revert ? () => revert(entry) : undefined} />
       ) : null}
+
+      {/* a rule its agent proposed in this turn (`promptcut learn`): saved or dismissed here */}
+      {settled ? <TurnLearnings turnId={entry.assetId} /> : null}
 
       <TurnFooter entry={entry} items={items} running={running} last={isLast} />
       </div>
