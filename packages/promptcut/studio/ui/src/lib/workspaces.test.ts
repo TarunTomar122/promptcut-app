@@ -112,24 +112,15 @@ test('a narrow window temporarily docks the library below the workspace, retaini
   const narrow = workspaceGeometry(layout, { width: 900, height: 700 }, 420);
   assert.equal(narrow.dock, 'bottom');
   assert.equal(narrow.responsive, true);
-  /* the panes are a gap (6 px) apart and from the window's edges; the chat's column keeps its own */
-  assert.equal(narrow.inset.left, 426);
-  assert.equal(narrow.library.width, 468);
-  assert.equal(narrow.inset.bottom, 292);
-  const wide = workspaceGeometry(layout, { width: 2000, height: 1000 }, 420);
+  assert.equal(narrow.inset.left, 420);
+  assert.equal(narrow.library.width, 480);
+  assert.equal(narrow.inset.bottom, 281);
+  const wide = workspaceGeometry(layout, { width: 1800, height: 1000 }, 420);
   assert.equal(wide.dock, 'right');
-  assert.equal(wide.library.width, 480 + 74, 'the drawer as wide as asked, beside its rail (68 px and a gap)');
+  assert.equal(wide.library.width, 480);
   assert.equal(wide.responsive, false);
   assert.equal(layout.libraryDock, 'right');
   assert.equal(layout.assetsWidth, 480);
-  /* beside the work the picture comes first: the library narrows to its least before the picture goes under half the
-     window, and goes below only when the picture would not keep 480 px even so */
-  const laptop = workspaceGeometry({ ...layout, libraryDock: 'left', assetsWidth: 300 }, { width: 1280, height: 800 }, 400);
-  assert.deepEqual([laptop.dock, laptop.library.width, laptop.responsive], ['left', 224 + 74, false]);
-  assert.equal(workspaceGeometry({ ...layout, libraryDock: 'left', assetsWidth: 300 }, { width: 1440, height: 900 }, 400).library.width, 228 + 74, 'the picture keeps half of 1440: 720');
-  assert.equal(workspaceGeometry({ ...layout, libraryDock: 'left', assetsWidth: 300 }, { width: 1920, height: 1080 }, 400).library.width, 300 + 74);
-  assert.equal(workspaceGeometry({ ...layout, libraryDock: 'left', assetsWidth: 220 }, { width: 1280, height: 800 }, 400).library.width, 220 + 74, 'a width the person chose under the least is kept');
-  assert.equal(workspaceGeometry({ ...layout, libraryDock: 'left', assetsWidth: 300 }, { width: 1100, height: 800 }, 400).dock, 'bottom');
   const short = workspaceGeometry({ ...layout, libraryDock: 'bottom' }, { width: 1800, height: 600 }, 420);
   assert.equal(short.library.height, 208, 'the edit retains room for its viewer and timeline');
   assert.equal(workspaceGeometry({ ...DEFAULT_CANVAS_WORKSPACE, libraryDock: 'bottom' }, { width: 1800, height: 600 }, 420).library.height, 280);
@@ -142,7 +133,7 @@ test('library geometry stays inside the window, reserves chat and never overlaps
     for (const n of Object.values(box)) assert.ok(Number.isFinite(n) && n >= 0);
     assert.ok(box.left + box.width <= width);
     assert.ok(box.top + box.height <= height);
-    if (libraryDock === 'chat') assert.equal(inset.bottom, 6, 'the gap under the work alone');
+    if (libraryDock === 'chat') assert.equal(inset.bottom, 0);
     else if (dock === 'left') assert.ok(box.left + box.width < inset.left);
     else if (dock === 'right') assert.ok(box.left > width - inset.right);
     else assert.ok(box.top > height - inset.bottom);

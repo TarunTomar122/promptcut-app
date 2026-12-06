@@ -6,8 +6,8 @@
  * wider pane or a taller timeline when working on a long edit. A fixed ratio always
  * shortchanges one of them, and only the user knows the trade-off at that moment.
  *
- * The panes are rounded surfaces with a gap between them (DOCK_GAP), the window's ground showing through; the gap is
- * the seam, and the seam is the handle. Its width must therefore equal the spacing between panes.
+ * The panes meet edge to edge, square, with a one-pixel line between them (DOCK_GAP); that line is the seam, and
+ * the seam is the handle. Its width must therefore equal the spacing between panes; one pixel off makes it look crooked.
  *
  * With a mouse the seam draws nothing. Hovering already turns the cursor into a resize arrow,
  * and while dragging the panes widen under the hand, which is the most direct feedback there
@@ -22,12 +22,11 @@
  * one-off action; having to drag it again for every film would defeat the point.
  */
 import React from 'react';
-import { PANE_GAP } from '@/lib/workspaces';
 
-/** The gap between panes (px): the window's ground (--bg-app) showing through. */
-export const DOCK_GAP = PANE_GAP;
+/** The line between panes (px): the board under them (--dock-line) showing through. */
+export const DOCK_GAP = 1;
 
-/** The gap alone is thin to grab with a mouse, so the grab area is widened to 14px using negative margins, without taking layout space. */
+/** A 1px seam is too thin to grab with a mouse, so the grab area is widened to 14px using negative margins, without taking layout space. */
 const GRAB = 14;
 const BLEED = (GRAB - DOCK_GAP) / 2;
 

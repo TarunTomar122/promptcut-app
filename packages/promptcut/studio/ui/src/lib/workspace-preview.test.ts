@@ -21,16 +21,16 @@ test('preset previews respect the host, actual window and idle inspector fitting
   const desktop=frames(DEFAULT_WORKSPACE,viewport,true,editLike(200,true));
   assert.equal(desktop.chat?.width,360);
   assert.equal(desktop.inspector,undefined);
-  assert.equal(desktop.viewer?.left,366,'a gap from the chat');
+  assert.equal(desktop.viewer?.left,360);
   const browser=frames(DEFAULT_WORKSPACE,viewport,false,editLike(200,true));
-  assert.equal(browser.chat,undefined);assert.equal(browser.viewer?.left,6);assert.equal(browser.inspector?.width,360);
+  assert.equal(browser.chat,undefined);assert.equal(browser.viewer?.left,0);assert.equal(browser.inspector?.width,360);
   const selected=frames(DEFAULT_WORKSPACE,viewport,true,editLike(200,false));
-  assert.equal(selected.inspector?.width,340);
+  assert.equal(selected.inspector?.width,352);
 });
 test('preview timeline height follows the content fit and short-window constraints; canvas has no edit panels',()=>{
   const tall=frames(DEFAULT_WORKSPACE,{width:1800,height:1100},true,editLike(400,true));
   assert.equal(tall.timeline?.height,400);
-  assert.equal(tall.timeline!.top,tall.viewer!.top+tall.viewer!.height+6);
+  assert.equal(tall.timeline!.top,tall.viewer!.top+tall.viewer!.height+1);
   const short=frames({...DEFAULT_WORKSPACE,libraryDock:'bottom',assets:true},{width:1800,height:600},true,editLike(400,true));
   assert.equal(short.library?.height,208);
   assert.ok(short.viewer!.height>=104);
@@ -60,7 +60,7 @@ test('blocks of a workbench without a sizer are drawn as declared, within the ro
   assert.deepEqual(drawn['edit:timeline'],{shown:true,size:180});
   const panels=workspacePreviewFrames(layout,spec,{width:1000,height:700},{hasChat:false,sizes:(room)=>dockedSizes(spec,layout,room,null,()=>undefined,()=>'')});
   assert.equal(panels.scopes!.width,300);
-  assert.equal(panels['edit:viewer']!.left,312,'a gap at the window\'s edge and one between the two');
+  assert.equal(panels['edit:viewer']!.left,301);
   assert.ok(panels.wheels!.top>panels['edit:viewer']!.top);
   assert.equal(dockedSizes(spec,layout,{width:400,height:700},null,()=>undefined,()=>'').scopes!.size,200,'a narrow row leaves the main block its room, not less than the block\'s smallest');
 });

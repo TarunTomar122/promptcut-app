@@ -1,21 +1,14 @@
-/* a pane: a rounded surface on the window's ground. The pane itself is not cut to its corners, as its seam is in the
-   gap beside it; what it holds is */
-.pane { position:fixed; z-index:35; display:flex; flex-direction:column; min-width:0; min-height:0; border:0; border-radius:var(--r-lg); background:var(--bg-panel); }
+.pane { position:fixed; z-index:35; display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg-panel); border:0; }
+.pane[data-workspace-root] { border-top:1px solid var(--dock-line); }
 .pane[hidden] { display:none; }
-/* beside the work: the rail is on the ground, the drawer beside it is the surface (components/library/LibraryDrawer) */
-.pane[data-railed] { background:transparent; }
-.pane[data-railed] .content { overflow:visible; }
-.content { position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; border-radius:inherit; }
-.cover { position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; border-radius:inherit; background:var(--bg-panel); }
-.cover[hidden] { display:none; }
-.coverBody { position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
-/* the way back to the library, above what is drawn in its place */
-.back { display:flex; align-items:center; gap:2px; align-self:flex-start; height:26px; margin:6px 6px 0; padding:0 8px 0 4px; border-radius:var(--r-md, 8px); color:var(--text-muted); font-size:12px; font-weight:500; }
-.back:hover { background:var(--bg-hover); color:var(--text); }
-.back:focus-visible { outline:none; box-shadow:var(--focus-ring); }
+.content { position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
 .seam { position:absolute; z-index:10; touch-action:none; outline:none; }
-/* each seam is over the gap beside the pane (6 px), a little wider than it to catch */
-.left { top:0; bottom:0; left:-8px; width:10px; cursor:col-resize; }
-.right { top:0; bottom:0; right:-8px; width:10px; cursor:col-resize; }
-.top { top:-8px; left:0; right:0; height:10px; cursor:row-resize; }
-.bottom { bottom:-8px; left:0; right:0; height:10px; cursor:row-resize; }
+.left { top:0; bottom:0; left:-5px; width:9px; cursor:col-resize; }
+.right { top:0; bottom:0; right:-5px; width:9px; cursor:col-resize; }
+.top { top:-5px; left:0; right:0; height:9px; cursor:row-resize; }
+.bottom { bottom:-5px; left:0; right:0; height:9px; cursor:row-resize; }
+/* in the chat's column (over it, or above it): the column's line toward the work goes on along the library's side */
+.pane:is([data-workspace-library='top'], [data-workspace-library='chat'])[data-side='left'] { border-right:1px solid var(--desktop-frame-line, var(--frame-line)); }
+.pane:is([data-workspace-library='top'], [data-workspace-library='chat'])[data-side='right'] { border-left:1px solid var(--desktop-frame-line, var(--frame-line)); }
+/* above the chat: its foot is the line between the two, the chat column's own line (as between it and the work) */
+.pane[data-workspace-library='top'] { border-bottom:1px solid var(--desktop-frame-line, var(--frame-line)); }

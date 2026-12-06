@@ -191,8 +191,6 @@
   --tl-toolbar-divider: var(--border);
   --tl-empty-drop: #e9e1d1;
   --tl-playhead: var(--blue-900);
-  /* the words on the playhead's time tab */
-  --tl-playhead-ink: #ffffff;
   --tl-select: var(--blue-900);
   /* a clip whose edges change its speed: the frame in white, apart from a picked clip's */
   --tl-speed: #ffffff;
@@ -311,7 +309,6 @@
   --tl-empty-drop: #1d222a;
   /* the playhead and a picked clip's frame in the accent; a clip whose edges change its speed, in the text's white */
   --tl-playhead: var(--accent);
-  --tl-playhead-ink: var(--on-accent);
   --tl-select: var(--accent);
   --tl-speed: var(--text);
   --tl-zoom-fill: var(--text);

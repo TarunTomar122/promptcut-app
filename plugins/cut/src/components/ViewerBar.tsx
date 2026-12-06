@@ -1,8 +1,7 @@
 /**
- * The transport bar under the picture: the time on the left (where the playhead is, then the video's length, in
- * minutes and seconds: `2:22 / 6:55`; the frame-exact timecode while it is pointed at), the transport in the center
- * (previous cut, a round play / pause, next cut), and the meters, the playback settings and full screen grouped on the
- * right. Every button is at least 28px square.
+ * The transport bar under the picture, laid out as Premiere's and Final Cut's are: the timecode on the left (where the
+ * playhead is, then the film's length), the transport in the center (previous cut, a round play / pause, next cut), and
+ * the meters, the playback settings and full screen grouped on the right. Every button is at least 28px square.
  */
 import type React from 'react';
 import { Maximize, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
@@ -17,19 +16,12 @@ const MEDIA_ICON = 18;
 /** The lucide glyphs drawn in those buttons. */
 const GLYPH = 16;
 
-/** The round play / pause: 36px, filled in the text's own colour (white on the dark theme), the one control the eye goes to first. */
+/** The round play / pause: 32px, the one control the eye goes to first. */
 const PLAY_BUTTON =
-  'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--text)] text-[var(--bg-panel)] outline-none transition '
-  + 'hover:bg-[color-mix(in_srgb,var(--text)_88%,var(--bg-panel))] active:bg-[color-mix(in_srgb,var(--text)_78%,var(--bg-panel))] '
-  + 'focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)] '
-  + 'aria-disabled:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] aria-disabled:text-[var(--editor-control-disabled)]';
-
-/** A time as a clock reads it, `2:22` (`1:02:22` from an hour on): the second the playhead is in, not the nearest. */
-export function clockTime(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
-}
+  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--editor-control)] outline-none transition '
+  + 'bg-[color-mix(in_srgb,var(--text)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_20%,transparent)] '
+  + 'active:bg-[color-mix(in_srgb,var(--text)_26%,transparent)] focus-visible:ring-1 focus-visible:ring-[var(--accent)] '
+  + 'aria-disabled:bg-[color-mix(in_srgb,var(--text)_6%,transparent)] aria-disabled:text-[var(--editor-control-disabled)]';
 
 export function ViewerBar({
   timeMs,
@@ -86,25 +78,17 @@ export function ViewerBar({
   /* `minmax(0,1fr)` rather than `1fr`: a 1fr column will not shrink below its content, and two full timecodes are 25
      characters — a narrow pane would push the transport over the timecode. These columns shrink and clip. */
   return (
-    <div className="@container grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2.5">
+    <div className="@container grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-2.5">
       <div className="flex min-w-0 items-center gap-1.5">
         {meters}
-        {/* Minutes and seconds, as a person says a time; the frame-exact timecode (hours:minutes:seconds:frames) in its
-            place while the time is pointed at, for placing a cut to the frame. The line is one line tall and wraps
-            where the length starts: in a pane too narrow for both, the length drops out of sight whole rather than
-            being cut short (and the text still reads "current / total" to the page). */}
+        {/* Both timecodes keep the hour field. The line is one line tall and wraps where the length starts: in a pane
+            too narrow for both, the length drops out of sight whole rather than being cut to "00:01:…" (and the text
+            still reads "current / total" to the page). */}
         <span data-viewer-timecode="" onContextMenu={onTimecodeContextMenu}
-          className="group/tc block h-5 min-w-0 overflow-hidden whitespace-normal break-normal text-[13px] leading-5 tabular-nums text-[var(--text)]">
-          <span data-timecode="clock" className="group-hover/tc:hidden">
-            <LiveText clock={clock} timeMs={timeMs} format={clockTime} className="whitespace-nowrap text-[14px] font-medium" />
-            {' '}
-            <span className="inline-block whitespace-nowrap text-[var(--text-muted)]">{'/ '}{clockTime(totalMs)}</span>
-          </span>
-          <span data-timecode="frames" className="hidden group-hover/tc:inline">
-            <LiveText clock={clock} timeMs={timeMs} format={(ms) => formatTimecode(ms, { fps })} className="whitespace-nowrap font-medium" />
-            {' '}
-            <span className="inline-block whitespace-nowrap text-[var(--text-muted)]">{'/ '}{formatTimecode(totalMs, { fps })}</span>
-          </span>
+          className="block h-5 min-w-0 overflow-hidden whitespace-normal break-normal text-[13px] leading-5 tabular-nums text-[var(--text)]">
+          <LiveText clock={clock} timeMs={timeMs} format={(ms) => formatTimecode(ms, { fps })} className="whitespace-nowrap font-medium" />
+          {' '}
+          <span className="inline-block whitespace-nowrap text-[var(--text-muted)]">{'/ '}{formatTimecode(totalMs, { fps })}</span>
         </span>
       </div>
       <div className="flex items-center gap-1.5">

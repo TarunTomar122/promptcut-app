@@ -9,7 +9,7 @@
  * Rename stays in the card's actions; All projects opens the complete project library.
  */
 import React from 'react';
-import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, LayoutGrid, PanelLeft, Pencil, Settings, X } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, LayoutGrid, Pencil, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { useClickOpen } from '@/lib/click-open';
@@ -59,17 +59,9 @@ export interface ProjectAbout { shape?: { w: number; h: number }; facts: readonl
 export interface ProjectActions {
   onRename?: () => void;
   onReveal?: () => void;
-  /** The app's sidebar (every video's chats, the library, the plugins) shown or put away: its way in where the bar has no button for it. */
-  onSidebar?: () => void;
-  /** The keys that do the same, said on its row. */
-  sidebarKeys?: string;
-  /** The settings of the editor shown (the video's own: its size, its rate), by their name. */
-  settings?: { label: string; onOpen: () => void };
 }
 
-export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disabled = false, align = 'center' }: {
-  /** where the card opens under its name: under its middle, or from its left edge (a name at the window's left) */
-  align?: 'start' | 'center';
+export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disabled = false }: {
   /** the project in front (none: the window with no project) */
   name?: string;
   trigger?: (popup: ReturnType<typeof useClickOpen>, activity: 'asking' | 'working' | null) => React.ReactNode;
@@ -122,7 +114,7 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
     <Popover
       open={popup.open && !disabled}
       onOpenChange={(next) => { if (next) popup.setOpen(true); else popup.dismiss(); }}
-      align={align}
+      align="center"
       trigger={trigger ? trigger(popup, waiting ? 'asking' : working ? 'working' : null) : (
         <button
           type="button"
@@ -164,7 +156,6 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
             <div className={`${menu.actions} ${menu.projectActions}`}>
               {actions.onRename ? <button type="button" className={menu.action} onClick={() => go(actions.onRename!)}><Pencil size={12} /><span>{t('projectMenu.rename')}</span></button> : null}
               {actions.onReveal ? <button type="button" className={menu.action} onClick={() => go(actions.onReveal!)}><FolderOpen size={12} /><span>{t('switcher.reveal')}</span></button> : null}
-              {actions.settings ? <button type="button" data-project-card-settings className={menu.action} onClick={() => go(actions.settings!.onOpen)}><Settings size={12} /><span>{actions.settings.label}</span></button> : null}
             </div>
           </>
         ) : null}
@@ -187,10 +178,6 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
           <button type="button" onClick={() => go(onAll)} className={`${menu.row} ${menu.all}`}>
             <LayoutGrid size={14} className={menu.rowIcon} /><span className={menu.rowName}>{t('switcher.all')}</span><ArrowUpRight size={13} className={menu.rowIcon} />
           </button>
-          {actions.onSidebar ? <button type="button" data-project-card-sidebar onClick={() => go(actions.onSidebar!)} className={`${menu.row} ${menu.all}`}>
-            <PanelLeft size={14} className={menu.rowIcon} /><span className={menu.rowName}>{t('switcher.sidebar')}</span>
-            {actions.sidebarKeys ? <span className="shrink-0 text-[12px] text-[var(--text-faint)]">{actions.sidebarKeys}</span> : null}
-          </button> : null}
         </div>
       </div>
     </Popover>

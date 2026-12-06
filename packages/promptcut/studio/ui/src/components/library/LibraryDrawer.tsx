@@ -16,8 +16,6 @@ import { readKeptValue } from '../../../../../src/brand-compat.mjs';
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { Popover } from '@/components/Popover';
-import { MoreHorizontal, Settings as SettingsIcon } from 'lucide-react';
 import { AudioLines, BookmarkPlus, LibraryBig, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, X, Clapperboard, Clock, Folder, HardDrive, LayoutGrid, Info, RotateCcw, Type, type LucideIcon } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -179,7 +177,7 @@ export interface LibraryActions {
  */
 export const footInset = (under: number, beside: number): number => (under > beside ? Math.round((under + beside) / 2 - 14) : beside + 10);
 
-export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, recorder, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false, newPackRef, onView, onPicked, searchEnd, sideRail = false, covered = false, onUncover, onSettings }: {
+export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKeep: _onKeep, onPickSaved, onAddSaved, mediaRequest, actions, tried, templateStatus, previewBar, previewPicture, dismissRef, onPreviewStart, onDownloadFailed, captions, covers, recorder, projectId = null, folder = '', under = 0, beside = under, shown: isShown = true, only, browse = false, newPackRef, onView, onPicked, searchEnd }: {
   /** in the Library: a thing double-clicked opened in the asset viewer (components/viewer), among those shown with it */
   onView?: (list: Viewed[], at: number) => void;
   /** in the Library: a thing picked (a click), for its preview at the page's right */
@@ -229,15 +227,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   only?: Category;
   /** browsed, not used in a film (the Library page): no 本片 or new line, nothing made; "+" opens the Assets on it */
   browse?: boolean;
-  /** docked beside the work: its kinds are a rail down its side, on the window's ground, the drawer a pane beside it
-   *  (below the work or in the chat's column they stay a bar across its top) */
-  sideRail?: boolean;
-  /** something is drawn in the drawer's place (the edit's inspector in a short window): the rail stays, and a kind
-   *  picked there gives the drawer back (`onUncover`) */
-  covered?: boolean;
-  onUncover?: () => void;
-  /** Settings, at the rail's foot */
-  onSettings?: () => void;
 }) {
   /* the captions and the covers panes, as the plugin that makes them gives them (studio/parts) */
   const CaptionsPane = usePart('drawer.captions');
@@ -262,8 +251,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const cat: Category = only ?? (categories.includes(shownCat) ? shownCat : categories.includes('media') ? 'media' : categories[0] ?? 'media');
   /* the plugin whose tab is shown */
   const tab = tabs.find((p) => p.id === cat);
-  /* the kinds down the side (docked beside the work), not for one kind alone */
-  const railed = sideRail && !only;
   const [group, setGroup] = React.useState<string>(() => { const g = firstLine(only ?? SHOWN.cat); return browse && g === NEW_TEXT ? '' : g; });
   /* the line picked in this category, by its key (the media's is the media pane's: `mediaScope`) */
   const [lineKey, setLineKey] = React.useState<string | undefined>(SHOWN.line[only ?? SHOWN.cat]);
@@ -1099,7 +1086,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
      picked on the timeline and the picture, which a look or a transition goes on */
   return (
     /* a drag let go back in the drawer ends at once (lib/resource-drag) */
-    <div className={`flex h-full min-h-0 min-w-0 outline-none ${railed ? 'flex-row' : 'flex-col'}`} tabIndex={-1} onKeyDown={onKey} onPointerDownCapture={stopHover} onDragStartCapture={stopHover} data-drag-home="" data-studio-library="" data-library-railed={railed || undefined}
+    <div className="flex h-full min-h-0 min-w-0 flex-col outline-none" tabIndex={-1} onKeyDown={onKey} onPointerDownCapture={stopHover} onDragStartCapture={stopHover} data-drag-home="" data-studio-library=""
       style={{ '--drawer-under': `${under}px`, '--drawer-beside': `${beside}px`, '--drawer-foot': `${footInset(under, beside)}px` } as React.CSSProperties}>
       {isShown && previewPicture && player.item ? (
         <AudioArtwork target={previewPicture} item={player.item} name={nameOf(player.item.name, lang)} playing={player.playing}
@@ -1113,13 +1100,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
           seen 16 high (a 20 box in a 15 row: the icons are drawn in about 18 of their 24) 7 under the top, its name 3
           under it (11 on a 12 line, bold, white; the one shown both in the accent, its icon filled), 4 left under the
           line; a narrow drawer scrolls it (the wheel too), » at its end taking it there and back */}
-      {railed ? <LibraryRail categories={categories} shown={covered ? null : cat} onShow={(id) => { if (covered) onUncover?.(); show(id); }} onSettings={onSettings}
-        name={(id) => (id === 'voice' ? t('assetDrawer.voiceRecord') : categoryName(id))} more={t('assetDrawer.catsMore')} moreShort={t('assetDrawer.catsMoreShort')} settings={t('settings.title')}
-        mark={(id, on) => <><CategoryMark id={id} tabs={tabs} on={on} size={20} />{id === 'voice' && recording ? <span data-recording="" className="absolute -right-[3px] -top-[1px] h-[7px] w-[7px] animate-pulse rounded-full bg-[var(--err)]" aria-hidden /> : null}</>} /> : null}
-      {/* beside the rail, the drawer: a pane of its own (what is drawn in its place covers it, components/WorkspaceLibraryPane) */}
-      <div className={railed ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--r-lg)] bg-[var(--bg-panel)]' : 'contents'} data-library-drawer="" inert={railed && covered}
-        style={railed && covered ? { visibility: 'hidden' } : undefined}>
-      {only || railed ? null : <div className="box-content flex h-[41px] shrink-0 items-stretch border-b border-[var(--border)] bg-[var(--bg-panel)]" data-studio-host-panel="">
+      {only ? null : <div className="box-content flex h-[41px] shrink-0 items-stretch border-b border-[var(--border)] bg-[var(--bg-panel)]" data-studio-host-panel="">
         <nav
           ref={bar.ref}
           onScroll={bar.read}
@@ -1294,7 +1275,6 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         </div>
       </div>
       )}
-      </div>
     </div>
   );
 }
@@ -1600,78 +1580,6 @@ export function Card({ item, lang, picked, kept, square, here, hover, previewing
       </div>
       {/* the new line's card says its name itself */}
       {item.id === TEXT_COMPONENT ? null : <div className={`mt-1.5 truncate px-0.5 text-[12px] ${picked ? 'text-[var(--accent)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text)]'}`}>{name}</div>}
-    </div>
-  );
-}
-
-/** The rail's tile: 52 px high with its gap, as the rail counts how many fit. */
-const RAIL_TILE = 54;
-
-/**
- * The library's kinds as a rail down the drawer's side, on the window's ground: each an icon over its name (12 px),
- * the one shown a filled tile in the accent. As many as the rail's height holds are shown, the one shown always among
- * them; the rest (the tabs plugins bring can be many) are under More, a menu. Settings is at its foot.
- */
-function LibraryRail({ categories, shown, onShow, onSettings, name, mark, more, moreShort, settings }: {
-  categories: readonly Category[]; shown: Category | null; onShow: (id: Category) => void; onSettings?: (() => void) | undefined;
-  name: (id: Category) => string; mark: (id: Category, on: boolean) => React.ReactNode; more: string; moreShort: string; settings: string;
-}) {
-  const nav = React.useRef<HTMLElement>(null);
-  const [room, setRoom] = React.useState(0);
-  const [menu, setMenu] = React.useState(false);
-  React.useLayoutEffect(() => {
-    const el = nav.current;
-    if (!el) return undefined;
-    const read = () => setRoom(el.clientHeight);
-    read();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const watch = new ResizeObserver(read);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-  /* how many tiles the rail holds (not measured yet: all); with more kinds than that, the last place is More's */
-  const holds = room ? Math.max(1, Math.floor(room / RAIL_TILE)) : categories.length;
-  const over = categories.length > holds;
-  const keep = over ? Math.max(1, holds - 1) : categories.length;
-  const first = categories.slice(0, keep);
-  /* the one shown is always on the rail: in the last place when it would be under More */
-  const onRail = over && shown && !first.includes(shown) && categories.includes(shown) ? [...first.slice(0, keep - 1), shown] : first;
-  const under = categories.filter((id) => !onRail.includes(id));
-  const TILE = 'relative flex h-[52px] w-full shrink-0 flex-col items-center justify-center gap-[3px] rounded-[var(--r-md)] px-0.5 text-[12px] font-medium leading-[14px] tracking-[-0.01em] outline-none transition-colors focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)]';
-  const tile = (on: boolean) => `${TILE} ${on ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`;
-  return (
-    <div className="flex w-[68px] shrink-0 flex-col pb-1 pt-0.5" data-library-rail="" data-studio-host-panel="">
-      <nav ref={nav} aria-label={more} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden">
-        {onRail.map((id) => (
-          <button key={id} type="button" data-library-kind={id} aria-pressed={shown === id} onClick={() => onShow(id)} className={tile(shown === id)}>
-            <span className="relative flex h-5 items-center justify-center">{mark(id, shown === id)}</span>
-            <span className="max-w-full truncate">{name(id)}</span>
-          </button>
-        ))}
-        {under.length ? (
-          <Popover open={menu} onOpenChange={setMenu} placement="top" align="start"
-            trigger={(
-              <button type="button" data-library-more="" aria-label={more} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} className={tile(false)}>
-                <span className="flex h-5 items-center justify-center"><MoreHorizontal size={20} strokeWidth={1.6} aria-hidden /></span>
-                <span className="max-w-full truncate">{moreShort}</span>
-              </button>
-            )}>
-            <div role="menu" aria-label={more} className="pc-menu" style={{ minWidth: 176 }}>
-              {under.map((id) => (
-                <button key={id} type="button" role="menuitem" className="pc-menu-item" onClick={() => { setMenu(false); onShow(id); }}>
-                  <span className="pc-menu-icon">{mark(id, false)}</span><span className="min-w-0 flex-1 truncate">{name(id)}</span>
-                </button>
-              ))}
-            </div>
-          </Popover>
-        ) : null}
-      </nav>
-      {onSettings ? (
-        <button type="button" data-library-settings="" aria-label={settings} title={settings} onClick={onSettings}
-          className="mx-auto mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--r-md)] text-[var(--text-muted)] outline-none transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)]">
-          <SettingsIcon size={18} strokeWidth={1.6} aria-hidden />
-        </button>
-      ) : null}
     </div>
   );
 }

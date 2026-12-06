@@ -392,14 +392,14 @@
       "medium": "Medium",
       "small": "Small"
     },
-    "solo": "Only this track",
+    "solo": "Solo: hear this track alone, here only (⌥-click: only this one)",
     "target": {
       "broadcast": "{lufs} LUFS · broadcast",
       "podcast": "{lufs} LUFS · podcast",
       "web": "{lufs} LUFS · web video"
     },
     "trackHeight": "Track height",
-    "unsolo": "Hear the other tracks too"
+    "unsolo": "Stop soloing this track"
   },
   "exportCenter": {
     "alphaCodecHint": {
@@ -769,7 +769,7 @@
     "regionHint": "Drag a box to reference it in chat"
   },
   "inspector": {
-    "adjust": "Color",
+    "adjust": "Adjust",
     "adjustCustom": "Its filter is written by hand: change it under Advanced.",
     "adjustKeys": {
       "blur": "Blur",
@@ -779,7 +779,7 @@
       "hue": "Hue",
       "saturate": "Saturation"
     },
-    "advanced": "More",
+    "advanced": "Advanced",
     "advancedProperties": "Page effects",
     "alignBottom": "Align bottom",
     "alignHCenter": "Align horizontal centers",
@@ -799,7 +799,7 @@
     "auto": "Auto",
     "background": "Background",
     "backgroundBlur": "Background blur",
-    "blend": "Blend",
+    "blend": "Blend mode",
     "blendModes": {
       "color": "Color",
       "color-burn": "Color burn",
@@ -871,7 +871,7 @@
     "cornersEach": "Independent corners",
     "cropBottom": "Crop bottom",
     "cropCustom": "Clipped to a shape of its own: change it under Advanced.",
-    "cropFill": "Crop",
+    "cropFill": "Crop & fill",
     "cropFree": "Free",
     "cropLeft": "Crop left",
     "cropOriginal": "Original",
@@ -959,7 +959,7 @@
     "framingY": "Vertical position",
     "gainDb": "Volume",
     "height": "Height",
-    "hide": "Hide clip settings",
+    "hide": "Hide inspector",
     "hslColors": {
       "blue": "Blue",
       "cyan": "Cyan",
@@ -1036,7 +1036,7 @@
     "pageChangeText": "text",
     "pageChanges": "Changes inside the page",
     "picture": "Picture",
-    "position": "Size and place",
+    "position": "Position & size",
     "propBound": "Property “{name}”: click to remove it",
     "propMakePicture": "Make the picture a property",
     "propMakeShow": "Make showing it a property",
@@ -1047,12 +1047,12 @@
     "propReset": "Back to the default",
     "propShowName": "Show {name}",
     "propText": "Text",
-    "props": "Basics",
+    "props": "Properties",
     "propsAdd": "Add a property from the page’s variables",
     "propsEmpty": "Select a layer of this page and click ◇ beside its words, its picture or its appearance to make it a property.",
     "propsNoVars": "This page has no variables",
     "propsResetAll": "Reset all",
-    "radius": "Corners",
+    "radius": "Radius",
     "redesignAsk": "This film’s canvas is now {ratio} ({size}). Lay out every page and clip again for it, and check each scene with look.",
     "redesignBody": "Paste these words in the chat: your agent lays out every page and clip again for the canvas as it is now.",
     "redesignCopied": "Copied: paste it in the chat",
@@ -1078,7 +1078,7 @@
     "shadowSpread": "Spread",
     "shadowX": "Shadow X",
     "shadowY": "Shadow Y",
-    "show": "Clip settings",
+    "show": "Show inspector",
     "slipHint": "Drag to play another part of the file in the same place; drag an end to trim",
     "sound": "Sound",
     "sourceBar": "Source file",
@@ -1094,7 +1094,7 @@
     "stageShape": "Stage shape",
     "stopwatchOff": "Stop animating (removes its keyframes, keeps the value at the playhead)",
     "stopwatchOn": "Animate this (sets a keyframe at the playhead)",
-    "stroke": "Outline",
+    "stroke": "Stroke",
     "strokeAdd": "Add stroke",
     "strokeColor": "Stroke color",
     "strokeCut": "A crop, a mask or faded edges cut away what is drawn past the edge: pick Inside to see all of it.",
@@ -1120,7 +1120,7 @@
     "timeSeconds": "Seconds",
     "timeTimecode": "Timecode (30 frames a second, as the player)",
     "timeUnit": "Show times as",
-    "timing": "Start and length",
+    "timing": "Timing",
     "trackLocked": "On a locked track: unlock the track on the timeline to change it.",
     "tracks": "Tracks",
     "transform": "Transform",
@@ -1142,13 +1142,13 @@
       "categories": "Property categories",
       "source": "Source",
       "tabs": {
-        "adjust": "Color",
-        "advanced": "More",
+        "adjust": "Adjust",
+        "advanced": "Advanced",
         "effects": "Effects",
         "info": "Info",
         "motion": "Motion",
-        "properties": "Basics",
-        "sound": "Sound",
+        "properties": "Properties",
+        "sound": "Audio",
         "text": "Text",
         "wordart": "Word art"
       }
@@ -1165,9 +1165,7 @@
       "w700": "Bold",
       "w800": "Extra Bold",
       "w900": "Black"
-    },
-    "askAi": "Ask AI about this clip",
-    "askAiMany": "Ask AI about these clips"
+    }
   },
   "layers": {
     "collapse": "Collapse",
@@ -1211,6 +1209,21 @@
     "arg_format": "format",
     "arg_orientation": "orientation",
     "arg_n": "count"
+  },
+  "mark": {
+    "arrow": "Arrow",
+    "at": "at {time}",
+    "box": "Box",
+    "clear": "Clear",
+    "failed": "The frame could not be sent: {reason}",
+    "leave": "Done marking",
+    "noFrame": "the frame could not be drawn",
+    "pen": "Draw",
+    "send": "Send to chat",
+    "sending": "Preparing…",
+    "start": "Mark this frame for the chat",
+    "toolbar": "Mark the frame",
+    "undo": "Undo mark"
   },
   "media": {
     "cannotPreview": "This file cannot be previewed here.",
@@ -1418,12 +1431,12 @@
     "emptyStudio": "Drag media here to start your film.",
     "expandTrackHeads": "Expand track controls",
     "hasTranscript": "Has a transcript: the captions come from it",
-    "hideTrack": "Turn off track",
+    "hideTrack": "Turn off this track: no picture or sound",
     "hideTrackShort": "Hide track",
     "linkage": "Linkage",
     "linkageOff": "Off: editing the main track moves only the main track",
     "linkageOn": "On: titles, overlays and sound move with the main-track clip under them, and go with it",
-    "lockTrack": "Lock",
+    "lockTrack": "Lock track",
     "magnet": "Main track magnet",
     "magnetOff": "Off: clips on the main track stay where you put them",
     "magnetOn": "On: clips on the main track stay end to end, with no gaps",
@@ -1467,8 +1480,8 @@
     "menuUnmute": "Unmute",
     "modeSelect": "Select",
     "modeSplit": "Split",
-    "muteSoundTrack": "Mute",
-    "muteTrack": "Mute",
+    "muteSoundTrack": "Mute track",
+    "muteTrack": "Turn off original sound",
     "noLength": "no length",
     "noLengthHint": "This clip has no length: it plays no time of its own (a picture, or a page without a duration) and gives none. Pull its end to say how long it plays.",
     "organizeTracks": "Organize tracks",
@@ -1497,7 +1510,7 @@
     "rippleRemove": "Ripple delete",
     "rippleShort": "Clips on another track were in the way: {s} s left open so everything stays in sync.",
     "seek": "Drag the playhead",
-    "showTrack": "Turn on track",
+    "showTrack": "Turn this track back on",
     "showTrackShort": "Show track",
     "snap": "Snap",
     "snapOff": "Off: clips land exactly where you let go",
@@ -1528,9 +1541,9 @@
     },
     "trackControls": "Track controls",
     "trackLocked": "Track locked",
-    "unlockTrack": "Unlock",
-    "unmuteSoundTrack": "Unmute",
-    "unmuteTrack": "Unmute",
+    "unlockTrack": "Unlock track",
+    "unmuteSoundTrack": "Unmute track",
+    "unmuteTrack": "Turn on original sound",
     "zoom": "Zoom",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out"

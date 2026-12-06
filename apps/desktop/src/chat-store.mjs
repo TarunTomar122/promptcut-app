@@ -40,8 +40,9 @@
  */
 import { currentConversation } from 'promptcut/kernel/brand-compat';
 import { createHash } from 'node:crypto';
-import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { closeSync, createWriteStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, sep } from 'node:path';
+import { pictureProblem } from './attach-limits.mjs';
 import { PROJECT_DIR, settleEarlierDir } from 'promptcut/kernel/project-folder';
 
 /** a turn's id (`local:…`) and the file it names (no `:`, which Windows does not allow in a name) */
@@ -140,21 +141,45 @@ export function saveRefImage(project, turnId, n, bytes) {
  * Keep a file pasted into a message; → its path in the project (`.promptcut/attachments/<name>`). The name is cut to its last
  * part and cleaned here, so the page cannot write anywhere else; a name already there gets ` 2`, ` 3`… before its ending.
  */
-export function saveAttachment(project, name, bytes) {
+export function saveAttachment(project, name, bytes, { picture = false } = {}) {
   const data = bytes instanceof Uint8Array ? bytes : bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null;
   if (!data || !data.length) throw new Error('the file is empty');
+  /* one Studio handed over (host `attach`): a picture of the kinds and size taken, whatever the window said */
+  if (picture) { const problem = pictureProblem(data); if (problem) throw new Error(problem); }
   const cleaned = String(name ?? '').split(/[/\\]/).pop().replace(/[\u0000-\u001f<>:"|?*]+/g, '').replace(/^[.\s]+/, '').trim() || 'file';
   const ending = /(\.[^.]{1,10})$/.exec(cleaned)?.[1] ?? '';
   const stem = (ending ? cleaned.slice(0, -ending.length) : cleaned).slice(0, 200 - ending.length) || 'file';
   const clean = `${stem}${ending}`;
-  const dir = attachmentsDir(project);
-  mkdirSync(dir, { recursive: true });
+  const dir = ownFolder(project, [PROJECT_DIR, 'attachments']);
+  /* a name taken by anything (a link too) is not written over; the bytes go to a new file first, never through a link */
+  const taken = (file) => { try { lstatSync(file); return true; } catch { return false; } };
   for (let n = 1; ; n++) {
     const file = n === 1 ? clean : `${stem.slice(0, 200 - ending.length - String(n).length - 1)} ${n}${ending}`;
-    if (existsSync(join(dir, file))) continue;
-    writeAtomic(join(dir, file), data);
+    if (taken(join(dir, file))) continue;
+    const tmp = join(dir, `.${file}.${process.pid}.tmp`);
+    writeFileSync(tmp, data, { flag: 'wx' });
+    renameSync(tmp, join(dir, file));
     return { path: `.promptcut/attachments/${file}` };
   }
+}
+
+/**
+ * The folder `parts` inside the project, made where it is not there: each step a real folder of the project, none a
+ * link (a link could take what is written out of the project), the folder found inside the project's own.
+ * @param {string} project @param {string[]} parts
+ */
+export function ownFolder(project, parts) {
+  const root = realpathSync(project);
+  let at = project;
+  for (const part of parts) {
+    at = join(at, part);
+    let info;
+    try { info = lstatSync(at); } catch { mkdirSync(at); info = lstatSync(at); }
+    if (info.isSymbolicLink() || !info.isDirectory()) throw new Error(`${parts.join('/')} is not a folder of the project`);
+  }
+  const real = realpathSync(at);
+  if (!real.startsWith(root + sep)) throw new Error(`${parts.join('/')} is not inside the project`);
+  return at;
 }
 
 /**

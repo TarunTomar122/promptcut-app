@@ -57,7 +57,6 @@ import { propOf, withProp, withoutProp, type ComponentProp } from '../lib/compon
 import { layerTarget } from '../lib/stage-layers';
 import type { StagePictureActions } from './stage-menu';
 import { InspectorCategory, InspectorEditable, InspectorReadOnly, InspectorWorkspace } from './InspectorWorkspace';
-import { clockTime } from './ViewerBar';
 import type { PreviewRenderControl } from '../editor/use-preview-renders';
 import { VideoEffectsSection, type VisionStatusReader } from './VideoEffectsSection';
 
@@ -1802,10 +1801,6 @@ function TimingSection({ t, block, onMain, speedFloor, commit }: {
     <Section
       id="timing"
       title={t('plugin.cut.inspector.timing')}
-      /* rarely set by hand (the timeline places a clip): folded until asked for, saying where the clip starts and how long it is */
-      closedByDefault
-      asideOpenOnly
-      summary={`${clockTime(block.startMs)} · ${((block.endMs - block.startMs) / 1000).toFixed(1)} s`}
       aside={(
         <div role="radiogroup" aria-label={t('plugin.cut.inspector.timeUnit')} className="flex h-6 items-center gap-0.5 rounded-[5px] bg-[var(--bg-field)] p-[2px] text-[12px]">
           {(['timecode', 'seconds'] as const).map((u) => (
@@ -2506,7 +2501,7 @@ function FadeSection({ t, blocks, fades, commit }: { t: T; blocks: readonly Time
   }));
   const longest = Math.min(...blocks.map((b) => (b.endMs - b.startMs) / 1000));
   return (
-    <Section id="fades" title={t('plugin.cut.inspector.fades')} bare>
+    <Section id="fades" title={t('plugin.cut.inspector.fades')}>
       <Row>
         <NumField label={t('plugin.cut.inspector.fadeIn')} word value={common(0)} min={0} max={round3(longest)} step={1 / fps} unit="s"
           ctx={{ time: true, fps }} onCommit={(_, apply) => set(0, apply)} />
@@ -2707,7 +2702,7 @@ function QuickSection({ t, block, onMain, speedFloor, look, zoom, commit }: {
   const sound = blockHasVolume(block) && linearVolumeOf(block) > 0.001;
   if (!sound && !speed && !zoomOf && !look) return null;
   return (
-    <Section id="quick" title={t('plugin.cut.inspector.workspace.tabs.properties')} bare>
+    <Section id="quick" title="Quick">
       {sound ? (
         <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => { void commit(volumeEdits([block], apply)); }} />
       ) : null}
