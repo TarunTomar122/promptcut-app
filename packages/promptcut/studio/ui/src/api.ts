@@ -119,6 +119,8 @@ export interface StudioProblem {
 export const api = {
   /** this Studio's version and the latest promptcut on npm; `check`: ask npm now */
   version: (check = false) => call<StudioVersion>(`version${check ? '?check=1' : ''}`),
+  /** the newest promptcut, run in the background (`promptcut update`): Studio starts again on it; refused (ApiError, `body.code`) while busy */
+  update: () => call<{ update: NonNullable<StudioVersion['update']> }>('update', { method: 'POST', json: {} }),
   /** `promptcut doctor`, run by this Studio: the report to paste into an issue (src/doctor.mjs) */
   doctor: (signal?: AbortSignal) => call<{ ok: boolean; text: string }>('doctor', { signal }),
   /** what went wrong in the last two weeks, newest first (src/problems.mjs) */

@@ -1,10 +1,11 @@
 /**
  * The library while a cover is designed: its Templates (none, or a look of words and shapes laid over the cover's
  * picture, by category; the pointer resting on one tries it on the cover, a click puts it on, the words already written
- * kept), and its Picture, what lies under the look: a shot of the film, a picture of this computer, or a color. What a cover is, and how it is made, is plugins/film/server/covers.mjs.
+ * kept), and its Picture, what lies under the look: a shot of the film, a picture of this computer, a color, or one made
+ * with AI (those made before kept to go back to). What a cover is, and how it is made, is plugins/film/server/covers.mjs.
  */
 import React from 'react';
-import { Ban, ImagePlus } from 'lucide-react';
+import { Ban, ImagePlus, Sparkles } from 'lucide-react';
 import { useLanguage, useT } from 'promptcut/studio/react';
 import { nameOf } from 'promptcut/studio';
 import { COVER_COLORS, filmThumb, lookPoster, type CoverLook, type CoverLooks } from '../lib/covers.ts';
@@ -27,6 +28,13 @@ export interface CoversActions {
   none: () => void;
   /** A look tried on the cover while the pointer rests on it (null: no longer). */
   preview: (look: CoverLook | null) => void;
+  /** Pictures made for the covers before, the newest first, and how each is drawn small. */
+  made: readonly string[];
+  thumbOf: (path: string) => string;
+  /** A made picture as the picture. */
+  use: (path: string) => void;
+  /** The AI panel. */
+  openAi: () => void;
   /** A moment of the film as the picture. */
   moment: (seconds: number) => void;
   /** A picture of this computer as the picture. */
@@ -43,7 +51,7 @@ export function CoversPane({ actions, category, line }: { actions: CoversActions
   return (
     <div className={`min-h-0 flex-1 overflow-y-auto px-3 pt-3 ${FOOT_ROOM}`} data-covers-pane={category}>
       {category === 'cover' ? <Looks actions={actions} category={line} />
-        : <Picture actions={actions} line={line === 'local' || line === 'color' ? line : 'film'} />}
+        : <Picture actions={actions} line={line === 'local' || line === 'color' || line === 'ai' ? line : 'film'} />}
     </div>
   );
 }
@@ -91,7 +99,7 @@ function Looks({ actions, category }: { actions: CoversActions; category: string
   );
 }
 
-function Picture({ actions, line }: { actions: CoversActions; line: 'film' | 'local' | 'color' }) {
+function Picture({ actions, line }: { actions: CoversActions; line: 'film' | 'local' | 'color' | 'ai' }) {
   const t = useT();
   const input = React.useRef<HTMLInputElement>(null);
   const [over, setOver] = React.useState(false);
@@ -145,7 +153,28 @@ function Picture({ actions, line }: { actions: CoversActions; line: 'film' | 'lo
       </>
     );
   }
-  return null;
+  return (
+    <div className="flex flex-col gap-3">
+      <button type="button" onClick={actions.openAi} disabled={actions.busy === 'picture'}
+        className="flex h-9 items-center justify-center gap-1.5 rounded-md bg-[var(--primary)] text-[12.5px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)] disabled:opacity-50">
+        <Sparkles size={14} />{actions.busy === 'picture' ? t('plugin.film.covers.makingPicture') : t('plugin.film.covers.aiOpen')}
+      </button>
+      <p className="text-[11px] leading-relaxed text-[var(--text-faint)]">{t('plugin.film.covers.makeNote')}</p>
+      {actions.made.length ? (
+        <>
+          <p className="text-[11.5px] font-medium text-[var(--text-muted)]">{t('plugin.film.covers.aiMade')}</p>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+            {actions.made.map((p) => (
+              <button key={p} type="button" disabled={busy} onClick={() => actions.use(p)} title={p.split('/').pop()}
+                className="aspect-[3/4] overflow-hidden rounded-md ring-1 ring-[var(--border)] transition hover:ring-[var(--accent)] disabled:opacity-50">
+                <img src={actions.thumbOf(p)} alt="" draggable={false} className="h-full w-full object-cover" />
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;

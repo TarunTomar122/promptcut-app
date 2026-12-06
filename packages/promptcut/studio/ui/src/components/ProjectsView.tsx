@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowUpDown,
+  ArrowUpRight,
   FolderX,
   ArrowRight,
   Check,
@@ -29,12 +30,15 @@ import {
   X,
   List,
 } from 'lucide-react';
+import type { Example } from '@/lib/project-sources';
+import { ExamplesSection } from './ProjectSources';
 import { useLanguage, useT, type Language } from '@/i18n';
 import { limitTitleWidth, TITLE_MAX_WIDTH } from '@/lib/title';
 import { api, type Project } from '@/api';
 import {
   folderCounts,
   folderTrail,
+  listStarts,
   parentOf,
   visibleProjects,
   type LibrarySort,
@@ -50,6 +54,7 @@ import { Tooltip } from './Tooltip';
 import { FileViewControl } from './FileViewControl';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
 import { nextView, SidePageBar, SidePageHead, SidePageMenuButton, SidePageSearch, SidePageToolbar, TILE_SIZES, useInSidePage, useWheelZoom, ZOOM_KEY } from './SidePage';
+import { openExampleFilms } from './ProjectStarts';
 
 /**
  * A project as the popover lists it: `poster` (an image URL; a gradient when it fails), `duration` (seconds, when
@@ -64,6 +69,10 @@ export function ProjectsView({
   onOpenFolder,
   onGetFromGitHub,
   onLocate,
+  examples = [],
+  examplesCollapsed = false,
+  onToggleExamples,
+  onOpenExample,
   onOpen,
   onRename,
   onDuplicate,
@@ -100,6 +109,10 @@ export function ProjectsView({
   /** A project whose folder is gone: pick the folder it is in now. */
   onLocate: (project: LibraryProject) => void;
   /** The example films (none: the section is not shown), folded away or not, and opening one. */
+  examples?: Example[];
+  examplesCollapsed?: boolean;
+  onToggleExamples?: () => void;
+  onOpenExample?: (example: Example) => void;
   onOpen: (project: LibraryProject) => void;
   /** A new name for the project (its folder is renamed). Never empty. */
   onRename: (projectId: string, name: string) => void;
@@ -130,6 +143,7 @@ export function ProjectsView({
   onBin?: () => void;
 }) {
   const t = useT();
+  /* a project is shared as a film while a plugin makes one of it (the film library: studio/parts `community.film`) */
   const language = useLanguage();
   /* in the desktop sidebar's page: its bar is the page's (on the window's title bar line), its list the whole page */
   const inPage = useInSidePage();
@@ -381,6 +395,7 @@ export function ProjectsView({
     { id: 'import', icon: <FolderOpen size={14} />, label: t('projects.openFolder'), onSelect: onOpenFolder },
     { id: 'github', icon: <Github size={14} />, label: t('projects.getFromGitHub'), onSelect: onGetFromGitHub },
     /* the desktop's page: an example film to start from, in the Community */
+    ...(inPage ? [{ id: 'example', icon: <ArrowUpRight size={14} />, label: t('desktopNavigation.startExample'), onSelect: openExampleFilms }] : []),
     ...(inPage && display !== 'list' ? [{ id: 'sep-size', separator: true } as const, { id: 'size', icon: <LayoutGrid size={14} />, label: t('resourceCenter.view'),
       submenu: TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })) }] : []),
     { id: 'sep', separator: true },
@@ -504,6 +519,7 @@ export function ProjectsView({
       }
     }
   };
+  const starts = listStarts({ folderId, query });
   const movingParents =
     moving?.map((key) => {
       if (key.startsWith('folder:')) {
@@ -895,6 +911,17 @@ export function ProjectsView({
                     {t('projects.newProject')}
                   </button>
                 ) : null}
+              </div>
+            ) : null}
+            {starts.examples && onOpenExample ? (
+              <div className="px-5">
+                <ExamplesSection
+                  examples={examples}
+                  collapsed={examplesCollapsed}
+                  onToggle={() => onToggleExamples?.()}
+                  onOpen={onOpenExample}
+                  view={view}
+                />
               </div>
             ) : null}
             {marquee ? <div className={styles.marquee} style={marquee} /> : null}

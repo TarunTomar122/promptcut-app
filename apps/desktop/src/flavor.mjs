@@ -1,7 +1,7 @@
 /**
  * Which Promptcut this process is. Two apps, each with its own name, bundle id, data folder and Studio home, so the
  * one run from this repository never shares a window, a lock or a Studio with the installed one. Projects are the
- * person's, so each app shares one library: the one ~/.promptcut says (`sharedHome`; by default
+ * person's, so every app but the bench shares one library: the one ~/.promptcut says (`sharedHome`; by default
  * ~/Movies/Promptcut/Projects, or PROMPTCUT_LIBRARY):
  *
  *   · release — the packaged app. Its Studio is the machine's Studio (~/.promptcut), the one `promptcut open` finds.
@@ -11,6 +11,8 @@
  *   · dev     — `pnpm --filter @promptcut/desktop start`: this repository's code, with its own Studio home. A lane of
  *               it (`start --lane sound`, PROMPTCUT_DEV_LANE) is another such app beside it, "Promptcut Dev sound", with
  *               its own name, bundle id, data folder, Studio home and port: one for each checkout being tried at once.
+ *   · bench   — `node bench/run.mjs`: this repository's code, everything (data, Studio home, projects) in the throwaway
+ *               folder the benchmark names in PROMPTCUT_BENCH_DIR, so a run never touches a person's dev or installed app.
  *
  * Reads no Electron module, so `node --test` can use it.
  */
@@ -53,6 +55,12 @@ export function devIdentity(lane) {
   });
 }
 
+const benchDir = appEnv.PROMPTCUT_BENCH_DIR ?? '';
+const BENCH = Object.freeze({
+  productName: 'Promptcut Bench', bundleId: 'pro.promptcut.desktop.bench', studioPort: 4790,
+  studioHome: join(benchDir, 'home'), library: join(benchDir, 'projects'), sharedHome: null, userData: join(benchDir, 'data'),
+});
+
 /** What the app's package says it was built as (`release --preview` writes `promptcutFlavor`). */
 function builtFlavor() {
   try {
@@ -63,9 +71,10 @@ function builtFlavor() {
 export function flavorName(env = process.env, isPackaged = packaged, built = isPackaged ? builtFlavor() : null) {
   if (isPackaged) return built === 'preview' ? 'preview' : 'release';
   if (readEnv('PROMPTCUT_DESKTOP_FLAVOR', env) === 'dev') return 'dev';
+  if (readEnv('PROMPTCUT_DESKTOP_FLAVOR', env) === 'bench' && readEnv('PROMPTCUT_BENCH_DIR', env)) return 'bench';
   return 'release';
 }
 
 export const FLAVOR = flavorName();
-export const IDENTITY = FLAVOR === 'dev' ? devIdentity(appEnv.PROMPTCUT_DEV_LANE) : FLAVORS[FLAVOR];
+export const IDENTITY = FLAVOR === 'bench' ? BENCH : FLAVOR === 'dev' ? devIdentity(appEnv.PROMPTCUT_DEV_LANE) : FLAVORS[FLAVOR];
 export const PRODUCT_NAME = IDENTITY.productName;
