@@ -493,7 +493,7 @@ export function ProjectFrame({ projectId }: { projectId: string }) {
       {!loaded && !failure ? <BrandLoadingScreen labelKey="projects.opening" /> : null}
       <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }}>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--bg-app)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
+          <div className="relative z-10 grid min-h-0 min-w-0 flex-1 bg-[var(--dock-line)]" style={{ gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto minmax(0, 1fr)', gridTemplateAreas: '"bar" "main"' }}>
             <TopBar frame={state} />
             <div style={editorDisplay} inert={picking || state.editorHidden}>
               {told && slots ? <><Arrangement frame={state} /><AmongPanes frame={state} /></> : null}

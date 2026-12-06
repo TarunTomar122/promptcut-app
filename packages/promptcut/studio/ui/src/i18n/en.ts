@@ -1525,7 +1525,6 @@ export const en = {
     responsiveLibrary: "Temporarily docked below to fit this window. Your preferred position is kept.",
     closeLibrary: "Hide library",
     resizeLibrary: "Resize library",
-    backToLibrary: "Library",
   },
   /* what a workbench is for and how it is used (components/WorkbenchGuide) */
   guide: {

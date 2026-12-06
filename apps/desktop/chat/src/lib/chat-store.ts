@@ -9,16 +9,18 @@ import type { TranscriptItem } from '@/lib/agent-transcript';
 import type { ProjectSessionItem } from '@/lib/project-sessions';
 import { app } from '../app-bridge';
 import { joinKept } from '@/lib/chat-kept';
+import { planFirstOf, type PlanFirst } from '@/lib/plan-first';
 
 export interface SavedTurn { turn: Turn; items: TranscriptItem[] }
-export interface ProjectChat { sessions: ProjectSessionItem[]; last: string | null; turns: SavedTurn[] }
+/** `planFirst`: the project's Plan first (lib/plan-first), kept with its conversations */
+export interface ProjectChat { sessions: ProjectSessionItem[]; last: string | null; turns: SavedTurn[]; planFirst: PlanFirst }
 
 const projects = new Map<string, ProjectChat>();
 const loading = new Map<string, Promise<void>>();
 /** which project each folder's record was read for: a project deleted and another made in its folder (a new
  * "Untitled" where the last one was) is not the same project, and does not get its chat */
 const readFor = new Map<string, string>();
-const EMPTY: ProjectChat = { sessions: [], last: null, turns: [] };
+const EMPTY: ProjectChat = { sessions: [], last: null, turns: [], planFirst: 'big' };
 /** the folders whose record could not be read (Studio still starting, say): it is read again before it is written, and
  * what it holds kept, so a reading that failed once never writes an empty list over the conversations */
 const unread = new Set<string>();
@@ -45,7 +47,9 @@ export function openProjectChat(project: string, id: string): Promise<void> {
         sessions: Array.isArray(chat?.sessions) ? chat.sessions as ProjectSessionItem[] : [],
         last: typeof chat?.last === 'string' ? chat.last : null,
         turns: Array.isArray(chat?.turns) ? chat.turns as SavedTurn[] : [],
+        planFirst: planFirstOf(chat?.planFirst),
       });
+      tellPlanFirst();
     })
     /* not readable (not one of Studio's projects yet, a folder gone): an empty record, written once it changes */
     .catch(() => { if (mine()) { unread.add(project); projects.set(project, { ...EMPTY, sessions: [], turns: [] }); } })
@@ -67,7 +71,7 @@ function flushSessions(project: string) {
   sessionWrites.delete(project);
   const write = () => {
     const chat = record(project);
-    return app.chat.saveSessions(project, chat.sessions, chat.last);
+    return app.chat.saveSessions(project, chat.sessions, chat.last, chat.planFirst);
   };
   void (unread.has(project) ? readAgain(project).then(write) : write()).catch(() => { /* written next time */ });
 }
@@ -103,6 +107,25 @@ export function setLastSession(project: string, id: string) {
   if (chat.last === id) return;
   chat.last = id;
   writeSessions(project);
+}
+
+/* Plan first: read by the … menu and by each message sent (App), changed from the menu */
+const planFirstListeners = new Set<() => void>();
+function tellPlanFirst() { for (const listener of planFirstListeners) listener(); }
+export const projectPlanFirst = (project: string): PlanFirst => record(project).planFirst;
+export function setProjectPlanFirst(project: string, mode: PlanFirst) {
+  const chat = record(project);
+  if (chat.planFirst === mode) return;
+  chat.planFirst = mode;
+  tellPlanFirst();
+  writeSessions(project);
+}
+/** The project's Plan first, kept up to date. */
+export function useProjectPlanFirst(project: string): PlanFirst {
+  return React.useSyncExternalStore(
+    React.useCallback((listener: () => void) => { planFirstListeners.add(listener); return () => { planFirstListeners.delete(listener); }; }, []),
+    () => projectPlanFirst(project),
+  );
 }
 
 export const chatTurns = (project: string): SavedTurn[] => record(project).turns;
