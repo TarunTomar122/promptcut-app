@@ -13,6 +13,7 @@ import { exposeLegacyHost } from 'promptcut/kernel/brand-compat';
 import { flushSync } from 'react-dom';
 import type { HostSkillKept, HostSkillLook } from 'promptcut/studio-ui/lib/host.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
+import { readAttach } from '../src/attach-limits.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'promptcut/studio-ui/lib/workspaces.ts';
 import type { HostAgent, HostAsk, HostAttach, ConversationManagerSlot, HostFfmpegStatus, HostConversationEdit, HostConversationList, HostFirstFile, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'promptcut/studio-ui/lib/host.ts';
 
@@ -78,6 +79,14 @@ function signal<T>(value: T) {
   };
 }
 const events = <T,>() => signal<T>(undefined as T);
+/** What happens, told to whoever listens then and kept nowhere after (a request carrying a file's bytes). */
+function pulse<T>() {
+  const listeners = new Set<Listener<T>>();
+  return {
+    emit(value: T) { for (const listener of listeners) listener(value); },
+    on(listener: Listener<T>): Stop { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+}
 const workbench = signal<HostWorkbench | null>(null);
 
 /* ── the chat's column, left of Studio: open or not, how wide, and the assets drawer over it ── */
@@ -258,8 +267,8 @@ const unrefer = events<Reference>();
 const skillPicked = events<{ name: string; description: string; title?: string; newConversation?: boolean }>();
 const skillAdd = events<void>();
 const asked = events<{ text: string; refs: Reference[]; send?: boolean }>();
-/* files for the message being written (a frame marked on the viewer), with words after them */
-const attached = events<HostAttach>();
+/* files for the message being written (a frame marked on the viewer), with words after them: passed on, never kept */
+const attached = pulse<HostAttach>();
 /** what the pointer is over in Studio (null: nothing), for the chat to light its pills that point at it */
 const hover = signal<Reference | null>(null);
 /** what Studio answers about references (StudioHost `serve`): what a link names, where a picture is taken from */
@@ -492,7 +501,14 @@ export const host: StudioHost = {
     discard: async (id) => { await (native.skills['discard'] as unknown as (id: string) => Promise<unknown>)(id); },
   },
   ask: (request) => { setChatOpen(true); asked.set(request); },
-  attach: (request) => { setChatOpen(true); attached.set(request); },
+  /* any plugin's page code can call this: a few pictures only (src/attach-limits.mjs), refused whole otherwise, before
+     anything is copied */
+  attach: (request) => {
+    const read = readAttach(request);
+    if ('error' in read) throw new Error(read.error);
+    setChatOpen(true);
+    attached.emit(read);
+  },
 };
 (window as unknown as { promptcutHost: StudioHost }).promptcutHost = host;
 exposeLegacyHost(window, host);

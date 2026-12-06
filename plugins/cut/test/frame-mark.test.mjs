@@ -35,7 +35,16 @@ test('a paused frame marked with a box goes to the chat as a picture of the fram
     /* the app's chat: what it is handed is kept to look at */
     await page.addInitScript(() => {
       window.attached = [];
-      window.promptcutHost = { version: 1, refer: () => {}, attach: (request) => window.attached.push(request) };
+      window.captured = [];
+      /* the app's picture of the screen: a plain 640×360 one, and each rect it was asked for */
+      const capture = async (rect) => {
+        window.captured.push(rect);
+        const canvas = document.createElement('canvas');
+        canvas.width = 640; canvas.height = 360;
+        canvas.getContext('2d').fillRect(0, 0, 640, 360);
+        return canvas.toDataURL('image/png');
+      };
+      window.promptcutHost = { version: 1, refer: () => {}, capture, attach: (request) => window.attached.push(request) };
     });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     const shot = async (name) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) }); };
@@ -137,6 +146,92 @@ test('a paused frame marked with a box goes to the chat as a picture of the fram
     await shot('3-sent');
     /* the picture itself, as the chat was handed it */
     if (SHOTS) await writeFile(join(SHOTS, '4-sent-frame.png'), Buffer.from(await page.evaluate(() => [...new Uint8Array(window.attached[0].files[0].bytes)])));
+
+    /* ── a send that no longer counts hands nothing over ── */
+    const drawBox = async () => {
+      await start.click();
+      await layer.waitFor({ state: 'visible' });
+      await drag(at(0.25, 0.25), at(0.75, 0.75));
+      assert.equal(await layer.locator('[data-frame-marks] path').count(), 1);
+    };
+    /* the frame's drawing held until the test lets it go (then failing), so what happens meanwhile is in its hands */
+    let release = () => {};
+    const hold = async (route) => { await new Promise((done) => { release = done; }); await route.abort().catch(() => {}); };
+    const fail = (route) => route.abort().catch(() => {});
+    const PEEK = (url) => url.pathname.endsWith('/covers/peek');
+    const THUMB = (url) => url.pathname.endsWith('/media') && url.searchParams.get('what') === 'frame';
+    const counts = () => page.evaluate(() => ({ attached: window.attached.length, captured: window.captured.length }));
+    await page.evaluate(() => { window.attached = []; window.captured = []; });
+
+    /* Esc while the frame is drawn: Mark is left, the drawing's request stopped, nothing handed to the chat */
+    await page.route(PEEK, hold);
+    await page.route(THUMB, fail);
+    await drawBox();
+    const aborted = page.waitForEvent('requestfailed', { predicate: (r) => r.url().includes('/covers/peek'), timeout: 10_000 });
+    await page.locator('[data-frame-mark-send]').click();
+    await page.waitForFunction(() => document.querySelector('[data-frame-mark-send]')?.getAttribute('aria-busy') === 'true');
+    await page.keyboard.press('Escape');
+    await layer.waitFor({ state: 'detached' });
+    await aborted;
+    release();
+    await page.waitForTimeout(800);
+    assert.deepEqual(await counts(), { attached: 0, captured: 0 }, 'a send left by Esc hands nothing over and takes no picture');
+
+    /* the playhead moved while the frame is drawn and both ways of drawing it fail: the screen (now another frame) is
+       not taken, nothing is handed over */
+    await drawBox();
+    await page.locator('[data-frame-mark-send]').click();
+    await page.waitForFunction(() => document.querySelector('[data-frame-mark-send]')?.getAttribute('aria-busy') === 'true');
+    await page.keyboard.press('ArrowRight');
+    await layer.waitFor({ state: 'detached' });
+    release();
+    await page.waitForTimeout(800);
+    assert.deepEqual(await counts(), { attached: 0, captured: 0 }, 'no capture of a frame the marks are not of');
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForFunction(() => document.querySelector('[data-viewer-timecode]')?.textContent?.startsWith('00:00:01:00'), null, { timeout: 10_000 });
+
+    /* both fail and nothing moved: the screen is taken (the last way), the marks scaled to its size */
+    await page.unroute(PEEK);
+    await page.route(PEEK, fail);
+    await drawBox();
+    await page.locator('[data-frame-mark-send]').click();
+    await page.waitForFunction(() => window.attached.length === 1, null, { timeout: 15_000 });
+    assert.equal((await counts()).captured, 1);
+    const fallback = await page.evaluate(async () => {
+      const bitmap = await createImageBitmap(new Blob([window.attached[0].files[0].bytes], { type: 'image/png' }));
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width; canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      return { w: bitmap.width, h: bitmap.height, edge: [...ctx.getImageData(160, 180, 1, 1).data.slice(0, 3)], inside: [...ctx.getImageData(320, 180, 1, 1).data.slice(0, 3)] };
+    });
+    assert.deepEqual([fallback.w, fallback.h], [640, 360]);
+    assert.ok(isDawn(fallback.edge), `the box's side at half the scale: ${fallback.edge}`);
+    assert.deepEqual(fallback.inside, [0, 0, 0]);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+
+    /* ── the viewer made inert (the cover design over the edit): Mark ends ── */
+    await drawBox();
+    await page.evaluate(() => document.querySelector('[data-viewer-pane]').setAttribute('inert', ''));
+    await layer.waitFor({ state: 'detached' });
+    await page.evaluate(() => document.querySelector('[data-viewer-pane]').removeAttribute('inert'));
+
+    /* ── keys pressed outside the viewer are not Mark's ── */
+    await drawBox();
+    await page.evaluate(() => {
+      const outside = document.createElement('div');
+      outside.id = 'outside-viewer'; outside.tabIndex = 0;
+      document.body.append(outside);
+      outside.focus();
+    });
+    for (const key of ['Delete', 'Backspace', 'Meta+z', 'Escape']) await page.keyboard.press(key);
+    assert.equal(await layer.count(), 1, 'Esc outside the viewer leaves Mark on');
+    assert.equal(await layer.locator('[data-frame-marks] path').count(), 1, 'nor are the marks taken back');
+    await page.evaluate(() => { document.getElementById('outside-viewer').remove(); document.activeElement?.blur?.(); });
+    await page.keyboard.press('Delete');
+    assert.equal(await layer.locator('[data-frame-marks] path').count(), 0, 'with nothing focused, Delete takes the mark back');
+    await page.keyboard.press('Escape');
+    await layer.waitFor({ state: 'detached' });
 
     /* nothing written in the film */
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), filmBefore);

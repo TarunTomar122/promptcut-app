@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { agentSessionsDir, attachmentsDir, chatDir, conversationFiles, deleteConversation, describePaths, dropSession, loadChat, logsDir, openLog, readLog, readSessions, refsDir, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, writeModelLog } from './chat-store.mjs';
@@ -126,6 +126,42 @@ test('a pasted file is kept in .promptcut/attachments under its own name, cleane
   assert.equal(saveAttachment(dir, '', bytes).path, '.promptcut/attachments/file');
   assert.throws(() => saveAttachment(dir, 'empty.txt', new Uint8Array()), /empty/);
   assert.throws(() => saveAttachment(dir, 'x.txt', 'not bytes'), /empty/);
+});
+
+test('a picture Studio handed over is kept only as a PNG, JPEG or WebP of at most 25 MB, whatever its name says', () => {
+  const dir = project();
+  const png = new Uint8Array(32); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
+  const webp = new Uint8Array([...Buffer.from('RIFF'), 0, 0, 0, 0, ...Buffer.from('WEBP'), 0]);
+  assert.equal(saveAttachment(dir, 'frame.png', png, { picture: true }).path, '.promptcut/attachments/frame.png');
+  assert.equal(saveAttachment(dir, 'a.jpg', jpeg, { picture: true }).path, '.promptcut/attachments/a.jpg');
+  assert.equal(saveAttachment(dir, 'a.webp', webp.buffer, { picture: true }).path, '.promptcut/attachments/a.webp');
+  assert.throws(() => saveAttachment(dir, 'frame.png', new Uint8Array([60, 115, 118, 103, 62, 0, 0, 0, 0]), { picture: true }), /PNG, JPEG or WebP/);
+  const big = new Uint8Array(25 * 1024 * 1024 + 1); big.set(png);
+  assert.throws(() => saveAttachment(dir, 'big.png', big, { picture: true }), /at most 25 MB/);
+  assert.deepEqual(readdirSync(attachmentsDir(dir)).sort(), ['a.jpg', 'a.webp', 'frame.png'], 'nothing else written, no part-files left');
+  /* a file pasted in the composer (not Studio's) is kept whatever it is, as before */
+  assert.equal(saveAttachment(dir, 'notes.txt', new Uint8Array([1])).path, '.promptcut/attachments/notes.txt');
+});
+
+test('nothing is kept through a link: the attachments folder, or the folder above it, a link out of the project', () => {
+  const outside = project();
+  const bytes = new Uint8Array([1, 2, 3]);
+  /* .promptcut a link */
+  const a = project();
+  symlinkSync(outside, join(a, '.promptcut'));
+  assert.throws(() => saveAttachment(a, 'x.txt', bytes), /not a folder of the project/);
+  /* .promptcut/attachments a link */
+  const b = project();
+  mkdirSync(join(b, '.promptcut'));
+  symlinkSync(outside, join(b, '.promptcut', 'attachments'));
+  assert.throws(() => saveAttachment(b, 'x.txt', bytes), /not a folder of the project/);
+  /* a link where the file would go is not written through: the next name is taken */
+  const c = project();
+  mkdirSync(attachmentsDir(c), { recursive: true });
+  symlinkSync(join(outside, 'target.txt'), join(attachmentsDir(c), 'x.txt'));
+  assert.equal(saveAttachment(c, 'x.txt', bytes).path, '.promptcut/attachments/x 2.txt');
+  assert.deepEqual(readdirSync(outside), [], 'nothing written outside the project');
 });
 
 test('a path dragged in is said to be a file (with its size) or a folder, where it is; one not there is said so', () => {

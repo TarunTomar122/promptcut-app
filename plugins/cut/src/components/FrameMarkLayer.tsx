@@ -37,11 +37,32 @@ const BUTTON = `${BUTTON_SHAPE} text-[var(--text)] hover:bg-[var(--bg-hover)] di
 const PICKED = 'bg-[var(--bg-pressed)]';
 const UNDO_KEYS = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z';
 
-/** Whether a key went to something the person types in, or to the app's chat beside Studio. */
-const elsewhere = (target: EventTarget | null) => {
-  const el = target as HTMLElement | null;
-  return !!el?.closest?.('input, textarea, select, [contenteditable="true"], [data-studio-host-panel]');
-};
+/**
+ * Whether the viewer `el` is in is one the person can work in now: in the page, shown, not made inert (the cover
+ * design over the edit makes the viewer inert), and under no modal dialog.
+ */
+export function viewerActive(el: Element | null): boolean {
+  if (!el?.isConnected || el.closest('[inert], [hidden]')) return false;
+  if (typeof (el as HTMLElement).checkVisibility === 'function' && !(el as HTMLElement).checkVisibility({ visibilityProperty: true, opacityProperty: false } as CheckVisibilityOptions)) return false;
+  const modal = document.querySelector('dialog:modal');
+  return !modal || modal.contains(el);
+}
+
+/**
+ * Whether a key is Mark's to take: pressed in the viewer Mark is on, or with nothing focused (the page itself); not in
+ * a field, in the app's chat, or anywhere else in Studio (whose keys stay its own).
+ */
+function keyForMark(target: EventTarget | null, root: Element | null): boolean {
+  const el = target as Element | null;
+  if (!root || !el) return false;
+  if (el === document.body || el === document.documentElement) return true;
+  if (el.closest?.('input, textarea, select, [contenteditable="true"], [data-studio-host-panel]')) return false;
+  const viewer = root.closest('[data-viewer-pane]') ?? root;
+  return viewer.contains(el);
+}
+
+/** A send that no longer counts (Mark left, the playhead moved, another project): stopped without a word. */
+class SendCancelled extends Error {}
 
 /** The widest the covers' peek draws the film (film/server/covers.mjs coverPeek). */
 const PEEK_MAX_W = 2048;
@@ -50,18 +71,25 @@ const PEEK_MAX_W = 2048;
  * The film drawn at `ms` by the server, at the stage's size (the peek), else its thumbnail; else the picture on screen
  * (`rect`); null: none of them.
  */
-async function frameBitmap(projectId: string, ms: number, stage: Size, rect: DOMRect | null): Promise<ImageBitmap | null> {
+async function frameBitmap(projectId: string, ms: number, stage: Size, rect: () => DOMRect | null, signal: AbortSignal, live: () => boolean): Promise<ImageBitmap | null> {
+  const going = () => { if (signal.aborted || !live()) throw new SendCancelled(); };
   const drawn = [coverPeekUrl(projectId, ms / 1000, Math.min(stage.w, PEEK_MAX_W)), filmFrameUrl(projectId, ms, stage.w)];
   for (const url of drawn) {
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal });
       if (res.ok) return await createImageBitmap(await res.blob());
     } catch { /* the next way */ }
+    going();
   }
-  if (!rect || !appHost?.capture) return null;
-  const shot = await appHost.capture({ x: rect.left, y: rect.top, width: rect.width, height: rect.height }).catch(() => null);
+  /* the screen shows the frame marked only while the send still counts and the playhead has not moved: checked now,
+     just before the picture is taken */
+  going();
+  const shown = rect();
+  if (!shown || !appHost?.capture) return null;
+  const shot = await appHost.capture({ x: shown.left, y: shown.top, width: shown.width, height: shown.height }).catch(() => null);
+  going();
   if (!shot) return null;
-  return createImageBitmap(await (await fetch(shot)).blob());
+  return createImageBitmap(await (await fetch(shot, { signal })).blob());
 }
 
 /** The frame with the marks burned in, a PNG of the frame's size. */
@@ -100,13 +128,29 @@ export function FrameMarkLayer({ projectId, stage, timeMs, playing, ready }: {
   const draftRef = React.useRef<Mark | null>(null);
   draftRef.current = draft;
   const markedAt = React.useRef(timeMs);
+  const timeNow = React.useRef(timeMs);
+  timeNow.current = timeMs;
+
+  /* each send its own number and its own way to stop: leaving Mark, the playhead moved, another project or the layer
+     gone stops it (its fetches aborted), and what it made is then handed to nobody */
+  const sendNo = React.useRef(0);
+  const sendStop = React.useRef<AbortController | null>(null);
+  const cancelSend = React.useCallback(() => {
+    sendNo.current += 1;
+    sendStop.current?.abort();
+    sendStop.current = null;
+    setSending(false);
+  }, []);
 
   const leave = React.useCallback(() => {
+    cancelSend();
     setMarking(false);
     setMarks([]);
     setDraft(null);
     drag.current = null;
-  }, []);
+  }, [cancelSend]);
+  /* another project (the chat's message is that project's), or the layer gone */
+  React.useEffect(() => () => leave(), [projectId, leave]);
 
   /* playing, another frame shown, or another canvas: the marks were of this one */
   const stageKey = `${stage.w}x${stage.h}`;
@@ -114,6 +158,19 @@ export function FrameMarkLayer({ projectId, stage, timeMs, playing, ready }: {
   React.useEffect(() => {
     if (marking && (playing || !ready || timeMs !== markedAt.current || stageKey !== markedStage.current)) leave();
   }, [marking, playing, ready, timeMs, stageKey, leave]);
+  /* the viewer no longer one to work in (made inert under the cover design, hidden, under a modal dialog): Mark ends,
+     its keys with it. Checked after each render, and as the page's attributes change */
+  React.useEffect(() => {
+    if (marking && !viewerActive(rootRef.current)) leave();
+  });
+  React.useEffect(() => {
+    if (!marking) return undefined;
+    let frame = 0;
+    const check = () => { frame = 0; if (!viewerActive(rootRef.current)) leave(); };
+    const seen = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(check); });
+    seen.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['inert', 'hidden', 'open', 'style', 'class'] });
+    return () => { seen.disconnect(); if (frame) cancelAnimationFrame(frame); };
+  }, [marking, leave]);
 
   const viewSize = (rect: DOMRect): Size => ({ w: rect.width, h: rect.height });
   const pointOf = (e: React.PointerEvent, rect: DOMRect): Point => toFramePoint({ x: e.clientX - rect.left, y: e.clientY - rect.top }, viewSize(rect), stage);
@@ -156,27 +213,46 @@ export function FrameMarkLayer({ projectId, stage, timeMs, playing, ready }: {
 
   const send = React.useCallback(async () => {
     if (!attach || sending) return;
+    const no = ++sendNo.current;
+    sendStop.current?.abort();
+    const stop = new AbortController();
+    sendStop.current = stop;
     setSending(true);
-    const root = rootRef.current;
+    const at = timeMs;
+    /* still this send, Mark still on this frame and the viewer still one to work in */
+    const live = () => sendNo.current === no && !stop.signal.aborted && timeNow.current === at && viewerActive(rootRef.current);
+    const going = () => { if (!live()) throw new SendCancelled(); };
+    /* where the frame is on screen now (for the app's capture, the last way) */
+    const shownRect = () => {
+      const rect = rootRef.current?.getBoundingClientRect();
+      if (!rect) return null;
+      const view = contentRect(viewSize(rect), stage);
+      return new DOMRect(rect.left + view.x, rect.top + view.y, view.w, view.h);
+    };
+    let frame: ImageBitmap | null = null;
     try {
-      const rect = root?.getBoundingClientRect() ?? null;
-      const view = rect ? contentRect(viewSize(rect), stage) : null;
-      const shown = rect && view ? new DOMRect(rect.left + view.x, rect.top + view.y, view.w, view.h) : null;
-      const frame = await frameBitmap(projectId, timeMs, stage, shown);
+      frame = await frameBitmap(projectId, at, stage, shownRect, stop.signal, live);
+      going();
       if (!frame) throw new Error(t('plugin.cut.mark.noFrame'));
       /* the marks' one color, as the viewer showed them */
+      const root = rootRef.current;
       const color = (root ? getComputedStyle(root).getPropertyValue('--dawn').trim() : '') || 'currentColor';
       const picture = await markedFrame(frame, marks, stage, color);
-      frame.close();
+      going();
+      const bytes = await picture.arrayBuffer();
+      going();
       attach({
-        files: [{ name: markedFrameName(timeMs), type: 'image/png', bytes: await picture.arrayBuffer() }],
-        text: `${t('plugin.cut.mark.at').replace('{time}', timeWords(timeMs))} `,
+        files: [{ name: markedFrameName(at), type: 'image/png', bytes }],
+        text: `${t('plugin.cut.mark.at').replace('{time}', timeWords(at))} `,
       });
       leave();
     } catch (error) {
-      toast(t('plugin.cut.mark.failed').replace('{reason}', error instanceof Error ? error.message : String(error)), { error: true });
+      if (!(error instanceof SendCancelled) && sendNo.current === no) {
+        toast(t('plugin.cut.mark.failed').replace('{reason}', error instanceof Error ? error.message : String(error)), { error: true });
+      }
     } finally {
-      setSending(false);
+      frame?.close();
+      if (sendNo.current === no) { sendStop.current = null; setSending(false); }
     }
   }, [attach, sending, projectId, timeMs, stage, marks, t, leave]);
 
@@ -187,7 +263,7 @@ export function FrameMarkLayer({ projectId, stage, timeMs, playing, ready }: {
   React.useEffect(() => {
     if (!marking) return undefined;
     const onKey = (e: KeyboardEvent) => {
-      if (elsewhere(e.target) || e.isComposing) return;
+      if (e.isComposing || !viewerActive(rootRef.current) || !keyForMark(e.target, rootRef.current)) return;
       const mod = e.metaKey || e.ctrlKey;
       const take = () => { e.preventDefault(); e.stopImmediatePropagation(); };
       if (e.key === 'Escape') { take(); leave(); }

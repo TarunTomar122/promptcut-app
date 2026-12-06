@@ -117,7 +117,8 @@ interface AppBridge {
     /** a picture a message's reference points at, kept for its agent: .promptcut/refs/<turn>-<n>.jpg (its path in the project) */
     saveRefImage(project: string, turnId: string, n: number, bytes: ArrayBuffer): Promise<{ path: string }>;
     /** a file pasted into a message (it has no path of its own), kept for its agent: .promptcut/attachments/<name> */
-    saveAttachment(project: string, name: string, bytes: ArrayBuffer): Promise<{ path: string }>;
+    /** `picture`: one Studio handed over (host `attach`), kept only as a picture of the kinds and size taken (src/attach-limits.mjs) */
+    saveAttachment(project: string, name: string, bytes: ArrayBuffer, options?: { picture?: boolean }): Promise<{ path: string }>;
     /** what each path dragged into a message is, where it is (nothing is copied) */
     describePaths(paths: string[]): Promise<Array<{ path: string; folder: boolean; size?: number } | { path: string; error: string }>>;
     /** the turns with a log and no saved record (src/chat-store.mjs unsavedTurns), but those of `except` */

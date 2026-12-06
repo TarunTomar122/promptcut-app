@@ -55,8 +55,8 @@ function fakeNative() {
       unsaved: async () => [],
       describePaths: async (paths) => paths.map(() => ({ error: 'not here' })),
       /* the composer keeps a pasted file in the project (desktop-attachments `add`) */
-      saveAttachment: async (project, name, bytes) => {
-        await window.__kept({ project, name, size: bytes.byteLength });
+      saveAttachment: async (project, name, bytes, options) => {
+        await window.__kept({ project, name, size: bytes.byteLength, picture: options?.picture === true });
         return { path: `${project}/.promptcut/attachments/${name}` };
       },
     }),
@@ -84,6 +84,11 @@ test('the app\'s window: a paused frame, a box drawn on it, Send → the compose
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 960, h: 540 }, tracks: [{ clips: [{ id: 'clip', src: 'assets/clip.mp4', time: [0, 4] }] }] }));
     const filmBefore = await readFile(join(root, 'film.html'), 'utf8');
     const project = await openProject(root);
+    /* another project, for the chat to move to */
+    const other = join(process.env.PROMPTCUT_LIBRARY, 'Other');
+    await mkdir(other, { recursive: true });
+    await writeFile(join(other, 'film.html'), filmHtml({ stage: { w: 960, h: 540 }, tracks: [] }));
+    const otherProject = await openProject(other);
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: SHELL });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 860 }, locale: 'en-US', reducedMotion: 'reduce' });
@@ -96,6 +101,14 @@ test('the app\'s window: a paused frame, a box drawn on it, Send → the compose
     const kept = [];
     await page.exposeFunction('__kept', (entry) => { kept.push(entry); });
     await page.addInitScript(`window.promptcutNative = (${fakeNative.toString()})();`);
+    /* the pictures the composer shows from a marked frame's bytes (object URLs), until they are let go */
+    await page.addInitScript(() => {
+      window.frameUrls = new Set();
+      const make = URL.createObjectURL.bind(URL);
+      const letGo = URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL = (thing) => { const url = make(thing); if (thing instanceof File && thing.name.startsWith('frame-')) window.frameUrls.add(url); return url; };
+      URL.revokeObjectURL = (url) => { window.frameUrls.delete(url); letGo(url); };
+    });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     const shot = async (name) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) }); };
 
@@ -132,6 +145,11 @@ test('the app\'s window: a paused frame, a box drawn on it, Send → the compose
     assert.equal(await realpath(kept[0].project), await realpath(root), 'this project\'s');
     assert.ok(kept[0].size > 1000);
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), filmBefore, 'nothing written in the film');
+    assert.equal(kept[0].picture, true, 'kept as a picture Studio handed over (checked again where it is kept)');
+    /* the chat moves to another project: the frame's preview is let go */
+    assert.equal(await page.evaluate(() => window.frameUrls.size), 1, 'shown from its bytes while in the composer');
+    await page.evaluate((path) => history.pushState(null, '', path), `/projects/${otherProject.id}?key=${studio.key}`);
+    await page.waitForFunction(() => window.frameUrls.size === 0, null, { timeout: 15_000 });
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

@@ -721,7 +721,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   const addFilesRef = React.useRef(composerFiles.add);
   addFilesRef.current = composerFiles.add;
   React.useEffect(() => app.onAttach?.((request) => {
-    const added = addFilesRef.current(request.files.map((f) => new File([f.bytes], f.name, { type: f.type })));
+    /* kept in the project only as pictures of the kinds and size taken (src/attach-limits.mjs), checked there again */
+    const added = addFilesRef.current(request.files.map((f) => new File([f.bytes], f.name, { type: f.type })), request.files.map(() => ({ picture: true })));
     requestAnimationFrame(() => {
       if (added.length) composerRef.current?.insertReferences(added.map(attachmentPill));
       if (request.text) composerRef.current?.insertText(request.text);
@@ -771,12 +772,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const file = attachmentOf(pill);
     if (file) {
       if (file.folder) { if (file.path && file.state === 'ready') void desktopBridge()?.revealPath(file.path); }
-      else if (file.previewUrl) setOpenedFile({ name: file.name, kind: file.kind, url: file.previewUrl, ...(file.mediaType ? { mediaType: file.mediaType } : {}) });
+      else {
+        const url = composerFiles.preview(file.id);
+        if (url) setOpenedFile({ name: file.name, kind: file.kind, url, ...(file.mediaType ? { mediaType: file.mediaType } : {}) });
+      }
       return;
     }
     const ref = refFromPill(pill);
     if (ref) app.showInStudio(ref);
-  }, [attachmentOf]);
+  }, [attachmentOf, composerFiles.preview]);
   const sentPills = React.useMemo(
     () => ({ onReveal: revealPill, revealLabel: t('library.revealReference'), describe: describePill }),
     [revealPill, describePill, t],

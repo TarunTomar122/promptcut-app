@@ -133,7 +133,7 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     return done;
   });
   handle('desktop:chat:ref-image', async ({ project: path, turnId, n, bytes }) => saveRefImage(await project(path), turnId, n, bytes));
-  handle('desktop:chat:attachment', async ({ project: path, name, bytes }) => saveAttachment(await project(path), name, bytes));
+  handle('desktop:chat:attachment', async ({ project: path, name, bytes, picture }) => saveAttachment(await project(path), name, bytes, { picture: picture === true }));
   handle('desktop:chat:paths', async ({ paths }) => describePaths(paths));
   /* read from turn logs, so as the logs' readers: without the person's saved rules */
   handle('desktop:chat:unsaved', async ({ project: path, except }) => stripPreferences(unsavedTurns(await project(path), {
