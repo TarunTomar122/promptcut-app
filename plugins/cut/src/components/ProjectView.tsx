@@ -72,6 +72,7 @@ import { canvasFor, firstPictureSize, fitToCanvas } from '../lib/canvas-fit';
 import { positionOf } from '../lib/stage-crop';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, type DraftMarks, type PictureMarks } from '../lib/chat-marks';
 import { filmChat } from '../lib/film-chat';
+import { FrameMarkLayer } from './FrameMarkLayer';
 import { focusedSpot, focusSpot, onSpotFocus, setSpotPlayer, useFocusedSpot } from '../lib/spot-focus';
 import { usePageChanges } from './use-page-changes';
 import { CaptionInspector, type CaptionTrackInfo } from './CaptionInspector';
@@ -5476,6 +5477,8 @@ export function ProjectView({ projectId, onProject }: {
                               </button>
                             ) : null}
                           </Preview>
+                          {/* a paused frame marked for the chat: over the picture, nothing written */}
+                          {!fullscreen && !coverLiveOn ? <FrameMarkLayer projectId={projectId} stage={shownStage} timeMs={timeMs} playing={playing || preparingPlayback} ready={viewerReady && !empty && !filmProblem} /> : null}
                           {/* a thing of the library tried from the assets drawer: over the picture, nothing written */}
                           {libraryTrial && !fullscreen ? <LibraryTrial key={libraryTrialRound} item={libraryTrial} frame={libraryFrame}
                             target={libraryPreviewBar} onLetGo={() => dismissLibraryPreview.current()} onTemplateState={onTemplateState}
