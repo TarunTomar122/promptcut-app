@@ -21,7 +21,6 @@ import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, rea
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { whisperCacheDir } from './build-whisper.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 import { devIdentity, LANE } from '../src/flavor.mjs';
 
@@ -129,8 +128,6 @@ if (appEnv.PROMPTCUT_DEV_LANE) {
 const { PATH } = await loginShellEnvironment();
 const env = launcherEnvironment(process.env, PATH);
 if (process.platform === 'darwin') {
-  const whisper = join(whisperCacheDir(), 'whisper-cli');
-  if (existsSync(whisper)) env.PROMPTCUT_WHISPER_CLI = whisper;
   /* opened by LaunchServices, not as a child of this process: macOS holds a child to what its parent (the terminal,
      Claude Code, Codex) may do, so where that one was refused the microphone, recording was refused too without the
      question ever being asked. Opened, Promptcut Dev asks macOS for itself, as an installed Promptcut does. Its output

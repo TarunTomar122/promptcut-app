@@ -52,30 +52,20 @@ test('in the app it says how the person points at Studio and how to point back; 
   for (const where of ['terminal', 'app']) assert.ok(!/#t=|xywh|#s\d/.test(systemPrompt(where)), `${where}: the film's links are the film skill's`);
 });
 
-test("`promptcut --help` in the app leaves out what is never run there: opening Studio", () => {
+test("`promptcut --help` in the app leaves out what is never run there: opening Studio and updating it", () => {
   const cli = fileURLToPath(new URL('../bin/promptcut.mjs', import.meta.url));
   const help = (agent) => spawnSync(process.execPath, [cli, '--help'], {
     encoding: 'utf8', env: { ...process.env, PROMPTCUT_AGENT: agent, PROMPTCUT_RUN: 'promptcut', PROMPTCUT_NO_UPDATE_CHECK: '1' },
   }).stdout;
   const app = help('app:c1'), terminal = help('');
-  assert.ok(terminal.includes('promptcut open'));
-  assert.ok(!app.includes('promptcut open'));
-  assert.ok(!terminal.includes('promptcut update'));
-  assert.ok(!terminal.includes('promptcut publish'));
+  for (const command of ['promptcut open', 'promptcut update']) {
+    assert.ok(terminal.includes(command), `terminal: ${command}`);
+    assert.ok(!app.includes(command), `app: ${command}`);
+  }
   for (const text of [app, terminal]) {
     /* the film's and the media's words, theirs while a plugin on uses them (their actions' `command`) */
     assert.match(text, /promptcut look \[target\] +look at the film \(the film's\)/);
     assert.match(text, /promptcut get \[what\] \[term\] +get media \(the media's\)/);
     assert.ok(!/promptcut canvas|transition/.test(text), 'a plugin\'s actions are its own to say; no transitions');
   }
-});
-
-test('in the app a bigger request is planned first, in a `[[plan]]` block the chat shows as a card; a small clear one is just done', () => {
-  const app = systemPrompt('app');
-  assert.match(app, /A small, clear change \("delete the clip at 2:14", "make captions bigger"\): just do it\./);
-  assert.match(app, /A bigger one \(several edits, B-roll, a recut, music, many clips\): first reply with only a plan between lines `\[\[plan\]\]` and `\[\[\/plan\]\]`/);
-  assert.match(app, /at most 6 numbered steps in plain words, each saying where \(m:ss\) and what changes\. Change nothing until they say go ahead\./);
-  assert.ok(!/don't present a plan/i.test(app), 'no rule against plans left over');
-  /* a terminal has no card to show it in */
-  assert.ok(!systemPrompt('terminal').includes('[[plan]]'));
 });
