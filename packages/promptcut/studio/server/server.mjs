@@ -1704,11 +1704,16 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const to = url.searchParams.get('to');
         return json(res, 200, await loudness(project.path, at, Number(url.searchParams.get('from') ?? 0), to == null ? undefined : Number(to), stream));
       }
+      /* a frame the page stopped waiting for (it asked for another, or went): its ffmpeg is stopped, nothing answered */
+      const gone = new AbortController();
+      if (what === 'frame') res.once('close', () => { if (!res.writableFinished) gone.abort(); });
       const jpeg = what === 'poster' ? await poster(project.path, at)
         /* a video's frame is cut from its proxy when it has one (an H.264 one: one with an alpha is not a JPEG's to read) */
         : what === 'frame' ? await frame(project.path, at, Number(url.searchParams.get('ms')), Number(url.searchParams.get('w')),
-          clipKind(at) === 'video' ? [readyProxy(project.path, at, readPrefs().proxies.height)].find((copy) => copy?.endsWith('.mp4')) ?? null : null)
+          clipKind(at) === 'video' ? [readyProxy(project.path, at, readPrefs().proxies.height)].find((copy) => copy?.endsWith('.mp4')) ?? null : null,
+          gone.signal).catch((e) => { if (gone.signal.aborted) return null; throw e; })
         : null;
+      if (gone.signal.aborted) return res.end();
       if (!jpeg) throw new HttpError(400, 'what: probe, poster, frame, wave or loudness');
       /* a media file's frame: the address names the file's version (the page adds its mtime), so the browser keeps it */
       res.writeHead(200, { 'content-type': pictureType(jpeg), 'cache-control': 'private, max-age=86400', 'content-length': jpeg.length });
