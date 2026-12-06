@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { frameAt, frameMs } from '@promptcut/film/page';
 import {
   clipSourceMs, fineTrimDeltaMs, FINE_TRIM_PX_PER_FRAME, frameRequestMs, LENS_MARGIN, LENS_OFFSET, LENS_W, lensFrames,
-  lensPlacement, lensSize, lensTimecode,
+  lensPlacement, lensSize, lensTimecode, sourceFrameMs,
 } from './scrub-lens.ts';
 
 test('the timecode reads m:ss.ff, frames counted within their second', () => {
@@ -100,4 +100,45 @@ test('the frame asked for is the floor of its time, so a seek to the first frame
   assert.equal(frameRequestMs(frameMs(3, 30)), 100);
   assert.equal(frameRequestMs(99.99999999), 100);
   assert.equal(frameRequestMs(-3), 0);
+});
+
+/** The ms asked of the frame server for a clip at a timeline frame: the timeline at `timelineFps`, the file at `fileFps`. */
+const asked = (clip: Parameters<typeof clipSourceMs>[0], timelineFrame: number, timelineFps: number, fileFps: number | null) =>
+  frameRequestMs(sourceFrameMs(clipSourceMs(clip, frameMs(timelineFrame, timelineFps)), fileFps));
+
+test('a 25 fps file on a 30 fps timeline: the file frame on screen, not the next one', () => {
+  const clip = { startMs: 0, endMs: 4000 };
+  /* timeline frame 1 is 33.3 ms: the file's frame 0 (0–40 ms) is on screen, though the file's frame 1 starts at 40 */
+  assert.equal(asked(clip, 1, 30, 25), 0);
+  /* timeline frame 2, 66.7 ms: file frame 1 (40–80 ms) */
+  assert.equal(asked(clip, 2, 30, 25), 40);
+  assert.equal(asked(clip, 3, 30, 25), 80);
+  /* every timeline frame of a second, against the file frame whose interval holds it */
+  for (let k = 0; k < 30; k += 1) {
+    const at = frameMs(k, 30);
+    assert.equal(asked(clip, k, 30, 25), Math.floor((at * 25) / 1000 + 1e-6) * 40, `timeline frame ${k}`);
+  }
+});
+
+test('a clip at 0.75×: timeline frames fall between the file frames, and the one begun shows', () => {
+  const clip = { startMs: 0, endMs: 4000, speed: 0.75 };
+  /* timeline frame 1 → 25 ms of the file: frame 0 still (frame 1 starts at 33.3) */
+  assert.equal(asked(clip, 1, 30, 30), 0);
+  assert.equal(asked(clip, 2, 30, 30), 33);
+  assert.equal(asked(clip, 3, 30, 30), 66);
+  assert.equal(asked(clip, 4, 30, 30), 100);
+  /* from an in point: frame 0 of the clip is the file's frame 15 at 500 ms */
+  assert.equal(asked({ ...clip, startMs: 1000, inMs: 500 }, 30, 30, 30), 500);
+});
+
+test('the file grid: NTSC rates, float error, no rate', () => {
+  assert.equal(sourceFrameMs(40, 25), 40);
+  assert.equal(sourceFrameMs(39.9999999, 25), 40);
+  assert.equal(sourceFrameMs(39.9, 25), 0);
+  /* 29.97 as probed: frame 1 starts at 33.367 ms */
+  assert.equal(frameRequestMs(sourceFrameMs(33.4, 29.97)), 33);
+  assert.equal(sourceFrameMs(33.3, 29.97), 0);
+  assert.equal(sourceFrameMs(-5, 25), 0);
+  /* a page: any moment */
+  assert.equal(sourceFrameMs(123.4, null), 123.4);
 });
