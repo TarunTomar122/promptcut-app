@@ -20,3 +20,4 @@ export { lookArgs, lookProject, runLook } from './plugin-look.mjs';
 /** @typedef {import('./plugin-look.mjs').LookArgs} LookArgs   what a plugin's look was asked */
 
 export { look } from './look.mjs';
+export { withFaceTracking } from './face-tracking.mjs';
