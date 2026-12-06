@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync, execFile } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import { setTimeout } from 'node:timers/promises';
 import { runActionCommand } from './action-cli.mjs';
 import { actionNamed, actionTable, inputFromWords, inputProblems } from './actions.mjs';
@@ -34,6 +35,15 @@ test('local footage commands and moments are available to the CLI and chat actio
   assert.match(say.at(-1), /--length needs a range/);
 });
 
+async function poll(read) {
+  for (let i = 0; i < 180; i++) {
+    const result = await read();
+    if (result) return result;
+    await setTimeout(100);
+  }
+  assert.fail('The footage job did not reach the expected state.');
+}
+
 test('the public CLI runs lazy footage search inside a generated project', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'pc-footage-cli-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -54,12 +64,43 @@ test('the public CLI runs lazy footage search inside a generated project', async
   assert.ok(run('footage', 'index', '--agent=false').files[0].cached);
   const background = run('footage', 'index', '--agent=false', '--background');
   assert.equal(background.status, 'indexing');
-  let completed;
-  for (let i = 0; i < 100 && !completed; i++) {
+  const completed = await poll(async () => {
     const log = await readFile(join(root, background.progress), 'utf8');
     const json = log.split('\n').find((line) => line.startsWith('{"files"'));
-    if (json) completed = JSON.parse(json);
-    else await setTimeout(100);
+    return json && JSON.parse(json);
+  });
+  assert.equal(completed.files[0].cached, true);
+  const indexed = run('footage', 'index', '--status', '--job', background.id).jobs[0];
+  assert.equal(indexed.status, 'complete');
+  assert.equal(indexed.pid, background.pid);
+  assert.equal(indexed.undescribed, 1);
+  assert.equal(indexed.files[0].undescribed, 1);
+
+  const bin = join(root, 'bin');
+  await mkdir(bin);
+  await copyFile(join(root, 'assets/dark.mp4'), join(root, 'assets/stall.mp4'));
+  const marker = join(root, 'ffmpeg-pid');
+  await writeFile(join(bin, 'ffmpeg'), `#!${process.execPath}
+const { writeFileSync } = require('node:fs');
+writeFileSync(${JSON.stringify(marker)}, String(process.pid));
+process.on('SIGTERM', () => {});
+setInterval(() => {}, 1000);
+`, { mode: 0o755 });
+  const { stdout } = await promisify(execFile)(process.execPath, [cli, 'footage', 'index', '--agent=false', '--background',
+    '--source', 'assets/stall.mp4'], { cwd: root, env: { ...env, PATH: bin + ':' + env.PATH }, timeout: 20_000 });
+  const stalled = JSON.parse(stdout);
+  try {
+    const pid = Number(await poll(() => readFile(marker, 'utf8').catch(() => null)));
+    assert.ok(pid > 1);
+    const stopping = run('footage', 'index', '--stop', '--job', stalled.id).jobs[0];
+    assert.ok(['stopping', 'stopped'].includes(stopping.status));
+    const stopped = await poll(() => {
+      const current = run('footage', 'index', '--status', '--job', stalled.id).jobs[0];
+      return current.status === 'stopped' && current;
+    });
+    assert.equal(stopped.pid, stalled.pid);
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  } finally {
+    run('footage', 'index', '--stop', '--job', stalled.id);
   }
-  assert.equal(completed?.files[0].cached, true);
 });

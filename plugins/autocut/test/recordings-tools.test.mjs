@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { footageIndex } from '../footage-index.mjs';
 import { chooseMoments, makeMoments, momentCandidates } from '../moments.mjs';
 import { ffmpeg } from '../launch/sheet.mjs';
+import { recording, saveCache } from '../recordings.mjs';
 import { library } from 'promptcut/plugin-server';
 
 const hasFfmpeg = (() => {
@@ -84,6 +87,11 @@ test('local footage finds spoken and visible shots, publishes sheets, reuses cac
   assert.match(result.matches[0].matchedWords[0].text, /pricing/);
   assert.ok(result.files[0].cached);
   assert.deepEqual([listens, asks, detections], [1, 1, 3]);
+  await rm(join(root, road.keyframe));
+  const repaired = await footageIndex(root, { query: 'wide road', agent: false }, options);
+  assert.equal(repaired.files[0].cached, false);
+  assert.equal(repaired.files[0].described, 2);
+  assert.notEqual(repaired.matches[0].keyframe, road.keyframe);
   const time = new Date(Date.now() + 2000);
   await utimes(join(root, source), time, time);
   const fresh = await footageIndex(root, { query: 'where I say pricing' }, { ...options, ask: async () => ({ why: 'No local agent' }) });
@@ -141,4 +149,109 @@ test('moments writes agent-ranked editable vertical projects without changing th
     await access(join(item.project, clip.src));
   }
   assert.equal(await readFile(join(root, 'film.html'), 'utf8'), original);
+});
+
+test('simultaneous processes share the transcript cache and preserve agent descriptions after a stale lock', { skip: !hasFfmpeg }, async (t) => {
+  const root = await fixture(t);
+  const media = await recording(root, source);
+  const lock = join(media.dir, 'index.lock');
+  await mkdir(lock);
+  await writeFile(join(lock, '.lock-owner-hijklm.json'), JSON.stringify({ pid: process.pid, start: 'old process with the same PID' }));
+  const script = `
+    import { appendFile } from 'node:fs/promises';
+    import { join } from 'node:path';
+    import { setTimeout } from 'node:timers/promises';
+    import { footageIndex } from ${JSON.stringify(new URL('../footage-index.mjs', import.meta.url).href)};
+    const [root, file, mode] = process.argv.slice(1);
+    const result = await footageIndex(root, { source: file, agent: mode === 'describe' }, {
+      listen: async () => {
+        await appendFile(join(root, 'transcribed'), 'x');
+        await setTimeout(700);
+        return [{text: 'Pricing.', start: 1, end: 2}];
+      },
+      openVision: async () => ({ detect: async () => ({ faces: [], person: false }), close: async () => {} }),
+      ask: async (_, accept) => ({ value: accept('[{"id":1,"description":"Black slate."}]') }),
+    });
+    console.log(JSON.stringify(result));
+  `;
+  const run = (mode) => promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, root, source, mode], { timeout: 45_000 });
+  const pending = Promise.all([run('describe'), run('search')]);
+  const [first, second] = (await pending).map(({ stdout }) => JSON.parse(stdout));
+  assert.equal(await readFile(join(root, 'transcribed'), 'utf8'), 'x');
+  assert.equal([first.files[0].cached, second.files[0].cached].filter(Boolean).length, 1);
+  const cached = await footageIndex(root, { source, agent: false, query: 'slate' });
+  assert.equal(cached.matches[0].description, 'Black slate.');
+  assert.equal(cached.files[0].undescribed, 2);
+});
+
+test('description budget starts after media preparation and later runs fill the remaining batches', { skip: !hasFfmpeg }, async (t) => {
+  const root = await fixture(t, false);
+  const media = await recording(root, source);
+  const dir = join(media.dir, 'frames-fixture');
+  await mkdir(dir);
+  const frame = join(dir, 'frame.jpg');
+  await writeFile(frame, '');
+  const sheets = Array.from({ length: 4 }, (_, i) => join(dir, `sheet-${i}.jpg`));
+  for (const sheet of sheets) await writeFile(sheet, '');
+  const shots = Array.from({ length: 48 }, (_, i) => ({
+    in: i, out: i + 1, keyframe: relative(root, frame),
+    contactSheet: relative(root, sheets[Math.floor(i / 12)]), ...(i ? { faces: [] } : {}),
+  }));
+  await saveCache(join(media.dir, 'shots.json'), shots);
+  let calls = 0;
+  const progress = [];
+  const options = {
+    agentBudgetMs: 30, maxAgentBatches: 1,
+    progress: (event) => progress.push(event),
+    openVision: async () => {
+      await delay(100);
+      return { detect: async () => ({ faces: [] }), close: async () => {} };
+    },
+    ask: async (prompt, accept, { signal }) => {
+      calls++;
+      assert.equal(signal.aborted, false);
+      const ids = prompt.split('printed numbers: ').at(-1).slice(0, -1).split(', ').map(Number);
+      return { value: accept(JSON.stringify(ids.map((id) => ({ id, description: `Shot ${id}` })))) };
+    },
+  };
+  const first = await footageIndex(root, { source }, options);
+  assert.equal(calls, 1);
+  assert.equal(first.files[0].described, 36);
+  assert.equal(first.undescribed, 12);
+  assert.match(first.files[0].warnings[0], /batch limit/);
+  assert.ok(progress.some(({ message }) => message === '36 described, 12 undescribed'));
+  const second = await footageIndex(root, { source }, options);
+  assert.equal(calls, 2);
+  assert.equal(second.undescribed, 0);
+  assert.equal(second.files[0].described, 48);
+});
+
+test('ffmpeg rejects stalled work with an idle timeout', { skip: !hasFfmpeg }, async () => {
+  await assert.rejects(ffmpeg(['-re', '-f', 'lavfi', '-i', 'color=size=32x32:duration=10', '-f', 'null', '-'],
+    { idleMs: 120 }), /stopped reporting progress/);
+});
+
+test('moment candidates never end at a hesitation or cut across neighbouring speech', () => {
+  const transcript = [
+    ...sentence(0.2, 1.2, 'We could maybe'),
+    ...sentence(2.2, 3.2, 'Figure out the cost.'),
+    ...sentence(3.1, 4.2, 'Here is the result.'),
+    ...sentence(5.0, 6.3, 'It went up ten percent.'),
+  ];
+  const candidates = momentCandidates(transcript, [], { min: 1, max: 7 });
+  assert.ok(candidates.some((candidate) => candidate.in === 2.2 && candidate.out === 4.2 && candidate.startsAtPause));
+  assert.ok(candidates.every((candidate) => ![1.2, 3.2].includes(candidate.out) && candidate.in !== 3.1));
+});
+
+test('two hours of dense sentences keep at most four compact candidates per opening', (t) => {
+  const length = 7200;
+  const transcript = Array.from({ length }, (_, i) => sentence(i, i + 0.8, 'Here is the real cost.')).flat();
+  const voice = Array.from({ length }, (_, i) => ({ loudness: -18 - i % 7, pitch: [75, 79, 85, 89, 92] }));
+  const start = performance.now();
+  const candidates = momentCandidates(transcript, voice, { min: 20, max: 180, query: 'pricing' });
+  const elapsed = performance.now() - start;
+  assert.ok(candidates.length > length && candidates.length <= length * 4);
+  assert.ok(candidates.every(({ first, last, text }) => Number.isInteger(first) && Number.isInteger(last) && text === undefined));
+  assert.ok(elapsed < 6000, `candidate generation took ${elapsed.toFixed(0)} ms`);
+  t.diagnostic(`${candidates.length} candidates in ${elapsed.toFixed(0)} ms`);
 });
