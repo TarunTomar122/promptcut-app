@@ -29,38 +29,24 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 /** A rule's words as the app keeps them: one line, single spaces, no quotes around it. */
 const clean = (text: string): string => text.replace(/\s+/g, ' ').trim().replace(/^["“'‘](.*)["”'’]$/u, '$1').trim();
 
-/** how far a line is indented, a tab as four spaces */
-const indentOf = (line: string): number => {
-  let n = 0;
-  for (const ch of line) { if (ch === ' ') n += 1; else if (ch === '\t') n += 4 - (n % 4); else break; }
-  return n;
-};
-
 /**
  * For each line, whether it is a plain paragraph line at the reply's top level: not in a fenced code block (nor its
  * fences), not a quotation's or a list item's line, nor one that carries a quotation or a list item on (Markdown's lazy
- * continuation: the lines after it up to a blank line), nor one still inside a list item after a blank line (indented
- * two spaces or more: the item's next paragraph). A plan's block is found the same way (lib/plan-markers).
+ * continuation: the lines after it up to a blank line).
  */
-export function topLevel(lines: readonly string[]): boolean[] {
+function topLevel(lines: readonly string[]): boolean[] {
   let fence: string | null = null;
   let carried = false;
-  let list = false;
   return lines.map((line) => {
     const f = FENCE.exec(line);
     if (fence) {
       if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !line.slice(f[0].length).trim()) fence = null;
       return false;
     }
+    if (f) { fence = f[1]; carried = false; return false; }
     if (!line.trim()) { carried = false; return true; }
-    /* a list item's own paragraphs, after a blank line: indented under it */
-    if (list && !carried && indentOf(line) >= 2) { if (f) fence = f[1]; return false; }
-    if (f) { fence = f[1]; carried = false; list = false; return false; }
-    if (LIST_ITEM.test(line)) { carried = true; list = true; return false; }
-    if (QUOTE.test(line)) { carried = true; list = false; return false; }
-    if (carried) return false;
-    list = false;
-    return true;
+    if (QUOTE.test(line) || LIST_ITEM.test(line)) { carried = true; return false; }
+    return !carried;
   });
 }
 

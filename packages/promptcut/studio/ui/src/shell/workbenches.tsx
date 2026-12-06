@@ -376,9 +376,9 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
         const shown = currentSurface === id;
         return (
           <div key={id} data-workspace-surface={id} aria-hidden={!shown} inert={!shown}
-            className="relative z-[3] flex min-h-0 min-w-0 bg-[var(--dock-line)]"
+            className="relative z-[3] flex min-h-0 min-w-0"
             style={{ gridArea: 'main', paddingTop: studioHost?.conversations ? 0 : DOCK_GAP, ...room, ...(shown ? null : { display: 'none' }) }}>
-            <div className="relative flex min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
+            <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-[var(--r-lg)] bg-[var(--bg-panel)]">
               <PluginSurface id={id} page={plugin.page} files={plugin.files} program={plugin.program} runs={plugin.runs} inApp={plugin.inApp} element={plugin.element} projectId={projectId} folder={loaded.project.path} />
             </div>
           </div>
@@ -387,7 +387,7 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       {/* no workbench on (once Studio has said which are): where one would be says so, over the panes (and a kept
           workbench), which stay as they were */}
       {noBench && pluginsRead ? (
-        <div data-workspace-empty className="relative z-[3] flex min-h-0 min-w-0 items-center justify-center bg-[var(--bg-panel)] px-8 text-center text-[13px] leading-relaxed text-[var(--text-muted)]"
+        <div data-workspace-empty className="relative z-[3] flex min-h-0 min-w-0 items-center justify-center rounded-[var(--r-lg)] bg-[var(--bg-panel)] px-8 text-center text-[13px] leading-relaxed text-[var(--text-muted)]"
           style={{ gridArea: 'main', ...room }}>
           <p className="max-w-[360px]">{t('assetDrawer.noPluginsOn')}</p>
         </div>
@@ -399,9 +399,9 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
         const element = own.element ?? placed[name];
         const title = words({ id: name, ...benchPlugins.find((p) => p.workbench === name) }).title;
         return (
-          <div key={name} data-workspace-kept={name} className="relative z-[2] flex min-h-0 min-w-0 bg-[var(--dock-line)]" aria-hidden={!shown} inert={!shown}
+          <div key={name} data-workspace-kept={name} className="relative z-[2] flex min-h-0 min-w-0" aria-hidden={!shown} inert={!shown}
             style={{ gridArea: 'main', paddingTop: studioHost?.conversations ? 0 : DOCK_GAP, ...places.kept[name]?.room, ...places.kept[name]?.frame, ...(shown ? null : HIDDEN) }}>
-            <div className="relative min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
+            <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-[var(--r-lg)] bg-[var(--bg-panel)]">
               {element ? (
                 <PluginElement url={element} projectId={projectId} plugin={name} ready={Boolean(slots)} loading={<KeptLoading title={title} />}
                   failed={(error) => <p className={NOTE}>{`${t('assetDrawer.surfaceFailed')}\n\n${error}`}</p>} />

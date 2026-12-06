@@ -55,7 +55,6 @@ import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
 import { loggedBlocks, logsDir, openLog as openRawLog } from './chat-store.mjs';
 import { stripPreferences } from 'promptcut/learnings';
-import { planFirstInstruction, projectPlanFirst } from './plan-first.mjs';
 
 /**
  * A turn's log in the project, every event written without the person's saved rules (promptcut/learnings
@@ -342,9 +341,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         agent,
         cwd,
         resume,
-        /* the person's saved rules as they are now, and the project's Plan first (plan-first.mjs), with its system
-           instructions: read only as a session starts */
-        preferences: `${learnings?.note() ?? ''}${planFirstInstruction(projectPlanFirst(cwd))}`,
+        /* the person's saved rules as they are now, with its system instructions: read only as a session starts */
+        preferences: learnings?.note() ?? '',
         binDir,
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `promptcut` commands it runs say so, and Studio tells it

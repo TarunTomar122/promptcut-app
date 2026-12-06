@@ -61,8 +61,6 @@ import { fadeMsOf, type FadeMs } from '../lib/clip-fade';
 import { hasSoundToDetach } from '../lib/clip-volume';
 import { splitHalves } from '../lib/timeline-split';
 import { freezeSourceMs } from '../lib/freeze-frame';
-import { clipSourceMs, frameRequestMs, sourceFrameMs } from '../lib/scrub-lens';
-import type { LensFrameSource } from './ScrubLens';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '../lib/thumb-cache';
 import { clipThumbId, overridesToken } from '../lib/thumb-frame';
 import { useLoadedThumbs } from '../lib/use-loaded-thumbs';
@@ -986,6 +984,12 @@ export function ProjectView({ projectId, onProject }: {
   /* a B-roll spot shown in it (lib/spot-focus) is something in hand: the inspector is not idle */
   const spotInHand = Boolean(useFocusedSpot());
   const inspectorIdle = inspectorContent === 'selection' && !stageElement && !selectedBlocks.length && !spotInHand;
+  /* a file of the library in hand: its properties are asked for (the viewer's settings button) where the row is short,
+     as they would take the library's place while it is being browsed */
+  const inspectorFile = typeof inspectorContent === 'object';
+  /* asked for by its button with nothing picked (the film's own settings) or a file in hand, where the row is short */
+  const [inspectorAsked, setInspectorAsked] = React.useState(false);
+  React.useEffect(() => { if (!inspectorOpen) setInspectorAsked(false); }, [inspectorOpen]);
   const filmRead = Boolean(layoutFilm);
   /**
    * How the edit's blocks are drawn where the panels are docked, in `room` (the row's width beside the viewer, the
@@ -1006,22 +1010,30 @@ export function ProjectView({ projectId, onProject }: {
         : Math.min(timelineHeight ?? TIMELINE_H, timelineFit + TIMELINE_SPARE);
     const timelineShownHeight = Math.max(timelineMinHeight, preferredTimelineHeight);
     const rowNarrow = rowWidth > 0 && rowWidth < MIN_VIEWER + DEFAULT_INSPECTOR + 240;
-    const inspectorShown = Boolean(places.inspector?.open) && (Boolean(free) || !(rowNarrow && inspectorIdle));
     const inspectorWanted = places.inspector?.size ?? DEFAULT_INSPECTOR;
-    /* the picture comes first: the inspector narrows (to its least) before the viewer goes under a comfortable width */
+    /* the picture comes first. With the library's pane beside the work and a row too short for the inspector and the
+       picture's share of the window both (`room.library.keep`), the inspector is drawn in the library's place while
+       something of the film is picked, and the library is back once nothing is: two panes beside the picture, never
+       three. A file of the library in hand, or nothing picked, is shown there only when asked for by the button */
+    const beside = !free && rowWidth > 0 ? room.library : undefined;
+    const inspectorShort = beside != null && rowWidth - inspectorWanted - DOCK_GAP < beside.keep;
+    const inspectorOver = inspectorShort && Boolean(places.inspector?.open) && ((!inspectorIdle && !inspectorFile) || inspectorAsked);
+    const inspectorShown = inspectorShort ? inspectorOver : Boolean(places.inspector?.open) && (Boolean(free) || !(rowNarrow && inspectorIdle));
+    /* beside the picture, the inspector narrows (to its least) before the viewer goes under a comfortable width */
     const viewerFloor = COMFORTABLE_VIEWER;
-    const inspectorShownWidth = free?.inspector?.width ?? (rowWidth && inspectorShown ? Math.max(200, Math.min(inspectorWanted, Math.max(MIN_INSPECTOR, rowWidth - viewerFloor - 8), rowWidth - MIN_VIEWER - 8)) : inspectorWanted);
+    const inspectorShownWidth = inspectorOver ? beside!.width
+      : free?.inspector?.width ?? (rowWidth && inspectorShown ? Math.max(200, Math.min(inspectorWanted, Math.max(MIN_INSPECTOR, rowWidth - viewerFloor - 8), rowWidth - MIN_VIEWER - 8)) : inspectorWanted);
     const layersWidth = places.layers?.size ?? 240;
-    const layersRoom = rowWidth - (inspectorShown ? inspectorShownWidth : 0) - MIN_VIEWER - 16;
+    const layersRoom = rowWidth - (inspectorShown && !inspectorOver ? inspectorShownWidth : 0) - MIN_VIEWER - 16;
     const layersShownWidth = free?.layers?.width ?? (rowWidth ? Math.min(layersWidth, layersRoom) : layersWidth);
     const layersFit = Boolean(free) || !rowWidth || layersShownWidth >= 180;
     const layersShown = Boolean(places.layers?.open) && layersFit;
     return {
-      timelineShownHeight, timelineMinHeight, timelineShown: Boolean(places.timeline?.open) && filmRead, inspectorShown, inspectorShownWidth,
+      timelineShownHeight, timelineMinHeight, timelineShown: Boolean(places.timeline?.open) && filmRead, inspectorShown, inspectorShownWidth, inspectorOver, inspectorShort,
       layersWidth, layersShownWidth, layersFit, layersShown,
     };
-  }, [timelineFit, timelineMin, inspectorIdle, filmRead]);
-  const { inspectorShown, inspectorShownWidth, layersShownWidth, layersFit, layersShown } = editSizes(arrangement.room, own.places, own.free);
+  }, [timelineFit, timelineMin, inspectorIdle, inspectorFile, inspectorAsked, filmRead]);
+  const { inspectorShown, inspectorShownWidth, inspectorShort, layersShownWidth, layersFit, layersShown } = editSizes(arrangement.room, own.places, own.free);
 
   /* ── edits: the timeline's and the inspector's, turned into the server's operations by clip id ── */
   /* the picture's controls, set by FilmStageSelect (declared here: every edit asks it to write its arrow keys' first) */
@@ -4997,45 +5009,6 @@ export function ProjectView({ projectId, onProject }: {
     const unit = stepMs < 100 ? 1000 / 30 : 100;
     return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src)}&ms=${Math.round(Math.round(into / unit) * unit)}&w=${w}&v=${version}${filmSrcIsPage(b.src) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(b.clipId!)}` : ''}`;
   }, [projectId, folder, mtimeOf, tweakTokens, pageFilesTick]);
-  /* the timeline's scrub lens (components/ScrubLens): a clip's picture at a film time, along the clip's own source
-     times even past its edges (a trim pulls them out). Not exact: the timeline's own picture of the clip nearest it,
-     within half a second, from memory; exact: that frame cut by the frame server (asked for on the frame's own
-     millisecond, lib/scrub-lens frameRequestMs), which the browser then keeps */
-  const lensThumbs = React.useRef<{ from: ReadonlyMap<string, string>; by: Map<string, [number, string][]> } | null>(null);
-  const lensSource = React.useMemo((): LensFrameSource => ({
-    aspect: (film.film?.stage?.w ?? 16) / (film.film?.stage?.h ?? 9),
-    frame: (b, ms, exact) => {
-      if ((b.kind !== 'video' && b.kind !== 'mg') || b.src == null || b.cue || b.noLength) return null;
-      const version = mtimeOf.get(b.src) ?? 0;
-      if (PICTURE_FILE.test(b.src)) return `${folder}${b.src.split('/').map(encodeURIComponent).join('/')}?v=${version}`;
-      const token = b.clipId ? tweakTokens.get(b.clipId) : undefined;
-      const into = clipSourceMs(b, ms);
-      if (!exact) {
-        const loaded = loadedThumbsRef.current;
-        if (lensThumbs.current?.from !== loaded) lensThumbs.current = { from: loaded, by: new Map() };
-        const prefix = `${version}${token ? `.${token}` : ''}:${clipThumbId(b)}@`;
-        let shots = lensThumbs.current.by.get(prefix);
-        if (!shots) {
-          shots = [];
-          for (const [key, url] of loaded) {
-            if (key.startsWith(prefix)) shots.push([Number(key.slice(prefix.length, key.indexOf('#', prefix.length))), url]);
-          }
-          lensThumbs.current.by.set(prefix, shots);
-        }
-        let near: string | null = null;
-        let best = 500;
-        for (const [at, url] of shots) {
-          const d = Math.abs(at - into);
-          if (d <= best) { best = d; near = url; }
-        }
-        return near;
-      }
-      /* the source frame on screen then, on the file's own frame grid (its probed rate; the timeline's until it is
-         probed; a page is drawn at any moment) */
-      const grid = filmSrcIsPage(b.src) ? null : facts.get(b.src)?.fps ?? projectFps;
-      return `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(b.src)}&ms=${frameRequestMs(sourceFrameMs(into, grid))}&w=400&v=${version}${filmSrcIsPage(b.src) ? `.${pageFilesTick}` : ''}${token ? `.${token}&clip=${encodeURIComponent(b.clipId!)}` : ''}`;
-    },
-  }), [film.film?.stage?.w, film.film?.stage?.h, projectId, folder, mtimeOf, tweakTokens, pageFilesTick, facts, projectFps]);
   const coverShots = React.useMemo(() => {
     const main = timelineTracks.find((tr) => tr.main);
     return [...new Set((main?.blocks ?? []).filter((b) => (b.kind === 'video' || b.kind === 'mg') && !b.cue).map((b) => Math.round(b.startMs)))].sort((a, b) => a - b);
@@ -5225,7 +5198,7 @@ export function ProjectView({ projectId, onProject }: {
     return {
       viewer: { shown: true, size: 0 },
       layers: { shown: drawn.layersShown, size: drawn.layersShown ? drawn.layersShownWidth : drawn.layersWidth, seam: { min: 180, minRest: MIN_VIEWER, label: t('plugin.cut.layers.resize') } },
-      inspector: { shown: drawn.inspectorShown, size: drawn.inspectorShownWidth, seam: { min: MIN_INSPECTOR, minRest: MIN_VIEWER, label: t('plugin.cut.inspector.resize') } },
+      inspector: { shown: drawn.inspectorShown, size: drawn.inspectorShownWidth, seam: { min: MIN_INSPECTOR, minRest: MIN_VIEWER, label: t('plugin.cut.inspector.resize') }, ...(drawn.inspectorOver ? { over: 'library' as const } : {}) },
       timeline: { shown: drawn.timelineShown, size: drawn.timelineShownHeight, seam: { min: drawn.timelineMinHeight, minRest: MIN_STAGE_H, label: t('plugin.cut.timeline.resize') }, fit: timelineFit },
     };
   }, [editSizes, timelineFit, t]);
@@ -5295,7 +5268,9 @@ export function ProjectView({ projectId, onProject }: {
     shape: { w: stageW, h: stageH },
     facts: [formatDuration(totalMs), `${stageW} × ${stageH}`, `${Math.round(projectFps * 100) / 100} fps`, filmClips === 1 ? t('plugin.cut.switcher.oneClip') : t('plugin.cut.switcher.clips').replace('{n}', String(filmClips))],
   }), [totalMs, stageW, stageH, projectFps, filmClips, t]);
-  const shellTopBar = React.useMemo(() => ({ tools: topBarTools, menu: null, about: topBarAbout }), [topBarTools, topBarAbout]);
+  /* whether every edit is written: the bar says Saved, Saving while one is on its way, and that the last one was not */
+  const savedState = film.error ? 'failed' as const : film.saving ? 'saving' as const : 'saved' as const;
+  const shellTopBar = React.useMemo(() => ({ tools: topBarTools, menu: null, about: topBarAbout, saved: savedState }), [topBarTools, topBarAbout, savedState]);
   usePublishWiring('cut', React.useMemo(() => ({
     reloadPicture: () => preview.current?.reload?.(),
     srcsInUse: () => blocksRef.current.flatMap((b) => (b.src ? [b.src] : [])),
@@ -5594,10 +5569,18 @@ export function ProjectView({ projectId, onProject }: {
                       <ViewerZoomButton store={viewerZoom} />
                     </>}
                     after={own.places.inspector ? (
-                      <Tooltip label={t(inspectorOpen ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}>
-                        <button type="button" onClick={() => setInspectorOpen(!inspectorOpen)} onMouseDown={(e) => e.preventDefault()}
-                          aria-label={t(inspectorOpen ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}
-                          className={`${PANE_TOGGLE} ${inspectorOpen ? PANE_BTN_ON : ''}`}>
+                      <Tooltip label={t((inspectorShort ? inspectorShown : inspectorOpen) ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}>
+                        <button type="button" onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            /* where the inspector takes the library's place, the button asks for it whatever is in hand, and gives the library back */
+                            if (!inspectorShort) { setInspectorOpen(!inspectorOpen); return; }
+                            if (inspectorShown) { setInspectorAsked(false); setInspectorOpen(false); return; }
+                            setInspectorAsked(true);
+                            setInspectorOpen(true);
+                          }}
+                          aria-pressed={inspectorShort ? inspectorShown : inspectorOpen}
+                          aria-label={t((inspectorShort ? inspectorShown : inspectorOpen) ? 'plugin.cut.inspector.hide' : 'plugin.cut.inspector.show')}
+                          className={`${PANE_TOGGLE} ${(inspectorShort ? inspectorShown : inspectorOpen) ? PANE_BTN_ON : ''}`}>
                           <Settings2 size={PANE_TOGGLE_ICON} />
                         </button>
                       </Tooltip>
@@ -5726,7 +5709,6 @@ export function ProjectView({ projectId, onProject }: {
                     onPlayRange={playRange}
                     thumbs={shownThumbs}
                     posters={shownPosters}
-                    lens={lensSource}
                     mediaTrouble={timelineTrouble}
                     relinkCandidates={relinkCandidates}
                     onRelink={(block, path) => void relinkBlock(block, path)}
