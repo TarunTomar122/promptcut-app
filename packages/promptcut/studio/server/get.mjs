@@ -44,7 +44,6 @@ import { kindOf, providerKey } from './keys.mjs';
 import { keyOf } from './providers/catalog.mjs';
 import { doorFor } from './providers/door.mjs';
 import { chooseProvider, chosenModel, freshProviders, isAudioGeneration, listProviders, madeNowWith, providerSettings, publicMediaProvider, runOfKey, servicesReady } from './providers/index.mjs';
-import { pluginsDir } from '../../src/plugins-dir.mjs';
 import { noteMade } from './media-made.mjs';
 import { addedDir } from './providers/added.mjs';
 import { fitPcm, isOutputName, mediaSeconds, STS_SPEECH_RATE, translatedLines, translationAsk, wav } from './providers/common.mjs';
@@ -250,7 +249,7 @@ export const services = () => `Media services, each used with the person's own k
  */
 const ADD_ONE = () => `A service not listed is added as a provider: ${join(addedDir(), '<id>', 'provider.mjs')}, whose default export is `
   + `service({ ... }) from the service SDK, `
-  + `as ${fileURLToPath(new URL('./providers/contract.mjs', import.meta.url))} says and Promptcut's own services do (each a plugin of ${pluginsDir()}: <id>/<id>.mjs), `
+  + `as ${fileURLToPath(new URL('./providers/contract.mjs', import.meta.url))} says, `
   + 'written from the service\'s API docs. It never has the key: it names the hosts its key goes to (key.hosts) and writes {key} where the docs put it '
   + '(a header, the address), and its requests go through ctx.door (call does). Its key is supplied to Studio through the environment. '
   + 'Try it with `promptcut get <verb> --via <id>`.';
@@ -425,7 +424,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
   if (model !== undefined && via === undefined) {
     const byKey = runOfKey(verb, model, settings);
     if (byKey?.via) { via = byKey.via; model = byKey.model || undefined; }
-    else if (byKey) throw usage(`${byKey.entry.name} cannot be made now: connect ${byKey.entry.ways.map((w) => listProviders().find((p) => p.id === w.via)?.name ?? w.via).join(' or ')} in Studio's Settings → Services.`);
+    else if (byKey) throw usage(`${byKey.entry.name} cannot be made now: connect ${byKey.entry.ways.map((w) => listProviders().find((p) => p.id === w.via)?.name ?? w.via).join(' or ')} before requesting it.`);
   }
   /* `--via` names one: when it cannot, it says why (no such provider, not this verb, no key) */
   const selected = await chooseProvider(/** @type {Verb} */ (verb), { via: currentBrandId(via) ?? null, settings, recoverOnly }).catch((e) => {

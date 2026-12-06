@@ -131,13 +131,13 @@ async function named(id, verb, settings, strict) {
   const fail = (/** @type {string} */ why) => { if (strict) throw new Error(why); return null; };
   if (!provider) return fail(`There is no provider "${id}": use ${OWN.map((p) => p.id).join(', ')}.`);
   if (provider.ready && !provider.verbs.includes(verb)) {
-    return fail(`No local model for ${verb} is installed and on: the person installs one in Studio (the Promptcut logo at the top left opens Settings → Services → Local services).`);
+    return fail(`No local model for ${verb} is installed and on. Install the speech model in Setup for transcription, or use Canvas to set up background removal.`);
   }
   if (!provider.verbs.includes(verb)) return fail(`${provider.name} does not do ${verb}.`);
   if (!providerKey(provider, settings)) {
     return fail(provider.keyless
-      ? `${provider.name} is not connected: connect it in Studio (the Promptcut logo at the top left opens Settings → Services), no key needed${provider.id === 'promptcut' ? '' : `, or set ${provider.env}`}.`
-      : `There is no ${provider.name} key: add one in Studio (the Promptcut logo at the top left opens Settings → Services) or set ${provider.env}.`);
+      ? `${provider.name} is not connected: connect it first, no key needed${provider.id === 'promptcut' ? '' : `, or set ${provider.env}`}.`
+      : `There is no ${provider.name} key: set ${provider.env} in Studio’s launch environment.`);
   }
   return provider;
 }
