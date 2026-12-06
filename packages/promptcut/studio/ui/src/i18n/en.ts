@@ -885,7 +885,7 @@ export const en = {
     catsStart: 'Back to the first',
     cat_media: 'Media',
     cat_sound: 'Sounds',
-    cat_voice: 'Voices',
+    cat_voice: 'Record',
     cat_music: 'Music',
     cat_broll: 'B-roll',
     cat_text: 'Text',
