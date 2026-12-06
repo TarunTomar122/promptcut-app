@@ -25,46 +25,28 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Replace, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
-import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'promptcut/studio/react';
-import { agentWriteStream, ApiError, inApp, isComputerFileDrag, keyOf, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'promptcut/studio';
+import { useLanguage, useProviders, useT, useThemeChanges } from 'promptcut/studio/react';
+import { agentWriteStream, ApiError, inApp, isComputerFileDrag, keyOf, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'promptcut/studio';
 import type { NodeRef } from '../lib/node-reference';
 import { ContextMenu, type ContextMenuEntry } from 'promptcut/studio/ui';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
-import {
-  CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, modeOf, frameRatio, lengthOf, ratioOf, receiptOf,
-  nextOrder, readCanvasDoc, redo, remember, reorder, undo, withVersion,
-  type CanvasDoc, type CanvasHistory, type MediaOf,
-} from '../lib/canvas';
-import { defaultVoice, serviceOf, voicesOf } from './voices';
-import { builtInTemplates, type CanvasTemplate } from '../lib/canvas-templates';
-import {
-  BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, isPick, pickFor, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
-  numberOf, type AssistKind, type Board, type Choice, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus,
-} from './board';
+import { CARD_H, CUT_W, FILE_W, GROUP_COLORS, MAKE_MEDIA, MAKE_W, NOTE_H, NOTE_W, canvasId, cardWidth, makeSize, canvasKey, copyOf, emptyHistory, inputsChanged, inputsKey, inputsOf, isStale, makeName, makeRequest, frameRatio, nextOrder, readCanvasDoc, redo, remember, reorder, undo, withVersion, type CanvasDoc, type CanvasHistory, type MediaOf } from '../lib/canvas';
+import type { CanvasTemplate } from '../lib/canvas-templates';
+import { BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, isPick, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, tidyGroup, unstack, inputViews, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns, numberOf, type AssistKind, type Board, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus } from './board';
 import { BottomToolbar, CornerBar, Dots, EmptyBoard, Outline, Ripples, ToolCorner, Viewer } from './chrome';
 import { AddMenu, type MenuAt } from './menus';
 import { CANVAS_EDGE_OPTIONS, CANVAS_EDGE_TYPES, DraggedWire, MenuWire } from './connections';
-import { CharacterLibrary, HistoryModal, MaterialLibrary, SUBJECT_KINDS, SUBJECT_PARTS, loadSubjects } from './libraries';
+import { CharacterLibrary, HistoryModal, SUBJECT_KINDS, SUBJECT_PARTS, loadSubjects } from './libraries';
 import { CutoutSetup } from './cutout';
-import { CameraPicker } from './camera';
 import { TrimEditor } from './trim';
-import { ClipToolEditor, type ClipMade } from './clip-tools';
-import { CLIP_TOOLS, clipModels, isOwn, type ClipTool, type ClipToolKey } from '../lib/canvas-clip';
-import { cameraOf, cameraText, picksAnything } from '../lib/canvas-camera';
-import { RedrawEditor, type RedrawJob, type RedrawStart } from './redraw';
-import { EXPAND_ASK, ExpandEditor, expandName, expandPlan, framedPicture, type Expanded } from './expand';
 import { CropEditor } from './crop';
 import { AdjustEditor } from './adjust';
-import { LightPanel } from './light';
-import { presetOf } from '../lib/canvas-presets';
 import { splitGrid } from './pixels';
 import { FRAME_COLOR, NODE_TYPES } from './nodes';
 import { SelectionToolbar } from './panels';
 import { CanvasLoading } from './CanvasLoading';
-import { canvasApi, type CanvasBoard, type CanvasCharacter, type SubjectKind } from '../lib/canvas-api';
+import { canvasApi, type CanvasBoard, type CanvasCharacter } from '../lib/canvas-api';
 
-/** where the canvas keeps what it makes on the way to a picture: under assets/, in a dot folder the library never lists */
-const WORK = 'assets/.canvas';
 /** how long after the last change the board is written */
 const SAVE_AFTER_MS = 600;
 /** the project's first board, and the one shown last in this browser (a convenience: none kept, the first) */
@@ -196,22 +178,17 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const [boards, setBoards] = React.useState<CanvasBoard[]>([{ id: MAIN_BOARD, nodes: 0 }]);
   const [boardId, setBoardId] = React.useState(() => new URLSearchParams(window.location.search).get('canvas') ?? lastBoard(projectId));
   /* a window over the board: what was made, the characters, the styles, the effects */
-  const [modal, setModal] = React.useState<null | 'history' | 'characters' | 'styles' | 'effects'>(null);
+  const [modal, setModal] = React.useState<null | 'history' | 'characters'>(null);
   /* a picture being changed in part: the node it is on and its file */
-  const [redraw, setRedraw] = React.useState<{ id: string; path: string; start?: RedrawStart } | null>(null);
   /* a picture's own tool open over the board */
   const [pictureTool, setPictureTool] = React.useState<{ id: string; path: string; tool: PictureTool } | null>(null);
   /** a clip whose part to keep is being picked */
   const [trimming, setTrimming] = React.useState<{ id: string; path: string } | null>(null);
   /** a clip tool done by a model, open over the board for a clip */
-  const [clipAI, setClipAI] = React.useState<{ id: string; path: string; tool: ClipToolKey } | null>(null);
   /* a cut-out asked for while nothing here cuts out: what to do once the way to cut out is there */
   /* the node whose camera is being picked */
-  const [cameraFor, setCameraFor] = React.useState<string | null>(null);
-  const [cutoutThen, setCutoutThen] = React.useState<{ run: () => void; cancel?: () => void } | null>(null);
+  const [cutoutThen, setCutoutThen] = React.useState<{ run: () => void } | null>(null);
   /* the node a library was opened for (its panel's chip): what is picked goes into it */
-  const [modalFor, setModalFor] = React.useState<string | null>(null);
-  const openLibrary = (which: 'characters' | 'styles' | 'effects', node?: string) => { setModalFor(node ?? null); setModal(which); };
   const boardRef = React.useRef(boardId);
   boardRef.current = boardId;
   const switchingBoards = React.useRef(false);
@@ -548,7 +525,6 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   /** the project's files as they are now (a file just made reaches the list a moment later) */
   const filesNow = React.useRef(byPath);
   filesNow.current = byPath;
-  const listed = async (path: string) => { for (let i = 0; i < 50 && !filesNow.current.has(path); i++) await new Promise((done) => setTimeout(done, 200)); };
   const mediaOf = React.useCallback<MediaOf>((path) => {
     const kind = byPath.get(path)?.kind;
     return kind === 'image' || kind === 'video' || kind === 'audio' ? kind : null;
@@ -636,9 +612,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
    * What the canvas makes on its way to a picture (a mask, the marks, a picture framed for widening) kept out of the
    * person's files: in `assets/.canvas`, which the library never lists, where a model can still read it.
    */
-  const keepWork = async (blob: Blob, name: string) => (await onImportFiles([new File([blob], name, { type: 'image/png' })], undefined, WORK))[0];
   /** a file made only on the way (a subject cut out to select, a picture before it was cut to size): into the trash */
-  const dropWork = (path: string) => { void project(projectId).removeFile(path).catch(() => {}); };
   const addFile = (path: string, placement: NodePlacement, size?: { w: number; h: number }, title?: string) => {
     const width = size?.w ?? (placement.wire ? fileCardWidth(byPath.get(path)) : FILE_W);
     place({ id: canvasId('n'), type: 'file', position: topLeft(placement, width, size?.h ?? CARD_H), data: { path, ...(title ? { title } : {}) }, ...(size ? { width: size.w, height: size.h } : {}) }, placement.from, placement.wire);
@@ -786,7 +760,6 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   /* ── making ── */
   const providersHook = useProviders();
   const providers = providersHook.state;
-  const libraryVoices = useLibraryVoices();
   const language = useLanguage();
   const runsSeen = useRuns();
   /** the making nodes whose inputs changed since they last made one (said on them), and what is wired into each that it cannot use */
@@ -807,113 +780,18 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
   const makeNow = (id: string): Promise<boolean> => {
     const doc = docNow();
     const node = doc.nodes.find((n) => n.id === id);
-    if (!node?.make || !folder) return Promise.resolve(false);
+    if (node?.preset !== 'cutout' || !folder) return Promise.resolve(false);
     const fail = (key: string) => { runErrors.set(`${projectId}/${id}`, t(key)); runsChanged(); return Promise.resolve(false); };
-    /* what is wired in is used, so nothing wired in is left out unsaid: words still to write, a node still to make */
-    const wired = doc.edges.filter((e) => e.to === id).map((e) => doc.nodes.find((n) => n.id === e.from));
-    if (wired.some((n) => n && n.text != null && n.group == null && !n.text.trim())) return fail('plugin.canvas.canvas.make.emptyNote');
-    if (wired.some((n) => n?.make && !n.path)) return fail('plugin.canvas.canvas.make.unmadeInput');
     const inputs = inputsOf(doc, id, mediaOf);
-    /* a cut-out: the first picture wired in, its background taken out by what cuts out here (Settings: Local services,
-       or another service); nothing does yet: the way to have it, then made */
-    if (node.preset === 'cutout') {
-      const picture = inputs.find((i) => 'media' in i && i.media === 'image');
-      if (!picture || !('path' in picture)) return fail('plugin.canvas.canvas.makeNeeds.refs');
-      if (!providers?.use.cutout) { setCutoutThen({ run: () => { void makeNow(id); } }); return Promise.resolve(false); }
-      return startRun(projectId, folder, id, { verb: 'cutout', args: { src: picture.path, out: makeName(node as MakingNode) } }, {}, inputsKey(node, inputs),
-        { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') }, boardId);
+    const picture = inputs.find((input) => 'media' in input && input.media === 'image');
+    if (!picture || !('path' in picture)) return fail('plugin.canvas.canvas.makeNeeds.refs');
+    if (!providers?.use.cutout) {
+      setCutoutThen({ run: () => { void makeNow(id); } });
+      return Promise.resolve(false);
     }
-    const choice = choiceOf(providers, node.make, node.via, node.model);
-    const spec = choice?.spec;
-    /* widened: the picture wired in, placed in the shape it is made at as the mask's name says, sent with the mask;
-       what comes back cut to the canvas set */
-    if (node.preset === 'expand') {
-      const picture = inputs.find((i) => 'media' in i && i.media === 'image');
-      const plan = expandPlan(node.opts?.mask);
-      if (!picture || !('path' in picture)) return fail('plugin.canvas.canvas.makeNeeds.refs');
-      if (!plan || !node.opts?.mask) return fail('plugin.canvas.canvas.make.nothing');
-      const mask = node.opts.mask;
-      return (async () => {
-        try {
-          const framed = await framedPicture(srcOf(picture.path), srcOf(mask), plan.place);
-          const held = await keepWork(framed, `expand-${Date.now().toString(36)}.png`);
-          if (!held) return false;
-          const asked = { ...node, prompt: [EXPAND_ASK, node.prompt?.trim()].filter(Boolean).join('\n\n') } as MakingNode;
-          const request = makeRequest(asked, [{ from: picture.from, path: held, media: 'image' }], makeName(node as MakingNode), spec);
-          const pick = pickFor(providers, node.make ?? 'image', node.via, node.model);
-          const ok = await startRun(projectId, folder, id, request, pick, inputsKey(node, inputs), { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') }, boardId);
-          if (ok) await cropMade(id, plan.crop).catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)));
-          /* made again from the picture and the mask each time: the framed picture was only for this run */
-          dropWork(held);
-          return ok;
-        } catch (e) { runErrors.set(`${projectId}/${id}`, e instanceof Error ? e.message : String(e)); runsChanged(); return false; }
-      })();
-    }
-    /* a subject named with @ in its words: said as the reference picture it is (its picture wired in, named for it) */
-    /* what is named with @ (a subject, a picture or clip wired in, by its name): said as the reference it is, by its
-       place among the pictures or clips wired in; the longest names first, so "Picture 1_Expand" is not read as "Picture 1" */
-    if (node.prompt?.includes('@')) {
-      const named = (['image', 'video'] as const).flatMap((media) => inputs.filter((i) => 'media' in i && i.media === media)
-        .map((input, k) => ({ name: (() => { const n = now.current.nodes.find((x) => x.id === input.from); return n ? nameOfNode(n) : ''; })(), as: media === 'image' ? `reference picture ${k + 1}` : `reference clip ${k + 1}` })))
-        .filter((x) => x.name).sort((a, b) => b.name.length - a.name.length);
-      for (const { name, as } of named) node.prompt = node.prompt!.split(`@${name}`).join(`${name} (${as})`);
-    }
-    /* a clip made from frames or references: they are there first */
-    if (node.make === 'video') {
-      const pictures = inputs.filter((i) => 'media' in i && i.media === 'image').length;
-      const clip = inputs.some((i) => 'media' in i && i.media === 'video');
-      const sound = inputs.some((i) => 'media' in i && i.media === 'audio');
-      const way = modeOf(node.opts, spec, pictures, clip, sound);
-      if (way === 'first' && pictures < 1) return fail('plugin.canvas.canvas.makeNeeds.first');
-      if (way === 'firstLast' && pictures < 2) return fail('plugin.canvas.canvas.makeNeeds.firstLast');
-      if (way === 'refs' && pictures < 1) return fail('plugin.canvas.canvas.makeNeeds.refs');
-      if (way === 'omni' && !(pictures > 0 && spec?.refs !== 0)
-        && !(clip && spec?.clip) && !(sound && spec?.voice && !spec.voiceNeedsVisual)) return fail('plugin.canvas.canvas.makeNeeds.omni');
-      /* from a first frame: its shape, unless one was picked */
-      const first = inputs.find((i) => 'media' in i && i.media === 'image');
-      const frame = first && 'path' in first ? byPath.get(first.path) : undefined;
-      if ((way === 'first' || way === 'firstLast') && !node.opts?.ratio && frame) {
-        const shape = frameRatio(frame.w, frame.h, spec);
-        if (shape) node.opts = { ...node.opts, ratio: shape };
-      }
-    }
-    /* a voice-over in the voice picked, else in its service's first voice in the person's language */
-    if (node.make === 'tts' && !node.opts?.voice) {
-      const voice = defaultVoice(voicesOf(libraryVoices, serviceOf(choice)), language);
-      if (!voice) return fail('plugin.canvas.canvas.make.noVoice');
-      node.opts = { ...node.opts, voice: voice.id };
-    }
-    const request = makeRequest(node as MakingNode, inputs, makeName(node as MakingNode), spec);
-    if (!String(request.args.prompt ?? request.args.text).trim()) { runErrors.set(`${projectId}/${id}`, t('plugin.canvas.canvas.make.noWords')); runsChanged(); return Promise.resolve(false); }
-    /* the node's own model, the way it can run now (a model it names that cannot run says why: not swapped for another);
-       else what its kind is made with now */
-    const pick = node.via ? pickFor(providers, node.make, node.via, node.model)
-      : choice ? { via: choice.via, ...(choice.model ? { model: choice.model } : {}) } : {};
-    const say = { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') };
-    const account = providers?.providers.find(provider=>provider.id==='promptcut');
-    let resumed = false;
-    const recovery = choice?.via === 'promptcut' ? {scope:JSON.stringify([account?.account ?? '',account?.last4 ?? '']),onResumed:()=>{resumed=true;}} : undefined;
-    /* two or four at once: one after another, each a version of its own (a clip asked again is made anew) */
-    const count = node.opts?.count ?? 1;
-    /* how long it took, kept to measure the progress of the next run with this model */
-    const timed = async (run: ReturnType<typeof makeRequest>) => {
-      const started = Date.now();
-      const ok = await startRun(projectId, folder, id, run, pick, inputsKey(node, inputs), say, boardId, recovery);
-      if (ok && choice && !resumed) keepModelTime(choice.via, choice.model, (Date.now() - started) / 1000);
-      return ok;
-    };
-    if (count < 2) return timed(request);
-    return (async () => {
-      let made = false;
-      for (let i = 0; i < count; i++) {
-        const again = i ? makeRequest(node as MakingNode, inputs, makeName(node as MakingNode), spec) : request;
-        if (node.make === 'video') again.args.force = 'true';
-        const ok = await timed(again);
-        made ||= ok;
-        if (!ok || resumed) break;
-      }
-      return made;
-    })();
+    return startRun(projectId, folder, id, { verb: 'cutout', args: { src: picture.path, out: makeName(node as MakingNode) } },
+      { via: 'local' }, inputsKey(node, inputs),
+      { nothing: t('plugin.canvas.canvas.make.nothing'), balance: t('plugin.canvas.canvas.make.noBalance') }, boardId);
   };
   /** making as the board is now (a step that waits — for a file to be listed — makes with what it then knows) */
   const makeLatest = React.useRef(makeNow);
@@ -948,16 +826,14 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     }
   };
 
-  /* ── templates: the person's own, and Promptcut's ── */
+  /* ── board templates ── */
   const [ownTemplates, setOwnTemplates] = React.useState<CanvasTemplate[]>([]);
   const loadTemplates = () => { void canvasApi.canvasTemplates().then(setOwnTemplates, () => {}); };
   React.useEffect(loadTemplates, []);
-  const builtIns = React.useMemo(() => builtInTemplates((key) => t(`plugin.canvas.canvas.templates.${key}`)), [t]);
-  const templates = React.useMemo(() => [...ownTemplates, ...builtIns], [ownTemplates, builtIns]);
   /** a template laid down with its corner at `at`: every node new */
   const layTemplate = async (template: CanvasTemplate, at: { x: number; y: number }) => {
     try {
-      const doc = template.builtIn ? builtIns.find((b) => b.id === template.id)!.doc : readCanvasDoc(await canvasApi.useCanvasTemplate(projectId, template.id));
+      const doc = readCanvasDoc(await canvasApi.useCanvasTemplate(projectId, template.id));
       const laid = copyOf(doc, new Set(doc.nodes.filter((n) => !n.parent).map((n) => n.id)), at);
       /* nothing picked: the first words left to write are open to write in */
       add(laid, false);
@@ -1040,26 +916,11 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const far = (s: { x: number; y: number }) => Math.hypot(s.x + w / 2 - at.x, 2 * (s.y + h / 2 - at.y));
     return spots.sort((a, b) => far(a) - far(b)).find(clear) ?? clearSpot(w, h);
   };
-  /** a text node of the style's or effect's words, wired into the node it was picked for (or in the middle) */
-  const placeMaterial = (kind: 'styles' | 'effects', item: { id: string; words: string }) => {
-    /* for a node that makes: kept on it (shown on its tool, said when it is made), not a note beside it */
-    const into = modalFor ? now.current.nodes.find((n) => n.id === modalFor) : undefined;
-    if (into?.type === 'make') {
-      willChange();
-      setNodes((list) => list.map((n) => (n.id === into.id && n.type === 'make' ? { ...n, data: { ...n.data, opts: { ...n.data.opts, [kind === 'styles' ? 'style' : 'effect']: item.id } } } : n)));
-      return;
-    }
-    const text = `${t(`plugin.canvas.canvas.library.tag.${kind}`)} · ${t(`canvas.${kind}.names.${item.id}`)} — ${item.words}`;
-    const target = modalFor && now.current.nodes.some((n) => n.id === modalFor) ? modalFor : null;
-    const at = target ? spotBeside(target, 'target', NOTE_W) : middle();
-    place({ id: canvasId('n'), type: 'note', position: target ? at : { x: at.x - NOTE_W / 2, y: at.y - NOTE_H / 2 }, width: NOTE_W, height: NOTE_H, data: { text } },
-      target ? { node: target, side: 'target' } : undefined);
-  };
   /**
    * A subject's pictures, copied into the project: into the node it was picked for (its main picture, named as the
    * subject is, so @its name in the node's words is that picture), or a group of them.
    */
-  const useCharacter = async (character: CanvasCharacter, into: string | null = modalFor) => {
+  const useCharacter = async (character: CanvasCharacter, into: string | null = null) => {
     try {
       const target = into && now.current.nodes.some((n) => n.id === into) ? into : null;
       /* already wired into it: nothing more */
@@ -1094,177 +955,6 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       requestAnimationFrame(() => requestAnimationFrame(() => { void flow.fitView({ nodes: [{ id: group }], padding: 0.2, maxZoom: 1, duration: 300 }); }));
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
   };
-  /**
-   * A new character from a few words: a group named after them, the words wired into its portrait, and the portrait
-   * into its full body, expressions and turnaround — all made at once, in that order. Once made, the group is kept as
-   * a character from its bar.
-   */
-  const generateCharacter = (name: string, about: string, kind: SubjectKind = 'person') => {
-    const group = canvasId('n');
-    const note = canvasId('n');
-    const parts = SUBJECT_PARTS[kind].map((part) => ({ ...part, id: canvasId('n'), size: makeSize('image', presetOf(part.preset)?.ratio) }));
-    const gap = 60;
-    const face = parts[0]!;
-    const rest = parts.slice(1);
-    const colW = Math.max(...rest.map((p) => p.size.w));
-    const w = NOTE_W + face.size.w + colW + 2 * gap + 2 * GROUP_PAD;
-    const restH = rest.reduce((sum, p) => sum + p.size.h, 0) + gap * (rest.length - 1);
-    const h = Math.max(restH, face.size.h, NOTE_H) + 2 * GROUP_PAD + GROUP_HEAD / 2;
-    const top = GROUP_PAD + GROUP_HEAD / 2;
-    let y = top;
-    const at = clearSpot(w, h);
-    add({
-      nodes: [
-        { id: group, x: at.x, y: at.y, w, h, group: name, color: 'gray' },
-        { id: note, parent: group, x: GROUP_PAD, y: top, w: NOTE_W, h: NOTE_H, text: about },
-        { id: face.id, parent: group, x: GROUP_PAD + NOTE_W + gap, y: top, w: face.size.w, h: face.size.h, make: 'image', prompt: '', preset: face.preset, opts: { ratio: presetOf(face.preset)?.ratio, quality: 'high' } },
-        ...rest.map((p) => {
-          const node = { id: p.id, parent: group, x: GROUP_PAD + NOTE_W + face.size.w + 2 * gap, y, w: p.size.w, h: p.size.h, make: 'image' as const, prompt: '', preset: p.preset, opts: { ratio: presetOf(p.preset)?.ratio, quality: 'high' } };
-          y += p.size.h + gap;
-          return node;
-        }),
-      ],
-      edges: [
-        { id: canvasId('e'), from: note, to: face.id, order: 0 },
-        ...rest.flatMap((p) => [{ id: canvasId('e'), from: note, to: p.id, order: 0 }, { id: canvasId('e'), from: face.id, to: p.id, order: 1 }]),
-      ],
-    });
-    requestAnimationFrame(() => requestAnimationFrame(() => { void flow.fitView({ nodes: [{ id: group }], padding: 0.15, maxZoom: 1, duration: 300 }); void makeAll(group); }));
-  };
-  /* the connected models that redraw part of a picture; the one picked first: the picture's own node's model, else the
-     last picture model used, when it redraws so */
-  const redrawModels = choicesFor(providers, 'image').filter((c) => c.spec?.refs !== 0);
-  const keyOfChoice = (c: { via: string; model?: string }) => `${c.via}/${c.model ?? ''}`;
-  const redrawFirst = (id: string) => {
-    const own = now.current.nodes.find((n) => n.id === id);
-    const mine = own?.type === 'make' && own.data.via ? { via: own.data.via, model: own.data.model } : null;
-    const last = lastModel('image');
-    return [mine, last].map((c) => (c ? keyOfChoice(c) : null)).find((k) => k && redrawModels.some((c) => keyOfChoice(c) === k)) ?? undefined;
-  };
-  /**
-   * A picture changed in part: what was drawn kept in the project (a mask or a markup), and a new picture made from it
-   * beside it, by a model that redraws so, at once.
-   */
-  const redrawMake = async ({ way, drawn, prompt, model, refs }: RedrawJob) => {
-    const source = redraw;
-    if (!source) return;
-    const fits = (c: Choice) => (way === 'edit' ? c.spec?.refs !== 0 : Boolean(c.spec?.[way]));
-    const choice = redrawModels.find((c) => keyOfChoice(c) === model && fits(c)) ?? redrawModels.find(fits);
-    if (!choice) { onError(t('plugin.canvas.canvas.redraw.noModel')); return; }
-    try {
-      /* what was marked, kept in the project: the mask or the marks the model reads */
-      const kept = drawn ? await keepWork(drawn, `${way}-${Date.now().toString(36)}.png`) : undefined;
-      if (drawn && !kept) return;
-      const picture = byPath.get(source.path);
-      const ratio = picture?.w && picture.h ? ratioOf(`${picture.w}:${picture.h}`, choice.spec) : undefined;
-      const size = makeSize('image', ratio);
-      const id = canvasId('n');
-      const at = spotBeside(source.id, 'source', size.w);
-      /* the pictures to take from: under it, wired in after the picture it changes */
-      const REF = 220;
-      const held = refs.map((path, i) => ({ id: canvasId('n'), x: at.x + i * (REF + 20), y: at.y + size.h + 72, w: REF, h: REF, path }));
-      add({
-        nodes: [
-          { id, x: at.x, y: at.y, w: size.w, h: size.h, make: 'image', title: nameFrom(source.id, t('plugin.canvas.canvas.names.redraw')), prompt, via: choice.via, ...(choice.model ? { model: choice.model } : {}),
-            opts: { ...(ratio ? { ratio } : {}), ...(kept && way !== 'edit' ? { [way]: kept } : {}) } },
-          ...held,
-        ],
-        edges: [{ id: canvasId('e'), from: source.id, to: id, order: 0 }, ...held.map((r, i) => ({ id: canvasId('e'), from: r.id, to: id, order: i + 1 }))],
-      }, false);
-      keepLastModel('image', { via: choice.via, ...(choice.model ? { model: choice.model } : {}) });
-      setRedraw(null);
-      requestAnimationFrame(() => requestAnimationFrame(() => { void makeNow(id); }));
-    } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
-  };
-  /** the picture's subject cut out, for smart edit to select: by what cuts out here, once there is something that does */
-  const subjectOf = (path: string) => new Promise<string>((resolve, reject) => {
-    const picture = byPath.get(path);
-    if (!folder || !picture) { reject(new Error(t('plugin.canvas.canvas.missing'))); return; }
-    const go = () => {
-      void makeMedia(folder, 'cutout', { src: path, out: `${picture.name.replace(/\.[^.]+$/, '')}-subject` }, {}).then((text) => {
-        const receipt = receiptOf<{ src?: string; images?: Array<{ src?: string }> }>(text);
-        const made = receipt.src ?? receipt.images?.[0]?.src;
-        if (!made) throw new Error(t('plugin.canvas.canvas.make.nothing'));
-        resolve(sources.file({ ...picture, path: made }));
-        /* only to select by: gone once the editor has read it */
-        window.setTimeout(() => dropWork(made), 20_000);
-      }).catch(reject);
-    };
-    if (providers?.use.cutout) go();
-    else setCutoutThen({ run: go, cancel: () => reject(new Error(t('plugin.canvas.canvas.redraw.subjectNone'))) });
-  });
-
-  /**
-   * Pictures made from one, each its own preset and shape, in a row in a group beside it, every one wired from it and
-   * all made at once.
-   */
-  const makeGroupFrom = (sourceId: string, label: string, items: Array<{ preset: string; ratio: string; prompt?: string }>) => {
-    const gap = 40;
-    const sizes = items.map((item) => makeSize('image', item.ratio));
-    const w = sizes.reduce((sum, z) => sum + z.w, 0) + gap * (items.length - 1) + 2 * GROUP_PAD;
-    const h = Math.max(...sizes.map((z) => z.h)) + 2 * GROUP_PAD + GROUP_HEAD / 2;
-    const at = spotBeside(sourceId, 'source', w);
-    const group = canvasId('n');
-    let x = GROUP_PAD;
-    const made = items.map((item, i) => {
-      const node = { id: canvasId('n'), parent: group, x, y: GROUP_PAD + GROUP_HEAD / 2, w: sizes[i]!.w, h: sizes[i]!.h, make: 'image' as const, prompt: item.prompt ?? '', preset: item.preset, opts: { ratio: item.ratio } };
-      x += sizes[i]!.w + gap;
-      return node;
-    });
-    add({
-      nodes: [{ id: group, x: at.x, y: at.y, w, h, group: label, color: 'gray' }, ...made],
-      edges: made.map((n) => ({ id: canvasId('e'), from: sourceId, to: n.id, order: 0 })),
-    });
-    requestAnimationFrame(() => requestAnimationFrame(() => { void flow.fitView({ nodes: [{ id: group }], padding: 0.2, maxZoom: 1, duration: 300 }); void makeAll(group); }));
-  };
-  /** a picture widened: one node beside it, wired from it, made at once from it and the mask (its canvas in its name) */
-  const outpaint = async (sourceId: string, expanded: Expanded, model?: string) => {
-    const masking = choicesFor(providers, 'image').filter((c) => c.spec?.mask);
-    const choice = masking.find((c) => keyOfChoice(c) === model) ?? masking[0];
-    if (!choice) { onError(t('plugin.canvas.canvas.redraw.noModel')); return; }
-    try {
-      const mask = await keepWork(expanded.mask, expandName(Date.now().toString(36), expanded.place, expanded.crop));
-      if (!mask) return;
-      const ratio = ratioOf(expanded.ratio, choice.spec);
-      const size = makeSize('image', `${expanded.crop.width}:${expanded.crop.height}`);
-      const id = canvasId('n');
-      place({ id, type: 'make', position: spotBeside(sourceId, 'source', size.w), width: size.w, height: size.h,
-        data: { make: 'image', preset: 'expand', title: nameFrom(sourceId, t('plugin.canvas.canvas.expand.title')), prompt: expanded.words, via: choice.via, ...(choice.model ? { model: choice.model } : {}), opts: { ratio, mask } } },
-      { node: sourceId, side: 'source' });
-      setPictureTool(null);
-      requestAnimationFrame(() => requestAnimationFrame(() => { void makeNow(id); }));
-    } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
-  };
-  /** a file of the project to draw, known to the board or only just brought in */
-  const srcOf = (path: string) => sources.file(byPath.get(path) ?? ({ path, name: path.split('/').pop() ?? path, kind: 'image' } as WorkspaceResource));
-  /**
-   * What was made at the model's shape, cut to the canvas the person set and made its size in pixels: it takes the
-   * place of the uncut one as the node's newest version.
-   */
-  const cropMade = async (id: string, crop: Expanded['crop']) => {
-    /* the version just made reaches the board a render later */
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    const node = now.current.nodes.find((n) => n.id === id);
-    const path = node?.type === 'make' ? node.data.path : undefined;
-    if (!path) return;
-    const img = await new Promise<HTMLImageElement>((done, fail) => {
-      const i = new Image(); i.crossOrigin = 'anonymous';
-      i.onload = () => done(i); i.onerror = () => fail(new Error('the picture did not load')); i.src = srcOf(path);
-    });
-    const out = document.createElement('canvas');
-    out.width = crop.width; out.height = crop.height;
-    const ctx = out.getContext('2d')!;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, crop.x * img.naturalWidth, crop.y * img.naturalHeight, crop.w * img.naturalWidth, crop.h * img.naturalHeight, 0, 0, crop.width, crop.height);
-    const blob = await new Promise<Blob | null>((done) => out.toBlob(done, 'image/png'));
-    if (!blob) return;
-    const [cut] = await onImportFiles([new File([blob], `${path.split('/').pop()?.replace(/\.[^.]+$/, '') ?? 'expanded'}-${crop.width}x${crop.height}.png`, { type: 'image/png' })]);
-    if (!cut) return;
-    setNodes((list) => list.map((n) => (n.id === id && n.type === 'make'
-      ? { ...n, data: { ...n.data, versions: [...(n.data.versions ?? []).filter((v) => v !== path), cut], path: cut } } : n)));
-    /* the uncut one was only on the way */
-    dropWork(path);
-  };
   /** an edited copy of a picture (cropped, colored) brought in beside it, wired from it */
   const bringEdited = async (sourceId: string, file: File, tool: string) => {
     try {
@@ -1287,67 +977,6 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       onError(message.includes('no-audio') ? t('plugin.canvas.canvas.clipTools.noAudio') : message);
       return false;
     }
-  };
-  /**
-   * A clip made from a clip by a model, made at once: beside it, wired from it and from what the tool was given (a
-   * picture or a recording already on the board wired from where it is, else put beside the new clip), named for the tool.
-   */
-  const makeFromClip = async (sourceId: string, path: string, tool: ClipTool, made: ClipMade) => {
-    const clip = byPath.get(path);
-    const ratio = frameRatio(clip?.w, clip?.h, made.choice.spec) ?? '16:9';
-    const size = makeSize('video', ratio);
-    /* a clip longer than a model takes: the part picked, cut here first (a clip of the project, as Trim makes) */
-    let input = path;
-    if (made.part) {
-      try { input = (await project(projectId).clipTool({ op: 'trim', path, from: made.part[0], to: made.part[1] })).paths[0]!; }
-      catch (e) { onError(e instanceof Error ? e.message : String(e)); return; }
-      /* known as a clip before it is sent as one */
-      await listed(input);
-    }
-    /* what goes in besides: in a column between the clip and what is made from it, each wired in its order */
-    const ins = [...(made.part ? [input] : []), ...made.extras];
-    const COLUMN = ins.length ? FILE_W + 80 : 0;
-    const at = spotBeside(sourceId, 'source', size.w + COLUMN);
-    const id = canvasId('n');
-    const onBoard = (p: string) => now.current.nodes.find((n) => (n.type === 'file' || n.type === 'make') && n.data.path === p && !n.parentId);
-    const brought: CanvasDoc['nodes'] = [];
-    const wired = ins.map((p, i) => {
-      const there = p !== input && onBoard(p);
-      if (there) return there.id;
-      const node = canvasId('n');
-      brought.push({ id: node, path: p, x: at.x, y: at.y + i * (CARD_H + 24), w: FILE_W, h: CARD_H,
-        ...(p === input && made.part ? { title: nameFrom(sourceId, `${t('plugin.canvas.canvas.clipTools.part')} ${made.part.map((v) => v.toFixed(1)).join('–')}s`) } : {}) });
-      return node;
-    });
-    /* as long as what it is made from (a clip carried on: as long as asked), within what the model makes */
-    const used = made.part ? made.part[1] - made.part[0] : (clip?.durationMs ?? 5000) / 1000;
-    const sec = made.sec ?? lengthOf('video', Math.round(used), made.choice.spec, 'omni') ?? undefined;
-    add({
-      nodes: [{ id, x: at.x + COLUMN, y: at.y, w: size.w, h: size.h, make: 'video', prompt: made.words, preset: tool.preset, via: made.choice.via,
-        ...(made.choice.model ? { model: made.choice.model } : {}), title: nameFrom(sourceId, t(`plugin.canvas.canvas.clipTools.${tool.key}`)),
-        opts: { ...(made.choice.spec?.needs ? {} : { mode: 'omni' as const }), ratio, ...(sec ? { sec } : {}), ...(made.style ? { style: made.style } : {}) } }, ...brought],
-      edges: [
-        ...(made.part ? [] : [{ id: canvasId('e'), from: sourceId, to: id, order: 0 }]),
-        ...wired.map((node, i) => ({ id: canvasId('e'), from: node, to: id, order: i + (made.part ? 0 : 1) })),
-      ],
-    }, false);
-    keepLastModel('video', made.choice);
-    setClipAI(null);
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    void flow.fitView({ nodes: [{ id: sourceId }, { id }], padding: 0.2, maxZoom: 1, duration: 300 });
-    const ok = await makeLatest.current(id);
-    /* carried on: the clip and its continuation joined, shown as the card's newest version (the continuation alone before it) */
-    if (!ok || tool.key !== 'extend') return;
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    const node = now.current.nodes.find((n) => n.id === id);
-    const continued = node?.type === 'make' ? node.data.path : undefined;
-    if (!continued) return;
-    try {
-      const whole = (await project(projectId).clipTool({ op: 'join', path, then: continued })).paths[0]!;
-      await listed(whole);
-      setNodes((list) => list.map((n) => (n.id === id && n.type === 'make'
-        ? { ...n, data: { ...n.data, versions: [...(n.data.versions ?? [continued]).filter((v) => v !== whole), whole], path: whole } } : n)));
-    } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
   };
   /** a clip's shots, a still where each begins, laid out in a group beside it as wide as the clip */
   const layShots = async (sourceId: string, path: string) => {
@@ -1391,65 +1020,6 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       const error = await write(note, ask, paths);
       if (error) { dropNote(); onError(error); }
     } catch (e) { dropNote(); onError(e instanceof Error ? e.message : String(e)); }
-  };
-  /**
-   * A picture parted into layers: its subject cut out (on this computer), and the background without it — the subject's
-   * shape, a little larger, as a mask a model fills in — in a group beside it.
-   */
-  const splitLayers = async (sourceId: string, path: string) => {
-    if (!folder) return;
-    const source = byPath.get(path);
-    if (!source) return;
-    if (!providers?.use.cutout) { setCutoutThen({ run: () => { void splitLayers(sourceId, path); } }); return; }
-    const base = source.name.replace(/\.[^.]+$/, '');
-    onNotice(t('plugin.canvas.canvas.marketing.parting'));
-    try {
-      const receipt = receiptOf<{ src?: string; images?: Array<{ src?: string }> }>(await makeMedia(folder, 'cutout', { src: path, out: `${base}-subject` }, {}));
-      const subject = receipt.src ?? receipt.images?.[0]?.src;
-      if (!subject) return;
-      const cut = await new Promise<HTMLImageElement>((done, fail) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => done(img);
-        img.onerror = () => fail(new Error('the cut-out did not load'));
-        img.src = sources.file({ ...source, path: subject });
-      });
-      const W = cut.naturalWidth; const H = cut.naturalHeight;
-      const canvas = document.createElement('canvas');
-      canvas.width = W; canvas.height = H;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, W, H);
-      /* the subject's shape, grown a little all round, cleared: what the model redraws */
-      ctx.globalCompositeOperation = 'destination-out';
-      const grow = Math.max(4, Math.round(Math.min(W, H) * 0.012));
-      for (let a = 0; a < 16; a++) ctx.drawImage(cut, Math.cos((a / 16) * Math.PI * 2) * grow, Math.sin((a / 16) * Math.PI * 2) * grow);
-      ctx.drawImage(cut, 0, 0);
-      const mask = await new Promise<Blob>((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('no mask was made'))), 'image/png'));
-      const maskPath = await keepWork(mask, `${base}-layer-mask.png`);
-      const choice = choicesFor(providers, 'image').find((c) => c.spec?.mask);
-      const ratio = frameRatio(source.w, source.h, choice?.spec) ?? '1:1';
-      const size = makeSize('image', ratio);
-      const gap = 40;
-      const w = size.w * 2 + gap + 2 * GROUP_PAD;
-      const h = size.h + 2 * GROUP_PAD + GROUP_HEAD / 2;
-      const at = spotBeside(sourceId, 'source', w);
-      const group = canvasId('n');
-      const background = canvasId('n');
-      const y = GROUP_PAD + GROUP_HEAD / 2;
-      add({
-        nodes: [
-          { id: group, x: at.x, y: at.y, w, h, group: t('plugin.canvas.canvas.marketing.layers'), color: 'gray' },
-          { id: canvasId('n'), parent: group, x: GROUP_PAD, y, w: size.w, h: size.h, path: subject, title: t('plugin.canvas.canvas.marketing.subject') },
-          ...(choice && maskPath ? [{ id: background, parent: group, x: GROUP_PAD + size.w + gap, y, w: size.w, h: size.h, make: 'image' as const, title: t('plugin.canvas.canvas.marketing.background'),
-            prompt: 'Remove the subject in the masked area completely and fill the place in with the background behind it, continuing its texture, light and perspective, with no trace of the subject and no shadow of it.',
-            via: choice.via, ...(choice.model ? { model: choice.model } : {}), opts: { ratio, mask: maskPath } }] : []),
-        ],
-        edges: choice && maskPath ? [{ id: canvasId('e'), from: sourceId, to: background, order: 0 }] : [],
-      });
-      if (!choice) onError(t('plugin.canvas.canvas.redraw.noModel'));
-      else requestAnimationFrame(() => requestAnimationFrame(() => { void makeNow(background); }));
-    } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
   };
   /**
    * The agent reading a picture: a text node beside it written from the picture — the prompt that would make it again,
@@ -1592,18 +1162,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
       });
     },
     resize: (id, size) => setNodes((list) => unstack(list.map((n) => (n.id === id ? { ...n, width: size.w, height: size.h } : n)), [id])),
-    spawn: (id, kind, data) => {
-      /* named from where it came: the picture's name and the preset, or a clip */
-      const tool = data?.title ? null : data?.preset ? t(`plugin.canvas.canvas.presets.names.${data.preset}`) : kind === 'video' ? t('plugin.canvas.canvas.names.clip') : null;
-      const named = tool ? { ...data, title: nameFrom(id, tool) } : data;
-      const made = addKind(kind, { at: spotBeside(id, 'source', WIDE[kind]), from: { node: id, side: 'source' }, corner: true });
-      if (named) setNodes((list) => list.map((n) => (n.id === made ? { ...n, data: { ...n.data, ...named } } as BoardNode : n)));
-      return made;
-    },
-    openTool: (id, path, which) => setPictureTool({ id, path, tool: which }),
-    sizes: (id, ratios) => makeGroupFrom(id, t('plugin.canvas.canvas.presets.names.multiSize'), ratios.map((ratio) => ({ preset: 'multiSize', ratio }))),
-    productSet: (id, presets) => makeGroupFrom(id, t('plugin.canvas.canvas.marketing.set'), presets.map((preset) => ({ preset, ratio: presetOf(preset)?.ratio ?? '1:1' }))),
-    layers: (id, path) => { void splitLayers(id, path); },
+    openTool: (id, path, tool) => setPictureTool({ id, path, tool }),
     assist: (id, path, kind) => assist(id, path, kind),
     clipTool: (id, path, op, ratio) => {
       if (op === 'trim') { setTrimming({ id, path }); return; }
@@ -1611,7 +1170,6 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     },
     shots: (id, path) => { void layShots(id, path); },
     clipAssist: (id, path, kind) => { void clipAssist(id, path, kind); },
-    clipAI: (id, path, tool) => setClipAI({ id, path, tool }),
     bring: (id, list) => {
       uploadFiles(list, { at: spotBeside(id, 'source', FILE_W), from: { node: id, side: 'source' }, corner: true, wireFirstOnly: true });
     },
@@ -1661,7 +1219,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     edit: (id) => { if (id) willChange(); setEditing(id); },
     select: (id, add) => setNodes((list) => list.map((n) => (n.id === id ? { ...n, selected: add ? !n.selected : true } : add ? n : { ...n, selected: false }))),
     /* a window over the board (a picture's tool, a library): the bars round the node give way to it */
-    single: redraw || pictureTool || trimming || clipAI || modal || cutoutThen ? null : single,
+    single: pictureTool || trimming || modal || cutoutThen ? null : single,
     choices: (kind) => choicesFor(providers, kind),
     allChoices: (kind) => allChoicesFor(providers, kind),
     fallback: (kind) => defaultChoice(providers, kind),
@@ -1715,23 +1273,19 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     },
     view: (path) => setViewing(path),
     ...(onReveal ? { reveal: onReveal } : {}),
-    makesIn: (groupId) => nodes.filter((n) => n.parentId === groupId && n.type === 'make').length,
+    makesIn: (groupId) => nodes.filter((n) => n.parentId === groupId && n.type === 'make' && n.data.preset === 'cutout').length,
     busyIn: (groupId) => nodes.some((n) => n.parentId === groupId && runs.has(`${projectId}/${n.id}`)),
     makeAll: (groupId) => { void makeAll(groupId); },
     ungroup: (groupId) => ungroup(groupId),
     pick: (id) => setPicking(id),
     keepTemplate: (groupId) => { void keepTemplate(groupId); },
     keepCharacter: (id) => { void keepCharacter(id); },
-    openLibrary,
-    useSubject: (id, subject) => { void useCharacter(subject, id); },
-    redraw: (id, path, start) => setRedraw({ id, path, ...(start ? { start } : {}) }),
     tidy: (group) => { willChange(); setNodes((list) => tidyGroup(list, group)); },
     openSettings: onOpenSettings,
-    openCamera: (node) => setCameraFor(node),
     ...(chat ? { write, writing: (id: string) => writing.get(id), stopWriting: (id: string) => writers.current.get(id)?.abort(), uploadWritingFiles: onImportFiles } : {}),
     locate,
     ...(onRefer ? { refer: (id: string) => { const node = now.current.nodes.find((n) => n.id === id); const ref = node ? refOf(node) : null; if (ref) onRefer([ref]); } } : {}),
-  }), [chat, writing, boardId, files, byPath, sources, onAddToFilm, setNodes, editing, single, redraw, pictureTool, trimming, clipAI, modal, cutoutThen, providers, runsSeen, making, projectId, folder, onOpenSettings, nodes, edges, onReveal, onError, onImportFiles, activeUploads, shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [chat, writing, boardId, files, byPath, sources, onAddToFilm, setNodes, editing, single, pictureTool, trimming, modal, cutoutThen, providers, runsSeen, making, projectId, folder, onOpenSettings, nodes, edges, onReveal, onError, onImportFiles, activeUploads, shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onDrop = (event: React.DragEvent) => {
     const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
@@ -1843,7 +1397,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     if (target !== document.body && !rootRef.current?.contains(target)) return;
     /* a menu open has the keys (its Escape closes it, and only it); a dialog over the board has them all (its own undo) */
     if (menu || context) return;
-    if (modal || redraw || pictureTool || trimming || clipAI || target.closest('[role="dialog"]')) { if (target === document.body) event.stopPropagation(); return; }
+    if (modal || pictureTool || trimming || target.closest('[role="dialog"]')) { if (target === document.body) event.stopPropagation(); return; }
     if (viewing) { if (event.key === 'Escape') { event.preventDefault(); setViewing(null); } return; }
     if (picking && event.key === 'Escape') { event.preventDefault(); setPicking(null); return; }
     if (cutAt && event.key === 'Escape') { event.preventDefault(); setCutAt(null); return; }
@@ -1862,7 +1416,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     else if (mod && key === 'l') { if (refer()) done(); }
     else if (mod && (key === '=' || key === '+')) { done(); void flow.zoomIn({ duration: 150 }); }
     else if (mod && key === '-') { done(); void flow.zoomOut({ duration: 150 }); }
-    else if (mod && key === 'enter' && single && now.current.nodes.find((n) => n.id === single)?.type === 'make') { done(); void makeNow(single); }
+    else if (mod && key === 'enter' && single && now.current.nodes.some((n) => n.id === single && n.type === 'make' && n.data.preset === 'cutout')) { done(); void makeNow(single); }
     else if (!mod && event.shiftKey && event.code === 'Digit1') { done(); void flow.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }); }
     else if (!mod && event.shiftKey && event.code === 'Digit0') { done(); void flow.zoomTo(1, { duration: 150 }); }
     /*
@@ -1933,10 +1487,10 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
     const file = path ? board.fileOf(path) : null;
     const running = node.type === 'make' && board.run(node.id);
     setContext({ x: event.clientX, y: event.clientY, items: [
-      ...(node.type === 'make' ? [running
+      ...(node.type === 'make' && node.data.preset === 'cutout' ? [running
         ? { id: 'stop', label: t('plugin.canvas.canvas.make.stop'), icon: <Square size={15} />, onSelect: () => board.stop(node.id) }
         : { id: 'make', label: node.data.versions?.length ? t('plugin.canvas.canvas.make.again') : t('plugin.canvas.canvas.make.run'), icon: <Sparkles size={15} />, shortcut: `${MOD}↵`,
-          disabled: !board.choices(node.data.make).length, hint: t('plugin.canvas.canvas.make.noService'), onSelect: () => { void makeNow(node.id); } }] : []),
+          onSelect: () => { void makeNow(node.id); } }] : []),
       ...(node.type === 'cut' ? [{ id: 'send', label: t('plugin.canvas.canvas.cut.send'), icon: <Clapperboard size={15} />, onSelect: () => board.sendToFilm(node.id) }] : []),
       ...(file && file.kind !== 'other' ? [{ id: 'film', label: t('plugin.canvas.canvas.addToFilm'), icon: <Clapperboard size={15} />, onSelect: () => onAddToFilm(file) }] : []),
       ...(file && !board.readOnly && (file.kind === 'image' || file.kind === 'video' || file.kind === 'audio') ? [{ id: 'replace', label: t(`plugin.canvas.canvas.actions.replace.${file.kind}`), icon: <Replace size={15} />, onSelect: () => board.upload(node.id, 'replace') }] : []),
@@ -2193,40 +1747,12 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
           }}
           onUpload={() => { setMenu(null); setContext(null); void pickUpload({ at: middle() }); }}
           onTemplates={(from) => { setContext(null); setMenu({ screen: { x: from.left, y: from.top }, above: true, at: middle(), view: 'templates' }); }}
-          onLibrary={(which) => openLibrary(which)} onCharacters={() => openLibrary('characters')} onHistory={() => setModal('history')}
+          onCharacters={() => setModal('characters')} onHistory={() => setModal('history')}
         />}
-        {cameraFor ? (
-          <CameraPicker start={(() => { const n = now.current.nodes.find((x) => x.id === cameraFor); return n?.type === 'make' ? cameraOf(n.data.opts?.camera) : undefined; })()} onClose={() => setCameraFor(null)}
-            onPick={(pick) => {
-              /* kept on the node (shown on its tool, said when it is made) */
-              const node = cameraFor;
-              setCameraFor(null);
-              willChange();
-              setNodes((list) => list.map((n) => (n.id === node && n.type === 'make' ? { ...n, data: { ...n.data, opts: { ...n.data.opts, camera: picksAnything(pick) ? cameraText(pick) : undefined } } } : n)));
-            }} />
-        ) : null}
         {cutoutThen ? (
-          <CutoutSetup onClose={() => { cutoutThen.cancel?.(); setCutoutThen(null); }} onSettings={() => { cutoutThen.cancel?.(); setCutoutThen(null); onOpenSettings(); }}
+          <CutoutSetup onClose={() => { setCutoutThen(null); }}
             onReady={() => { const then = cutoutThen; setCutoutThen(null); requestAnimationFrame(() => then.run()); }} />
         ) : null}
-        {redraw && byPath.get(redraw.path) ? (
-          <RedrawEditor src={sources.file(byPath.get(redraw.path)!)} start={redraw.start} onClose={() => setRedraw(null)} onMake={redrawMake}
-            models={redrawModels.map((c) => ({ key: keyOfChoice(c), name: c.name, via: c.via, mask: Boolean(c.spec?.mask), markup: Boolean(c.spec?.markup), refs: c.spec?.refs ?? 1 }))}
-            model={redrawFirst(redraw.id)} onSubject={() => subjectOf(redraw.path)}
-            onAddRef={async (file) => { const [path] = await onImportFiles([file]); return path ? { path, src: URL.createObjectURL(file) } : null; }}
-            pictures={files.filter((f) => f.kind === 'image' && f.path !== redraw.path && !/(^|\/)(expand-|mask-|markup-)/.test(f.path)).slice(0, 80).map((f) => ({ path: f.path, src: sources.file(f), name: f.name }))} />
-        ) : null}
-        {/* a picture's own tools: widened, cropped and turned, colored, lit anew */}
-        {clipAI && byPath.get(clipAI.path) ? (() => {
-          const clip = byPath.get(clipAI.path)!;
-          const tool = CLIP_TOOLS.find((x) => x.key === clipAI.tool)!;
-          const models = clipModels(tool, choicesFor(providers, 'video'));
-          const last = lastModel('video');
-          return <ClipToolEditor tool={tool} file={clip} sources={sources} frameAt={frameOf(clipAI.path)} models={models}
-            first={models.find((m) => isOwn(tool, m)) ?? models.find((m) => last && m.via === last.via && m.model === last.model)}
-            files={files.filter((f) => !f.path.startsWith(`${WORK}/`))} srcOf={(f) => sources.file(f)} onClose={() => setClipAI(null)}
-            onMake={(made) => makeFromClip(clipAI.id, clipAI.path, tool, made)} />;
-        })() : null}
         {trimming && byPath.get(trimming.path) ? (
           <TrimEditor file={byPath.get(trimming.path)!} sources={sources} frameAt={frameOf(trimming.path)} onClose={() => setTrimming(null)}
             onDone={async (from, to) => { if (await runClip(trimming.id, { op: 'trim', path: trimming.path, from, to }, t('plugin.canvas.canvas.clipTools.trim'))) setTrimming(null); }} />
@@ -2235,28 +1761,13 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
           const picture = byPath.get(pictureTool.path)!;
           const src = sources.file(picture);
           const close = () => setPictureTool(null);
-          if (pictureTool.tool === 'expand') {
-            return <ExpandEditor src={src} onClose={close} onMake={(expanded, model) => outpaint(pictureTool.id, expanded, model)} model={redrawFirst(pictureTool.id)}
-              models={choicesFor(providers, 'image').map((c) => ({ key: keyOfChoice(c), name: c.name, via: c.via, mask: Boolean(c.spec?.mask), ratios: c.spec?.ratios ?? [] }))} />;
-          }
           if (pictureTool.tool === 'crop') return <CropEditor src={src} name={picture.name} onClose={close} onDone={(file) => bringEdited(pictureTool.id, file, t('plugin.canvas.canvas.names.crop'))} />;
           if (pictureTool.tool === 'adjust') return <AdjustEditor src={src} name={picture.name} onClose={close} onDone={(file) => bringEdited(pictureTool.id, file, t('plugin.canvas.canvas.names.adjust'))} />;
-          return (
-            <LightPanel src={src} onClose={close} onMake={(made) => {
-              /* made at once, as every picture window makes what it was set to */
-              const shape = frameRatio(picture.w, picture.h) ?? '1:1';
-              const id = board.spawn(pictureTool.id, 'image', { ...('preset' in made ? { preset: made.preset } : {}), prompt: made.words, opts: { ratio: shape }, title: nameFrom(pictureTool.id, t('plugin.canvas.canvas.actions.light')) });
-              close();
-              requestAnimationFrame(() => requestAnimationFrame(() => { void makeNow(id); }));
-            }} />
-          );
+          return null;
         })() : null}
-        {modal === 'styles' || modal === 'effects' ? (
-          <MaterialLibrary kind={modal} onClose={() => setModal(null)} onPick={(item) => { placeMaterial(modal, item); setModal(null); }} />
-        ) : null}
         {modal === 'characters' ? (
-          <CharacterLibrary projectId={projectId} forNode={modalFor !== null} onClose={() => setModal(null)}
-            onUse={(c) => { void useCharacter(c); }} onGenerate={generateCharacter}
+          <CharacterLibrary projectId={projectId} forNode={false} onClose={() => setModal(null)}
+            onUse={(c) => { void useCharacter(c); }}
             onImport={() => pickFiles('image/*')}
             assets={files.filter((f) => f.kind === 'image').map((f) => ({ path: f.path, name: f.name, url: sources.file(f) }))} />
         ) : null}
@@ -2284,7 +1795,7 @@ function BoardView({ shown = true, projectId, folder, files, sources, onAddToFil
           <AddMenu
             menu={menu}
             files={files}
-            templates={templates}
+            templates={ownTemplates}
             onClose={() => setMenu(null)}
             onKind={(kind) => { setMenu(null); addKind(kind, menu); }}
             onUpload={() => {
@@ -2385,11 +1896,11 @@ function Preview({ doc, fileUrl }: { doc: CanvasDoc; fileUrl: (path: string) => 
       files: [...files.values()],
       fileOf: (path) => files.get(path) ?? null,
       sources: { file: (file) => fileUrl(file.path), wave: () => '' },
-      addToFilm: nothing, setData: nothing, resize: nothing, spawn: () => '', bring: nothing, cutout: nothing, clipAI: nothing, clipTool: nothing, shots: nothing, clipAssist: nothing, split: nothing, openTool: nothing, sizes: nothing, productSet: nothing, layers: nothing, assist: nothing, remove: nothing, willChange: nothing, editing: null, edit: nothing, single: null,
+      addToFilm: nothing, setData: nothing, resize: nothing, bring: nothing, cutout: nothing, clipTool: nothing, shots: nothing, clipAssist: nothing, split: nothing, openTool: nothing, assist: nothing, remove: nothing, willChange: nothing, editing: null, edit: nothing, single: null,
       choices: () => [], allChoices: () => [], fallback: () => null, run: () => undefined, error: () => undefined, stale: NOTHING, unused: NONE,
       make: nothing, stop: nothing, inputs: (id) => inputViews(drawn.nodes, drawn.edges, id, mediaOf), nameOf: () => '', reorderInputs: nothing, unwire: nothing, sideMenu: nothing,
       upload: nothing, wireIn: nothing, sendToFilm: nothing, view: nothing,
-      makesIn: () => 0, busyIn: () => false, makeAll: nothing, ungroup: nothing, keepTemplate: nothing, keepCharacter: nothing, openLibrary: nothing, openCamera: nothing, useSubject: nothing, redraw: nothing, tidy: nothing, select: nothing, pick: nothing, openSettings: nothing, readOnly: true,
+      makesIn: () => 0, busyIn: () => false, makeAll: nothing, ungroup: nothing, keepTemplate: nothing, keepCharacter: nothing, tidy: nothing, select: nothing, pick: nothing, openSettings: nothing, readOnly: true,
     };
   }, [doc, fileUrl, drawn]);
   return (

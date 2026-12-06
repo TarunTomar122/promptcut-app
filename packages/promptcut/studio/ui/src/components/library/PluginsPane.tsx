@@ -57,7 +57,6 @@ import { Byline, CommunityHome, CreatorCard, CreatorPage, CreatorSearchCaption, 
 import { CreatorStudio, StudioComments, StudioFollowers, StudioOverview, StudioProfileLink } from './CreatorStudio';
 import { AssetDetail } from './AssetDetail';
 import { cached, dropCached, readCached } from '@/lib/community-cache';
-import { BenchmarkPage } from './ModelBenchmark';
 import { ASSET_KINDS, COMMUNITY_ICON, isCodeKind, type FeatureKind } from '../feature-kinds';
 import { byPromptcut, libraryUrl, makerName, nameOf, packItems, packOf, setAdded, useLibraryAdded, useLibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
 
@@ -1119,7 +1118,6 @@ export function PluginsPane({ line, sub = null, query, onQuery, projectId, opene
     const what = line.slice('code-publish:'.length);
     return what.includes('/') ? <CodePublishPage key={line} uid={what} /> : <CodeSourcePage key={line} kind={what === 'skill' ? 'skill' : 'plugin'} />;
   }
-  if (line === 'benchmark') return <BenchmarkPage />;
   if (line === 'creators') return <CreatorsPage makers={creatorsOf()} onMaker={(name) => showPluginsLine(`author:${name}`)} />;
 
   const pluginGroups = (listed: Plugin[]) => {
