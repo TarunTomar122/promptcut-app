@@ -1,5 +1,0 @@
-{
-  "requires": ["film"],
-  "title": { "en": "Footage Search" },
-  "summary": { "en": "Find your own shots by what they show or say." }
-}
