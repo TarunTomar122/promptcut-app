@@ -12,6 +12,7 @@
  * key afterwards, for higher limits.
  * Each links its own pricing page; what is free and what is paid is the service's to say.
  */
+import { useCommunityService } from '@/lib/community-service';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { AudioWaveform, Captions, ChevronRight, Clapperboard, createLucideIcon, ExternalLink, Globe, Image, Mic, Music, Plus, ScanSearch, Scissors, Speech } from 'lucide-react';
@@ -20,7 +21,7 @@ import { AZURE_SERVICES, SERVICE_VERBS, providerAbout, siteOf, azureKey, dashsco
 import { customProblem } from './CustomServices';
 import { ProviderMark } from './ProviderMark';
 import { DialogClose, DialogIdentity } from './DialogIdentity';
-import { SettingsButton, SettingsField, settingsError, settingsLink } from './ui';
+import { SettingsButton, SettingsField, SettingsLinkButton, settingsError, settingsLink } from './ui';
 
 /** Video search: a clip's frame with its play mark, found with a magnifier (as image search finds a picture). */
 const VideoSearch = createLucideIcon('video-search', [
@@ -47,8 +48,10 @@ export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOp
   /* the services as the person sees them (Volcengine's Ark and Doubao Speech one) */
   const rows = foldGroups(hook.state?.providers ?? []);
   /* Promptcut's own first, then the others */
+  const hosted = useCommunityService() === 'available';
+  const own = rows.find((p) => p.id === 'promptcut');
   /* Local services has its own chip (`local`) */
-  const order = providerOrder(rows.filter((p) => p.id !== 'local'));
+  const order = providerOrder(rows.filter((p) => p !== own && p.id !== 'local'));
   const [all, setAll] = React.useState(false);
   const chip = (p: OwnProvider) => (
     <button key={p.id} type="button" onClick={() => onOpen(p.id)}
@@ -62,6 +65,7 @@ export function ServicesBar({ hook, onOpen, local }: { hook: ProvidersHook; onOp
   return (
     <div className="mb-10">
       <div className="flex flex-wrap gap-2">
+        {hosted && own ? chip(own) : null}
         {order.connected.map(chip)}
         {order.recommended.map(chip)}
         {all ? order.more.map(chip) : null}
@@ -133,7 +137,8 @@ export function ProviderDialog({ provider: shown, hook, onClose }: { provider: O
   const provider = parts ? foldGroups(members)[0]! : shown;
   const site = siteOf(provider);
   const kinds = SERVICE_VERBS;
-  const paid = provider.keyless ? t('settings.providers.keyless').replaceAll('{name}', provider.name)
+  const paid = provider.signIn ? t('settings.providers.balanceNote').replaceAll('{name}', provider.name)
+    : provider.keyless ? t('settings.providers.keyless').replaceAll('{name}', provider.name)
       : t('settings.providers.keyNote');
   return (
     <Card label={provider.name} onClose={onClose}>
@@ -213,33 +218,41 @@ function Connection({ provider, hook, header }: {
   const azure = provider.id === 'azure';
   const dashscope = provider.id === 'dashscope';
   const busy = hook.busy === provider.id;
+  const signing = hook.state?.signingIn;
+  const waiting = signing?.provider === provider.id;
+  const signIn = provider.signIn && provider.source !== 'env';
   /* a key can be pasted while there is none: not connected, or a keyless one connected without one */
-  const keyWanted = !provider.noKey && (!provider.source || (Boolean(provider.keyless) && !provider.last4));
+  const keyWanted = !signIn && !provider.noKey && (!provider.source || (Boolean(provider.keyless) && !provider.last4));
   const key = azure ? azureKey(region, draft) : dashscope ? dashscopeKey(region, draft) : draft.trim() ? draft : null;
   const close = () => { setAdding(false); setDraft(''); setRegion(''); };
   const save = async () => { if (key && !busy && await hook.saveKey(provider.id, key)) close(); };
-  const problem = (hook.problemFor === provider.id ? hook.problem : null);
+  const problem = (hook.problemFor === provider.id ? hook.problem : null) ?? (signing?.errorFor === provider.id ? signing.error : null) ?? provider.connectionError;
   const pasteLabel = azure || dashscope ? t('settings.providers.key') : t('settings.providers.pasteKey').replaceAll('{name}', provider.name);
   const escape = (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
 
   /* one line, never broken: the dot, Connected, and as whom (an account's email, or a key's last four); cut short when
      the card is too narrow for it */
   const status = provider.source ? (
-    <span className="min-w-0 max-w-full truncate text-[var(--text-muted)]">
+    <span className="min-w-0 max-w-full truncate text-[var(--text-muted)]" title={provider.account || undefined}>
       <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[var(--ok)] align-middle" aria-hidden />
       {t('settings.providers.connected')}
-      {provider.last4 ? <span className="font-mono tabular-nums text-[var(--text-faint)]" aria-label={t('settings.providers.keyEnding').replaceAll('{last4}', provider.last4)}> · •••• {provider.last4}</span> : null}
+      {provider.account ? <span className="text-[var(--text-faint)]"> · {provider.account}</span> : null}
+      {!provider.account && provider.last4 ? <span className="font-mono tabular-nums text-[var(--text-faint)]" aria-label={t('settings.providers.keyEnding').replaceAll('{last4}', provider.last4)}> · •••• {provider.last4}</span> : null}
     </span>
-  ) : null;
+  ) : waiting ? <span className="text-[var(--text-muted)]">{t('settings.providers.signingIn')}</span> : null;
 
   const action = provider.source ? (
     <>
+      {/* signed in: the account's own page, where its balance, usage and computers are */}
+      {signIn && provider.id !== 'promptcut' ? <SettingsLinkButton href={provider.keysUrl}>{t('settings.providers.account')}<ExternalLink size={12} /></SettingsLinkButton> : null}
       {keyWanted && !adding ? <SettingsButton variant="quiet" onClick={() => setAdding(true)}>{t('settings.providers.addKey')}</SettingsButton> : null}
       <SettingsButton variant="quiet" disabled={busy} onClick={() => void hook.removeKey(provider.id)}>{t('settings.providers.disconnect')}</SettingsButton>
     </>
+  ) : waiting ? (
+    <SettingsButton variant="quiet" disabled={busy} onClick={() => void hook.cancelSignIn(provider.id)}>{t('settings.providers.cancel')}</SettingsButton>
   ) : adding ? null : (
     <SettingsButton variant="primary" disabled={busy}
-      onClick={() => (provider.keyless || provider.noKey ? void hook.saveKey(provider.id, '') : setAdding(true))}>
+      onClick={() => (signIn ? void hook.signIn(provider.id) : provider.keyless || provider.noKey ? void hook.saveKey(provider.id, '') : setAdding(true))}>
       {t('settings.providers.connect')}
     </SettingsButton>
   );
