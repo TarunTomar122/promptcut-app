@@ -1,6 +1,8 @@
-import { mkdir, realpath, stat } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, open, realpath, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { bringIn, HttpError } from 'promptcut/plugin-server';
+import { bringIn, HttpError, PROMPTCUT_BIN } from 'promptcut/plugin-server';
+import { nodeProgram } from 'promptcut/node-program';
 import { projectAround } from 'promptcut/kernel/project-folder';
 import { applyModules, getModules, inspectPlan } from './edit.mjs';
 import { importLook } from './layers.mjs';
@@ -11,6 +13,9 @@ import { makeReel } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
 import { makeLikeVideo } from './like-video/index.mjs';
 import { findFootage } from './footage.mjs';
+import { footageIndex } from './footage-index.mjs';
+import { makeMoments } from './moments.mjs';
+import { recordingCache } from './recordings.mjs';
 
 const answer = (data) => ({ ok: true, data, lines: [JSON.stringify(data)] });
 const progressTo = (say) => ({ step, status, reason, message }) => say(`autocut ${step}: ${status}${reason || message ? ` (${reason ?? message})` : ''}`);
@@ -84,3 +89,33 @@ export const launch = (input, context) => action(() => makeLaunchFilm(context.pr
 export const likeVideo = (input, context) => action(() => makeLikeVideo(context.project ?? context.cwd, input, { progress: progressTo(context.say) }));
 
 export const footage = (input, context) => action(() => findFootage(context.project ?? context.cwd, { ...input, progress: progressTo(context.say) }));
+
+function recordingAction(run) {
+  return (input, context) => action(() => {
+    if (!context.project) throw new HttpError(400, 'Run this from a Promptcut project with media.');
+    return run(context.project, input, { progress: progressTo(context.say) });
+  });
+}
+
+export const localFootage = recordingAction(async (root, { background, ...input }, options) => {
+  if (!background) return footageIndex(root, input, options);
+  const dir = await mkdtemp(join(await recordingCache(root), 'index-job-'));
+  const log = join(dir, 'progress.log');
+  try {
+    const file = await open(log, 'wx', 0o600);
+    try {
+      const node = nodeProgram();
+      const child = spawn(node.command, [node.file(PROMPTCUT_BIN), 'footage', 'index', '--json', JSON.stringify(input)], {
+        cwd: root, env: { ...node.env, PROMPTCUT_PLUGIN: 'autocut' },
+        detached: true, stdio: ['ignore', file.fd, file.fd],
+      });
+      await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+      child.unref();
+    } finally { await file.close(); }
+    return { status: 'indexing', progress: relative(root, log) };
+  } catch (error) {
+    await rm(dir, { force: true, recursive: true });
+    throw error;
+  }
+});
+export const moments = recordingAction(makeMoments);
