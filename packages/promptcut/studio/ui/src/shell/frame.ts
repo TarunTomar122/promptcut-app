@@ -18,7 +18,6 @@
  */
 import * as React from 'react';
 import type { LibraryActions } from '@/components/library/LibraryDrawer';
-import type { SpeakVoice } from '@/lib/library-voices';
 import type { Recorder } from '@/components/RecordPane';
 import type { BlockSizer } from '@/lib/workspace-preview';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
@@ -161,8 +160,6 @@ export interface Wiring {
     /** While a cover is open: its looks (their categories, the drawer's lines) and what the plugin that makes covers reads
         (studio/parts `drawer.covers`). */
     covers?: { looks?: { categories?: readonly { id: string; name: Record<string, string> & { en: string } }[] } | null };
-    /** Words spoken in a voice of the library, put on the film at the playhead: null, or why not. */
-    speak: SpeakVoice;
     /** Recording from the microphone (the voice-over's Record line), the workbench's own: it goes on while the drawer shows other things. */
     recorder: Recorder;
   };

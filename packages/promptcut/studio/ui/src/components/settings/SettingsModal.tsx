@@ -6,8 +6,7 @@
  * foot of the nav, links to Promptcut's code and website.
  */
 import React from 'react';
-import { inPromptcutApp } from '@/lib/app-mode';
-import { Settings2, Sun, Moon, Monitor, Boxes, Bot, SquareTerminal, Loader2, ChevronLeft, CircleHelp } from 'lucide-react';
+import { Settings2, Sun, Moon, Monitor, Bot, SquareTerminal, Loader2, ChevronLeft, CircleHelp } from 'lucide-react';
 import { phrasesUnder, useLanguage, useT } from '@/i18n';
 import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
 import { showWhatsNew } from '@/lib/whats-new';
@@ -17,7 +16,6 @@ import { api, type StudioVersion } from '@/api';
 import { AgentsSection } from './AgentsSection';
 import { FirstRunSetup } from './FirstRunSetup';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
-import { ModelsSection } from './ModelsSection';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
 import { useThemeMode, type ThemeMode } from './theme';
 import { AccountGroup } from './AccountGroup';
@@ -28,15 +26,14 @@ import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, Large
  * A page of Settings: Promptcut's own only. A plugin's settings, its keyboard shortcuts among them, are its own, opened
  * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
  */
-export type SettingsSection = 'general' | 'agents' | 'models' | 'developer' | 'setup';
+export type SettingsSection = 'general' | 'agents' | 'developer' | 'setup';
 type OwnSection = Exclude<SettingsSection, 'setup'>;
 
 /* the nav, in groups: Promptcut's own, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
    Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
    has run (a build split into several files) */
 const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }> => [
-  /* Promptcut's app: no Services page (media models and their services are not part of it) */
-  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : []), ...(inPromptcutApp() ? [] : ['models' as const])] },
+  { group: 'settings', sections: ['general', ...(studioHost?.agents ? ['agents' as const] : [])] },
   { group: 'help', sections: ['developer'] },
 ];
 
@@ -44,7 +41,6 @@ const ownNav = (): Array<{ group: 'settings' | 'help'; sections: OwnSection[] }>
 const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
   general: <Settings2 size={18} strokeWidth={1.75} />,
   agents: <Bot size={18} strokeWidth={1.75} />,
-  models: <Boxes size={18} strokeWidth={1.75} />,
   developer: <SquareTerminal size={18} strokeWidth={1.75} />,
 };
 
@@ -53,7 +49,6 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
 const SECTION_WORDS: Record<OwnSection, string | string[]> = {
   general: ['settings.account', 'settings.appearance', 'settings.storage', ...(studioHost?.notifications ? ['settings.notifications'] : [])],
   agents: 'settings.agents',
-  models: ['settings.models', 'settings.providers'],
   developer: ['settings.developer', 'settings.report'],
 };
 
@@ -133,7 +128,6 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
         ) : showing ? nameOf(showing) : undefined}>
         {showing === 'general' && (sub === 'storage' ? <StorageGroup titled={false} /> : <GeneralSection onStorage={() => setSub('storage')} />)}
         {showing === 'agents' && <AgentsSection />}
-        {showing === 'models' && <ModelsSection />}
         {showing === 'developer' && <DeveloperSection />}
       </LargeDialogPage>
     </LargeDialog>

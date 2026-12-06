@@ -108,16 +108,8 @@ export function factsOf(ref: StudioRef): string {
       ref.end ? `its ${ref.start?.toFixed(3) ?? '0.000'}–${ref.end.toFixed(3)} s${ref.segment ? ` (${quote(ref.segment, 60)})` : ''}` : 'the whole of it',
       `source ${ref.url}`,
     ].filter(Boolean).join(' · ');
-    /* not in the project: a voice to make the voice-over in, at its service */
-    case 'voice': {
-      const model = ref.models[0];
-      const how = ref.via
-        ? `speak in it with \`promptcut get tts --via ${ref.via === 'promptcut' ? 'promptcut' : ref.via}${model ? ` --model ${model}` : ''} --voice ${ref.id}\`${ref.models.length > 1 ? ` (models: ${ref.models.join(', ')})` : ''}`
-        : `not connected: the person connects ${ref.service} or Promptcut in Studio's Settings › Services first`;
-      /* a pair ("a+b") speaks a dialogue: the same command, a turn a line */
-      const pair = ref.id.includes('+') ? 'two voices speaking a dialogue: each line of --text is one turn, taking turns from the first, or start a line with 1: or 2: for whose' : null;
-      return [`voice ${quote(ref.name, 80)} of ${ref.service} for voice-over, id \`${ref.id}\``, ref.language ? `speaks ${ref.language}` : null, pair, how].filter(Boolean).join(' · ');
-    }
+    case 'voice': return [`voice ${quote(ref.name, 80)} of ${ref.service}, id \`${ref.id}\``,
+      ref.language ? `speaks ${ref.language}` : null].filter(Boolean).join(' · ');
   }
 }
 
@@ -159,13 +151,13 @@ export function studioRefOf(reference: Pick<Reference, 'owner' | 'kind' | 'data'
 
 /**
  * Where one of Studio's own things takes the person (its pill pressed): the file, in the library; an example on its
- * page; a voice in Settings › Services, where its service is connected.
+ * page. Voice references from earlier chats remain readable.
  */
-export function commandOfOwn(ref: StudioRef): StudioCommand {
+export function commandOfOwn(ref: StudioRef): StudioCommand | null {
   switch (ref.kind) {
     case 'file': return { type: 'show-file', path: ref.path };
     case 'example': return { type: 'show-examples', open: { kind: 'example', id: ref.id } };
-    case 'voice': return { type: 'settings', section: 'providers' };
+    case 'voice': return null;
   }
 }
 
