@@ -227,6 +227,150 @@ test('cached audio keeps Add while opening and double-clicking the row only prev
   } finally { release(); }
 });
 
+test('a failed voice sample offers retry and plays from its sample URL on the next attempt', { timeout: 60_000 }, async () => {
+  let asks = 0;
+  await withLibrary('Voices', async ({ page }) => {
+    const row = page.locator('div[aria-label="Test voice"]').first();
+    await row.click();
+    const player = page.locator('[data-audio-player]');
+    await page.locator('[data-audio-player="error"]').waitFor({ timeout: 5000 });
+    await page.getByText('Network error. Please try again.', { exact: true }).waitFor();
+    await row.getByRole('button', { name: 'Try again', exact: true }).click();
+    await page.locator('[data-audio-player="playing"]').waitFor({ timeout: 5000 });
+    assert.equal(asks, 2);
+    await clickTimeline(page);
+    await player.waitFor({ state: 'detached' });
+    await projectBar(page).waitFor();
+  }, async (page) => {
+    await page.route('**/api/library', (route) => route.fulfill({ json: { version: 1, groups: {}, items: [] } }));
+    await page.route('**/api/library/voices', (route) => route.fulfill({ json: { version: 1, providers: [{ id: 'elevenlabs', name: 'ElevenLabs', models: [] }], voices: [
+      { provider: 'elevenlabs', id: 'test', name: 'Test voice', gender: 'f', language: 'en', tags: [], sample: 'voices/elevenlabs/test.m4a' },
+    ] } }));
+    await page.route('**/api/library/file?*', (route) => {
+      assert.equal(new URL(route.request().url()).searchParams.get('path'), 'voices/elevenlabs/test.m4a');
+      asks += 1;
+      return route.fulfill(asks === 1 ? { status: 503 } : { body: sampleWav(), contentType: 'audio/wav' });
+    });
+  });
+});
+
+test('an uncached voice downloads and plays only on click', { timeout: 60_000 }, async () => {
+  let release, requests = 0;
+  const sample = new Promise((done) => { release = done; });
+  try {
+    await withLibrary('Voices', async ({ page }) => {
+      try {
+        const row = page.locator('div[aria-label="Hover voice"]').first();
+        const download = row.locator('button[data-library-download="missing"]');
+        await download.waitFor();
+        assert.equal(await row.locator('[title]').count(), 0);
+        const use = row.getByRole('button', { name: /Use this voice/ });
+        assert.equal(await use.count(), 0);
+        await row.hover();
+        await page.waitForTimeout(400);
+        assert.equal(requests, 0);
+        assert.equal(await row.getByRole('progressbar').count(), 0);
+        await download.click();
+        await row.getByRole('progressbar').waitFor();
+        assert.equal(await download.count(), 0);
+        await page.locator('[data-audio-player="loading"]').waitFor();
+        release();
+        await page.waitForFunction(() => window.__voiceAudio?.currentTime > 0);
+        await row.getByRole('progressbar').waitFor({ state: 'detached' });
+        assert.equal(await row.locator('[data-library-download]').count(), 0);
+        await use.waitFor();
+        const cover = page.locator('[data-viewer-picture] [data-library-audio-cover="voice"]');
+        const orb = cover.locator('[data-voice-orb]');
+        await orb.waitFor();
+        const avatar = row.locator('[style*="radial-gradient"]').first();
+        assert.equal(
+          await cover.locator('[data-voice-avatar-base]').evaluate(el => el.style.background),
+          await avatar.evaluate(el => el.style.background),
+          'the idle orb starts with the same light spots as the avatar',
+        );
+        const color = await cover.evaluate((el) => el.style.getPropertyValue('--voice-glow').trim());
+        assert.equal(await avatar.evaluate((el, color) => {
+          const swatch = document.createElement('span');
+          swatch.style.color = color;
+          return el.style.background.includes(swatch.style.color);
+        }, color), true, 'the orb uses a color from the avatar');
+        await page.locator('[data-library-audio-cover="voice"][data-playing="true"]').waitFor();
+        // Sample the pixels in the same frame that satisfies the energy condition.
+        const readOrbFrame = async (quiet) => (await page.waitForFunction(quiet => {
+          const canvas = document.querySelector('[data-voice-orb][data-ready]');
+          if (!canvas) return null;
+          const energy = Number(canvas.dataset.energy);
+          if (quiet ? energy !== 0 || window.__voiceAudio.currentTime >= 8 : energy <= 55) return null;
+          const { width, height } = canvas;
+          const gl = canvas.getContext('webgl');
+          const pixels = new Uint8Array(width * height * 4);
+          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          let area = 0, color = 0, farthestPainted = 0, nearestClear = Infinity;
+          for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+              const i = (y * width + x) * 4;
+              const distance = Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2);
+              if (pixels[i + 3] >= 128) {
+                area++;
+                color = (Math.imul(color, 31) + pixels[i] * 65536 + pixels[i + 1] * 256 + pixels[i + 2]) >>> 0;
+                farthestPainted = Math.max(farthestPainted, distance);
+              } else {
+                nearestClear = Math.min(nearestClear, distance);
+              }
+            }
+          }
+          return { area, color, edgeSpread: farthestPainted - nearestClear };
+        }, quiet)).jsonValue();
+        const quiet = await readOrbFrame(true);
+        await page.evaluate(() => { window.__voiceAudio.currentTime = 8; });
+        const loud = await readOrbFrame(false);
+        assert.ok(quiet.area > 0 && quiet.edgeSpread < 2 && loud.edgeSpread < 2, 'the painted outline is circular in both frames');
+        assert.ok(loud.area > quiet.area * 1.07, 'the circle expands evenly with the voice');
+        assert.notEqual(loud.color, quiet.color, 'the color inside the circle changes');
+        if (process.env.PROMPTCUT_TEST_ARTIFACTS) await cover.screenshot({ path: join(process.env.PROMPTCUT_TEST_ARTIFACTS, 'voice-preview.png') });
+        await page.evaluate(() => { window.__voiceAudio.currentTime = 16; });
+        await page.waitForFunction(() => window.__voiceAudio.currentTime > 16
+          && document.querySelector('[data-voice-orb]')?.getAttribute('data-energy') === '0');
+        await page.locator('[data-library-preview-bar]').getByRole('button', { name: 'Pause', exact: true }).click();
+        assert.equal(await cover.getAttribute('data-playing'), 'false');
+        await page.locator('[data-titlebar]').click({ position: { x: 320, y: 16 } });
+        await cover.waitFor({ state: 'detached' });
+        await page.waitForFunction(() => window.__voiceAudio?.paused && !window.__voiceAudio.hasAttribute('src'));
+        assert.equal(await projectBar(page).isVisible(), true);
+        await page.locator('div[aria-label="Rose voice"]').click();
+        await cover.getByText('Rose voice', { exact: true }).waitFor();
+        const rose = await cover.evaluate((el) => el.style.getPropertyValue('--voice-glow').trim());
+        assert.notEqual(rose, color, 'switching voices changes the orb palette');
+        if (process.env.PROMPTCUT_TEST_ARTIFACTS) await cover.screenshot({ path: join(process.env.PROMPTCUT_TEST_ARTIFACTS, 'voice-preview-rose.png') });
+      } finally { release(); }
+    }, async (page) => {
+      await page.addInitScript(() => {
+        const Audio = window.Audio;
+        window.Audio = function (src) { return (window.__voiceAudio = new Audio(src)); };
+        // Keep the displayed pixels available for readPixels after the browser composites the frame.
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, options) {
+          return getContext.call(this, type, type === 'webgl' && this.hasAttribute('data-voice-orb')
+            ? { ...options, preserveDrawingBuffer: true } : options);
+        };
+      });
+      await page.route('**/api/providers', (route) => route.fulfill({ json: { providers: [
+        { id: 'promptcut', source: 'account', models: { tts: [{ id: 'elevenlabs/demo' }] } },
+      ] } }));
+      await page.route('**/api/library/voices', (route) => route.fulfill({ json: { version: 1, providers: [{ id: 'elevenlabs', name: 'ElevenLabs', models: [] }], voices: [
+        { provider: 'elevenlabs', id: 'hover', name: 'Hover voice', gender: 'm', language: 'en', tags: [], sample: 'voices/elevenlabs/hover.m4a' },
+        { provider: 'elevenlabs', id: 'rose', name: 'Rose voice', gender: 'f', language: 'en', tags: [], sample: 'voices/elevenlabs/rose.m4a' },
+      ] } }));
+      await page.route('**/api/library/missing', (route) => route.fulfill({ json: { ids: ['voices/elevenlabs/hover.m4a'] } }));
+      await page.route('**/api/library/file?*', async (route) => {
+        requests += 1;
+        await sample;
+        await route.fulfill({ body: sampleWav({ seconds: 24, amplitude: t => t >= 8 && t < 16 ? 12000 : 0 }), contentType: 'audio/wav' }).catch(() => {});
+      });
+    });
+  } finally { release(); }
+});
+
 test('uncached waveform pictures leave connections for the audio preview', { timeout: 60_000 }, async () => {
   let waveRequests = 0, release;
   const waiting = new Promise((done) => { release = done; });

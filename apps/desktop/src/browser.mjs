@@ -259,7 +259,7 @@ export function createBrowser(o) {
   /**
    * A file kept from the web is marked as one, as a browser marks it: macOS then checks it before it first runs
    * (Gatekeeper's quarantine), Windows warns before it is opened (the Internet zone). Electron's own downloads carry
-   * no such mark. `then` is called once it is marked, or could not be.
+   * no such mark (bench/browser.test.mjs looks). `then` is called once it is marked, or could not be.
    */
   function markFromWeb(/** @type {string} */ path, /** @type {string} */ address, /** @type {() => void} */ then) {
     if (mac) {

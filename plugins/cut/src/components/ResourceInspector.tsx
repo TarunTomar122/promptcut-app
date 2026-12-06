@@ -3,7 +3,7 @@ import {
   formatClipDuration, formatFileSize, proxyText, type FileMade as MediaMade, type MediaSources,
   type ProjectFile as WorkspaceResource, type ProjectFileKind as WorkspaceResourceKind,
 } from 'promptcut/studio';
-import { Check, Copy, Download, File as FileIcon, Unlink } from 'lucide-react';
+import { Check, Copy, Download, File as FileIcon, RefreshCw, Unlink } from 'lucide-react';
 import { useT } from 'promptcut/studio/react';
 import { InspectorPanel } from './InspectorPanel';
 import { KIND_ICON, MediaPreview } from 'promptcut/studio/ui';
@@ -18,6 +18,7 @@ export interface MadeProps {
   fileAt?: (path: string) => WorkspaceResource | undefined;
   sources?: MediaSources;
   onShow?: (path: string) => void;
+  onAgain?: () => Promise<void>;
 }
 
 /**
@@ -129,9 +130,10 @@ const ARG_SECONDS = ['duration', 'sec'];
  * rest of what was asked, the files it was made from and its other versions (each shown with a click), and the same
  * thing asked for once more. Something found on the web says whose it is and where it was found.
  */
-function MadeSection({ file, made, fileAt, sources, onShow }: { file: WorkspaceResource } & MadeProps) {
+function MadeSection({ file, made, fileAt, sources, onShow, onAgain }: { file: WorkspaceResource } & MadeProps) {
   const t = useT();
   const [copied, setCopied] = React.useState(false);
+  const [making, setMaking] = React.useState(false);
   React.useEffect(() => {
     if (!copied) return undefined;
     const timer = window.setTimeout(() => setCopied(false), 1400);
@@ -184,6 +186,13 @@ function MadeSection({ file, made, fileAt, sources, onShow }: { file: WorkspaceR
       {made.versions && made.versions.length > 1 ? (
         <div className="mt-2.5"><p className={label}>{t('plugin.cut.made.versions').replace('{n}', String(made.versions.length))}</p>
           {thumbs(made.versions.map((path) => ({ path, name: path.slice(path.lastIndexOf('/') + 1) })), file.path)}</div>
+      ) : null}
+      {made.again && onAgain ? (
+        <button type="button" disabled={making}
+          onClick={() => { setMaking(true); void onAgain().finally(() => setMaking(false)); }}
+          className="mt-3 flex items-center gap-1.5 rounded-md bg-[var(--bg-field)] px-2.5 py-2 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-60">
+          <RefreshCw size={13} className={making ? 'animate-spin' : ''} />{t(making ? 'plugin.cut.made.making' : 'plugin.cut.made.again')}
+        </button>
       ) : null}
     </section>
   );

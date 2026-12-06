@@ -56,7 +56,7 @@ test('chat audio uses Studio file URLs: playback, ranges, large files and projec
         configureServer(app) {
           app.middlewares.use('/markdown-audio', (_req, res, next) => {
             res.setHeader('content-type', 'text/html');
-            void app.transformIndexHtml('/markdown-audio', '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/markdown-audio.fixture.tsx"></script></body></html>')
+            void app.transformIndexHtml('/markdown-audio', '<!doctype html><html><body><div id="root"></div><script type="module" src="/bench/markdown-audio.tsx"></script></body></html>')
               .then(html => res.end(html), next);
           });
         },

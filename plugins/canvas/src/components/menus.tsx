@@ -9,7 +9,7 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, Images, LayoutTemplate, Search, Type as TypeIcon, Upload, X } from 'lucide-react';
 
 /** the nodes a menu adds, as a film is made: the words, the pictures, the clips, the sound (the edit takes the cut) */
-const ADD_KINDS = ['note'] as const;
+const ADD_KINDS = ['note', 'image', 'video', 'music'] as const;
 import { useT } from 'promptcut/studio/react';
 import type { ProjectFile as WorkspaceResource } from 'promptcut/studio';
 import type { CanvasTemplate } from '../lib/canvas-templates';
@@ -83,12 +83,12 @@ export function AddMenu({ menu, files, templates, onKind, onUpload, onFile, onTe
   });
   const templateRows: Row[] = templates.filter((tp) => match(tp.name)).map((tp) => ({
     key: `template:${tp.id}`, label: tp.name, icon: <LayoutTemplate size={MENU_ICON} />, run: () => onTemplate(tp),
-    remove: () => onRemoveTemplate(tp),
+    ...(tp.builtIn ? { badge: t('plugin.canvas.canvas.menu.builtIn') } : { remove: () => onRemoveTemplate(tp) }),
   }));
   const sections: Array<{ title: string; rows: Row[] }> = view === 'files' ? [{ title: t('plugin.canvas.canvas.menu.fromAssets'), rows: fileRows }]
     : view === 'templates' ? [{ title: t('plugin.canvas.canvas.menu.templates'), rows: templateRows }]
       : menu.from?.side === 'source' ? [{ title: t('plugin.canvas.canvas.menu.fromNode'), rows: ADD_KINDS.map(kind).filter((r) => match(r.label)) }]
-        : menu.from?.side === 'target' ? [{ title: t('plugin.canvas.canvas.menu.intoNode'), rows: [upload, fromAssets, kind('note')].filter((r) => match(r.label)) }]
+        : menu.from?.side === 'target' ? [{ title: t('plugin.canvas.canvas.menu.intoNode'), rows: [upload, fromAssets, kind('note'), kind('image')].filter((r) => match(r.label)) }]
           : [
             { title: t('plugin.canvas.canvas.menu.nodes'), rows: ADD_KINDS.map(kind).filter((r) => match(r.label)) },
             { title: t('plugin.canvas.canvas.menu.resources'), rows: [upload, fromAssets].filter((r) => match(r.label)) },

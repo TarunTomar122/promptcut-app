@@ -138,9 +138,10 @@ export function foldGroups(providers: readonly OwnProvider[]): OwnProvider[] {
 }
 
 /**
- * The built-in account service is shown first.
+ * The services Settings › Services shows first, in this order: Promptcut's own, then the third-party ones that come with
+ * Promptcut (lib/models COMES_WITH, their plugins' `comesWith`). Every other waits behind "N more" there.
  */
-export const RECOMMENDED_PROVIDERS = ['promptcut'];
+export const RECOMMENDED_PROVIDERS = ['promptcut', 'openai', 'google', 'elevenlabs'];
 
 /**
  * The providers in the order Services lists them: the connected ones first, then the others; within each, the
@@ -159,6 +160,36 @@ export function providerOrder<P extends Pick<OwnProvider, 'id' | 'name' | 'sourc
   };
 }
 
+/**
+ * Microsoft Azure's services, each set up with its own key and its resource's region (they are not one key, as
+ * Google's are): Azure AI Speech makes the voice-over. More go here as Promptcut uses them.
+ */
+export const AZURE_SERVICES = [{ id: 'speech', name: 'Azure AI Speech', verbs: ['tts'] as ProviderVerb[] }];
+
+/** An Azure service's key as the server takes it: `<region>:<key>`; null while the region is not one (eastus, …). */
+export function azureKey(region: string, key: string): string | null {
+  const place = region.trim().toLowerCase();
+  return /^[a-z0-9]+$/.test(place) && key.trim() ? `${place}:${key.trim()}` : null;
+}
+
+
+/** Pair a native DashScope HTTPS host with its key without changing how Studio stores credentials. */
+export function dashscopeKey(address: string, key: string): string | null {
+  const token = key.trim();
+  if (!token) return null;
+  const base = address.trim();
+  if (!base) return token;
+  try {
+    const url = new URL(base.includes('://') ? base : `https://${base}`);
+    if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash
+        || !['', '/api/v1'].includes(url.pathname.replace(/\/+$/, ''))) return null;
+    return `${url.hostname}:${token}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether any provider here, connected or not, can make `verb`. */
 export const offered = (state: ProvidersState, verb: ProviderVerb) => state.providers.some((p) => p.verbs.includes(verb));
 
 /** The kinds of media the person chooses a provider for, in the order they are listed. */
