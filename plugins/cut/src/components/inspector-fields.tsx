@@ -37,7 +37,7 @@ export const ICON = 13;
  * bolder and edged, so it is never told by its color alone.
  */
 export const SEGMENT = 'flex h-[26px] min-w-0 flex-1 items-center justify-center truncate rounded-[4px] text-[12px] font-medium transition';
-export const SEGMENT_ON = 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--accent)_55%,transparent)]';
+export const SEGMENT_ON = 'bg-[var(--bg-overlay)] font-semibold text-[var(--text)] shadow-[var(--shadow-sm)] ring-1 ring-inset ring-[var(--border)]';
 /**
  * The width of a number beside a slider (and the speed's): `100 %`, `-180°`, `0.25 ×` whole at the pane's narrowest
  * (292 px); a longer value takes its own (`-14.4 dB`: 72).
@@ -96,8 +96,12 @@ function useSectionClosed(id: string, closedByDefault: boolean): [boolean, (v: b
  * no line under it, its actions over its fields.
  */
 export function Section({
-  id, title, aside, closedByDefault = false, bare = false, children,
+  id, title, aside, closedByDefault = false, bare = false, summary, asideOpenOnly = false, children,
 }: {
+  /** Its actions only matter to what it holds (a unit switch): not drawn while it is folded, the summary having the room. */
+  asideOpenOnly?: boolean;
+  /** What it holds now, in a few words, said beside its title while it is folded (`3:27 · 29.0 s`). */
+  summary?: string;
   /** Which section, for remembering it folded: the same id for a clip's and a layer's. */
   id: string;
   title: string;
@@ -138,9 +142,10 @@ export function Section({
           className={`-ml-1 flex h-7 min-w-0 flex-1 items-center gap-1 rounded-[4px] pl-0.5 text-left text-[13px] font-semibold transition hover:text-[var(--text)] ${!expanded ? 'text-[var(--text-muted)]' : 'text-[var(--text)]'}`}
         >
           <ChevronRight size={12} className={`shrink-0 text-[var(--text-muted)] transition-transform ${expanded ? 'rotate-90' : ''}`} />
-          <span className="truncate">{title}</span>
+          <span className="shrink-0 truncate">{title}</span>
+          {!expanded && summary ? <span data-section-summary="" className="min-w-0 flex-1 truncate pl-1 text-right text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{summary}</span> : null}
         </button>
-        {aside ? <InspectorEditable><div className="flex shrink-0 items-center gap-0.5">{aside}</div></InspectorEditable> : null}
+        {aside && (expanded || !asideOpenOnly) ? <InspectorEditable><div className="flex shrink-0 items-center gap-0.5">{aside}</div></InspectorEditable> : null}
       </div>
       {expanded ? <InspectorEditable><div className="mt-2 flex flex-col gap-2">{children}</div></InspectorEditable> : null}
     </section>

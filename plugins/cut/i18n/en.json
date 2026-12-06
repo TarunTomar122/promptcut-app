@@ -769,7 +769,7 @@
     "regionHint": "Drag a box to reference it in chat"
   },
   "inspector": {
-    "adjust": "Adjust",
+    "adjust": "Color",
     "adjustCustom": "Its filter is written by hand: change it under Advanced.",
     "adjustKeys": {
       "blur": "Blur",
@@ -779,7 +779,7 @@
       "hue": "Hue",
       "saturate": "Saturation"
     },
-    "advanced": "Advanced",
+    "advanced": "More",
     "advancedProperties": "Page effects",
     "alignBottom": "Align bottom",
     "alignHCenter": "Align horizontal centers",
@@ -799,7 +799,7 @@
     "auto": "Auto",
     "background": "Background",
     "backgroundBlur": "Background blur",
-    "blend": "Blend mode",
+    "blend": "Blend",
     "blendModes": {
       "color": "Color",
       "color-burn": "Color burn",
@@ -871,7 +871,7 @@
     "cornersEach": "Independent corners",
     "cropBottom": "Crop bottom",
     "cropCustom": "Clipped to a shape of its own: change it under Advanced.",
-    "cropFill": "Crop & fill",
+    "cropFill": "Crop",
     "cropFree": "Free",
     "cropLeft": "Crop left",
     "cropOriginal": "Original",
@@ -959,7 +959,7 @@
     "framingY": "Vertical position",
     "gainDb": "Volume",
     "height": "Height",
-    "hide": "Hide inspector",
+    "hide": "Hide clip settings",
     "hslColors": {
       "blue": "Blue",
       "cyan": "Cyan",
@@ -1036,7 +1036,7 @@
     "pageChangeText": "text",
     "pageChanges": "Changes inside the page",
     "picture": "Picture",
-    "position": "Position & size",
+    "position": "Size and place",
     "propBound": "Property “{name}”: click to remove it",
     "propMakePicture": "Make the picture a property",
     "propMakeShow": "Make showing it a property",
@@ -1047,12 +1047,12 @@
     "propReset": "Back to the default",
     "propShowName": "Show {name}",
     "propText": "Text",
-    "props": "Properties",
+    "props": "Basics",
     "propsAdd": "Add a property from the page’s variables",
     "propsEmpty": "Select a layer of this page and click ◇ beside its words, its picture or its appearance to make it a property.",
     "propsNoVars": "This page has no variables",
     "propsResetAll": "Reset all",
-    "radius": "Radius",
+    "radius": "Corners",
     "redesignAsk": "This film’s canvas is now {ratio} ({size}). Lay out every page and clip again for it, and check each scene with look.",
     "redesignBody": "Paste these words in the chat: your agent lays out every page and clip again for the canvas as it is now.",
     "redesignCopied": "Copied: paste it in the chat",
@@ -1078,7 +1078,7 @@
     "shadowSpread": "Spread",
     "shadowX": "Shadow X",
     "shadowY": "Shadow Y",
-    "show": "Show inspector",
+    "show": "Clip settings",
     "slipHint": "Drag to play another part of the file in the same place; drag an end to trim",
     "sound": "Sound",
     "sourceBar": "Source file",
@@ -1094,7 +1094,7 @@
     "stageShape": "Stage shape",
     "stopwatchOff": "Stop animating (removes its keyframes, keeps the value at the playhead)",
     "stopwatchOn": "Animate this (sets a keyframe at the playhead)",
-    "stroke": "Stroke",
+    "stroke": "Outline",
     "strokeAdd": "Add stroke",
     "strokeColor": "Stroke color",
     "strokeCut": "A crop, a mask or faded edges cut away what is drawn past the edge: pick Inside to see all of it.",
@@ -1120,7 +1120,7 @@
     "timeSeconds": "Seconds",
     "timeTimecode": "Timecode (30 frames a second, as the player)",
     "timeUnit": "Show times as",
-    "timing": "Timing",
+    "timing": "Start and length",
     "trackLocked": "On a locked track: unlock the track on the timeline to change it.",
     "tracks": "Tracks",
     "transform": "Transform",
@@ -1142,13 +1142,13 @@
       "categories": "Property categories",
       "source": "Source",
       "tabs": {
-        "adjust": "Adjust",
-        "advanced": "Advanced",
+        "adjust": "Color",
+        "advanced": "More",
         "effects": "Effects",
         "info": "Info",
         "motion": "Motion",
-        "properties": "Properties",
-        "sound": "Audio",
+        "properties": "Basics",
+        "sound": "Sound",
         "text": "Text",
         "wordart": "Word art"
       }
@@ -1165,7 +1165,9 @@
       "w700": "Bold",
       "w800": "Extra Bold",
       "w900": "Black"
-    }
+    },
+    "askAi": "Ask AI about this clip",
+    "askAiMany": "Ask AI about these clips"
   },
   "layers": {
     "collapse": "Collapse",

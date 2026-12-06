@@ -92,7 +92,7 @@ import { SourcePreview } from './SourcePreview';
 import { ResourceInspector, type MadeProps } from './ResourceInspector';
 import { FilmInspector, type ManySpeed } from './FilmInspector';
 import { Timeline, timelineFitHeight, timelineMinimumHeight, type ClipLanes, type TimelineCommands, type TimelineHistory } from './Timeline';
-import { AddedTabs, type AddedTab } from './InspectorWorkspace';
+import { AddedTabs, InspectorAsk, type AddedTab } from './InspectorWorkspace';
 import { trackHeightsOf } from '../lib/track-heights';
 import { useEditorTools } from './use-editor-tools';
 import { trackFlagStep, type SessionTimeline } from './OperationHistory';
@@ -3934,6 +3934,15 @@ export function ProjectView({ projectId, onProject }: {
   }, [t, tools.headMenuExtra, edit, toast, newCaptionTrack]); // eslint-disable-line react-hooks/exhaustive-deps
   /* clips dragged out of the timeline onto the app's chat */
   const referBlocks = React.useCallback((blocks: TimelineBlock[]) => { for (const b of blocks) refChat.refer?.(refOfBlock(b)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /* the inspector's "Ask AI about this clip": the clips picked go to the chat (shown, if it was put away) as what the
+     next message is about, as dragging them onto the chat does. No chat (Studio in a browser): no such button */
+  const askSelected = React.useRef<TimelineBlock[]>([]);
+  askSelected.current = selectedBlocks;
+  const askMany = selectedBlocks.length > 1;
+  const inspectorAsk = React.useMemo(() => (refChat.refer ? {
+    label: t(askMany ? 'plugin.cut.inspector.askAiMany' : 'plugin.cut.inspector.askAi'),
+    ask: () => { studioHost?.panel?.setOpen?.(true); referBlocks(askSelected.current); },
+  } : null), [t, askMany, referBlocks]);
   const markedRangeRef = React.useCallback((range: FilmRange) => rangeRef(projectId, range, blocksRef.current), [projectId]);
   /* the ruler points at time for the chat: a ⌘-click, that moment; a ⌘-drag, that span */
   const referRuler = React.useCallback((what: { atMs: number } | { range: FilmRange }) => {
@@ -5601,6 +5610,7 @@ export function ProjectView({ projectId, onProject }: {
                     <CaptionInspector projectId={projectId} width={inspectorShownWidth} onClose={closeInspector} timeMs={timeMs} onSeek={seek} onTranslated={addTranslation}
                       infoOf={captionInfoOf} onCut={cutRanges} onAdd={addCaption} />
                   ) : (
+                    <InspectorAsk.Provider value={inspectorAsk}>
                     <AddedTabs.Provider value={addedTabs}>
                     <FontScopeContext.Provider value={fontScope}>
                     <LiveGeometryInspector
@@ -5667,6 +5677,7 @@ export function ProjectView({ projectId, onProject }: {
                     />
                     </FontScopeContext.Provider>
                     </AddedTabs.Provider>
+                    </InspectorAsk.Provider>
                   )}
                   </div>
                 </InBlock>
