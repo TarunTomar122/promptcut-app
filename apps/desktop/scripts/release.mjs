@@ -1,6 +1,6 @@
 /**
  * Build the app people install: `pnpm --filter @promptcut/desktop release` (`--arch=x64` for Intel Macs, default this
- * Mac's; `--unsigned` for a local try;
+ * Mac's; `--unsigned` for a local try; `--platform=win --arch=x64|arm64` for the Windows installer, built here too;
  * `--preview` for "Promptcut Preview", an app of its own to try a build in).
  *
  * Promptcut builds use product.json. It ships without an update feed.
@@ -27,6 +27,12 @@
  *
  *   4. the .dmg is signed and notarized too, so the download itself opens without a warning.
  *
+ * Windows: an NSIS installer (Promptcut-Setup-<version>-<arch>.exe, per user, no admin) and its feed (latest.yml). It is
+ * built on this Mac: the program's icon and version are written into Promptcut.exe with resedit (rcedit would need
+ * wine). Not code-signed yet (no Windows certificate): SmartScreen asks once, "More info" → "Run anyway".
+ * Installing, updating and uninstalling remove the program's own files only (build/installer.nsh): whatever else is
+ * in the installation folder stays.
+ *
  * Output: .release/<arch>/out (git-ignored). Nothing is uploaded: official builds are published by the project's
  * release pipeline.
  */
@@ -38,10 +44,13 @@ import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fetchNode, nodeSignedByItsMakers } from './bundled-node.mjs';
+import { buildWhisper } from './build-whisper.mjs';
+import { programFiles, unlistedProgramFiles } from './installer-files.mjs';
 import { NODE_ENTRIES, nodeProgramFiles, unpackPatterns } from './node-programs.mjs';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
 import { USAGE, strictTransport } from './mac-info.mjs';
 import { FLAVORS } from '../src/flavor.mjs';
+import { PROTOCOL } from '../src/deep-links.mjs';
 
 const require = createRequire(import.meta.url);
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,15 +60,15 @@ const notices = ['LICENSE', 'THIRD_PARTY_NOTICES.md'];
 const protocol = dirname(require.resolve('promptcut/package.json'));
 const asked = process.argv.find((a) => a.startsWith('--arch='))?.slice('--arch='.length);
 const arch = asked === 'x64' || asked === 'arm64' ? asked : process.arch === 'arm64' ? 'arm64' : 'x64';
-if (process.argv.includes('--platform=win')) throw new Error('Promptcut packages are built for macOS.');
-const work = join(desktop, '.release', arch);
+const win = process.argv.includes('--platform=win');
+const work = join(desktop, '.release', win ? `win-${arch}` : arch);
 const stage = join(work, 'app');
 const out = join(work, 'out');
 /* the Developer ID ("Name (TEAMID)") and its team, from the environment (the release pipeline's secrets) */
 const IDENTITY = appEnv.PROMPTCUT_SIGN_IDENTITY?.trim() || '';
 const TEAM_ID = process.env.APPLE_TEAM_ID?.trim() || '';
-const unsigned = process.argv.includes('--unsigned') || (!IDENTITY || !TEAM_ID);
-if (unsigned && !process.argv.includes('--unsigned')) {
+const unsigned = process.argv.includes('--unsigned') || (!win && (!IDENTITY || !TEAM_ID));
+if (unsigned && !win && !process.argv.includes('--unsigned')) {
   console.warn('PROMPTCUT_SIGN_IDENTITY and APPLE_TEAM_ID are not set: building an unsigned app (not notarized). Official builds are signed by the release pipeline.');
 }
 
@@ -73,7 +82,7 @@ const productFile = join(protocol, 'product.json');
 const product = JSON.parse(readFileSync(productFile, 'utf8'));
 const updates = typeof product.desktop?.updates === 'string' ? product.desktop.updates.trim().replace(/\/+$/, '') : '';
 /** Where the packaged app looks for updates (the release's files are uploaded there), or null: it never looks. */
-export const FEED = updates ? `${updates}/mac/${arch}` : null;
+export const FEED = updates ? `${updates}/${win ? 'win' : 'mac'}/${arch}` : null;
 const NOTARY_PROFILE = appEnv.PROMPTCUT_NOTARY_PROFILE || 'promptcut-notary';
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
@@ -122,42 +131,65 @@ if (offLock.length) {
 /* the build's product file */
 cpSync(productFile, join(stage, 'node_modules/promptcut/product.json'));
 
-/* 2b. ffmpeg, the headless browser and Node, for the platform and chip built for */
+/* 2b. ffmpeg, Whisper, the headless browser and Node, for the platform and chip built for */
 const runtime = join(work, 'runtime');
 const { ffmpegDownloadable, fetchFfmpeg } = await import(pathToFileURL(join(desktop, 'src/ffmpeg-runtime.mjs')).href);
-const platform = 'darwin';
+const platform = win ? 'win32' : 'darwin';
 if (ffmpegDownloadable(platform, arch)) await fetchFfmpeg(join(runtime, 'ffmpeg'), { platform, arch, license: true });
 else console.warn(`No ffmpeg build for ${platform}-${arch}: this app downloads none either; people install their own.`);
+if (!win) cpSync(buildWhisper(arch), join(runtime, 'whisper'), { recursive: true });
 run(process.execPath, [join(stage, 'node_modules/playwright-core/cli.js'), 'install', 'chromium-headless-shell'], {
-  env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: arch === 'arm64' ? 'mac15-arm64' : 'mac15' },
+  env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: win ? 'win64' : arch === 'arm64' ? 'mac15-arm64' : 'mac15' },
 });
 const node = await fetchNode(join(runtime, 'node'), { platform, arch });
-if (!nodeSignedByItsMakers(node)) throw new Error(`${node} is not the Node the Node.js Foundation signed.`);
+if (!win && !nodeSignedByItsMakers(node)) throw new Error(`${node} is not the Node the Node.js Foundation signed.`);
 /* what that Node runs, which it reads only outside the archive */
 const unpacked = nodeProgramFiles(stage, NODE_ENTRIES);
 
 /* 3. the app */
 const builder = require('electron-builder');
 const electronVersion = require('electron/package.json').version;
-const env = unsigned ? { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } : { APPLE_KEYCHAIN_PROFILE: NOTARY_PROFILE, APPLE_TEAM_ID: TEAM_ID };
+const env = unsigned || win ? { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } : { APPLE_KEYCHAIN_PROFILE: NOTARY_PROFILE, APPLE_TEAM_ID: TEAM_ID };
 Object.assign(process.env, env);
 await builder.build({
   projectDir: stage,
   publish: 'never',
-  mac: ['dmg', 'zip'],
+  ...(win ? { win: ['nsis'] } : { mac: ['dmg', 'zip'] }),
   [arch]: true,
   config: {
     /* a Mac app: its system connections encrypted but to this computer, after electron-builder opened them to any
        (mac-info.mjs), then its Node signed apart (signNode); both before the app is signed */
-    afterPack: (context) => {
+    afterPack: win ? async (context) => { await windowsResources(context); requireListedProgramFiles(context); } : (context) => {
       strictTransport(join(context.appOutDir, `${NAME}.app`, 'Contents/Info.plist'));
       if (!unsigned) signNode(context);
     },
     /* unsigned on a Mac: signed ad hoc, whole, before the .dmg and .zip are made. Electron's fuses are written into
        its framework after the linker signed it, and an Apple chip kills a program whose pages no longer match its
        signature ("Code Signature Invalid") the moment it starts */
-    afterSign: unsigned ? (context) => adHocSign(context) : undefined,
+    afterSign: !win && unsigned ? (context) => adHocSign(context) : undefined,
+    win: {
+      icon: join(desktop, 'build/icon.ico'),
+      /* resedit writes the icon and version (afterPack); rcedit would need wine on this Mac */
+      signAndEditExecutable: false,
+      artifactName: `${NAME.replace(' ', '-')}-Setup-\${arch}.\${ext}`,
+    },
+    nsis: {
+      include: join(desktop, 'build/installer.nsh'),
+      /* electron-builder leaves these out of its archive and adds them back apart, skipping node_modules: the
+         library's previews (node_modules/promptcut/library/.../preview.mp4) would never reach the computer */
+      preCompressedFileExtensions: null,
+      /* the installer asks where to put the app (the person's own folder by default), so it need not live on C: */
+      oneClick: false,
+      allowToChangeInstallationDirectory: true,
+      perMachine: false,
+      installerIcon: join(desktop, 'build/icon.ico'),
+      uninstallerIcon: join(desktop, 'build/icon.ico'),
+      shortcutName: NAME,
+      deleteAppDataOnUninstall: false,
+      artifactName: `${NAME.replace(' ', '-')}-Setup-\${arch}.\${ext}`,
+    },
     appId,
+    protocols: [{ name: NAME, schemes: [PROTOCOL] }],
     productName: NAME,
     copyright: 'Copyright © 2026 Promptcut contributors',
     electronVersion,
@@ -166,7 +198,7 @@ await builder.build({
        starts, and every package they need. The rest (the main process's own code, the updater) stays in the archive */
     asarUnpack: unpackPatterns(unpacked),
     files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*', ...notices],
-    /* ffmpeg, the headless browser and Node (2b), as files of their own beside the archive: they run as programs */
+    /* the programs from 2b run as files of their own beside the archive */
     extraResources: [{ from: runtime, to: 'runtime' }],
     directories: { output: out, buildResources: join(desktop, 'build') },
     electronFuses: {
@@ -203,7 +235,7 @@ await builder.build({
   },
 });
 
-if (!unsigned && FEED) {
+if (!unsigned && !win && FEED) {
   const app = join(out, arch === 'arm64' ? 'mac-arm64' : 'mac', `${NAME}.app`);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
   run('/usr/bin/xcrun', ['stapler', 'validate', app]);
@@ -221,9 +253,9 @@ if (!unsigned && FEED) {
   writeFileSync(feed, readFileSync(feed, 'utf8').replace(new RegExp(`(- url: ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n\\s+sha512: )\\S+(\\n\\s+size: )\\d+`), `$1${sha512}$2${bytes.length}`));
   if (!readFileSync(feed, 'utf8').includes(sha512)) throw new Error('the feed does not list the signed .dmg');
 }
-console.log(`\n${readdirSync(out).filter((f) => /\.(dmg|zip|yml)$/.test(f)).map((f) => join(out, f)).join('\n')}`);
+console.log(`\n${readdirSync(out).filter((f) => /\.(dmg|zip|exe|yml)$/.test(f)).map((f) => join(out, f)).join('\n')}`);
 console.log(`feed: ${FEED ?? 'none (a build of this source: it never looks for updates)'}`);
-if (FEED && !existsSync(join(out, 'latest-mac.yml'))) process.exitCode = 1;
+if (FEED && !existsSync(join(out, win ? 'latest.yml' : 'latest-mac.yml'))) process.exitCode = 1;
 
 /**
  * The app's Node, signed as Promptcut's before electron-builder signs the rest (which leaves it be: mac.signIgnore),
@@ -239,4 +271,39 @@ function signNode(context) {
 /** An unsigned Mac app signed ad hoc (no identity), all of it, so it starts. @param {{ appOutDir: string }} context */
 function adHocSign(context) {
   execFileSync('codesign', ['--force', '--deep', '--sign', '-', join(context.appOutDir, `${NAME}.app`)], { stdio: 'inherit' });
+}
+
+/**
+ * The Windows uninstaller removes the program files build/installer.nsh names and nothing else, so what people keep in
+ * the installation folder stays: a file of this package that it does not name would be left behind for good.
+ * @param {{ appOutDir: string }} context
+ */
+function requireListedProgramFiles(context) {
+  const lists = programFiles(readFileSync(join(desktop, 'build/installer.nsh'), 'utf8'), `${NAME}.exe`);
+  const unlisted = unlistedProgramFiles(context.appOutDir, lists);
+  if (unlisted.length) {
+    throw new Error(`build/installer.nsh does not list these program files, so the uninstaller would leave them behind:\n${unlisted.map((path) => `  ${path}`).join('\n')}`);
+  }
+}
+
+/** The app executable's icon and version, as rcedit would write them. */
+async function windowsResources(context) {
+  const ResEdit = await import('resedit');
+  const PE = await import('pe-library');
+  const file = join(context.appOutDir, `${NAME}.exe`);
+  const exe = PE.NtExecutable.from(readFileSync(file), { ignoreCert: true });
+  const res = PE.NtExecutableResource.from(exe);
+  const icon = ResEdit.Data.IconFile.from(readFileSync(join(desktop, 'build/icon.ico')));
+  ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, 1, 1033, icon.icons.map((item) => item.data));
+  const info = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0] ?? ResEdit.Resource.VersionInfo.createEmpty();
+  const [major, minor, patch] = pkg.version.split('.').map(Number);
+  info.setFileVersion(major, minor, patch, 0, 1033);
+  info.setProductVersion(major, minor, patch, 0, 1033);
+  info.setStringValues({ lang: 1033, codepage: 1200 }, {
+    ProductName: NAME, FileDescription: NAME, CompanyName: 'Promptcut', OriginalFilename: `${NAME}.exe`,
+    InternalName: NAME, LegalCopyright: 'Copyright © 2026 Promptcut contributors', FileVersion: pkg.version, ProductVersion: pkg.version,
+  });
+  info.outputToResourceEntries(res.entries);
+  res.outputResource(exe);
+  writeFileSync(file, Buffer.from(exe.generate()));
 }

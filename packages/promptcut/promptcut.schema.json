@@ -398,7 +398,7 @@
           }
         },
         "site": {
-          "description": "Its website as people know it, shown on its page: a host and maybe a path, no scheme (example.com/api).",
+          "description": "Its website as people know it, shown on its page: a host and maybe a path, no scheme (elevenlabs.io, brave.com/search/api).",
           "type": "string",
           "pattern": "^[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:/[A-Za-z0-9._~/-]*)?$"
         },
