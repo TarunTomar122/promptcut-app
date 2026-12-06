@@ -1513,14 +1513,11 @@ export class AgentSession {
   /**
    * Send a message; resolves with the stopReason when the turn ends. Everything on the way comes from onUpdate.
    * `turnId`: the app's own agent writes each request to its model in that turn's log (chat-store.mjs).
-   * `preferences`: the person's saved rules, for the app's own agent to add to its requests (learnings-ipc.mjs).
    */
-  async prompt(blocks, { turnId, recover = false, preferences = '' } = {}) {
+  async prompt(blocks, { turnId, recover = false } = {}) {
     if (!this.sessionId) throw new Error('The session has not started.');
     if (recover && !turnId) throw new Error('The task to continue was not specified.');
-    /* `preferences` (the app's own agent): the person's saved rules, which it adds to each request to its model and keeps
-       nowhere (pi-agent.mjs) */
-    const meta = this.opts.harness && turnId ? { _meta: { promptcut: { turnId, cwd: this.opts.cwd, ...(recover ? { recover } : {}), ...(preferences ? { preferences } : {}) } } } : {};
+    const meta = this.opts.harness && turnId ? { _meta: { promptcut: { turnId, cwd: this.opts.cwd, ...(recover ? { recover } : {}) } } } : {};
     const told = this.instructions && !(recover && this.opts.harness) ? [{ type: 'text', text: this.instructions }] : [];
     // ACP can reopen a conversation but has no operation to resume an interrupted prompt.
     if (recover && !this.opts.harness) told.push({ type: 'text', text: [

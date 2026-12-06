@@ -46,8 +46,6 @@ interface Native {
   /* the composer's Skills button (src/skills-ipc.mjs) */
   skills: Record<string, (...args: never[]) => Promise<unknown>>;
   prefs: { get(): Promise<AppPrefs>; set(next: Partial<AppPrefs>): Promise<unknown>; onChange(listener: Listener<AppPrefs>): Stop };
-  /* the person's saved rules (src/learnings-ipc.mjs): the chat's app-bridge.ts types them */
-  learnings?: Record<string, (...args: never[]) => unknown>;
   saveLayout(layout: { chatOpen: boolean; chatWidth: number }): void;
   setTheme(theme: Theme): void;
   setLanguage(language: string): void;
@@ -635,8 +633,6 @@ const ready = hello.then((h) => {
   /* the chat's record of each project, in its .promptcut/chat and .promptcut/logs */
   chat: native.chat,
   skills: native.skills,
-  /* the person's saved rules: a proposal's card under a reply, and the Learnings list */
-  learnings: native.learnings,
   asks: { get: asks.get, onChange: asks.on, answer: (id: string, allow: boolean) => answerAsk(id, allow) },
   developer,
 };
