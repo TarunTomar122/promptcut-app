@@ -100,6 +100,7 @@ export function momentCandidates(words, voice, { min, max, query }) {
     const ranked = new Array(MAX_LENGTHS);
     const matched = new Set();
     let laughs = false, end = 0;
+    let earliestBucket = -1;
     for (let j = i; j < lines.length; j++) {
       const line = lines[j];
       end = Math.max(end, line.end);
@@ -112,10 +113,12 @@ export function momentCandidates(words, voice, { min, max, query }) {
       const bucket = Math.min(MAX_LENGTHS - 1, Math.floor(MAX_LENGTHS * Math.max(0, length - min) / Math.max(1e-8, max - min)));
       const score = 2 + Number(opening.hook) * 1.6 + topicChange + Number(laughs) * 1.25 + matched.size * 4
         + (j > i ? 0.7 : 0) - Number(startsAtPause) - Math.abs(length - (min + max) * 0.5) / Math.max(1, max - min);
-      if (!ranked[bucket] || score > ranked[bucket].score) {
-        ranked[bucket] = { first: opening.first, last: line.last, in: opening.start, out: end, score, matched: matched.size,
-          topics: matched.size ? [...matched].join(', ') : '', hook: opening.hook, topicChange, startsAtPause, laughs };
-      }
+      const clip = () => ({ first: opening.first, last: line.last, in: opening.start, out: end, score, matched: matched.size,
+        topics: matched.size ? [...matched].join(', ') : '', hook: opening.hook, topicChange, startsAtPause, laughs });
+      /* the earliest ending this opening allows keeps its length's place: it leaves the most room for the moments
+         after it (the others are the best of their lengths) */
+      if (earliestBucket < 0) { earliestBucket = bucket; ranked[bucket] = clip(); continue; }
+      if (bucket !== earliestBucket && (!ranked[bucket] || score > ranked[bucket].score)) ranked[bucket] = clip();
     }
     for (const clip of ranked) {
       if (!clip) continue;
