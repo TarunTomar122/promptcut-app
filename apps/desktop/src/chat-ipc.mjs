@@ -35,7 +35,6 @@ import { PROJECT_DIR } from 'promptcut/kernel/project-folder';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
 import { chatDir, deleteConversation, describePaths, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
-import { withoutPreferences } from 'promptcut/learnings';
 import { changes, dropHold, holdDir, snapshot, turnBefore } from './file-changes.mjs';
 
 /** a turn's requests are those its agent's record has from a moment before it began to a moment after it ended */
@@ -56,8 +55,7 @@ export async function withAgentRecord(found, prompt = null) {
     agent: first.agent, sessionId, cwd: first.cwd, env: await loginShellVariables({ staleOk: true }), log: first.opened?.log ?? null,
     from: first.t - RECORD_MARGIN_MS, to: done ? done.t + RECORD_MARGIN_MS : Date.now() + RECORD_MARGIN_MS,
   });
-  /* the person's saved rules out of what is shown as the turn's requests, as out of what is written (agent-record-worker.mjs) */
-  return read?.calls.length ? { ...found, calls: withoutPreferences(withoutPictures(compactCalls(read.calls))), callsWhole: true } : found;
+  return read?.calls.length ? { ...found, calls: withoutPictures(compactCalls(read.calls)), callsWhole: true } : found;
 }
 
 /**

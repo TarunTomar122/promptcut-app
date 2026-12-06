@@ -11,6 +11,9 @@ import { makeReel } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
 import { makeLikeVideo } from './like-video/index.mjs';
 import { findFootage } from './footage.mjs';
+import { footageIndex } from './footage-index.mjs';
+import { makeMoments } from './moments.mjs';
+import { footageJobs, runFootageJob, startFootageJob } from './footage-jobs.mjs';
 
 const answer = (data) => ({ ok: true, data, lines: [JSON.stringify(data)] });
 const progressTo = (say) => ({ step, status, reason, message }) => say(`autocut ${step}: ${status}${reason || message ? ` (${reason ?? message})` : ''}`);
@@ -84,3 +87,35 @@ export const launch = (input, context) => action(() => makeLaunchFilm(context.pr
 export const likeVideo = (input, context) => action(() => makeLikeVideo(context.project ?? context.cwd, input, { progress: progressTo(context.say) }));
 
 export const footage = (input, context) => action(() => findFootage(context.project ?? context.cwd, { ...input, progress: progressTo(context.say) }));
+
+function recordingAction(run) {
+  return (input, context) => action(() => {
+    if (!context.project) throw new HttpError(400, 'Run this from a Promptcut project with media.');
+    return run(context.project, input, { progress: progressTo(context.say) });
+  });
+}
+
+export const localFootage = recordingAction(async (root, { background, status, stop, job, ...input }, options) => {
+  if ([background, status, stop].filter(Boolean).length > 1 || (job && !status && !stop))
+    throw new HttpError(400, 'Use one of --background, --status or --stop. --job limits status or stop to one job.');
+  if (status || stop) {
+    if (Object.keys(input).length) throw new HttpError(400, 'Use --job to select a background job.');
+    return footageJobs(root, { stop, job });
+  }
+  if (background) return startFootageJob(root, input);
+  const worker = process.env.PROMPTCUT_FOOTAGE_JOB;
+  return worker ? runFootageJob(root, worker, input, options) : footageIndex(root, input, options);
+});
+export const moments = recordingAction(makeMoments);
+
+function timelineEdit(mode) {
+  return (input, context) => action(async () => {
+    if (!context.project) throw new HttpError(400, 'Run this from the film project.');
+    const { editTimeline } = await import('./timeline-edits.mjs');
+    return editTimeline(context.project, mode, input, { progress: progressTo(context.say) });
+  });
+}
+
+export const punchIn = timelineEdit('punch-in');
+export const screenZoom = timelineEdit('screen-zoom');
+export const speedLoading = timelineEdit('speed-loading');
