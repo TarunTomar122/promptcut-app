@@ -39,21 +39,29 @@ export function kill(proc) {
   else proc.kill('SIGKILL');
 }
 
-/** Run ffmpeg; `timeoutMs`: stop it and fail with `what` when it has not finished by then. `cwd`: the folder it runs
+/** Run ffmpeg. `timeoutMs` caps the total time and `idleTimeoutMs` caps time without output progress. `cwd`: the folder it runs
     in, which a file named in a filter is read from. `onFrames`: told how many frames it has written so far, as it
     goes (its `-progress` report, about twice a second). */
-export function ffmpeg(args, { input = false, timeoutMs = 0, what = 'ffmpeg', cwd = undefined, signal = undefined, onFrames = undefined } = {}) {
+export function ffmpeg(args, { input = false, timeoutMs = 0, idleTimeoutMs = 0, what = 'ffmpeg', cwd = undefined, signal = undefined, onFrames = undefined } = {}) {
   /* -nostdin: ffmpeg never reads keys from a terminal it was started in (an agent's shell is one) */
-  const progress = onFrames ? ['-progress', 'pipe:1', '-stats_period', '0.25'] : [];
-  const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...progress, ...args], { stdio: [input ? 'pipe' : 'ignore', onFrames ? 'pipe' : 'inherit', 'pipe'], windowsHide: true, cwd });
-  if (onFrames && proc.stdout) {
-    let rest = '';
+  const watchProgress = Boolean(onFrames || idleTimeoutMs);
+  const progress = watchProgress ? ['-progress', 'pipe:1', '-stats_period', '0.25'] : [];
+  const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...progress, ...args], { stdio: [input ? 'pipe' : 'ignore', watchProgress ? 'pipe' : 'inherit', 'pipe'], windowsHide: true, cwd });
+  let stalled = false;
+  const idle = idleTimeoutMs > 0 ? setTimeout(() => { stalled = true; kill(proc); }, idleTimeoutMs) : null;
+  idle?.unref();
+  if (watchProgress && proc.stdout) {
+    let rest = '', lastTime = -Infinity;
     proc.stdout.on('data', (d) => {
       const lines = (rest + d).split('\n');
       rest = lines.pop() ?? '';
       for (const line of lines) {
         const m = /^frame=(\d+)/.exec(line);
-        if (m) onFrames(Number(m[1]));
+        if (m) onFrames?.(Number(m[1]));
+        if (idle && line.startsWith('out_time_us=')) {
+          const time = Number(line.slice('out_time_us='.length));
+          if (time > lastTime) { lastTime = time; idle.refresh(); }
+        }
       }
     });
   }
@@ -69,8 +77,10 @@ export function ffmpeg(args, { input = false, timeoutMs = 0, what = 'ffmpeg', cw
     proc.on('error', (e) => fail(new Error(`ffmpeg: ${e.code === 'ENOENT' ? 'not found on the PATH' : e.message}`)));
     proc.on('close', (code) => {
       if (timer) clearTimeout(timer);
+      if (idle) clearTimeout(idle);
       signal?.removeEventListener('abort', cancel);
       if (signal?.aborted) fail(new Error('cancelled'));
+      else if (stalled) fail(new Error(`${what} stopped reporting progress`));
       else if (late) fail(new Error(`${what} did not finish within ${Math.round(timeoutMs / 1000)} s`));
       else if (code === 0) ok();
       else fail(new Error(`ffmpeg: ${err.trim() || `exit ${code}`}`));
