@@ -129,7 +129,7 @@ const { ffmpegDownloadable, fetchFfmpeg } = await import(pathToFileURL(join(desk
 const platform = 'darwin';
 if (ffmpegDownloadable(platform, arch)) await fetchFfmpeg(join(runtime, 'ffmpeg'), { platform, arch, license: true });
 else console.warn(`No ffmpeg build for ${platform}-${arch}: this app downloads none either; people install their own.`);
-if (!win) cpSync(buildWhisper(arch), join(runtime, 'whisper'), { recursive: true });
+cpSync(buildWhisper(arch), join(runtime, 'whisper'), { recursive: true });
 run(process.execPath, [join(stage, 'node_modules/playwright-core/cli.js'), 'install', 'chromium-headless-shell'], {
   env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: arch === 'arm64' ? 'mac15-arm64' : 'mac15' },
 });
