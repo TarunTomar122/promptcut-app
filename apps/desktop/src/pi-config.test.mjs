@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, retryNotice, stopReason, toolCall, toolContent, withPreferences } from './pi-config.mjs';
+import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /** One of the person's own models, as the roster's harness gives it. */
 const own = (id, over = {}) => ({ id, name: id.toUpperCase(), api: 'openai-completions', baseUrl: `https://${id}.test/v1`, keyEnv: `K_${id}`, model: `${id}-model`, levels: ['auto'], effort: 'auto', ...over });
@@ -237,21 +237,4 @@ test('Cloudflare and model gateway timeouts show a short message while diagnosti
     assert.equal(e.details, errorMessage);
     return true;
   });
-});
-
-test("the person's saved rules go after the words of their last message in a request; none: the same list", () => {
-  const messages = [
-    { role: 'system', content: 'sys' },
-    { role: 'user', content: [{ type: 'text', text: 'first' }] },
-    { role: 'assistant', content: [{ type: 'text', text: 'ok' }] },
-    { role: 'user', content: [{ type: 'text', text: 'second' }, { type: 'image', data: 'x', mimeType: 'image/png' }] },
-    { role: 'toolResult', content: [{ type: 'text', text: 'ran' }] },
-  ];
-  assert.equal(withPreferences(messages, ''), messages);
-  const told = withPreferences(messages, '\n\nNOTE');
-  assert.deepEqual(told[3].content.at(-1), { type: 'text', text: '\n\nNOTE' });
-  assert.equal(told[1], messages[1], 'an earlier message is not touched');
-  assert.equal(messages[3].content.length, 2, 'the list given is not changed');
-  assert.equal(withPreferences([{ role: 'user', content: 'plain' }], '!')[0].content, 'plain!');
-  assert.equal(withPreferences([{ role: 'system', content: 's' }], '!').length, 1);
 });

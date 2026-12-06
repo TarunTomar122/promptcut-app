@@ -53,22 +53,6 @@ const REQUEST_HEADROOM = 1024 * 1024;
 export const TOO_LARGE = /^\s*413\b|request entity too large|payload too large|request_too_large|request too large/i;
 
 /**
- * A request's messages with the person's saved rules (learnings-ipc.mjs `note`) after the words of its last message of
- * theirs: only in what goes to the model, never in the session's transcript, which keeps their words as they wrote them.
- * The same list when there are none.
- * @param {any[]} messages @param {string} note
- */
-export function withPreferences(messages, note) {
-  if (!note) return messages;
-  let at = -1;
-  for (let i = messages.length - 1; i >= 0; i--) if (messages[i]?.role === 'user') { at = i; break; }
-  if (at < 0) return messages;
-  const m = messages[at];
-  const content = typeof m.content === 'string' ? `${m.content}${note}` : [...(Array.isArray(m.content) ? m.content : []), { type: 'text', text: note }];
-  return messages.map((x, i) => (i === at ? { ...m, content } : x));
-}
-
-/**
  * Claude Code's published strategy: leave history intact until a request exceeds a size/count limit, then remove
  * a batch of the oldest pictures with room for more. https://code.claude.com/docs/en/prompt-caching#accumulating-many-images
  * `omitted` identifies occurrences, not files: rereading the same file adds a new picture. Persist these keys in Pi's
