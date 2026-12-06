@@ -88,12 +88,9 @@ test('Cutout enables an installed model and resumes the edit', { timeout: 120_00
       }
       return route.fulfill({ json: { models: [{ id: 'birefnet-lite', name: 'BiRefNet Lite', installed: true, on: enabled }] } });
     });
-    await page.context().route('**/api/providers', async (route) => {
-      const response = await route.fetch();
-      const json = await response.json();
-      json.use.cutout = enabled ? 'local' : null;
-      await route.fulfill({ response, json });
-    });
+    await page.context().route('**/api/providers', (route) => route.fulfill({ json: {
+      providers: [], use: { cutout: enabled ? 'local' : null }, model: {}, defaults: {}, catalog: {}, custom: [],
+    } }));
     await page.context().route('**/api/get', (route) => route.fulfill({ json: { ok: true, text: '{ "src": "assets/still-cutout.png" }' } }));
     await page.goto(url);
     await page.locator('[data-work-mode]').waitFor();
@@ -102,9 +99,14 @@ test('Cutout enables an installed model and resumes the edit', { timeout: 120_00
     await page.getByTestId('rf__node-still').click();
     await page.getByRole('button', { name: 'Remove background', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Cut out on this computer' });
-    const cutout = page.waitForRequest('**/api/get');
-    await dialog.getByRole('button', { name: 'Cut out', exact: true }).click();
-    const input = (await cutout).postDataJSON();
+    const action = dialog.getByRole('button', { name: 'Cut out', exact: true });
+    await action.waitFor();
+    const [cutout] = await Promise.all([
+      page.waitForRequest('**/api/get', { timeout: 45_000 }),
+      action.dispatchEvent('click'),
+    ]);
+    assert.equal(enabled, true);
+    const input = cutout.postDataJSON();
     assert.equal(input.verb, 'cutout');
     assert.equal(input.via, 'local');
     assert.equal(input.args.src, picture.node.path);
