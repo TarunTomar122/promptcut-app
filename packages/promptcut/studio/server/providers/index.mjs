@@ -14,11 +14,16 @@
 import { HttpError, json, readJson } from '../http.mjs';
 import { changeSettings, cleanKey, envKey, kindOf, modelFor, providerKey, readSettings } from '../keys.mjs';
 import { shownService, withService } from '../custom-services.mjs';
+import { cancelSignIn, signInState, signOut, startSignIn } from '../sign-in.mjs';
+import { desktopAccount, lastAccountConnection } from '../account.mjs';
+import { accountProfile, lastAccountProfile } from '../account-profile.mjs';
+import { accountId, forgetAccount, signedIn, signedInAccounts, useAccount } from '../accounts.mjs';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PLUGINS, pluginsDir } from '../../../src/plugins.mjs';
 import { appIconIn } from '../../../src/skills.mjs';
+import promptcut, { runsAt } from './promptcut.mjs';
 import local from './local.mjs';
 import { appStore, commons, openverse } from '../broll-providers.mjs';
 import { webShots } from '../broll-capture.mjs';
@@ -33,7 +38,7 @@ import { programServices } from '../service-programs.mjs';
  */
 
 /** The kernel's own two: the Promptcut account (its credits) and Local services, which takes no key. */
-const KERNEL = [local];
+const KERNEL = [promptcut, local];
 // Public acquisitions have no account, credential, or model defaults in Settings.
 const PUBLIC_MEDIA = [openverse, commons, appStore, webShots];
 export const publicMediaProvider = (/** @type {string} */ id) => PUBLIC_MEDIA.find((provider) => provider.id === id);
@@ -77,6 +82,7 @@ export function servicesReady() {
     BASE.unshift(...services);
     OWN.splice(0, KERNEL.length, ...BASE);
     /* what Promptcut's service runs of theirs is made as they say */
+    runsAt(services);
   })();
 }
 void servicesReady();
@@ -230,13 +236,59 @@ export function shownChoices(settings) {
   };
 }
 
+const INVALID_ACCOUNT = 'This Promptcut connection is no longer valid. Connect again.';
+
+/**
+ * The other accounts signed in to a provider here (accounts.mjs), as the editor page shows them: an id for switching
+ * to or signing out of each, its email, and (Promptcut's) its name and picture. `fresh`: the profiles asked of the
+ * service (kept ten minutes); else only those already read.
+ * @param {Provider} provider @param {ProviderSettings} settings @param {{ fresh?: boolean }} [options]
+ */
+async function otherAccounts(provider, settings, { fresh = false } = {}) {
+  if (!provider.signIn) return [];
+  const others = signedInAccounts(settings, provider.id).filter((a) => !a.current);
+  return Promise.all(others.map(async (a) => {
+    const profile = provider.id !== 'promptcut' ? null : fresh ? await accountProfile(a.key) : lastAccountProfile(a.key);
+    return { id: a.id, account: a.email, ...(profile ? { profile } : {}) };
+  }));
+}
+
+/** An account card can render from the local credential and cached details while Services is still loading. */
+async function localAccount() {
+  const signingIn = signInState();
+  const settings = await readSettings(undefined, { strict: true });
+  const key = providerKey(promptcut, settings);
+  const invalid = lastAccountConnection(key?.key)?.status === 401;
+  const profile = !invalid && key?.source === 'file' ? lastAccountProfile(key.key) : null;
+  const others = await otherAccounts(promptcut, settings);
+  return {
+    account: {
+      source: invalid ? null : key?.source ?? null, env: key?.env ?? promptcut.env,
+      account: key?.source === 'file' ? settings.accounts.promptcut ?? null : null,
+      keysUrl: promptcut.keysUrl,
+      ...(invalid ? { connectionError: INVALID_ACCOUNT } : {}),
+      ...(profile ? { profile } : {}),
+      ...(others.length ? { others } : {}),
+    },
+    signingIn,
+  };
+}
+
 /** What Settings → Services shows. Never a key: where it comes from and its last four characters. */
 async function state() {
+  const signingIn = signInState();
   const settings = await readSettings(undefined, { strict: true });
-  await freshProviders();
+  const signed = providerKey(promptcut, settings);
+  const [account, profile, others] = await Promise.all([
+    desktopAccount({ settings }),
+    signed?.source === 'file' && lastAccountConnection(signed.key)?.status !== 401 ? accountProfile(signed.key) : null,
+    otherAccounts(promptcut, settings, { fresh: true }),
+    freshProviders(),
+  ]);
   return {
     providers: OWN.map((p) => {
       const key = providerKey(p, settings);
+      const invalid = p.id === 'promptcut' && account.connection?.status === 401;
       /* `envKey`: the environment has one (connected or not), so connecting can use it */
       const inEnv = envKey(p);
       /* what its plugin says of it: its name and what it is by language, its website, the service it is shown with;
@@ -252,7 +304,13 @@ async function state() {
         /* `keyless`: it connects without a key; connected so, it has no last four */
         ...(p.keyless ? { keyless: true } : {}),
         /* `noKey`: it takes no key at all (a local service): connected and disconnected with one click */
-        ...(p.ready ? { noKey: true } : {}), source: key?.source ?? null, last4: key?.key ? key.key.slice(-4) : null,
+        ...(p.ready ? { noKey: true } : {}), source: invalid ? null : key?.source ?? null, last4: key?.key ? key.key.slice(-4) : null,
+        ...(invalid ? { connectionError: INVALID_ACCOUNT } : {}),
+        /* connected by signing in (sign-in.mjs), and as whom */
+        signIn: Boolean(p.signIn), account: key?.source === 'file' ? settings.accounts[p.id] ?? null : null,
+        ...(p.id === 'promptcut' && !invalid && profile ? { profile } : {}),
+        /* the other accounts signed in to it here, switched to at once (accounts.mjs) */
+        ...(p.id === 'promptcut' && others.length ? { others } : {}),
         /* one the person added (added.mjs), not built in */
         ...(p.added ? { added: true } : {}),
       };
@@ -261,30 +319,86 @@ async function state() {
     ...(addedProblems.size ? { addedProblems: [...addedProblems].map(([folder, problem]) => ({ folder, problem })) } : {}),
     /* the services whose plugin could not be run or is left out, and why (Promptcut's by id, the person's by uid) */
     ...(serviceProblems.size + programProblems.size ? { serviceProblems: [...serviceProblems, ...programProblems].map(([id, problem]) => ({ id, problem })) } : {}),
+    signingIn,
     ...shownChoices(settings),
     custom: settings.custom.map(shownService),
+    /* the library searched by meaning at Promptcut's service, or by its words alone */
+    librarySearch: settings.libraryOff ? null : 'promptcut',
   };
 }
 
-/** Disconnect a service without changing its configured models. @param {Provider} provider */
-async function disconnect(provider) {
+/**
+ * Disconnect `provider`. One signed in to (`signIn`): signed out of the account `account` (accountId; null: the one in
+ * use), its key revoked there, then forgotten; the one in use, the last used other one takes its place (accounts.mjs).
+ * Once none is kept, it is not connected: what it served is served by another. Answers whether there was such an
+ * account (one with no key kept here, the environment's or none, is disconnected all the same).
+ * @param {Provider} provider @param {string | null} account
+ */
+async function signOutOf(provider, account) {
+  let gone = /** @type {string | null} */ (null);
   await changeSettings((s) => {
-    delete s.keys[provider.id];
+    const inUse = account === null || (Boolean(s.keys[provider.id]) && accountId(s.keys[provider.id]) === account);
+    if (provider.signIn) gone = forgetAccount(s, provider.id, account);
+    else { delete s.keys[provider.id]; delete s.accounts[provider.id]; }
+    /* one not in use signed out of, or another account of it used now: it stays connected */
+    if (!inUse || Object.hasOwn(s.keys, provider.id)) return;
+    /* one connected without a kept key (the environment's, or none at all) stays off until connected again */
     if ((envKey(provider) || provider.ready) && !s.off.includes(provider.id)) s.off.push(provider.id);
+    /* a model chosen with it stays chosen, run with Promptcut's credits where they offer it (catalog.mjs): the way the
+       person chose for it goes with it */
     if (!providerKey(provider, s)) s.pin = s.pin.filter((verb) => s.use[verb] !== provider.id);
   });
+  if (gone && provider.signIn) await signOut(/** @type {Provider & { signIn: NonNullable<Provider['signIn']> }} */ (provider), gone);
+  return account === null || gone !== null;
 }
 
 /**
- * Studio's /api/providers routes use the local launcher key. GET returns provider status and model choices.
- * The key routes keep or disconnect a provider key. The use route sets the preferred model.
- * Billing opens the selected provider's console. The custom routes manage user-added provider definitions.
+ * Studio's `/api/providers/*` (the editor page, with the launch key like the rest of the API). Each answers the state:
+ *   GET    /api/providers           → { providers: [{ id, name, verbs, models: { verb: [{ id, name }] }, keysUrl, pricingUrl, env,
+ *                                       keyless?, noKey?, source: 'file' | 'env' | null, last4, account, profile? (Promptcut: { name, avatar }),
+ *                                       others? (Promptcut: the other accounts signed in here, [{ id, account, profile? }]) }],
+ *                                       catalog: { verb: [{ key, name, maker, ways: [{ via, model, pays, ready }], recommended? }] },
+ *                                       defaults: { verb: { key, via, model, chosen } | { off: true } | null },
+ *                                       use: { verb: provider id | null }  (who runs it now),
+ *                                       model: { verb: model id | null }  (its id there),
+ *                                       librarySearch: 'promptcut' | null }
+ *   PUT    /api/providers/:id/key   { key }               the key kept for that provider
+ *   PUT    /api/providers/:id/key   { env: true }         the environment's key used for it again
+ *   PUT    /api/providers/:id/key   { key: '' }           a keyless provider connected without a key
+ *   DELETE /api/providers/:id/key                         disconnected: the kept key forgotten, the environment's
+ *                                                         not used (until it is connected again)
+ *   PUT    /api/providers/use       { verb, key, via? }  the model that kind of media is made with, by its key
+ *                                       (catalog.mjs), run its first ready way; `via`: that way, chosen too
+ *   PUT    /api/providers/use       { verb, provider, model? }  the same by who runs it (an id, or null: none),
+ *                                       and with which of its models (its first when none is given)
+ *   PUT    /api/providers/library-search { on }  the library searched by meaning at Promptcut's service (on, the
+ *                                       default) or by its words alone
+ *   POST   /api/providers/:id/billing → {}, the provider's own page for its balance opened in the person's browser
+ *   POST   /api/providers/:id/sign-in  { add? }  a provider with `signIn`: its website opened in the person's browser to
+ *                                       sign in (sign-in.mjs); the state's `signingIn` says who is waiting, and why
+ *                                       the last one failed; the key it gives is kept like a pasted one, with
+ *                                       `account` (the email it is connected as), and is the account used from then
+ *                                       on. `add`: the account signed in before stays signed in (`others`); else it
+ *                                       is replaced, its key revoked (accounts.mjs)
+ *   POST   /api/providers/:id/sign-in/cancel  the waiting sign-in dropped
+ *   GET    /api/providers/:id/accounts → { accounts: [{ id, account, current, profile? }] }  the accounts signed in to
+ *                                       it here, the one in use first, then the last used
+ *   POST   /api/providers/:id/accounts/:account/use   that account used from now on (the one in use stays signed in)
+ *   DELETE /api/providers/:id/accounts/:account       signed out of that account: its key revoked there, then
+ *                                       forgotten; the one in use: the last used other one is used in its place
+ *   (DELETE /api/providers/:id/key signs a signed-in provider out of the account in use, the same way)
+ *   POST   /api/providers/custom   { name, url, key?, auth?, note? }   one of the person's own services added
+ *                                       (custom-services.mjs); the state has `custom: [{ id, name, url, auth, note,
+ *                                       last4 }]`
+ *   PUT    /api/providers/custom/:id  the same fields, changed (no `key`: kept as it is; '': none)
+ *   DELETE /api/providers/custom/:id  taken away
  * @param {Req} req @param {Res} res @param {string[]} parts the path after /api/providers
  * @param {{ openBrowser: (url: string) => void }} options
  */
 export async function providersRoute(req, res, parts, { openBrowser }) {
   await servicesReady();
   if (!parts.length && req.method === 'GET') return json(res, 200, await state());
+  if (parts.length === 2 && parts[0] === 'promptcut' && parts[1] === 'account' && req.method === 'GET') return json(res, 200, await localAccount());
   if (parts[0] === 'custom' && parts.length <= 2) {
     const id = parts[1] ?? null;
     if (id === null ? req.method !== 'POST' : req.method !== 'PUT' && req.method !== 'DELETE') throw new HttpError(405, 'POST to add, PUT or DELETE one');
@@ -302,9 +416,63 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
   }
   if (parts.length === 2 && parts[1] === 'billing' && req.method === 'POST') {
     const provider = OWN.find((p) => p.id === parts[0]);
-    if (!provider?.billingUrl) throw new HttpError(404, 'no such provider billing page');
+    if (!provider) throw new HttpError(404, 'no such provider');
     openBrowser(provider.billingUrl);
     return json(res, 200, {});
+  }
+  if (parts[1] === 'sign-in' && req.method === 'POST' && parts.length <= 3) {
+    const provider = OWN.find((p) => p.id === parts[0]);
+    if (!provider?.signIn) throw new HttpError(404, 'no such provider to sign in to');
+    if (parts[2] === 'cancel') cancelSignIn();
+    else if (parts.length === 2) {
+      const id = provider.id;
+      const { add } = /** @type {{ add?: unknown }} */ (await readJson(req));
+      const signing = /** @type {Provider & { signIn: NonNullable<Provider['signIn']> }} */ (provider);
+      await startSignIn(signing, {
+        openBrowser,
+        add: add === true,
+        done: async ({ key, email }) => {
+          await provider.refresh?.({ force: true });
+          let dropped = /** @type {string[]} */ ([]);
+          await changeSettings((s) => {
+            dropped = signedIn(s, id, { key, email }, { add: add === true });
+            s.off = s.off.filter((x) => x !== id);
+          });
+          /* a key replaced (the same account signed in again, or the one before when not adding) is of no use now */
+          await Promise.all(dropped.map((old) => signOut(signing, old)));
+        },
+      });
+    } else throw new HttpError(404, 'no such API');
+    return json(res, 200, await state());
+  }
+  if (parts[1] === 'accounts' && parts.length <= 4) {
+    const provider = OWN.find((p) => p.id === parts[0]);
+    if (!provider?.signIn) throw new HttpError(404, 'no such provider to sign in to');
+    if (parts.length === 2 && req.method === 'GET') {
+      const settings = await readSettings(undefined, { strict: true });
+      const others = await otherAccounts(provider, settings, { fresh: true });
+      const current = signedInAccounts(settings, provider.id).find((a) => a.current);
+      const profile = current && provider.id === 'promptcut' ? await accountProfile(current.key) : null;
+      return json(res, 200, { accounts: [
+        ...(current ? [{ id: current.id, account: current.email, current: true, ...(profile ? { profile } : {}) }] : []),
+        ...others.map((a) => ({ ...a, current: false })),
+      ] });
+    }
+    const account = parts[2] ?? '';
+    if (parts.length === 4 && parts[3] === 'use' && req.method === 'POST') {
+      let found = false;
+      await changeSettings((s) => {
+        found = useAccount(s, provider.id, account);
+        if (found) s.off = s.off.filter((x) => x !== provider.id);
+      });
+      if (!found) throw new HttpError(404, 'That account is not signed in here.');
+      return json(res, 200, await state());
+    }
+    if (parts.length === 3 && req.method === 'DELETE') {
+      if (!await signOutOf(provider, account)) throw new HttpError(404, 'That account is not signed in here.');
+      return json(res, 200, await state());
+    }
+    throw new HttpError(404, 'no such API');
   }
   if (parts.length === 2 && parts[1] === 'key') {
     const provider = OWN.find((p) => p.id === parts[0]);
@@ -326,9 +494,15 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
       return json(res, 200, await state());
     }
     if (req.method === 'DELETE') {
-      await disconnect(provider);
+      await signOutOf(provider, null);
       return json(res, 200, await state());
     }
+  }
+  if (parts.length === 1 && parts[0] === 'library-search' && req.method === 'PUT') {
+    const { on } = /** @type {{ on?: unknown }} */ (await readJson(req));
+    if (typeof on !== 'boolean') throw new HttpError(400, 'on: true (Promptcut searches it by meaning) or false (by its words)');
+    await changeSettings((s) => { s.libraryOff = !on; });
+    return json(res, 200, await state());
   }
   if (parts.length === 1 && parts[0] === 'use' && req.method === 'PUT') {
     await freshProviders();
