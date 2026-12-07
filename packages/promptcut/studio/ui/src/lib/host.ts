@@ -373,7 +373,7 @@ export interface HostAsk { id: string; title: string; body: string | null; allow
  * Where the app's update is: `off` (this build never updates) · idle · checking · current · available · downloading
  * (`progress` 0–100) · staging (macOS unpacks it) · ready · installing · error. `availableVersion`: the newer version
  * found; `checkedAt`: when a check last answered (ms); `error`: offline · unavailable · failed (a check or download),
- * agent-busy · exporting · install-failed (a Restart not done).
+ * agent-busy · exporting · install-failed · unsure (a Restart not done; unsure: whether Studio was busy did not answer); paused: the app's release server paused updates for now.
  */
 export interface HostUpdateState {
   status: 'off' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'staging' | 'ready' | 'installing' | 'error';
@@ -383,10 +383,22 @@ export interface HostUpdateState {
   progress: number;
   checkedAt: number | null;
   error: string | null;
+  /** an update that downloads only when the person clicks Update (the app's release server): `failed`, the last click did not work */
+  ask?: boolean;
+  failed?: boolean;
 }
 
-/** An update of the app, ready to install or installing; `waiting`: why the last Restart did not go ahead. */
-export type HostUpdate = { status: 'ready' | 'installing'; version: string; waiting?: 'agent-busy' | 'exporting' | 'install-failed' | null };
+/**
+ * An update of the app, ready to install or installing; `waiting`: why the last Restart did not go ahead. One from the
+ * app's release server is first `available` (Update downloads it: `downloading`, `progress` 0–100), and `installing`
+ * once downloaded (`waiting` while an agent works or Studio exports); `failed`, the last Update did not work.
+ */
+export type HostUpdate = {
+  status: 'available' | 'downloading' | 'ready' | 'installing';
+  version: string;
+  progress?: number;
+  waiting?: 'agent-busy' | 'exporting' | 'install-failed' | 'unsure' | 'failed' | 'paused' | null;
+};
 
 export type HostAgentId = 'promptcut' | 'codex' | 'claude' | 'antigravity' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek'
   | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'byok';

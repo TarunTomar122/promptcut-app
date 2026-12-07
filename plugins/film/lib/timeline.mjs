@@ -5,7 +5,6 @@
 import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, registerEffects, clipSounds, clipFade, clipOutsideRanges, clipSpan, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref, voiceEdits, sliceAudioCurve } from './film-doc.mjs';
 import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, readVtt, regionBox } from './captions.mjs';
-import { hasVideoEffects, videoEffects } from './vision-config.mjs';
 import { clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, holdVideoLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 
@@ -1132,7 +1131,7 @@ function wake(c, from = null) {
   };
   /* graded by LUTs: its file once the host says where its graded copy is (see gradeOf); while an editor shows a grade
      not written yet (c.draft), its own file, drawn through that grade (gradeLive) */
-  const ask = c.graded = gradeAsk(c.row);
+  const ask = c.graded = c.copyDraft ?? gradeAsk(c.row);
   /* split in two (an editor's before and after): its own file, its grade drawn over the half after the line */
   if (ask && splitAt != null && !c.draft) {
     /* its own file plays now, not the graded copy it may have played before */
@@ -1578,8 +1577,7 @@ const GRADE_POLL_MS = 1000;
 let ungraded = false;
 /** Where the picture is split between each video as its file is (left) and graded (right), 0–1 across; null: not. */
 let splitAt = null;
-function gradeAsk(row) {
-  const luts = lutsOf(row);
+function gradeAsk(row, luts = lutsOf(row)) {
   if (ungraded) return null;
   if (!luts.length) return null;
   const src = url(row.src);
@@ -1592,9 +1590,6 @@ function gradeAsk(row) {
   }
   /* the part of its file the clip plays: its copy holds only that (seekable.mjs gradeRange) */
   if (row.time?.length === 2) ask.set('t', row.time.join(','));
-  /* effects drawn from its video show its graded copy (never drawn through the grade here): one is made for it */
-  const own = new Map(declarations(row.style ?? ''));
-  if (hasVideoEffects(videoEffects((key) => own.get(key)))) ask.set('fx', '1');
   return ask.toString();
 }
 /** What the host says of a grade: `{ src }` (its copy's address, from the film's folder, or null), `from` (the source
@@ -1635,7 +1630,7 @@ function playsFrom(v, from) {
  * small LUT by a worker (color/live-worker.mjs), once a grade.
  */
 const LIVE_SIZE = 33;
-/** @type {Map<string, Promise<{ size: number, data: Float32Array, key: string, mix?: object } | null>>} each grade's live LUT, by its ask */
+/** @type {Map<string, Promise<{ size: number, data: Float32Array, key: string } | null>>} each grade's live LUT, by its ask */
 const liveGrades = new Map();
 /** @type {Map<number, (lut: { size: number, data: Float32Array } | null) => void>} */
 const liveWaiting = new Map();
@@ -1648,38 +1643,15 @@ function liveBake(files, texts = {}, key = '') {
       liveWorker.onmessage = ({ data }) => { liveWaiting.get(data.id)?.(data.error ? null : data); liveWaiting.delete(data.id); };
     }
     const id = ++liveAsked;
-    liveWaiting.set(id, (said) => done(said ? { size: said.size, data: said.data, key, ...(said.mixed ? { mixed: true } : {}) } : null));
+    liveWaiting.set(id, (said) => done(said ? { size: said.size, data: said.data, key } : null));
     liveWorker.postMessage({ id, files, size: LIVE_SIZE, texts });
   });
 }
 /** The files a grade's ask names, as urls. */
 const askFiles = (ask) => new URLSearchParams(ask).getAll('lut').map((lut) => new URL(lut, location.href).href);
-/**
- * The matte grade `ask` grades its person and background apart by, as its copy would (`__film/matte`, seekable.mjs
- * matteFrames): `{ frames, w, h, n, fps, mixer, key }`, drawn with the LUT (video-lut.mjs); null when there is none.
- */
-function askMatte(ask) {
-  /* one a video and its LUT, whatever part of it each clip plays */
-  const q = new URLSearchParams(ask);
-  q.delete('t');
-  q.delete('fx');
-  const key = q.toString();
-  if (!mattes.has(key)) {
-    mattes.set(key, fetch(new URL(`__film/matte?${key}`, location.href), { cache: 'no-store' }).then(async (r) => {
-      if (r.status !== 200) return null;
-      const { w, h, fps, mixer } = JSON.parse(r.headers.get('x-matte') ?? 'null') ?? {};
-      const frames = new Uint8Array(await r.arrayBuffer());
-      return w > 0 && h > 0 && fps > 0 && frames.length >= w * h ? { frames, w, h, n: Math.floor(frames.length / (w * h)), fps, mixer, key } : null;
-    }).catch(() => null));
-    if (mattes.size > 4) mattes.delete(mattes.keys().next().value);
-  }
-  return mattes.get(key);
-}
-/** @type {Map<string, Promise<object | null>>} the mattes asked for, by their video and LUT */
-const mattes = new Map();
 function liveGrade(ask) {
   if (!liveGrades.has(ask)) {
-    liveGrades.set(ask, liveBake(askFiles(ask), {}, ask).then(async (lut) => lut?.mixed ? { ...lut, mix: await askMatte(ask) } : lut).then((lut) => {
+    liveGrades.set(ask, liveBake(askFiles(ask), {}, ask).then((lut) => {
       /* the clips playing this grade's video as it is get it at the next frame drawn */
       let any = false;
       for (const c of clips) if (c.kind === 'video' && c.graded === ask && !c.gradedSrc) { c.liveLut = lut; any = true; }
@@ -1702,10 +1674,8 @@ function regrade(c) {
     if (c.settling !== token) return;
     c.settling = 0;
     c.draft = null;
-    if (ask) { c.graded = ask; c.liveLut = lut; c.lutAmount = 1; }
-    /* drawn through the new grade here at once when it plays its own file (no copy to ask for again); else woken again */
-    if (c.awake && !(ask && !c.gradedSrc && splitAt == null && partHeld(partOf(c.row), c.part))) rest(c, true);
-    else if (ask) pollGrade(ask);
+    if (ask) { c.graded = ask; c.liveLut = lut; }
+    if (c.awake) rest(c, true);
     window.__filmEditor.redraw?.();
   };
   if (!ask) { done(null); return; }
@@ -1725,7 +1695,6 @@ function regradeTo(c, ask) {
     if (c.regrading !== token) return;
     c.regrading = 0;
     if (!c.awake) { c.graded = ask; return; }
-    c.lutAmount = 1;
     if (!c.gradedSrc && !c.draft && splitAt == null && partHeld(partOf(c.row), c.part)) {
       c.graded = ask;
       c.liveLut = lut;
@@ -1745,7 +1714,6 @@ function pollGrade(ask) {
   if (polling.has(ask)) return;
   polling.add(ask);
   const again = async () => {
-    if (!clips.some((c) => c.kind === 'video' && c.graded === ask)) { polling.delete(ask); return; }
     const said = await askGrade(ask);
     if (said?.making) { setTimeout(again, GRADE_POLL_MS); return; }
     if (!said?.src) { polling.delete(ask); return; }
@@ -1847,7 +1815,7 @@ function showPictureGrade(c) {
  */
 function gradeLive(c) {
   const lut = ungraded ? null : c.draft ?? (c.awake && !c.gradedSrc ? c.liveLut : null);
-  if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut, c.draft ? 1 : c.lutAmount ?? 1)) { c.lutHold = 0; return; }
+  if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut)) { c.lutHold = 0; return; }
   /* a picture held over a change of file or grade (rest's hold) stays until the new one can be shown: its file's first
      frame, and its grade's LUT when it is drawn here (never longer than HOLD_MS) */
   if (c.lutHold && performance.now() - c.lutHold < HOLD_MS && !renderOn
@@ -1927,7 +1895,7 @@ function settle(c, row, track, ti) {
      does one that plays past the part it was given its file for (a proxy of the film's parts may not have it, see
      partOf): trimmed inward, it keeps it */
   if (c.kind === 'video' && c.awake) {
-    const ask = gradeAsk(row);
+    const ask = c.copyDraft ?? gradeAsk(row);
     if (ask !== c.graded) regradeTo(c, ask);
     else if (!c.gradedSrc && !partHeld(partOf(row), c.part)) { rest(c); window.__filmEditor.redraw?.(); }
   }
@@ -2843,6 +2811,27 @@ window.__filmEditor = {
         return;
       }
       if (c.kind !== 'video') return;
+      /* a grade whose files are written already (a look picked, the film not written yet): played from its graded copy
+         at once, the same picture it will have once written, nothing baked here; the film then written with it changes
+         nothing on screen. Let go of (`written`): shown as the film has it, given another file only if that differs */
+      if (lut && 'copy' in lut) {
+        c.drafting = (c.drafting ?? 0) + 1;
+        c.draft = null;
+        const ask = gradeAsk(c.row, lut.copy);
+        c.copyDraft = ask;
+        if (ask !== c.graded) {
+          c.regrading = (c.regrading ?? 0) + 1;
+          if (c.awake) rest(c, true); else c.graded = ask;
+          window.__filmEditor.redraw?.();
+        }
+        return;
+      }
+      if (lut && 'written' in lut && c.copyDraft !== undefined && c.copyDraft !== null) {
+        c.copyDraft = null;
+        const ask = gradeAsk(c.row);
+        if (ask !== c.graded) regradeTo(c, ask);
+        return;
+      }
       /* its files as the editor has them, baked here: the last asked is the one shown */
       if (lut && 'files' in lut) {
         const token = c.drafting = (c.drafting ?? 0) + 1;
@@ -2874,17 +2863,6 @@ window.__filmEditor = {
       if (c.awake && (Boolean(had) !== Boolean(c.draft)) && (c.draft ? c.gradedSrc : true)) rest(c, true);
       window.__filmEditor.redraw?.();
     },
-    /**
-     * The video clips of Auto Cut's cut `owner` (its own clip, and those it made) drawn at `amount` of their grade (0: as
-     * their file is, 1: as written), while the person drags the look's strength; the grade written next puts it back to 1.
-     */
-    lookAmount(owner, amount) {
-      for (const c of clips) {
-        if (c.kind !== 'video' || (owner != null && c.id !== owner && c.row.attrs?.['data-promptcut-owner'] !== owner)) continue;
-        c.lutAmount = Math.max(0, Math.min(3, Number(amount) || 0));
-      }
-      window.__filmEditor.redraw?.();
-    },
     /** Every graded clip (a video, a page, a still) drawn as it is (`off`), or through its grade again; `split`: graded right of that share of the picture only. */
     compare(off, split = null) {
       const at = split == null ? null : Math.min(1, Math.max(0, Number(split)));
@@ -2910,7 +2888,6 @@ window.__filmEditor = {
     regraded(paths) {
       const changed = new Set(paths.map((p) => url(p).href));
       for (const ask of [...liveGrades.keys()]) if (askFiles(ask).some((f) => changed.has(f))) liveGrades.delete(ask);
-      for (const key of [...mattes.keys()]) if (askFiles(key).some((f) => changed.has(f))) mattes.delete(key);
       /* the pages and stills they grade read them again, and are drawn through them */
       for (const href of changed) pictureTexts.delete(href);
       for (const c of clips) if ((c.kind === 'page' || c.kind === 'still') && !c.pictureDraft && pictureFiles(c.row).some((f) => changed.has(f))) regradePicture(c);

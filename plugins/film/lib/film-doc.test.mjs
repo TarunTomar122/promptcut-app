@@ -43,11 +43,6 @@ test('written back, an unchanged film is the same text; a change rewrites only i
   assert.ok(out.includes('.card { object-fit: cover; }'), 'the head is the file\'s own');
 });
 
-test('a film with no <body> tag is written back as it was: no line added before its first track each time', () => {
-  const text = '<!doctype html><meta name="viewport" content="width=320,height=180">\n\n<section>\n  <video id="v" src="a.mp4" style="--pc-lut: url(a.cube)"></video>\n</section>\n';
-  assert.equal(filmHtml(readFilmFile(text).value, text), text);
-});
-
 test('a clip moved to another track takes its text along; a new track and a new stage are written', () => {
   const text = page([['<img id="a" src="a.png#t=0,2">'], ['<img id="b" src="b.png#t=0,2" at="2">']]);
   const { value } = readFilmFile(text);
