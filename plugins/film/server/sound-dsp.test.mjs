@@ -29,7 +29,9 @@ test('music trims a longer source and uses enough overlapping bars for a short s
 test('cue density uses every sliding 30-second window and checks already placed effects', () => {
   const cue = (at, id) => ({ at, id });
   assert.throws(() => validateCues([cue(0, 'pop'), cue(1, 'soft'), cue(2, 'pop')]), /at least 3 seconds/);
-  assert.throws(() => validateCues([cue(0, 'pop'), cue(40, 'pop')]), /back-to-back/);
+  assert.throws(() => validateCues([cue(0, 'pop'), cue(5, 'pop')]), /back-to-back/);
+  /* the same sound straight after itself is fine once 8 s have passed (it is varied a little) */
+  assert.equal(validateCues([cue(0, 'pop'), cue(40, 'pop')]), null);
   const hits = Array.from({ length: 10 }, (_, i) => cue(23 + i, String(i)));
   assert.match(validateCues(hits.slice(0, 5)), /5 effects/);
   assert.throws(() => validateCues(hits), /9 in any 30 seconds/);

@@ -16,7 +16,7 @@ The defaults are natural cuts and quiet captions. Pace can be `loose`, `natural`
 
 Use a conservative pace when asked to preserve delivery. For fillers, the planner can use a low-energy frame edge when speech runs together. These cuts require verification. It re-transcribes windows around the joins, matches words in order, and restores a cut when the adjacent words still fail to match after one repair. Report remaining issues and use the existing film render to inspect playback when asked.
 
-From a terminal, `promptcut autocut <project-or-media> --pace natural --captions quiet` prints a JSON report. With a standalone video it makes a sibling `<name>-edit` project linked to the original. Optional flags are `--clip-id`, `--no-verify`, `--look path.cube` and `--mirror`. The `punch` module (`{on, scale}`) frames every other part of the cut closer, so jump cuts change the framing.
+From a terminal, `promptcut autocut <project-or-media> --pace natural --captions quiet` prints a JSON report. With a standalone video it makes a sibling `<name>-edit` project linked to the original. Optional flags are `--clip-id`, `--no-verify`, `--look path.cube` and `--mirror`. The `punch` module (`{on, scale}`) frames every other part of the cut closer, so jump cuts change the framing. The `sfx` module (`{on}`, off by default) adds a few sound effects on the edit's moments after the cut. Turn it on only when the person asks for sound effects.
 
 Use the punch-in, screen-zoom or speed-loading skill when the person asks for the corresponding effect. Each works on the current timeline and writes one film edit.
 
