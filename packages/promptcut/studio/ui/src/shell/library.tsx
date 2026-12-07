@@ -190,7 +190,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     refOfFile, referOutside, onLibraryDownloadFailed, saveFiles,
     mediaScope, switchMedia, folders, revealMedia, mediaRevealed, scopedListing, savedListing, savedImport, setSavedDirectory, setSavedQuery, askedInHand, libraryPlace, shelf, ownPackAt, ownPackName,
     toast, showWorkbench,
-    libraryPane: pane, updateWorkspace, setPanelWidth, setLibraryCover, coveringLibrary, placeBlock, setSettingsOpen,
+    libraryPane: pane, updateWorkspace, setPanelWidth, setLibraryCover, coveringLibrary, placeBlock, setSettingsOpen, amongDrawn,
   } = frame;
   const uncoverLibrary = () => { if (coveringLibrary) placeBlock(coveringLibrary, { open: false }); };
   const paneOpen = pane.open && (pane.dock === 'chat' || pane.dock === 'top' || frame.newWorkbenchTab !== 'active');
@@ -349,7 +349,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       {pane.seam ? <PanelSeam panel={{ label: pane.seam.label, width: pane.seam.width, setWidth: setPanelWidth }} bottom={pane.seam.bottom} side={pane.seam.side} workspaceLeft={frame.workspaceLeft} /> : null}
       <WorkspaceLibraryPane open={paneOpen} dock={pane.dock} side={'side' in pane ? pane.side : undefined}
         rect={pane.rect}
-        coverRef={setLibraryCover} covered={coveringLibrary !== null} onUncover={uncoverLibrary}
+        coverRef={setLibraryCover} covered={coveringLibrary !== null} coverTitle={coveringLibrary ? amongDrawn[coveringLibrary]?.title : undefined} onUncover={uncoverLibrary}
         onResize={updateWorkspace}>
           <LibraryDrawer media={media} mediaScope={mediaScope} onMediaScope={switchMedia} mediaRequest={revealMedia?.seq} actions={actions}
             tried={library?.tried ?? null} templateStatus={library?.templateStatus ?? NO_STATUS} previewBar={libraryHere ? library?.preview.bar ?? null : null} previewPicture={libraryHere ? library?.preview.picture ?? null : null} dismissRef={library?.preview.dismissRef ?? noDismiss}

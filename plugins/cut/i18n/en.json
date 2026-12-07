@@ -1167,7 +1167,12 @@
       "w900": "Black"
     },
     "askAi": "Ask AI about this clip",
-    "askAiMany": "Ask AI about these clips"
+    "askAiMany": "Ask AI about these clips",
+    "headClip": "Clip · {length}",
+    "headClips": "{n} clips",
+    "headPicked": "Settings",
+    "headVideo": "Video",
+    "cropOnPicture": "Crop on the picture"
   },
   "layers": {
     "collapse": "Collapse",

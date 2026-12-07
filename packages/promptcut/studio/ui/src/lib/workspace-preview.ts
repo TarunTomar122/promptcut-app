@@ -8,9 +8,12 @@ import { dockFrames, panelMinimum, visibleDockPanels, type DockPanel, type DockR
  */
 export interface DrawnBlock {
   shown: boolean; size: number; seam?: { min: number; minRest: number; label: string }; fit?: number;
-  /** Drawn in the library's place (its pane beside the work), not in the row: the row is too short for it and the
-   *  picture both. The library is back when the block is hidden. */
+  /** Drawn in the library's place (its pane beside the work), not in the row, so the picture keeps its room. The
+   *  library is back when the block is hidden. */
   over?: 'library';
+  /** What it shows there, said over it with the way back to the library (`Clip · 29.0 s`). None: what it draws has a
+   *  head and a close of its own. */
+  title?: string;
 }
 /**
  * The room the docked blocks share: the row's width beside the main block, the column's height (0: not measured yet).

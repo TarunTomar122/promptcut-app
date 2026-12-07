@@ -18,6 +18,7 @@ const categories: Readonly<Record<string, InspectorTab>> = {
   'vision-status': 'effects',
   sound: 'sound',
   advanced: 'advanced',
+  blend: 'advanced',
   source: 'advanced',
   'page-changes': 'advanced',
   'export-motion-blur': 'advanced',

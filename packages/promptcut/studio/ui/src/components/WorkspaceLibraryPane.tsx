@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { X } from 'lucide-react';
 import { studioHost, workspaceOrigin } from '@/lib/host';
 import { useT } from '@/i18n';
 import { LIBRARY_RAIL, PANE_GAP, type LibraryDock } from '@/lib/workspaces';
@@ -7,7 +7,9 @@ import type { DockRect } from '@/lib/workspace-dock';
 import styles from './WorkspaceLibraryPane.module.css';
 
 /** The library keeps its original UI. Layout tools belong to the workspace editor, never to this panel. */
-export function WorkspaceLibraryPane({ open, dock, side, rect, children, free = false, onResize, coverRef, covered = false, onUncover }: {
+export function WorkspaceLibraryPane({ open, dock, side, rect, children, free = false, onResize, coverRef, covered = false, coverTitle, onUncover }: {
+  /** what is drawn in the library's stead, said over it beside the way back (none: it has a head and a close of its own) */
+  coverTitle?: string;
   open: boolean; dock: LibraryDock; rect: DockRect; children: React.ReactNode; free?: boolean;
   /** The pane's place for a block drawn in the library's stead (shell/arrangement: the edit's inspector in a short
    *  window), whether one is there now, and the way back to the library. */
@@ -32,9 +34,10 @@ export function WorkspaceLibraryPane({ open, dock, side, rect, children, free = 
     {/* covered, the drawer is put away by the library itself where it has a rail (the rail stays in use); else whole */}
     <div className={styles.content} inert={covered&&!railed} style={covered&&!railed?{visibility:'hidden'}:undefined}>{open||visited?children:null}</div>
     {coverRef?<div className={styles.cover} hidden={!covered} data-library-cover="" style={railed?{left:LIBRARY_RAIL}:undefined}>
-      <button type="button" className={styles.back} onClick={onUncover} data-library-back="">
-        <ChevronLeft size={14} aria-hidden/>{t('layout.backToLibrary')}
-      </button>
+      {coverTitle?<div className={styles.coverHead}>
+        <span className={styles.coverTitle} data-library-cover-title="">{coverTitle}</span>
+        <button type="button" className={styles.back} onClick={onUncover} data-library-back="" aria-label={t('layout.backToLibrary')} title={t('layout.backToLibrary')}><X size={14} aria-hidden/></button>
+      </div>:null}
       <div ref={coverRef} className={styles.coverBody}/>
     </div>:null}
     {!free&&dock!=='chat'?<div role="separator" aria-label={t('layout.resizeLibrary')} aria-orientation={tall?'horizontal':'vertical'} aria-valuenow={Math.round(size)} tabIndex={0}

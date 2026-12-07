@@ -2037,9 +2037,9 @@ function SpeedField({ t, id, speed, min, lengthMs, lengthAt, label, scale = FULL
               onDoubleClick={() => settle(fit(1))}
               className={`relative h-[22px] w-full cursor-pointer appearance-none bg-transparent
                 [&::-webkit-slider-runnable-track]:h-[3px] [&::-webkit-slider-runnable-track]:bg-transparent
-                [&::-webkit-slider-thumb]:-mt-[4.5px] [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--bg-panel)] [&::-webkit-slider-thumb]:shadow-[0_0_0_1px_var(--border-strong),0_1px_3px_rgba(0,0,0,0.25)]
+                [&::-webkit-slider-thumb]:-mt-[4.5px] [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--text)] [&::-webkit-slider-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.4)]
                 [&::-moz-range-track]:h-[3px] [&::-moz-range-track]:bg-transparent
-                [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-[var(--bg-panel)] [&::-moz-range-thumb]:shadow-[0_0_0_1px_var(--border-strong),0_1px_3px_rgba(0,0,0,0.25)]`}
+                [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-[var(--text)] [&::-moz-range-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.4)]`}
             />
           </div>
           {/* a few of the stops written under it, each a click away (lib/speed-scale: far enough apart to read at the

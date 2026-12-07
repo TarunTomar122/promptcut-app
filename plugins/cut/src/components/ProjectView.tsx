@@ -1014,12 +1014,14 @@ export function ProjectView({ projectId, onProject }: {
     const timelineShownHeight = Math.max(timelineMinHeight, preferredTimelineHeight);
     const rowNarrow = rowWidth > 0 && rowWidth < MIN_VIEWER + DEFAULT_INSPECTOR + 240;
     const inspectorWanted = places.inspector?.size ?? DEFAULT_INSPECTOR;
-    /* the picture comes first. With the library's pane beside the work and a row too short for the inspector and the
-       picture's share of the window both (`room.library.keep`), the inspector is drawn in the library's place while
-       something of the film is picked, and the library is back once nothing is: two panes beside the picture, never
-       three. A file of the library in hand, or nothing picked, is shown there only when asked for by the button */
+    /* the picture comes first. With the library's pane beside the work, the inspector is drawn in the library's place
+       while something of the film is picked, and the library is back once nothing is: two panes beside the picture,
+       never three. A file of the library in hand, or nothing picked, is shown there only when asked for */
     const beside = !free && rowWidth > 0 ? room.library : undefined;
-    const inspectorShort = beside != null && rowWidth - inspectorWanted - DOCK_GAP < beside.keep;
+    /* one rule, in a window of any size: while the library's pane is beside the work, the inspector is drawn in its
+       place (never at the picture's other side there). Beside the picture only when the library is put away or is
+       under the work */
+    const inspectorShort = beside != null;
     const inspectorOver = inspectorShort && Boolean(places.inspector?.open) && ((!inspectorIdle && !inspectorFile) || inspectorAsked);
     const inspectorShown = inspectorShort ? inspectorOver : Boolean(places.inspector?.open) && (Boolean(free) || !(rowNarrow && inspectorIdle));
     /* beside the picture, the inspector narrows (to its least) before the viewer goes under a comfortable width */
@@ -5244,15 +5246,21 @@ export function ProjectView({ projectId, onProject }: {
   /* the window is laid out by the shell (shell/layout); how the edit's blocks are drawn there is given here, for
      wherever they are and for the layout's menu, which draws each arrangement with it: each shown or not, its size
      (the layers' kept width while hidden, which rearranging begins from), its seam, and the timeline's fit */
+  /* what the inspector shows, said over it where it takes the library's place (the clip's and the film's own have no
+     head of their own; a file's properties and the captions' do) */
+  const inspectorTitle = inspectorContent !== 'selection' ? '' : selectedBlocks.length > 1 ? t('plugin.cut.inspector.headClips').replace('{n}', String(selectedBlocks.length))
+    : selectedBlocks.length === 1 ? t('plugin.cut.inspector.headClip').replace('{length}', `${((selectedBlocks[0]!.endMs - selectedBlocks[0]!.startMs) / 1000).toFixed(1)} s`)
+    : stageElement || spotInHand ? t('plugin.cut.inspector.headPicked') : t('plugin.cut.inspector.headVideo');
   const blockSizer = React.useCallback<BlockSizer>((room, places, free) => {
     const drawn = editSizes(room, places, free);
     return {
       viewer: { shown: true, size: 0 },
       layers: { shown: drawn.layersShown, size: drawn.layersShown ? drawn.layersShownWidth : drawn.layersWidth, seam: { min: 180, minRest: MIN_VIEWER, label: t('plugin.cut.layers.resize') } },
-      inspector: { shown: drawn.inspectorShown, size: drawn.inspectorShownWidth, seam: { min: MIN_INSPECTOR, minRest: MIN_VIEWER, label: t('plugin.cut.inspector.resize') }, ...(drawn.inspectorOver ? { over: 'library' as const } : {}) },
+      inspector: { shown: drawn.inspectorShown, size: drawn.inspectorShownWidth, seam: { min: MIN_INSPECTOR, minRest: MIN_VIEWER, label: t('plugin.cut.inspector.resize') },
+        ...(drawn.inspectorOver ? { over: 'library' as const, ...(inspectorTitle ? { title: inspectorTitle } : {}) } : {}) },
       timeline: { shown: drawn.timelineShown, size: drawn.timelineShownHeight, seam: { min: drawn.timelineMinHeight, minRest: MIN_STAGE_H, label: t('plugin.cut.timeline.resize') }, fit: timelineFit },
     };
-  }, [editSizes, timelineFit, t]);
+  }, [editSizes, timelineFit, t, inspectorTitle]);
   /* the library is the shell's (shell/library); what it does in the edit is given here: a file of the media pane put in
      the film at the playhead or taken in hand (shown in the viewer and the inspector), the library's things added or
      tried over the picture, the captions, the voices. Each the same one until it changes (useSteady) */

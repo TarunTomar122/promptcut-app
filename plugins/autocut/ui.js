@@ -1498,11 +1498,12 @@ export default class PromptcutModules extends HTMLElement {
       const preset = presetOf(m.look);
       const pace = PACES.find(([val]) => val === m.cuts?.pace)?.[1] ?? 'Natural';
       const summaries = {
-        cuts: !m.cuts?.on ? 'Off' : r ? `${plural(removed.length, 'cut')} · −${Math.max(0, Math.round(num(r.duration_before) - num(r.duration_after)))}s · ${pace}` : `${pace} pace · ums and pauses`,
-        look: m.look?.on ? `${this.lookNames[preset] ?? 'Custom'} · ${Math.round(num(m.look?.strength, 100))}%` : 'Off',
-        captions: m.captions?.on ? `${({ quiet: 'Quiet', bold: 'Bold', boxed: 'Boxed' }[m.captions?.style] ?? 'On')} style` : 'Off',
-        mirror: s.reel && !s.applied ? (m.mirror?.on ? 'Your face flipped' : 'Off') : m.mirror?.on ? 'Flipped left to right' : 'Off',
-        sound: m.sound?.on ? `Music · ${MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium'}` : 'Off',
+        /* a word or two each: the card above says how many cuts and how much shorter; the row opens for the rest */
+        cuts: !m.cuts?.on ? 'Off' : r ? `${pace}` : `${pace} pace`,
+        look: m.look?.on ? `${this.lookNames[preset] ?? 'Custom'}` : 'Off',
+        captions: m.captions?.on ? `${({ quiet: 'Quiet', bold: 'Bold', boxed: 'Boxed' }[m.captions?.style] ?? 'On')}` : 'Off',
+        mirror: m.mirror?.on ? 'Flipped' : 'Off',
+        sound: m.sound?.on ? `${MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium'} music` : 'Off',
         broll: m.broll?.on ? (m.broll?.amount === 'lots' ? 'Lots' : 'A few') : 'Off',
         brollstyle: s.brollStyles?.find((x) => x.id === (s.brollStyle ?? 'punchy'))?.name ?? 'Punchy',
       };

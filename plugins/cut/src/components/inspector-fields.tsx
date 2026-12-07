@@ -586,16 +586,18 @@ export function SliderField({
   };
   React.useEffect(() => () => { if (keyTimer.current) clearTimeout(keyTimer.current); }, []);
   const pct = (n: number) => ((n - min) / (max - min || 1)) * 100;
-  const from = Math.min(pct(neutral), pct(shown));
-  const to = Math.max(pct(neutral), pct(shown));
   const centred = neutral > min && neutral < max;
+  /* how much of it is set, filled in the accent: from its middle either way where it rests in the middle, else from
+     its start up to the knob */
+  const from = centred ? Math.min(pct(neutral), pct(shown)) : 0;
+  const to = centred ? Math.max(pct(neutral), pct(shown)) : pct(shown);
   return (
     <div data-insp-dim="" className="grid items-center gap-2" style={{ gridTemplateColumns: `72px minmax(0,1fr) ${fieldWidth}px` }}>
       <span className="truncate text-[12px] text-[var(--text-muted)]" title={label}>{label}</span>
       <div className="relative flex h-[28px] items-center">
-        <div className="pointer-events-none absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-[var(--border-strong)]">
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 h-[4px] -translate-y-1/2 rounded-full bg-[var(--border-strong)]">
           {mixed && slide == null ? null : (
-            <div className="absolute inset-y-0 rounded-full bg-[var(--text-muted)]" style={{ left: `${from}%`, width: `${to - from}%` }} />
+            <div data-slider-fill="" className="absolute inset-y-0 rounded-full bg-[var(--accent)]" style={{ left: `${from}%`, width: `${to - from}%` }} />
           )}
           {centred ? <div className="absolute -top-[3px] h-[9px] w-px bg-[var(--text-faint)]" style={{ left: `${pct(neutral)}%` }} /> : null}
         </div>
@@ -622,9 +624,9 @@ export function SliderField({
           onDoubleClick={(event) => { if (event.currentTarget.matches(':disabled')) return; setSlide(null); onCommit(neutral, () => neutral); }}
           className={`relative h-[28px] w-full cursor-pointer appearance-none bg-transparent
             [&::-webkit-slider-runnable-track]:h-[3px] [&::-webkit-slider-runnable-track]:bg-transparent
-            [&::-webkit-slider-thumb]:-mt-[4.5px] [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--bg-panel)] [&::-webkit-slider-thumb]:shadow-[0_0_0_1px_var(--border-strong),0_1px_3px_rgba(0,0,0,0.25)]
+            [&::-webkit-slider-thumb]:-mt-[4.5px] [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-[var(--text)] [&::-webkit-slider-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.4)]
             [&::-moz-range-track]:h-[3px] [&::-moz-range-track]:bg-transparent
-            [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-[var(--bg-panel)] [&::-moz-range-thumb]:shadow-[0_0_0_1px_var(--border-strong),0_1px_3px_rgba(0,0,0,0.25)]`}
+            [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-[var(--text)] [&::-moz-range-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.4)]`}
         />
       </div>
       <NumField

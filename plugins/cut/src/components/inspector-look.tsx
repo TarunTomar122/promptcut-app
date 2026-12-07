@@ -146,13 +146,8 @@ export function CropSection({
       aside={(
         <>
           {onStartCrop ? (
-            <button
-              type="button"
-              onClick={onStartCrop}
-              className="flex h-5 items-center gap-1 rounded-[4px] px-1.5 text-[12px] font-medium text-[var(--accent)] transition hover:bg-[var(--bg-hover)]"
-            >
-              <CropIcon size={11} />{t('plugin.cut.inspector.cropStart')}
-            </button>
+            /* the section is named Crop already: its way onto the picture is the mark alone, named on hover */
+            <SectionAction label={t('plugin.cut.inspector.cropOnPicture')} onClick={onStartCrop}><CropIcon size={12} /></SectionAction>
           ) : null}
           {touched === true || touched === MIXED ? (
             <SectionAction
@@ -629,6 +624,7 @@ export function AppearanceSection({ look, t, children, radius = false, aside }: 
     return { opacity: n >= 100 ? null : String(Math.round(n * 10) / 1000) };
   };
   return (
+    <>
     <Section id="appearance" title={t('plugin.cut.inspector.appearance')} bare {...(aside ? { aside } : {})}>
       <SliderField
         label={t('plugin.cut.inspector.opacity')}
@@ -642,6 +638,10 @@ export function AppearanceSection({ look, t, children, radius = false, aside }: 
         onRevert={() => look.revert()}
       />
       {radius ? <RadiusField look={look} t={t} /> : null}
+      {children}
+    </Section>
+    {/* how it mixes with what is under it: rarely set, so under More (lib/inspector-sections `blend`) */}
+    <Section id="blend" title={t('plugin.cut.inspector.blend')} bare>
       <SelectField
         label={t('plugin.cut.inspector.blend')}
         prefix={t('plugin.cut.inspector.blendShort')}
@@ -651,8 +651,8 @@ export function AppearanceSection({ look, t, children, radius = false, aside }: 
         onRevert={previewed.restore}
         onCommit={(v) => previewed.commit(() => ({ 'mix-blend-mode': v === 'normal' ? null : v }))}
       />
-      {children}
     </Section>
+    </>
   );
 }
 

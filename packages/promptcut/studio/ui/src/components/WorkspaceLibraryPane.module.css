@@ -9,8 +9,10 @@
 .cover { position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; border-radius:inherit; background:var(--bg-panel); }
 .cover[hidden] { display:none; }
 .coverBody { position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
-/* the way back to the library, above what is drawn in its place */
-.back { display:flex; align-items:center; gap:2px; align-self:flex-start; height:26px; margin:6px 6px 0; padding:0 8px 0 4px; border-radius:var(--r-md, 8px); color:var(--text-muted); font-size:12px; font-weight:500; }
+/* what is drawn in the library's place, named, and the way back to the library */
+.coverHead { display:flex; align-items:center; gap:6px; flex:none; height:36px; padding:0 6px 0 12px; }
+.coverTitle { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size:13px; font-weight:550; font-variant-numeric:tabular-nums; }
+.back { display:grid; place-items:center; flex:none; width:26px; height:26px; border-radius:var(--r-md, 8px); color:var(--text-muted); }
 .back:hover { background:var(--bg-hover); color:var(--text); }
 .back:focus-visible { outline:none; box-shadow:var(--focus-ring); }
 .seam { position:absolute; z-index:10; touch-action:none; outline:none; }

@@ -4,7 +4,7 @@
  * shown is always on the bar. ← → (Home, End) go through all of them, those under More too.
  */
 import * as React from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, Ellipsis } from 'lucide-react';
 import { Popover } from 'promptcut/studio/ui';
 import { shownTabs } from '../lib/tab-overflow';
 import styles from './InspectorWorkspace.module.css';
@@ -16,7 +16,8 @@ export type TabBarItem = {
   attrs?: Record<string, string>;
 };
 
-const MORE = 'More';
+/* the tabs that do not fit: named for a reader of the page, drawn as three dots (a clip has a tab called More) */
+const MORE = 'More tabs';
 
 export function InspectorTabBar({ tabs, active, onChoose, label, keyboard = false, tabId, panelId }: {
   tabs: readonly TabBarItem[];
@@ -80,7 +81,7 @@ export function InspectorTabBar({ tabs, active, onChoose, label, keyboard = fals
     } : undefined}>
       <div ref={measure} className={styles.measure} aria-hidden>
         {tabs.map((x) => <span key={x.id} className={styles.tab}>{x.label}</span>)}
-        <span className={styles.tab}>{MORE}<ChevronDown size={12} /></span>
+        <span className={styles.tab}><Ellipsis size={16} /></span>
       </div>
       {shown.map((i) => {
         const x = tabs[i]!;
@@ -104,9 +105,9 @@ export function InspectorTabBar({ tabs, active, onChoose, label, keyboard = fals
           placement="auto"
           align="end"
           trigger={(
-            <button type="button" aria-haspopup="menu" aria-expanded={menu} data-inspector-more-tabs=""
+            <button type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={MORE} title={MORE} data-inspector-more-tabs=""
               className={styles.tab} onClick={() => setMenu(!menu)}>
-              {MORE}<ChevronDown size={12} aria-hidden className={`transition-transform ${menu ? 'rotate-180' : ''}`} />
+              <Ellipsis size={16} aria-hidden />
             </button>
           )}
         >
