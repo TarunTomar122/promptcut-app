@@ -9,6 +9,7 @@ import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped
 import { verifyPlan } from './verify.mjs';
 import { withLookFile } from './looks.mjs';
 import { backgroundMixer, takeLook, takeMatte } from './grade-fit.mjs';
+import { gradeRange, takeCopy, takeGraded } from 'promptcut/kernel/seekable';
 import { findRetakes, restartRanges } from './retakes.mjs';
 import { carryFraming, framing, framingModes, withoutFraming } from './framing.mjs';
 import { carryLoading, loadingBase, loadingForRecut, restyleLoading } from './speed-loading.mjs';
@@ -665,7 +666,6 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
     try { [was, now] = [await styled(previous, false, false), await styled(modules, gradeChanged, Boolean(modules.look.faceColor))]; } catch { return null; }
   }
   signal?.throwIfAborted();
-  if (matting) progress({ step: 'matte', status: 'done' });
   const keys = new Set([...Object.keys(was), ...Object.keys(now)].filter((key) => was[key] !== now[key]));
   if (gradeChanged) keys.add(LUT);
   const value = structuredClone(current.value);
@@ -701,6 +701,7 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   const anchored = value.tracks.flatMap((track) => track.clips).find((clip) => film.kindOf(clip) === 'video' && (clip.id === anchor.id || clip.attrs?.[OWNER] === anchor.id));
   const fixed = await faceColored(root, anchored?.style);
   modules = { ...modules, look: { ...modules.look, faceColor: modules.look.on && fixed } };
+  if ((lookChanged && fixed && anchored && await bakeTake(root, original, anchored.style, signal, progress)) || matting) progress({ step: 'matte', status: 'done' });
   const state = JSON.stringify({ ...saved, modules, ...(clean ? { fingerprint: observedFingerprint(film, value, anchor.id) } : {}) });
   const pointer = hash(state);
   for (const track of value.tracks) track.clips = track.clips.map((clip) => (clip.id === anchor.id ? { ...clip, attrs: { ...clip.attrs, [STATE]: pointer } } : clip));
@@ -718,7 +719,36 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
 }
 
 /** How far the matte of face color is made, told as the run's `matte` step. */
-const matteProgress = (progress, fraction) => progress({ step: 'matte', status: 'running', fraction, message: `Fixing face color · ${Math.round(fraction * 100)}%` });
+/* (the matte is the first 80% of it, the take's graded copy the rest: bakeTake) */
+const matteProgress = (progress, fraction) => progress({ step: 'matte', status: 'running', fraction: 0.8 * fraction, message: `Fixing face color · ${Math.round(80 * fraction)}%` });
+
+/**
+ * Face color's picture, made before the film that shows it is written: one graded copy of the take (all of it, or the
+ * part its clips play) by the clip's one LUT that grades the person apart, with the run's `signal` (its Stop stops it),
+ * said as the last 20% of Fix face color. Every clip of the take then plays that copy from the first frame the film
+ * shows (seekable.mjs gradeSoon finds it first): nothing is drawn by the LUT alone, nothing swaps in later. A clip whose
+ * grade mixes nothing needs none. A copy that can't be made leaves the clips to their own copies, made as they play.
+ */
+async function bakeTake(root, clip, style, signal, progress) {
+  const luts = chainOf(style ?? '');
+  if (luts.length !== 1 || !await faceColored(root, style)) return false;
+  const file = readable(root, clip.src), lut = readable(root, luts[0]);
+  const range = gradeRange(clip.time ?? null);
+  /* made before (face color on again, the take recut): nothing to do, nothing said */
+  if (takeGraded(file, [lut], root, range ? [range.from, range.to] : null)) return false;
+  const seconds = range ? range.to - range.from : (await probeVideo(file).catch(() => null))?.duration ?? 60;
+  /* how far, by the time it has taken against what a copy of this many seconds takes (a quarter of them, about) */
+  const began = Date.now(), expected = Math.max(4, seconds / 4) * 1000;
+  const say = () => {
+    const fraction = 0.8 + 0.19 * (1 - Math.exp(-(Date.now() - began) / expected));
+    progress({ step: 'matte', status: 'running', fraction, message: `Fixing face color · ${Math.round(fraction * 100)}%` });
+  };
+  say();
+  const ticking = setInterval(say, 1000);
+  try { await takeCopy(file, [lut], root, { range, signal }); } finally { clearInterval(ticking); }
+  signal?.throwIfAborted();
+  return true;
+}
 
 async function apply(root, input, { progress = () => {}, signal, onHistory, staged }) {
   const selection = await sourceOf(root, input);
@@ -833,6 +863,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   else progress({ step: 'look', status: 'skipped', reason: 'disabled' });
   /* face color as the grade has it (an older cut's look mixed by itself; one the take could not fix): the switch says so */
   modules.look = { ...modules.look, faceColor: modules.look.on && await faceColored(root, style) };
+  if (modules.look.faceColor && await bakeTake(root, buildOriginal, style, signal, progress)) progress({ step: 'matte', status: 'done' });
   let captions = null;
   /* the same cut and the same caption settings: the captions there now are kept as they are (a word the person fixed
      in them stays fixed), never written again from what was heard */

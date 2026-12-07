@@ -857,6 +857,9 @@ function watchJobs() {
  */
 export async function gradeSoon(file, luts, root, time = null, effects = false) {
   if (!file || !luts.length || (!effects && await drawnLive(file, luts))) return null;
+  /* the take's own copy first (takeCopy: all of the file, or the part every clip of it plays), then the clip's part */
+  const take = takeGraded(file, luts, root, time);
+  if (take) return take;
   const range = gradeRange(time);
   const key = gradeKey(file, luts, false, range);
   if (!key) return null;
@@ -886,6 +889,50 @@ export async function gradeSoon(file, luts, root, time = null, effects = false) 
   }
   /* a look that grades the person apart is never drawn in the page (its LUT alone is not its picture): its copy only */
   return { making: true, live: !mixOf(file, luts) };
+}
+
+/** Where the part of a file a take's copy holds is said (takeCopy), by the key of a copy of all of the file. */
+const takeNote = (/** @type {string} */ root, /** @type {string} */ whole) => join(root, '.promptcut', 'cache', 'seek', `take-${whole}.json`);
+/**
+ * The copy of `file` graded by `luts` made for its whole take (takeCopy), when there is one and it holds `time` (a
+ * clip's [in, out] source seconds; null: all of the file): its key and the source second it starts at. Said to be used.
+ * @param {string} file @param {string[]} luts @param {string} root @param {readonly number[] | null} time
+ * @returns {{ key: string, from: number } | null}
+ */
+export function takeGraded(file, luts, root, time) {
+  const whole = gradeKey(file, luts, false, null);
+  if (!whole) return null;
+  const all = gradedFile(root, whole);
+  if (all) { markUsed(all, () => gradeNote({ file, luts })); return { key: whole, from: 0 }; }
+  let note;
+  try { note = JSON.parse(readFileSync(takeNote(root, whole), 'utf8')); } catch { return null; }
+  const ok = note && typeof note.key === 'string' && Number.isFinite(note.from) && Number.isFinite(note.to) && time?.length === 2 && time[0] >= note.from && time[1] <= note.to;
+  const copy = ok ? gradedFile(root, note.key) : null;
+  if (!copy) return null;
+  markUsed(copy, () => gradeNote({ file, luts }));
+  return { key: note.key, from: note.from };
+}
+
+/**
+ * One graded copy of `file` by `luts` for every clip of a take (Auto Cut's Fix face color, made before the film that
+ * plays it is written): all of the file, or `range` (the part its clips play, gradeRange), made in `root`'s cache with
+ * `signal` and found first by gradeSoon for each clip of it, so none waits for a copy of its own, nor changes on
+ * screen once one is made.
+ * @param {string} file @param {string[]} luts @param {string} root
+ * @param {{ range?: { from: number, to: number } | null, signal?: AbortSignal }} [options]
+ * @returns {Promise<'made' | 'failed' | 'cancelled'>}
+ */
+export async function takeCopy(file, luts, root, { range = null, signal } = {}) {
+  if (takeGraded(file, luts, root, range ? [range.from, range.to] : null)) return 'made';
+  const whole = gradeKey(file, luts, false, null), key = gradeKey(file, luts, false, range);
+  if (!whole || !key) return 'failed';
+  const copies = await gradedCopies([{ file, luts, range }], root, { signal });
+  if (!copies.get(key)) return signal?.aborted ? 'cancelled' : 'failed';
+  if (range) {
+    const note = takeNote(root, whole), part = `${note}.part-${process.pid}-${randomBytes(4).toString('hex')}`;
+    try { writeFileSync(part, JSON.stringify({ key, from: range.from, to: range.to })); renameSync(part, note); } catch { rmSync(part, { force: true }); return 'failed'; }
+  }
+  return 'made';
 }
 
 /** The most points a side of a LUT the page draws on its own grid (video-lut.mjs largestLut, WebGL2's least 3D size is 256). */

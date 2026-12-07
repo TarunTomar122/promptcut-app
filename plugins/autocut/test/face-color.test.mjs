@@ -10,6 +10,7 @@ import { applyModules } from '../edit.mjs';
 import { takeLook, takeMatte } from '../grade-fit.mjs';
 import { STATE, STORE } from '../state.mjs';
 import { chainOf } from 'promptcut/color';
+import { gradeSoon } from 'promptcut/kernel/seekable';
 
 const film = await library('film');
 const off = { cuts: { on: false }, captions: { on: false }, broll: { on: false }, look: { on: false }, mirror: { on: false } };
@@ -80,7 +81,11 @@ test('face color turned on mixes the person and the room by the matte, said with
   assert.ok(await stat(join(root, 'looks/luts', line[1])), 'its matte, from the LUT\'s folder');
   /* the same fitted LUT under it */
   assert.equal((await readFile(join(root, mixed), 'utf8')).slice(line[0].length), await readFile(join(root, plain), 'utf8'));
-
+  /* its picture made before the film was written: the clip's preview plays the take's graded copy from its first frame
+     (asked as the film's page asks), never its LUT alone, never a copy that swaps in later */
+  const asked = await gradeSoon(join(root, 'assets/source.mp4'), [join(root, mixed)], root, [0, 4]);
+  assert.ok(asked && 'key' in asked, `its copy there already: ${JSON.stringify(asked)}`);
+  
   const off = await applyModules(root, { clipId: 'host', modules: { look: { faceColor: false } } });
   assert.equal(off.modules.look.faceColor, false);
   assert.equal(await lutOf(root), plain, 'the plain look back');
