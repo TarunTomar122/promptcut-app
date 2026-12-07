@@ -508,7 +508,7 @@
           "title": {
             "en": "Read B-roll word timings"
           },
-          "description": "Read the selected timeline range, in film seconds. Reuse timed VTT or Auto Cut speech, or transcribe the selected span locally. Optional clipId selects the speaker.",
+          "description": "Read the words in a timeline range, in film seconds. For a marked range, read a few seconds either side to find where the thought starts and ends. Reuse timed VTT or Auto Cut speech, or transcribe the selected span locally. Optional clipId selects the speaker.",
           "effects": "read",
           "input": {
             "type": "object",

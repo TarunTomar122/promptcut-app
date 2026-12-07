@@ -88,6 +88,8 @@ The words of a sound or a video are a WebVTT beside it with the same name (`vo/1
 
 In the app the person points at the film in Studio, and you point back, with links to film.html: `film.html#s3` a clip by its `id`, `film.html#t=12.5` a moment, `film.html#t=12,16` a stretch, in seconds, and `film.html#t=12.5&xywh=640,200,320,180` a part of the picture then (x, y, width, height in the stage's pixels).
 
+A stretch the person marks is a rough guide to where they mean, not a hard edge. Work out the real start and end from the film itself: begin where the sentence or idea starts and end where it lands, even if that is a few seconds before or after the mark. Keep to the exact edges only when the person says so ("exactly here", "only this part") or asks to export that stretch.
+
 ## Seeing it
 
 Studio plays each change live, as it will be exported: render a video only when the person asks for a file.

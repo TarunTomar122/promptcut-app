@@ -215,7 +215,7 @@ export function filmFactsOf(ref: FilmRef, stage?: { w: number; h: number } | nul
     ].filter(Boolean).join(' · ');
     case 'time': return `moment ${sec(ref.time)}`;
     case 'range': return [
-      `range ${ref.start.toFixed(3)}–${ref.end.toFixed(3)} s`,
+      `range ${ref.start.toFixed(3)}–${ref.end.toFixed(3)} s, marked by hand: a guide to where, not exact edges`,
       ref.clipIds.length ? `clips ${ref.clipIds.join(', ')}` : null,
     ].filter(Boolean).join(' · ');
     case 'track': return [

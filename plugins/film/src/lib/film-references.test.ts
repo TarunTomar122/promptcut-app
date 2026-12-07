@@ -30,7 +30,7 @@ test('what the agent is told of each, and its link, as the chat told it', () => 
     '(film.html#s3) clip `s3` (s3.html) · track 0 · 13.600–18.200 s of the film · in 2.000 s · speed 1 · film.html#0.2',
     '(film.html#t=15.4&xywh=576,216,730.4,594) region of the picture at 15.400 s in the 1920x1080 stage · clips s3 · words: "Promptcut"',
     '(film.html#t=15.4) moment 15.400 s',
-    '(film.html#t=12.6,17.2) range 12.600–17.200 s · clips s3, s3-logo, l3',
+    '(film.html#t=12.6,17.2) range 12.600–17.200 s, marked by hand: a guide to where, not exact edges · clips s3, s3-logo, l3',
     '(film.html#t=15.4&xywh=600,300,700,120) layer <h1> "Sample Film" in clip `s3` at 15.400 s · x=600 y=300 w=700 h=120 in the 1920x1080 stage · source s3.html:42 · film.html#0.2',
     'track 1 "V1" · clips v1, v2',
   ]);
