@@ -336,8 +336,16 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     if (one.outside && !ops.length) return runOutside(one, kind).then(() => {});
     /* film.html and another file: the other file first, both ways (it can be refused: written since), film.html only
        once it is written, so the two never disagree */
-    /* film.html not written: the step back where it was, to be taken again (the other file's own part is so already) */
-    if (one.outside) return runOutside(one, kind).then((ok) => (ok ? run(ops, kind).then((why) => { if (why) setSteps((s) => moveStep(s, one, kind === 'undo' ? 'redo' : 'undo')); }) : undefined));
+    /* film.html not written: the other file put back as it was (so film.html never names one it does not have; one that
+       cannot be is said, and is so already when the step is taken again), and the step back where it was */
+    if (one.outside) {
+      return runOutside(one, kind).then((ok) => (ok ? run(ops, kind).then(async (why) => {
+        if (!why) return;
+        const back = await one.outside![kind === 'undo' ? 'redo' : 'undo']().catch((e: unknown) => String(e instanceof Error ? e.message : e));
+        if (back) setError(`${why} ${back}`);
+        setSteps((s) => moveStep(s, one, kind === 'undo' ? 'redo' : 'undo'));
+      }) : undefined));
+    }
     /* nothing to apply (an edit that changed nothing): it only moves */
     if (!ops.length) { setSteps((s) => moveStep(s, one, kind)); return Promise.resolve(); }
     /* applied here at once: the next step can be taken now, its write queued after this one's */

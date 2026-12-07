@@ -90,6 +90,19 @@ test('a grade copied to other clips: each of theirs written only over what it wa
   const w = copyWrite(from, [{ id: 'b', style: undefined }, { id: 'c', style: 'opacity: 0.5' }], text, STANDARD);
   const base = Object.fromEntries(w.files.map((f) => [f.path, f.base]));
   assert.deepEqual(base, { 'looks/shot-a.ctf': files.get('looks/shot-a.ctf'), 'looks/shot-b.ctf': null, 'looks/shot-c.ctf': '<ProcessList id="shot-c"/>', 'looks/in-rec709.ctf': null, 'looks/out-rec709.ctf': null });
-  assert.equal(w.files[0]!.text, files.get('looks/shot-a.ctf'), 'the source: written as it is (nothing), only checked');
+  assert.equal(w.files[0]!.text, null, 'the source: only checked, nothing written');
   assert.deepEqual(w.styles.map((x) => x.expect), [null, 'opacity: 0.5']);
+  /* a source with no layer of its own: checked still, as none */
+  files.delete('looks/shot-a.ctf');
+  assert.deepEqual(copyWrite(from, [{ id: 'b', style: undefined }], text, STANDARD).files[0], { path: 'looks/shot-a.ctf', text: null, base: null });
+});
+
+test('a standard transform still being read is not taken for one not there: written only once known to be missing', () => {
+  const clip = { id: 's7', style: undefined };
+  const loading: ColorText = (p) => (p in STANDARD ? undefined : null);
+  assert.deepEqual(adjustWrite([clip], loading, () => ({ exposure: 0.5 }), STANDARD).files.map((f) => f.path), ['looks/shot-s7.ctf']);
+  const filter = { id: 'filters/warm-film', title: 'Warm film', grade };
+  assert.deepEqual(filterWrite([clip], loading, filter, 0.5, STANDARD).files.map((f) => f.path), ['looks/filter-warm-film-50.ctf']);
+  const absent: ColorText = () => null;
+  assert.deepEqual(adjustWrite([clip], absent, () => ({ exposure: 0.5 }), STANDARD).files.map((f) => f.path), ['looks/shot-s7.ctf', 'looks/in-rec709.ctf', 'looks/out-rec709.ctf']);
 });

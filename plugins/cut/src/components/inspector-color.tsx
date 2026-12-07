@@ -18,7 +18,7 @@ import { readKeptValue } from 'promptcut/kernel/brand-compat';
 import * as React from 'react';
 import { CopyCheck, Loader2, Minus, RotateCcw, Upload } from 'lucide-react';
 import { useLanguage, useLibraryIndex, type useT } from 'promptcut/studio/react';
-import { nameOf } from 'promptcut/studio';
+import { ApiError, nameOf } from 'promptcut/studio';
 import {
   ADJUST_KEYS, ADJUST_RANGE, adjustWrite, clipAdjust, clipFilter, clipLut, colorPaths, copyWrite, filterWrite, isFilter, layerWrite, lutName, lutWrite, ownPath, readLut,
   type Adjust, type AdjustKey, type ColorClip, type ColorWrite,
@@ -84,7 +84,8 @@ function Wide({ children }: { children: (w: number) => React.ReactNode }) {
 export function ClipColorSection({ clips: given, host, t }: { clips: readonly ColorClip[]; host: ColorHost; t: T }) {
   const lang = useLanguage();
   const index = useLibraryIndex();
-  const paths = React.useMemo(() => given.flatMap(colorPaths), [given]);
+  /* and Promptcut's own: a change that names one is made only once it is known whether the project has it */
+  const paths = React.useMemo(() => [...given.flatMap(colorPaths), ...Object.keys(STANDARD)], [given]);
   /* the files, and the clips' styles, as the changes still being written leave them (lib/color-files): what is shown,
      and what the next change is made from */
   const { text, ready } = useColorFiles(host.projectId, paths);
@@ -214,9 +215,14 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
   const others = (host.clips?.() ?? []).filter((c) => !ids.includes(c.id));
   const applyAll = async () => {
     /* all but Auto adjust: that is what was measured of this clip's own picture, and says nothing of another's */
-    /* made from the files as they are (the others' own read first: one there is written over only as it was read) */
-    const copy = copyWrite(first, others, await readColorTexts(host.projectId, [ownPath(first), ...others.map(ownPath), ...Object.keys(STANDARD)]), STANDARD);
-    const ok = await write({ ...copy, files: copy.files.map((f) => (others.some((c) => ownPath(c) === f.path) && hasOp(f.text, AUTO_OP) ? { ...f, text: setOp(f.text, AUTO_OP, null) } : f)) });
+    /* made from the files as they are (the others' own read first: one there is written over only as it was read), the
+       clip's own read anew (one that cannot be read is not taken for none) */
+    const from = await filmApi.readPage(host.projectId, ownPath(first)).then((r) => r.text, (e: unknown) => { if (e instanceof ApiError && e.status === 404) return null; throw e; })
+      .catch((e: unknown) => e as Error);
+    if (from instanceof Error) { setWhy(from.message); return; }
+    const read = await readColorTexts(host.projectId, [...others.map(ownPath), ...Object.keys(STANDARD)]);
+    const copy = copyWrite(first, others, (p) => (p === ownPath(first) ? from : read(p)), STANDARD);
+    const ok = await write({ ...copy, files: copy.files.map((f) => (f.text != null && others.some((c) => ownPath(c) === f.path) && hasOp(f.text, AUTO_OP) ? { ...f, text: setOp(f.text, AUTO_OP, null) } : f)) });
     if (ok) setSaid(t('plugin.cut.inspector.colorApplied').replace('{n}', String(others.length)));
   };
 

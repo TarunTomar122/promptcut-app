@@ -15,8 +15,11 @@ export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } fro
 export type ColorClip = { id: string; style: string | undefined };
 /** A file's text as read: null when it is not there; undefined while it is being read. */
 export type ColorText = (path: string) => string | null | undefined;
-/** A file a change writes, whole; `base`, the text it was made from (null: none there), so it is not written over one changed meanwhile (lib/color-files). */
-export type ColorFileWrite = { path: string; text: string; base?: string | null };
+/**
+ * A file a change writes, whole (null: only checked, nothing written); `base`, the text it was made from (null: none
+ * there), so it is not written over one changed meanwhile, and nothing is written when it changed (lib/color-files).
+ */
+export type ColorFileWrite = { path: string; text: string | null; base?: string | null };
 /** What a change writes: each clip's style (null: none left; `expect`, the style it was made from), and the files. */
 export type ColorWrite = { styles: { id: string; style: string | null; expect?: string | null; expectSrc?: string }[]; files: ColorFileWrite[] };
 /** The library's filter as the inspector puts it on: its id, its name, its grade. */
@@ -82,7 +85,7 @@ export const isFilter = (slug: string, id: string): boolean => filterSlug(id) ==
 
 /** Files Promptcut brings for ordinary video: written into the project when a chain names one it does not have (only then: one there is never written over). */
 function needed(chain: readonly string[], text: ColorText, standard: Readonly<Record<string, string>>): ColorFileWrite[] {
-  return chain.flatMap((p) => (standard[p] != null && text(p) == null ? [{ path: p, text: standard[p], base: null }] : []));
+  return chain.flatMap((p) => (standard[p] != null && text(p) === null ? [{ path: p, text: standard[p], base: null }] : []));
 }
 
 /**
@@ -174,8 +177,8 @@ export function detachWrite(clip: ColorClip, text: ColorText, layer: string, sta
 export function copyWrite(from: ColorClip, to: readonly ColorClip[], text: ColorText, standard: Readonly<Record<string, string>>): ColorWrite {
   const src = partsOf(chainOf(from.style));
   const mine = text(ownPath(from)) ?? null;
-  /* its own as it was copied: written as it is (nothing), refused when it changed before the copy is written */
-  const out: ColorWrite = { styles: [], files: mine ? [{ path: ownPath(from), text: mine, base: mine }] : [] };
+  /* its own as it was copied (or none): only checked, the copy refused when it changed before it is written */
+  const out: ColorWrite = { styles: [], files: [{ path: ownPath(from), text: null, base: mine }] };
   for (const clip of to) {
     if (clip.id === from.id) continue;
     const p = partsOf(chainOf(clip.style));
@@ -216,7 +219,7 @@ export function draftOf(write: ColorWrite, id: string): { files: string[]; texts
   const style = write.styles.find((s) => s.id === id)?.style;
   if (style === undefined) return null;
   const files = chainOf(style);
-  return { files, texts: Object.fromEntries(write.files.filter((f) => files.includes(f.path)).map((f) => [f.path, f.text])) };
+  return { files, texts: Object.fromEntries(write.files.flatMap((f) => (f.text != null && files.includes(f.path) ? [[f.path, f.text]] : []))) };
 }
 
 export { OUTPUT, SDR_INPUT };
