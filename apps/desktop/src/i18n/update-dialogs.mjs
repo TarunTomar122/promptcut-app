@@ -14,6 +14,7 @@ export const UPDATE_DIALOG_WORDS = {
     failed: 'Could not check for updates', failedDetail: '{error} {name} also tries again by itself.',
     errors: {
       offline: 'Could not reach the update service. Check your connection and try again.',
+      paused: 'Updates are paused for a bit. Your app keeps working.',
       unavailable: 'Updates are unavailable right now. Please try again later.',
       failed: 'Could not complete the update. Please try again later.',
       'agent-busy': 'An agent is still working. Restart when it has finished.',

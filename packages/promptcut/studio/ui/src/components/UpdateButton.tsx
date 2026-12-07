@@ -4,7 +4,7 @@ import { useT } from '@/i18n';
 import { useHostUpdate } from '../lib/host';
 import { Tooltip } from './Tooltip';
 
-const WAITING = { 'agent-busy': 'update.agentBusy', exporting: 'update.exporting', 'install-failed': 'update.installFailed', failed: 'update.failed' } as const;
+const WAITING = { 'agent-busy': 'update.agentBusy', exporting: 'update.exporting', 'install-failed': 'update.installFailed', failed: 'update.failed', paused: 'update.paused' } as const;
 /* an update installing by itself once the agent or the export is done (the app's release server) */
 const INSTALL_WAITING = { 'agent-busy': 'update.waitAgent', exporting: 'update.waitExport' } as const;
 

@@ -32,5 +32,7 @@ link, shown when a key is already used on another Mac), and `updatesUrl`, the re
 
 The app looks for a new version on start and every 6 hours, and downloads it only when someone clicks Update
 (`src/licensed-updates.mjs`, `src/release-update.mjs`). `npm run release:publish` builds a release and uploads it
-(`--dry-run` to try it without uploading). After each release it deletes every version older than the newest 10 from
-the bucket, and it refuses to upload when the bucket would go over 9 GB.
+(`--dry-run` to try it without uploading). Before uploading it deletes every version older than the newest 10 from the
+bucket, and it refuses to upload when the bucket would still go over 7.5 GB (75% of R2's free 10 GB). The app checks by
+itself at most once every 6 hours, across restarts, and never retries sooner; see `apps/release-worker` for the rest of
+the spending guard.

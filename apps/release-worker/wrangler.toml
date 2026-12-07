@@ -14,7 +14,13 @@ R2_BUCKET = "promptcut-releases"
 binding = "RELEASES"
 bucket_name = "promptcut-releases"
 
+# The spending guard (src/usage.mjs): once a day, this month's R2 use; paused.json at 75% of the free allowance
+[triggers]
+crons = ["0 6 * * *"]
+
 # Secrets (wrangler secret put …):
 #   R2_ACCOUNT_ID         the Cloudflare account id (also in the R2 S3 endpoint)
 #   R2_ACCESS_KEY_ID      an R2 API token's key id, read-only on this bucket
 #   R2_SECRET_ACCESS_KEY  its secret
+#   CF_ACCOUNT_ID         the account id again, for the analytics query
+#   CF_ANALYTICS_TOKEN    an API token with Account Analytics: Read only

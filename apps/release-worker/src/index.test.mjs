@@ -12,9 +12,12 @@ const RELEASE = {
 };
 
 /** env with a fake R2 binding (latest.json or none) and test secrets */
-const envWith = (release = RELEASE) => ({
+const envWith = (release = RELEASE, { paused = false, reads = [] } = {}) => ({
   DODO_MODE: 'test', R2_ACCOUNT_ID: 'acct', R2_BUCKET: 'promptcut-releases', R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'shh-secret',
-  RELEASES: { get: async (key) => (key === 'latest.json' && release ? { json: async () => structuredClone(release) } : null) },
+  RELEASES: {
+    get: async (key) => { reads.push(key); return key === 'latest.json' && release ? { json: async () => structuredClone(release) } : null; },
+    head: async (key) => { reads.push(key); return key === 'paused.json' && paused ? { key } : null; },
+  },
 });
 
 /** Dodo's validate: good for GOOD (any instance but lki_gone), else valid: false; 'down' answers 500 */
@@ -80,4 +83,26 @@ test('presigned URLs match AWS’s own example (Signature Version 4, query strin
     id: 'AKIAIOSFODNN7EXAMPLE', secret: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', expires: 86400, now: Date.UTC(2013, 4, 24),
   });
   assert.equal(new URL(url).searchParams.get('X-Amz-Signature'), 'aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404');
+});
+
+test('paused: both answer 503 { paused: true } without asking Dodo; the bucket is read at most every 10 minutes', async () => {
+  const dodo = fakeDodo();
+  const reads = [];
+  const env = envWith(RELEASE, { paused: true, reads });
+  const res = await latest(env, dodo, { key: 'GOOD', instance: 'lki_1' });
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { paused: true });
+  const page = await handle(new Request('https://releases.example/download?key=GOOD'), env, { fetch: dodo.fetch, now: () => NOW + 60_000 });
+  assert.equal(page.status, 503);
+  assert.equal(dodo.calls.length, 0);
+  assert.deepEqual(reads, ['paused.json'], 'one read for both, within 10 minutes');
+  await handle(new Request('https://releases.example/download?key=GOOD'), env, { fetch: dodo.fetch, now: () => NOW + 11 * 60_000 });
+  assert.deepEqual(reads, ['paused.json', 'paused.json']);
+});
+
+test('not paused: latest.json is read once per 10 minutes too', async () => {
+  const reads = [];
+  const env = envWith(RELEASE, { reads });
+  for (let i = 0; i < 3; i++) assert.equal((await latest(env, fakeDodo(), { key: 'GOOD', instance: 'lki_1' })).status, 200);
+  assert.deepEqual(reads, ['paused.json', 'latest.json']);
 });

@@ -9,26 +9,50 @@
  * released is the bucket's latest.json (apps/desktop/scripts/release-publish.mjs writes it):
  *   { version, notes, files: { arm64: { zip: { key, sha512, size }, dmg: {…} }, x64: {…} } }
  * Secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) are env bindings; nothing here logs a request, a key or a secret.
+ *
+ * While the bucket has paused.json (usage.mjs, the daily cron: 75% of R2's free allowance reached), both answer
+ * 503 { paused: true } and the app says updates are paused. paused.json and latest.json are read at most every 10
+ * minutes per Worker instance.
  */
+import { PAUSED, guardUsage } from './usage.mjs';
+
 const DODO = { live: 'https://live.dodopayments.com', test: 'https://test.dodopayments.com' };
 const EXPIRES_S = 600;
+const CACHE_MS = 10 * 60_000;
 
-export default { fetch: (request, env) => handle(request, env) };
+export default {
+  fetch: (request, env) => handle(request, env),
+  scheduled: (_event, env, ctx) => ctx.waitUntil(guardUsage(env)),
+};
+
+/** what was read from the bucket lately, per bucket binding: { [key]: { at, value } } */
+const cache = new WeakMap();
+async function cached(env, key, now, read) {
+  const kept = cache.get(env.RELEASES) ?? {};
+  cache.set(env.RELEASES, kept);
+  if (kept[key] && now - kept[key].at < CACHE_MS) return kept[key].value;
+  const value = await read();
+  kept[key] = { at: now, value };
+  return value;
+}
 
 /** @param {Request} request @param {Record<string, any>} env */
 export async function handle(request, env, { fetch: get = fetch, now = Date.now } = {}) {
   const url = new URL(request.url);
   try {
+    if (['/latest', '/download'].includes(url.pathname) && await cached(env, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) {
+      return json({ paused: true }, 503);
+    }
     if (request.method === 'POST' && url.pathname === '/latest') {
       const body = await request.json().catch(() => ({}));
       if (!(await licensed(env, get, body?.key, body?.instance))) return json({ error: 'license' }, 403);
-      const { release, file } = await latest(env, body?.arch, 'zip');
+      const { release, file } = await latest(env, body?.arch, 'zip', now);
       if (!file) return json({ error: 'no release' }, 404);
       return json({ version: release.version, notes: release.notes ?? '', url: await link(env, file.key, now), sha512: file.sha512, size: file.size });
     }
     if (request.method === 'GET' && url.pathname === '/download') {
       if (!(await licensed(env, get, url.searchParams.get('key'), null))) return new Response('That license key isn’t valid.', { status: 403 });
-      const { file } = await latest(env, url.searchParams.get('arch'), 'dmg');
+      const { file } = await latest(env, url.searchParams.get('arch'), 'dmg', now);
       if (!file) return new Response('No release yet.', { status: 404 });
       return new Response(null, { status: 302, headers: { location: await link(env, file.key, now), 'cache-control': 'no-store' } });
     }
@@ -51,9 +75,11 @@ async function licensed(env, get, key, instance) {
   return res.status === 200 && (await res.json().catch(() => null))?.valid === true;
 }
 
-async function latest(env, arch, kind) {
-  const object = await env.RELEASES.get('latest.json');
-  const release = object ? await object.json() : null;
+async function latest(env, arch, kind, now) {
+  const release = await cached(env, 'latest.json', now(), async () => {
+    const object = await env.RELEASES.get('latest.json');
+    return object ? object.json() : null;
+  });
   return { release, file: release?.files?.[arch === 'x64' ? 'x64' : 'arm64']?.[kind] ?? null };
 }
 
