@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, posix } from 'node:path';
 import { chainOf, compile, cubeText, isImportedLut, parseCube, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, inside, readable, writeAtomic } from 'promptcut/plugin-server';
 import { segmentLine, SUBTITLE_SEGMENT_RULES } from 'promptcut/kernel/server/subtitle-segments';
 import { cueEscape, cuePlain, readVtt, writeVtt } from 'promptcut/kernel/webvtt';
 import { isFiller, keptWords } from './planner.mjs';
+import { backgroundCube, fittedCube } from './grade-fit.mjs';
 
 export const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 24);
 
@@ -74,10 +75,23 @@ export function mixCube(ops, fraction) {
   return domain + cubeText({ size, lut, shaper: null }, 'Promptcut Look');
 }
 
-export async function lookStyle(root, style, { path, strength }, look) {
+/**
+ * `style` with the look (`look`, readLook's, at `strength`) in its grade: fitted to its take when `take` says how the
+ * take looks (grade-fit.mjs; a screen recording's is not fitted). With `take.matte` (takeMatte's, a path in the project)
+ * the background behind the person gets a look of its own (backgroundCube), mixed in by the clip's graded copy.
+ */
+export async function lookStyle(root, style, { path, strength }, look, take = null) {
   if (!look || strength === 0) return style;
-  const lut = strength < 100 ? mixCube(look.ops, strength / 100) : look.text;
+  let lut = (take && fittedCube(look.ops, strength / 100, take)) || (strength < 100 ? mixCube(look.ops, strength / 100) : look.text);
   const screen = isImportedLut(path);
+  /* the person and the background graded apart where the take's matte says (a graded copy reads this line; elsewhere
+     it is a comment, and the look is the person's everywhere) */
+  const background = take?.matte ? backgroundCube(look.ops, strength / 100, take) : null;
+  if (background) {
+    const folder = `looks/${screen ? 'luts/' : ''}`;
+    const behind = await writeProjectAsset(root, `${folder}autocut-${hash(background)}.cube`, background);
+    lut = `# promptcut-mix background="${posix.relative(folder, behind)}" matte="${posix.relative(folder, take.matte)}"\n${lut}`;
+  }
   const layer = await writeProjectAsset(root, `looks/${screen ? 'luts/' : ''}autocut-${hash(lut)}.cube`, lut);
   const original = chainOf(style);
   const chain = screen ? withScreen(original, layer, () => false) : withLayer(original, layer);

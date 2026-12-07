@@ -102,7 +102,8 @@ export function planMix(rows, { loudness = -14, music = 'medium' } = {}) {
   for (const row of rows) {
     if (row.fixed) continue;
     const { id, role, lufs, peak, at, length } = row;
-    if (role === 'sfx' && Number.isFinite(peak)) plan.set(id, { volume: gain(Math.min(sfxLevel - effectLoudness(row), sfxCeiling - peak)) });
+    /* an effect's own small level change (each cue varied by up to 1 dB) is kept */
+    if (role === 'sfx' && Number.isFinite(peak)) plan.set(id, { volume: gain(Math.min(sfxLevel - effectLoudness(row) + (row.trim ?? 0), sfxCeiling - peak)) });
     else if (voices.includes(row)) {
       const level = talking.includes(row) || restGain === undefined ? voiceTarget - lufs : restGain;
       plan.set(id, { volume: gain(Math.min(level, voiceCeiling - (peak ?? -Infinity))) });

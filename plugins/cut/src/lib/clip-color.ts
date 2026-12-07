@@ -15,11 +15,8 @@ export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } fro
 export type ColorClip = { id: string; style: string | undefined };
 /** A file's text as read: null when it is not there; undefined while it is being read. */
 export type ColorText = (path: string) => string | null | undefined;
-/**
- * What a change writes: each clip's style (null: none left), and the files, whole; a file's `base`, the text it was
- * made from (null: none), so it is not written over one changed meanwhile (lib/color-files).
- */
-export type ColorWrite = { styles: { id: string; style: string | null; expect?: string | null; expectSrc?: string }[]; files: { path: string; text: string; base?: string | null }[] };
+/** What a change writes: each clip's style (null: none left), and the files, whole. */
+export type ColorWrite = { styles: { id: string; style: string | null; expect?: string | null; expectSrc?: string }[]; files: { path: string; text: string }[] };
 /** The library's filter as the inspector puts it on: its id, its name, its grade. */
 export type ColorFilter = { id: string; title: string; grade: FilterGrade };
 
@@ -94,7 +91,7 @@ function needed(chain: readonly string[], text: ColorText, standard: Readonly<Re
 export function layerWrite(clips: readonly ColorClip[], text: ColorText, layer: 'own' | string, edit: (old: string | null, clip: ColorClip) => string, standard: Readonly<Record<string, string>>): ColorWrite {
   const out: ColorWrite = { styles: [], files: [] };
   const seen = new Set<string>();
-  const put = (path: string, t: string, base?: string | null) => { if (!seen.has(path)) { seen.add(path); out.files.push({ path, text: t, ...(base !== undefined ? { base } : {}) }); } };
+  const put = (path: string, t: string) => { if (!seen.has(path)) { seen.add(path); out.files.push({ path, text: t }); } };
   let shared: string | null = null;
   for (const clip of clips) {
     const path = layer === 'own' ? ownPath(clip) : layer;
@@ -104,7 +101,7 @@ export function layerWrite(clips: readonly ColorClip[], text: ColorText, layer: 
     const empty = elementsOf(next).length === 0;
     const chain = chainOf(clip.style);
     const after = empty && layer === 'own' ? withoutLayer(chain, path) : withLayer(chain, path);
-    if (next !== had && !(empty && had == null)) put(path, next, had);
+    if (next !== had && !(empty && had == null)) put(path, next);
     for (const f of needed(after, text, standard)) put(f.path, f.text);
     out.styles.push({ id: clip.id, style: withChain(clip.style, after) });
   }

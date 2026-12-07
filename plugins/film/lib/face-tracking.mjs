@@ -1,6 +1,9 @@
 import { launch, serve } from './host.mjs';
 
-/** Run local face landmark inference on numbered JPEG samples in a scratch folder. */
+/**
+ * Run local face landmark inference on numbered JPEG samples in a scratch folder: `run(faces, people)`, `faces(names)`
+ * each one's face boxes, `people(names)` each one's person matte ({ w, h, data: base64 bytes, 0–255 }).
+ */
 export async function withFaceTracking(root, run, signal) {
   const site = await serve(root);
   let browser;
@@ -28,6 +31,21 @@ export async function withFaceTracking(root, run, signal) {
             return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
           });
           found.push(boxes);
+        } finally { frame.close(); }
+      }
+      return found;
+    }, files), (files) => page.evaluate(async (names) => {
+      const { personMatte } = await import('/__film/vision-analyzer.mjs');
+      const found = [];
+      for (const name of names) {
+        const response = await fetch('/' + name);
+        if (!response.ok) throw new Error('Could not read the sampled frame.');
+        const frame = await createImageBitmap(await response.blob());
+        try {
+          const { w, h, data } = await personMatte(frame);
+          let text = '';
+          for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192));
+          found.push({ w, h, data: btoa(text) });
         } finally { frame.close(); }
       }
       return found;

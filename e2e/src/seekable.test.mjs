@@ -672,6 +672,43 @@ test('a graded copy is named by its LUTs\' contents: a LUT changed in place make
   }
 });
 
+test('a look that grades a person and the background apart: each part of the picture by its own LUT, where the matte says at each second, in a copy of all of it or of a part; without its matte, the one LUT everywhere', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-mix-'));
+  try {
+    const w = 320, h = 180, file = join(dir, 'grey.mp4');
+    /* mid grey at 30.3 frames a second (off the grid, as a phone's are), five seconds */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x808080:size=${w}x${h}:rate=30.3:d=5`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', file]);
+    /* the person on the left for two seconds, then on the right: a small matte, two pictures a second */
+    mkdirSync(join(dir, 'cache'));
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:size=64x36:rate=2:d=5',
+      '-vf', "geq=lum='if(lt(T,2),if(lt(X,32),255,0),if(lt(X,32),0,255))'", '-c:v', 'libx264', '-g', '1', '-pix_fmt', 'yuvj420p', join(dir, 'cache', 'matte.mp4')]);
+    cube(join(dir, 'behind.cube'), 2, (r, g, b) => [0.1 * r, 0.1 * g, b]);
+    const person = cube(join(dir, 'person.cube'), 2, (r, g, b) => [r, 0.1 * g, 0.1 * b]);
+    const lut = join(dir, 'look.cube');
+    writeFileSync(lut, `# promptcut-mix background="behind.cube" matte="cache/matte.mp4"\n${readFileSync(person, 'utf8')}`);
+    const red = (/** @type {number[]} */ c) => c[0] > 90 && c[2] < 40, blue = (/** @type {number[]} */ c) => c[2] > 90 && c[0] < 40;
+    const copy = /** @type {string} */ ((await gradedCopies([{ file, luts: [lut] }], dir)).get(/** @type {string} */ (gradeKey(file, [lut]))));
+    assert.deepEqual(times(copy), times(file), 'the same frames at the same times');
+    for (const [t, left, right] of /** @type {const} */ ([[1, red, blue], [3, blue, red]])) {
+      const at = rgbAt(copy, t, w, h);
+      assert.ok(left(at(40, 90)) && right(at(280, 90)), `at ${t} s: ${at(40, 90)} | ${at(280, 90)}`);
+    }
+    /* a part: the matte from that part's first second */
+    const range = /** @type {{ from: number, to: number }} */ (gradeRange([2.6, 3.4]));
+    const part = /** @type {string} */ ((await gradedCopies([{ file, luts: [lut], range }], dir)).get(/** @type {string} */ (gradeKey(file, [lut], false, range))));
+    const at = rgbAt(part, 3 - range.from, w, h);
+    assert.ok(blue(at(40, 90)) && red(at(280, 90)), `at 3 s, in a copy from ${range.from} s: ${at(40, 90)} | ${at(280, 90)}`);
+    /* the matte gone: the person's LUT on all of it */
+    rmSync(join(dir, 'cache'), { recursive: true });
+    writeFileSync(lut, `# promptcut-mix background="behind.cube" matte="cache/gone.mp4"\n${readFileSync(person, 'utf8')}`);
+    const alone = /** @type {string} */ ((await gradedCopies([{ file, luts: [lut] }], dir)).get(/** @type {string} */ (gradeKey(file, [lut]))));
+    const one = rgbAt(alone, 1, w, h);
+    assert.ok(red(one(40, 90)) && red(one(280, 90)), `${one(40, 90)} | ${one(280, 90)}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a video clip without --pc-lut gets the same copy as ever, named as ever, and no graded one', ffmpeg, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-ungraded-'));
   try {
