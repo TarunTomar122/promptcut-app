@@ -766,10 +766,10 @@ export function ProjectView({ projectId, onProject }: {
   }, [projectId]);
   const patchSettings = React.useCallback((patch: Parameters<typeof filmApi.patchSettings>[1]) =>
     filmApi.patchSettings(projectId, patch).then(setSettings, (e: Error) => { toast.showError(e.message); }), [projectId, toast]);
-  /* the rate frames are counted in: the project's own, else its first footage's (on the film by time, then the
-     project's other videos), else 30 */
+  /* the rate frames are counted in: the project's own, else that of the footage filling most of the film (else the
+     project's other videos'), else 30 */
   const footageRate = React.useMemo(() => footageFps([
-    ...timelineTracks.flatMap((tr) => tr.blocks).filter((b) => b.kind === 'video' && b.src).sort((a, b) => a.startMs - b.startMs).map((b) => facts.get(b.src!)?.fps),
+    ...timelineTracks.flatMap((tr) => tr.blocks).filter((b) => b.kind === 'video' && b.src).map((b) => ({ fps: facts.get(b.src!)?.fps, weight: b.endMs - b.startMs })),
     ...(rawListing?.files ?? []).filter((f) => f.kind === 'video').map((f) => facts.get(f.path)?.fps),
   ]), [timelineTracks, rawListing, facts]);
   const projectFps = settings?.fps ?? footageRate;

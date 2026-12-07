@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { exactRate, footageFps, formatRulerLabel, formatTimecode, frameAt, frameMs, namedRate, secondFrames, setTimecodeFps, snapToFrame, stepFrames, timecodeFps } from './timecode.ts';
+import { exactRate, footageFps, projectRate, formatRulerLabel, formatTimecode, frameAt, frameMs, namedRate, secondFrames, setTimecodeFps, snapToFrame, stepFrames, timecodeFps } from './timecode.ts';
 
 /* 30 frames a second: a frame is 33.33… ms, which no float or whole millisecond holds exactly */
 
@@ -119,4 +119,16 @@ test('a project takes its first footage\'s rate, else 30', () => {
   assert.equal(footageFps([undefined, 29.97002997, 25]), 29.97);
   assert.equal(footageFps([12, 59.94005994]), 59.94, 'a rate a project cannot have is passed over');
   assert.equal(footageFps([]), 30);
+  /* the footage that fills the film sets it: a long 29.83 fps phone talk with one short 50 fps clip is 30 */
+  assert.equal(footageFps([{ fps: 50, weight: 12_000 }, { fps: 29.83, weight: 395_000 }]), 30);
+  assert.equal(footageFps([{ fps: 59.94005994, weight: 90_000 }, { fps: 25, weight: 10_000 }, 24]), 59.94);
+  /* nothing on the film: the project's other videos, first one that is a rate */
+  assert.equal(footageFps([{ fps: 12, weight: 5_000 }, 25]), 25);
+});
+
+test('a probed rate near a whole one is that rate; an exact named one stays itself', () => {
+  assert.equal(projectRate(29.83), 30);
+  assert.equal(projectRate(29.97002997), 29.97);
+  assert.equal(projectRate(49.6), 50);
+  assert.equal(projectRate(12), null);
 });

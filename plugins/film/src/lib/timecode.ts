@@ -40,16 +40,39 @@ export function namedRate(fps: number): number {
 }
 
 /**
- * A project's rate before one is chosen: the first footage's that is a rate a project can have (in the order given:
- * the film's footage clips by time, then the project's other videos), else 30.
+ * A rate a project can have, for footage that says roughly one: an exact named rate (29.97002997 is 29.97), else the
+ * whole rate within 1.5% of it. Phones record about 30 fps with a variable clock (29.83 probed is 30); null for one
+ * near none (12, 15).
  */
-export function footageFps(rates: readonly (number | null | undefined)[]): number {
+export function projectRate(fps: number): number | null {
+  const named = namedRate(fps);
+  if ((FRAME_RATES as readonly number[]).includes(named)) return named;
+  const whole = (FRAME_RATES as readonly number[]).filter((r) => Number.isInteger(r))
+    .find((r) => Math.abs(r - fps) / r <= 0.015);
+  return whole ?? null;
+}
+
+/**
+ * A project's rate before one is chosen: the rate of the footage that fills most of the film (`{ fps, weight }`, its
+ * time on the timeline), so one short 50 fps B-roll does not set a 30 fps talk to 50 and draw two frames in three
+ * twice; with no footage on the film, the first of the others (the project's other videos, plain numbers) that is a
+ * rate a project can have; else 30.
+ */
+export function footageFps(rates: readonly (number | { fps: number | null | undefined; weight: number } | null | undefined)[]): number {
+  const weights = new Map<number, number>();
+  let first: number | null = null;
   for (const r of rates) {
-    if (r == null || !(r > 0)) continue;
-    const named = namedRate(r);
-    if ((FRAME_RATES as readonly number[]).includes(named)) return named;
+    if (r == null) continue;
+    const fps = typeof r === 'number' ? r : r.fps;
+    if (fps == null || !(fps > 0)) continue;
+    const rate = projectRate(fps);
+    if (rate == null) continue;
+    if (typeof r === 'number') { first ??= rate; continue; }
+    if (r.weight > 0) weights.set(rate, (weights.get(rate) ?? 0) + r.weight);
   }
-  return DISPLAY_FPS;
+  let best: number | null = null;
+  for (const [rate, weight] of weights) if (best == null || weight > weights.get(best)!) best = rate;
+  return best ?? first ?? DISPLAY_FPS;
 }
 
 /** How many frames ⇧ + an arrow steps: a second's worth, whole. */
