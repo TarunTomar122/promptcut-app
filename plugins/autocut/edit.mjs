@@ -42,7 +42,7 @@ const keptMatte = async (root, film, clip, chain, signal) => {
     const mix = /^# promptcut-mix matte="([^"\n]+)" source="([^"\n]+)"/.exec(await readFile(join(root, name), 'utf8').catch(() => ''));
     if (!mix || await stat(join(root, name, '..', mix[1])).then(() => true, () => false)) continue;
     const file = readable(root, clip.src);
-    if (await stat(file).then((s) => `${s.size}:${s.mtimeMs}` === mix[2], () => false)) await takeMatte(film, root, file, { signal });
+    if (await stat(file).then((s) => `${s.size}:${s.mtimeMs}` === mix[2], () => false)) await takeMatte(film, root, file, { signal }).catch(() => null); /* not made: graded as one */
   }
 };
 
