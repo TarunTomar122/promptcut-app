@@ -74,7 +74,7 @@ const swatch = (spec, words = 'Aa') => {
 };
 
 const STEP_NAMES = { landing: 'Putting it on your timeline', write: 'Putting it on your timeline', broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face' };
-const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sound', 'Balancing the sound'], ['sfx', 'Adding sound effects']];
+const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sfx', 'Adding sound effects'], ['sound', 'Balancing the sound']];
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const mmss = (v) => { const s = Math.round(num(v, NaN)); return Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '–'; };
 const stamp = (v) => { const t = Math.max(0, num(v)); return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`; };
