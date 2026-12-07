@@ -149,7 +149,7 @@ export function clipSounds(clip, span, at, volume, regions = []) {
   const fade = fittedFade(clipFade(clip), span.length);
   const original = { clip: clip.id, src: clip.src, ...(clip.stream > 1 ? { stream: clip.stream } : {}), at, from: span.from, to: span.to,
     volume, speed: span.speed, ...(clip.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}),
-    ...(clip.attrs?.['data-music-bed'] === 'true' || clip.attrs?.['data-credit-required'] === 'true' ? { creditRequired: true } : {}) };
+    ...(clip.attrs?.['data-music-bed'] === 'true' ? { creditRequired: true } : {}) };
   const patches = regions.flatMap((region) => {
     const from = Math.max(span.from, region.from), to = Math.min(span.to, region.to);
     if (to <= from) return [];
