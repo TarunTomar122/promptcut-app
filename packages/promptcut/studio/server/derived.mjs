@@ -346,7 +346,10 @@ function makeStrip(abs, rel, picture, list, plan, keys, chip = []) {
         let last = -Infinity;
         at.forEach((t, i) => { if (picked.length < most && t - last >= plan.step * 0.9) { picked.push(i); last = t; } });
         const unread = ['-discard:v', 'nokey', '-skip_frame', 'nokey'];
-        const these = picked.map((i) => `eq(n\\,${i})`).join('+');
+        /* summed as a balanced tree: a flat sum of more than about a hundred is past what ffmpeg's expressions parse
+           (a strip of 119 failed, and the whole file was decoded instead: 13 s for an 8-minute phone video) */
+        const sum = (/** @type {string[]} */ t) => (t.length === 1 ? t[0] : `(${sum(t.slice(0, t.length >> 1))}+${sum(t.slice(t.length >> 1))})`);
+        const these = sum(picked.map((i) => `eq(n\\,${i})`));
         /* as many pictures as were picked, or the list is not of the frames the decoder gives (a key frame the file
            says to leave out, another stream than the one ffmpeg reads): each would stand at another one's moment */
         const ran = picked.length

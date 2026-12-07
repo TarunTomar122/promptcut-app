@@ -12,7 +12,7 @@
 import { appEnv, readEnv } from 'promptcut/kernel/brand-compat';
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'promptcut/problems';
@@ -679,6 +679,9 @@ function answerStudio(message, reply) {
 
 /** Studio's own key and the vault of the person's service keys, opened from the keychain once (studio-secrets.mjs) */
 let secrets;
+/** the login shell's environment read after Studio started with last launch's: told to it once it is up (start) */
+/** @type {Record<string, string | null> | null} */
+let studioEnv = null;
 
 async function runStudio(env) {
   if (quitting) return;
@@ -715,6 +718,7 @@ async function runStudio(env) {
   if (quitting) { await next.quit(); return; }
   startedAt = Date.now();
   studio = next;
+  if (studioEnv) next.child.postMessage({ type: 'env', env: studioEnv });
   /* a Studio started again hears where the agents are working */
   tellWorking(localAgents?.working() ?? []);
   /* the first time, the tabs; a Studio started again: each page stays where it was */
@@ -768,16 +772,19 @@ async function start() {
 
   /* the login shell's environment as it was last time: Studio starts with it at once while the shell is read again
      (0.7 to 4 s), and is told the new one when it differs (studio-process.mjs `env`). Kept only from a shell or the
-     registry really read, and never a proxy's password. The agents read the shell for themselves (environment.mjs) */
+     registry really read, and only with no proxy in it (none of a proxy's address or sign-in is ever on disk; with
+     one, Studio waits for the shell as before). The agents read the shell for themselves (environment.mjs) */
   const shellFile = join(DATA, 'shell-environment.json');
-  const withoutSecrets = (/** @type {Record<string, string>} */ env) => Object.fromEntries(Object.entries(env).filter(([key, value]) => !/proxy/i.test(key) || !/\/\/[^/]*@/.test(String(value))));
+  const proxied = (/** @type {Record<string, string>} */ env) => Object.keys(env).some((key) => /proxy/i.test(key));
+  /** @type {Record<string, string> | null} */
   let lastShell = null;
-  try { const kept = JSON.parse(readFileSync(shellFile, 'utf8')); if (typeof kept?.PATH === 'string' && kept.PATH) lastShell = kept; } catch { /* none kept yet */ }
+  try { const kept = JSON.parse(readFileSync(shellFile, 'utf8')); if (typeof kept?.PATH === 'string' && kept.PATH && !proxied(kept)) lastShell = kept; } catch { /* none kept yet */ }
   const fresh = loginShellEnvironment().then((read) => {
-    if (['login shell', 'registry'].includes(lastPathSource())) { try { writeFileSync(shellFile, JSON.stringify(withoutSecrets(read))); } catch { /* read again next time */ } }
-    return read;
+    const real = ['login shell', 'registry'].includes(lastPathSource());
+    if (real) { try { if (proxied(read)) rmSync(shellFile, { force: true }); else writeFileSync(shellFile, JSON.stringify(read)); } catch { /* read again next time */ } }
+    return { read, real };
   });
-  const shellEnv = lastShell ?? await fresh;
+  const shellEnv = lastShell ?? (await fresh).read;
   const appNode = nodeRuntime();
   const env = childEnvironment({
     shell: shellEnv,
@@ -815,13 +822,15 @@ async function start() {
   if (fallbackFfmpeg && !needFfmpeg) env.PATH = [env.PATH, fallbackFfmpeg].join(PATH_SEP);
   const browsers = runtime && existsSync(join(runtime, 'ms-playwright')) ? { PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright') } : {};
   Object.assign(env, browsers);
-  /* started with last time's: the shell's own as it is now, for Studio's programs from then on */
-  if (lastShell) void fresh.then((read) => {
-    if (JSON.stringify(read) === JSON.stringify(lastShell)) return;
+  /* started with last time's: the shell's own as it is now (one really read), for Studio's programs from then on: its
+     PATH, and its proxies (null: gone). Kept in `env` for a Studio started again, and told to this one once it is up */
+  if (lastShell) void fresh.then(({ read, real }) => {
+    if (!real || JSON.stringify(read) === JSON.stringify(lastShell)) return;
+    const was = /** @type {Record<string, string>} */ (lastShell);
     const now = childEnvironment({ shell: read });
-    const update = Object.fromEntries(Object.keys({ ...read, ...lastShell }).map((key) => [key, key === 'PATH' ? env.PATH.replace(lastShell.PATH, read.PATH) : now[key] ?? null]));
-    Object.assign(env, Object.fromEntries(Object.entries(update).filter(([, value]) => value != null)));
-    if (studio?.child.pid != null) studio.child.postMessage({ type: 'env', env: update });
+    studioEnv = Object.fromEntries(Object.keys({ ...read, ...was }).map((key) => [key, key === 'PATH' ? env.PATH.replace(was.PATH, read.PATH) : now[key] ?? null]));
+    for (const [key, value] of Object.entries(studioEnv)) { if (value == null) delete env[key]; else env[key] = value; }
+    if (studio?.child.pid != null) studio.child.postMessage({ type: 'env', env: studioEnv });
   }, () => {});
 
   const display = screen.getPrimaryDisplay().workArea;
