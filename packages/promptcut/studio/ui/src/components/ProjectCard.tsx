@@ -27,8 +27,9 @@ export function useHostTabs() {
     const host = studioHost?.tabs;
     if (!host) return undefined;
     let alive = true;
-    void host.list().then((r) => { if (alive) { setTabs(r.tabs); setSelf(r.self); } });
-    const stop = host.onChange((next) => setTabs(next));
+    /* a host that says nothing of its tabs (none open, or one that keeps a single project) has none: never undefined */
+    void host.list().then((r) => { if (alive) { setTabs(r?.tabs ?? []); setSelf(r?.self ?? null); } }, () => {});
+    const stop = host.onChange((next) => setTabs(next ?? []));
     return () => { alive = false; stop(); };
   }, []);
   return { tabs, self };
