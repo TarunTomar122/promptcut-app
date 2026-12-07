@@ -19,8 +19,11 @@ import { selectionClips } from '../lib/render-ranges.mjs';
 import { mediaFacts } from '../lib/host.mjs';
 import { changeProjectFilm, readProjectFilm } from './film.mjs';
 import { musicCandidates, projectSoundRoles, publicSound, sfxLibrary } from './sound-library.mjs';
-import { audioFFmpeg, audioInput, duckCurve, JOIN, loopFit, loopMusic, ms,
+import { audioFFmpeg, audioInput, denoiseFor, duckCurve, JOIN, loopFit, loopMusic, ms, noiseFloor,
   STEREO, validateCues, voiceFilters, WAV } from './sound-dsp.mjs';
+import { listenSfx } from './sfx-listen.mjs';
+import { chooseSounds, findMoments, sparseMoments } from './sfx-auto.mjs';
+import { findOnline } from './sfx-online.mjs';
 
 const DIALOGUE = 'voice';
 const VOICE_DIR = 'assets/audio/vo/processed';
@@ -251,9 +254,15 @@ export async function library(root, input) {
   }
   if (input.kind === 'sfx') {
     const query = input.mood?.toLowerCase();
-    const entries = (await sfxLibrary()).filter((item) => (!input.id || item.id === input.id)
-      && (!query || [item.id, item.title, ...(item.tags ?? [])].some((value) => value.toLowerCase().includes(query))));
-    return entries.slice(0, input.limit ?? 16).map(publicSound);
+    const entries = [];
+    for (const item of await sfxLibrary(root)) {
+      if (input.id && item.id !== input.id) continue;
+      const sound = await heard(root, item).catch(() => null);
+      const entry = { ...item, kind: sound?.kind, problem: sound ? sound.problem : 'could not be played', length: item.length ?? sound?.features.end };
+      if (!query || [item.id, item.title, entry.kind, ...(item.tags ?? [])].some((value) => value?.toLowerCase().includes(query))) entries.push(entry);
+      if (entries.length >= (input.limit ?? 16)) break;
+    }
+    return entries.map(publicSound);
   }
   return (await musicCandidates({ ...input, length })).map(publicSound);
 }
@@ -407,6 +416,7 @@ export async function voice(root, input, signal, onHistory) {
     const afterRows = [];
     const identities = new Map();
     const denoise = !input.restore && input.denoise !== false && /\bafftdn\b/.test(await filtersText(signal));
+    const noise = [];
     for (const row of rows) {
       const { clip } = row;
       const [a, b] = sourceWindow(row, from, to);
@@ -420,7 +430,14 @@ export async function voice(root, input, signal, onHistory) {
         const original = fileOf(root, '', href(clip.src));
         const { input, map, format } = audioInput(original, clip.stream, a, b);
         const src = `${VOICE_DIR}/${idFor('dialogue')}.wav`;
-        const filters = [format, ...voiceFilters(denoise), 'asetpts=N/SR/TB', `apad=whole_dur=${b - a}`, `atrim=duration=${b - a}`];
+        /* how hard to denoise: by the noise floor of this stretch of the recording */
+        let strength = false;
+        if (denoise) {
+          const floor = await floorOf(original, clip.stream, a, b).catch(() => null);
+          strength = denoiseFor(floor);
+          noise.push({ clip: clip.id, floor, ...strength });
+        }
+        const filters = [format, ...voiceFilters(strength), 'asetpts=N/SR/TB', `apad=whole_dur=${b - a}`, `atrim=duration=${b - a}`];
         await audioFFmpeg(['-v', 'error', ...input, ...map, '-af', filters.join(','), ...WAV, await publish(src)], signal);
         regions.push({ src, from: a, to: b, offset: 0 });
         regions.sort((x, y) => x.from - y.from);
@@ -434,10 +451,22 @@ export async function voice(root, input, signal, onHistory) {
     signal?.throwIfAborted();
     const saved = await commit(state, (tracks) => applyRows(tracks, updates));
     onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
-    return { range: [from, to], clips: [...updates.keys()], before, after, denoise };
+    return { range: [from, to], clips: [...updates.keys()], before, after, denoise, ...(noise.length ? { noise } : {}) };
   });
   await sweepVoiceProxies(root).catch(() => {});
   return result;
+}
+
+/** The noise floor of a recording between two of its seconds (its first 60 s), in dBFS. */
+async function floorOf(file, stream, a, b) {
+  const { input, map } = audioInput(file, stream, a, Math.min(b, a + 60));
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { stdout } = await promisify(execFile)('ffmpeg', ['-nostdin', '-v', 'error', ...input, ...map, '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'],
+    { windowsHide: true, encoding: 'buffer', maxBuffer: 16 << 20, timeout: 120_000 });
+  const bytes = new Uint8Array(stdout.byteLength - (stdout.byteLength % 4));
+  bytes.set(stdout.subarray(0, bytes.length));
+  return noiseFloor(new Float32Array(bytes.buffer), 16000);
 }
 
 async function filtersText(signal) {
@@ -474,12 +503,39 @@ async function wordAt(state, phrase, near) {
   return matches.sort((a, b) => Math.abs(a - near) - Math.abs(b - near))[0];
 }
 
-export async function sfx(root, input, signal) {
+/** A number from 0 to 1 that is always the same for the same words (each cue's variety is the same every time). @param {string} key */
+function steady(key) {
+  let h = 2166136261;
+  for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return ((h >>> 0) % 10_000) / 10_000;
+}
+
+/** Where an effect clip already on the film hits: its cue (`data-sfx-at`), else its start. */
+const hitOf = (row) => {
+  const at = Number(row.clip.attrs?.['data-sfx-at']);
+  return Number.isFinite(at) ? at : row.at;
+};
+const isAuto = (clip) => clip.attrs?.['data-sfx-auto'] === 'true' && clip.attrs?.['data-sound-manual'] !== 'true';
+
+/** A library entry heard (sfx-listen): its kind, whether it is fit to use, the point that lands on the cue. */
+async function heard(root, item) {
+  const name = [item.title, item.id, ...(item.tags ?? [])].join(' ');
+  return listenSfx(item.file, { root, from: item.from ?? 0, length: item.length ?? 10, name });
+}
+
+/**
+ * Place effects. Each lands by its own sound: a hit's first transient, a whoosh's or riser's loudest point is put on
+ * the cue's second (the clip starts that much before it; a swell that would start before the film is cut at the
+ * front). Its tail is trimmed where it has died away. A sound used again on the film is varied a little (pitch within
+ * a semitone and a half, level within a decibel), the same way each time; `pan` (-1 left to 1 right) moves it.
+ * `auto`: these are the edit's own effects (autoSfx), replacing those it placed before.
+ */
+export async function sfx(root, input, signal, onHistory) {
   const state = await load(root, input);
   const { rows, from, to } = state;
   if (Boolean(input.cues) === Boolean(input.id)) throw new Error('Supply one sound ID or a cue list.');
-  const pending = input.cues ?? [{ id: input.id, at: input.at, word: input.word, near: input.near, peak: input.peak, shutter: input.shutter }];
-  const catalog = await sfxLibrary();
+  const pending = input.cues ?? [{ id: input.id, at: input.at, word: input.word, near: input.near, peak: input.peak, shutter: input.shutter, pan: input.pan }];
+  const catalog = await sfxLibrary(root);
   const cues = [];
   for (const raw of pending) {
     const cue = Array.isArray(raw) ? { at: raw[0], id: raw[1], peak: raw[2] } : raw;
@@ -491,40 +547,125 @@ export async function sfx(root, input, signal) {
     if (!seconds(at) || at < from || at >= to) throw new Error(`Cue at ${at}s is outside the selected range.`);
     const peak = cue.peak ?? item.peak ?? -30;
     if (!Number.isFinite(peak) || peak < -32 || peak > -27) throw new Error('SFX peaks must be between -32 and -27 dBFS.');
-    cues.push({ at, id: item.id, item, peak, manual: cue.peak != null });
+    const pan = cue.pan ?? 0;
+    if (!Number.isFinite(pan) || pan < -1 || pan > 1) throw new Error('Pan goes from -1 (left) to 1 (right).');
+    cues.push({ at, id: item.id, item, peak, pan, manual: cue.peak != null });
   }
-  const existing = rows.filter((row) => row.role === 'sfx' && row.volume > 0)
-    .map((row) => ({ at: row.at, id: row.clip.attrs?.['data-sfx-id'] ?? row.clip.src }));
+  const [autoFrom, autoTo] = input.autoRange ?? [0, Infinity];
+  const replaced = new Set(input.auto ? rows.filter((row) => isAuto(row.clip) && hitOf(row) >= autoFrom && hitOf(row) < autoTo).map((row) => row.clip.id) : []);
+  const existing = rows.filter((row) => row.role === 'sfx' && row.volume > 0 && !replaced.has(row.clip.id))
+    .map((row) => ({ at: hitOf(row), id: row.clip.attrs?.['data-sfx-id'] ?? row.clip.src }));
   const warning = validateCues([...existing, ...cues]);
   return inScratch(state, async (dir, publish) => {
     const additions = [];
-    for (const [i, { at, id, item, peak, manual }] of cues.entries()) {
+    const uses = new Map(existing.map((e) => [e.id, 0]));
+    for (const e of existing) uses.set(e.id, uses.get(e.id) + 1);
+    for (const [i, { at, id, item, peak, pan, manual }] of cues.entries()) {
       const facts = await mediaFacts(item.file);
-      const start = item.from ?? 0;
-      const length = Math.floor(Math.min(item.length ?? 2, (facts?.duration ?? 0) - start, to - at) * 1000) / 1000;
+      const sound = await heard(root, item);
+      const { features, kind } = sound;
+      /* a sound already used on the film, varied a little: pitch (which changes its length) and level */
+      const repeat = (uses.get(id) ?? 0) > 0;
+      uses.set(id, (uses.get(id) ?? 0) + 1);
+      const semitones = repeat ? ms((steady(`${id}@${at}:pitch`) * 2 - 1) * 1.5) : 0;
+      const rate = 2 ** (semitones / 12);
+      const level = manual ? peak : Math.max(-32, Math.min(-27, peak + ms((steady(`${id}@${at}:gain`) * 2 - 1))));
+      /* on the source's clock: the part used, and its point that lands on the cue */
+      let start = item.from ?? 0;
+      let lead = sound.sync;
+      const heardEnd = features.end > 0 ? features.end + 0.08 : 2;
+      let span = Math.min(item.length ?? Math.min(heardEnd, 3), (facts?.duration ?? 0) - start);
+      let clipAt = ms(at - lead / rate);
+      if (clipAt < 0) {
+        const cut = -clipAt * rate;
+        start += cut; span -= cut; lead -= cut; clipAt = 0;
+      }
+      const length = Math.floor(Math.min(span / rate, to - clipAt) * 1000) / 1000;
       if (length < 0.012) throw new Error(`The cue ${id} has too little room or its file is missing.`);
       const temp = join(dir, `sfx-${i}.wav`);
-      const fade = Math.min(JOIN, length / 4);
-      await audioFFmpeg(['-v', 'error', '-ss', String(start), '-t', String(length), '-i', item.file, '-map', '0:a:0', '-vn',
-        '-af', `${STEREO},asetpts=N/SR/TB,lowpass=f=9000,afade=d=${fade},afade=t=out:st=${length - fade}:d=${fade},apad=whole_dur=${length},atrim=0:${length}`, ...WAV, temp], signal);
+      const fadeIn = Math.min(JOIN, length / 4, Math.max(0.001, lead / rate / 2));
+      const fadeOut = Math.min(JOIN * 4, length / 4);
+      const pitch = rate !== 1 ? [`asetrate=${ms(48000 * rate)}`, 'aresample=48000'] : [];
+      const panned = pan ? [`pan=stereo|c0=${ms(Math.min(1, 1 - pan))}*c0|c1=${ms(Math.min(1, 1 + pan))}*c1`] : [];
+      await audioFFmpeg(['-v', 'error', '-ss', String(start), '-t', String(span), '-i', item.file, '-map', '0:a:0', '-vn',
+        '-af', [STEREO, 'asetpts=N/SR/TB', ...pitch, ...panned, 'lowpass=f=9000', `afade=d=${fadeIn}`, `afade=t=out:st=${ms(length - fadeOut)}:d=${fadeOut}`,
+          `apad=whole_dur=${length}`, `atrim=0:${length}`].join(','), ...WAV, temp], signal);
       const log = await audioFFmpeg(['-i', temp, '-af', 'volumedetect', '-f', 'null', '-'], signal);
       const max = Number(log.match(/max_volume: (-?[\d.]+) dB/)?.[1]);
       if (!Number.isFinite(max) || max < -89) throw new Error(`The cue ${id} is silent.`);
       const name = idFor('sfx');
       const path = `assets/audio/sfx/${name}.wav`;
-      await audioFFmpeg(['-v', 'error', '-i', temp, '-af', `volume=${peak - max}dB`, ...WAV, await publish(path)], signal);
+      await audioFFmpeg(['-v', 'error', '-i', temp, '-af', `volume=${ms(level - max)}dB`, ...WAV, await publish(path)], signal);
       if (item.source) {
-        await writeFile(await publish(path + '.source.json'), JSON.stringify({ ...item.source, modified: ['Trimmed, filtered and level-matched'] }, null, 2) + '\n');
+        await writeFile(await publish(path + '.source.json'), JSON.stringify({ ...item.source, kind: 'audio',
+          modified: [...(item.source.modified ?? []), 'Trimmed, filtered and level-matched'] }, null, 2) + '\n');
       }
-      additions.push({ id: name, src: path, at, time: [0, length], attrs: { title: item.title, 'data-sfx-id': id, ...(manual ? { 'data-sound-manual': 'true' } : {}) } });
+      additions.push({ id: name, src: path, at: clipAt, time: [0, length], attrs: { title: item.title, 'data-sfx-id': id,
+        'data-sfx-at': String(at), 'data-sfx-kind': kind, ...(input.auto ? { 'data-sfx-auto': 'true' } : {}),
+        ...(manual ? { 'data-sound-manual': 'true' } : {}) } });
     }
     signal?.throwIfAborted();
-    await commit(state, (tracks) => {
-      const occupied = [...rows];
+    const saved = await commit(state, (tracks) => {
+      if (replaced.size) dropClips(tracks, replaced);
+      const occupied = rows.filter((row) => !replaced.has(row.clip.id));
       for (const clip of additions) put(tracks, 'sfx', clip, occupied, clip.time[1]);
     });
-    return { clips: additions.map((clip) => ({ id: clip.id, at: clip.at, sound: clip.attrs['data-sfx-id'] })), warning };
+    onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
+    return { clips: additions.map((clip) => ({ id: clip.id, at: Number(clip.attrs['data-sfx-at']), start: clip.at, sound: clip.attrs['data-sfx-id'],
+      kind: clip.attrs['data-sfx-kind'] })), ...(replaced.size ? { replaced: replaced.size } : {}), warning };
   });
+}
+
+/** Take these clips off the film, and an effects track they leave empty with them. */
+function dropClips(tracks, ids) {
+  for (let i = tracks.length - 1; i >= 0; i--) {
+    const track = tracks[i];
+    if (!track.clips?.some((clip) => ids.has(clip.id))) continue;
+    track.clips = track.clips.filter((clip) => !ids.has(clip.id));
+    if (!track.clips.length && track.attrs?.['data-sound-role'] === 'sfx') tracks.splice(i, 1);
+  }
+}
+
+/**
+ * Sound effects for the edit, only when the person asks for them: the moments that want one (sfx-auto findMoments: a
+ * picture or card coming on, a punch-in, a clip that starts to move), kept sparse, one fitting and varied sound each,
+ * placed by `sfx` so its rules, levels and credits hold. Run again, it replaces the effects it placed before and
+ * leaves those placed by hand. `remove`: only takes its own effects off. `dry`: says the cue sheet, places nothing.
+ */
+export async function autoSfx(root, input = {}, signal, onHistory) {
+  const film = await readProjectFilm(root);
+  if (!film.doc) throw new Error(film.problems.join('\n'));
+  const state = await load(root, {});
+  const from = input.start ?? 0, to = input.end ?? state.duration;
+  const own = state.rows.filter((row) => isAuto(row.clip) && hitOf(row) >= from && hitOf(row) < to);
+  if (input.remove) {
+    if (!own.length) return { cues: [], removed: 0 };
+    const ids = new Set(own.map((row) => row.clip.id));
+    const saved = await commit(state, (tracks) => dropClips(tracks, ids));
+    onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
+    return { cues: [], removed: ids.size };
+  }
+  const others = state.rows.filter((row) => row.role === 'sfx' && row.volume > 0 && !own.includes(row));
+  const moments = findMoments(film.doc.tracks, film.doc).filter((m) => m.at >= from && m.at < to);
+  const kept = sparseMoments(moments, { duration: state.duration, taken: others.map(hitOf) });
+  const sounds = [];
+  for (const item of await sfxLibrary(root)) {
+    try { sounds.push({ ...item, ...(await heard(root, item)) }); } catch { /* a file that will not play is no candidate */ }
+  }
+  const { cues, skipped } = chooseSounds(kept, sounds, others.map((row) => ({ id: row.clip.attrs?.['data-sfx-id'] ?? row.clip.src, at: hitOf(row) })));
+  const sheet = cues.map((cue) => ({ at: cue.at, id: cue.id, for: cue.for }));
+  if (input.dry) return { moments: moments.length, cues: sheet, skipped };
+  if (!cues.length) {
+    if (own.length) await autoSfx(root, { remove: true, start: from, end: to }, signal, onHistory);
+    return { moments: moments.length, cues: [], skipped, removed: own.length };
+  }
+  const placed = await sfx(root, { auto: true, autoRange: [from, to], start: 0, end: state.duration, cues: cues.map(({ id, at, pan }) => ({ id, at, ...(pan ? { pan } : {}) })) }, signal, onHistory);
+  return { moments: moments.length, cues: sheet, skipped, clips: placed.clips, ...(placed.replaced ? { replaced: placed.replaced } : {}), warning: placed.warning };
+}
+
+/** Effects found online (Openverse), heard and kept in the project; see sfx-online. */
+export async function find(root, input, signal) {
+  return findOnline(root, { term: input.term ?? input.mood, n: input.n ?? input.limit, kind: input.kind, signal });
 }
 
 export async function adjust(root, input) {
