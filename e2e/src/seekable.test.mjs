@@ -746,28 +746,27 @@ test('a preview draws a grade itself only for one plain .cube of 2 to 129 points
   }
 });
 
-test('a preview\'s graded copy is made while a clip wants it: shared by two, stopped once the last one wants a grade drawn live or none', { ...ffmpeg, timeout: 240_000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-wanted-'));
+test('a preview\'s graded copy is made while it is asked for, and stopped once no one has asked for it for a few seconds, leaving nothing', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-asked-'));
   try {
     const file = join(dir, 'long.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:d=40', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', file]);
     const lut = cube(join(dir, 'a.cube'), 2, (r, g, b) => [b, g, r]), other = cube(join(dir, 'b.cube'), 2, (r, g, b) => [g, r, b]);
     const made = (luts) => existsSync(join(dir, '.promptcut/cache/seek', `${gradeKey(file, luts, false, null)}.mp4`));
+    const seek = join(dir, '.promptcut/cache/seek');
     /* `fx`: a copy wanted (as for a clip with effects); without it, one .cube on an 8-bit video is drawn live: none */
-    assert.deepEqual(await gradeSoon(file, [lut], dir, null, true, 'page:1'), { making: true, live: true });
-    assert.deepEqual(await gradeSoon(file, [lut], dir, null, true, 'page:2'), { making: true, live: true }, 'the same copy');
-    assert.equal(await gradeSoon(file, [other], dir, null, false, 'page:1'), null, 'the first one drawn live now');
-    /* the second still wants it: made */
-    const end = Date.now() + 180_000;
-    while (!made([lut]) && Date.now() < end) await new Promise((r) => setTimeout(r, 250));
-    assert.ok(made([lut]), 'made for the one that still wants it');
-    /* wanted by one alone, which takes its grade off: stopped, nothing left */
-    assert.deepEqual(await gradeSoon(file, [other], dir, null, true, 'page:3'), { making: true, live: true });
-    await new Promise((r) => setTimeout(r, 300));
-    assert.equal(await gradeSoon(null, [], dir, null, false, 'page:3'), null);
-    await new Promise((r) => setTimeout(r, 3000));
+    assert.equal(await gradeSoon(file, [lut], dir), null, 'drawn live: no copy');
+    /* asked for once, then never again (another look picked, the page closed): stopped, nothing half made left */
+    assert.deepEqual(await gradeSoon(file, [other], dir, null, true), { making: true, live: true });
+    await new Promise((r) => setTimeout(r, 6000));
     assert.ok(!made([other]), 'not made');
-    assert.deepEqual(readdirSync(join(dir, '.promptcut/cache/seek')).filter((n) => n.includes('.part')), [], 'nothing half made left');
+    assert.deepEqual(existsSync(seek) ? readdirSync(seek).filter((n) => n.includes('.part')) : [], [], 'nothing half made left');
+    /* asked for every second as a page does while its clip waits: made */
+    const end = Date.now() + 180_000;
+    let said = await gradeSoon(file, [lut], dir, null, true);
+    assert.deepEqual(said, { making: true, live: true });
+    while (said && 'making' in said && Date.now() < end) { await new Promise((r) => setTimeout(r, 1000)); said = await gradeSoon(file, [lut], dir, null, true); }
+    assert.ok(made([lut]) && said && 'key' in said, 'made for the page that kept asking');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

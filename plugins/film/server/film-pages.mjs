@@ -67,7 +67,7 @@ export function pageSource({ editorOrigin, policy }) {
         return parts ?? (proxies.on || undecodable(root, rel) ? readyProxy(root, rel, proxies.height) : null) ?? madeCopy(referenceSource(root, file) ?? file, root, { recheck: true });
       },
       /* a video graded by LUTs: its graded copy begun in the project's cache, the preview playing it as it is meanwhile */
-      grade: (/** @type {string | null} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time, /** @type {boolean} */ effects, /** @type {string | null} */ as) => gradeSoon(file, luts, root, time, effects, as),
+      grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time, /** @type {boolean} */ effects) => gradeSoon(file, luts, root, time, effects),
     }),
     /* a stretch of the film rendered for the preview to play in its place (preview-cache.mjs): its cache, not the
        project's files */

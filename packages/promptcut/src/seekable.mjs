@@ -824,26 +824,24 @@ function plainVideo(file) {
 }
 
 /* a preview's copies: two made at a time (the picture is played meanwhile), each one once whoever asks for it, and
-   stopped once none of the clips that asked for it wants it any more (another look picked, one drawn in the page or
-   made already, the grade taken off, the clip gone) */
+   stopped once no one has asked for it for UNASKED_MS: a page asks again every second while one of its clips waits for
+   it (timeline.mjs pollGrade), so another look picked, one drawn in the page, the grade taken off, the clip gone or the
+   page closed all stop it, with nothing to say */
 const previewSlots = { free: 2, waiting: /** @type {(() => void)[]} */ ([]) };
-/** @type {Map<string, { controller: AbortController, wanted: Set<string> }>} the copies being made, by their folder and key */
+/** @type {Map<string, { controller: AbortController, lastAsked: number }>} the copies being made, by their folder and key */
 const previewJobs = new Map();
-/** @type {Map<string, string>} the copy each clip of a preview (a page's own name for it) waits for, by its folder and key */
-const wanting = new Map();
-/** Clip `as` waits for copy `id` now (null: none): the one it waited for before stopped when no one else does. @param {string | null} as @param {string | null} id */
-function want(as, id) {
-  if (as == null) return;
-  const was = wanting.get(as);
-  if (was === id) return;
-  wanting.delete(as);
-  if (id) {
-    wanting.set(as, id);
-    if (wanting.size > 4096) wanting.delete(/** @type {string} */ (wanting.keys().next().value));
-    previewJobs.get(id)?.wanted.add(as);
-  }
-  const job = was ? previewJobs.get(was) : undefined;
-  if (job && job.wanted.delete(as) && !job.wanted.size) job.controller.abort();
+const UNASKED_MS = 3500;
+/** @type {ReturnType<typeof setInterval> | null} */
+let watchdog = null;
+/** The copies no one asked for lately stopped; the watch itself stops once none is being made. */
+function watchJobs() {
+  if (watchdog) return;
+  watchdog = setInterval(() => {
+    const now = Date.now();
+    for (const job of previewJobs.values()) if (now - job.lastAsked > UNASKED_MS) job.controller.abort();
+    if (!previewJobs.size && watchdog) { clearInterval(watchdog); watchdog = null; }
+  }, 500);
+  watchdog.unref?.();
 }
 
 /**
@@ -852,23 +850,26 @@ function want(as, id) {
  * `making` is said (`live`: whether the page may draw the grade itself meanwhile); null when it can't be made, or needs
  * none (drawnLive: drawn through its one LUT in the page as it plays, as ffmpeg's lut3d reads it, so a look picked
  * shows at once and nothing changes on screen later). `effects`: the copy is wanted all the
- * same (the clip draws effects from its video, which show its copy only, or the page can't draw a grade). `as`: the
- * clip asking (a page's own name for it), whose copy is stopped once no one wants it; with no `file`, it wants none.
- * @param {string | null} file @param {string[]} luts @param {string} root @param {readonly number[] | null} [time] @param {boolean} [effects] @param {string | null} [as]
+ * same (the clip draws effects from its video, which show its copy only, or the page can't draw a grade). A copy being
+ * made is stopped once no one has asked for it for UNASKED_MS.
+ * @param {string | null} file @param {string[]} luts @param {string} root @param {readonly number[] | null} [time] @param {boolean} [effects]
  * @returns {Promise<{ key: string, from: number } | { making: true, live: boolean } | null>}
  */
-export async function gradeSoon(file, luts, root, time = null, effects = false, as = null) {
-  if (!file || !luts.length || (!effects && await drawnLive(file, luts))) { want(as, null); return null; }
+export async function gradeSoon(file, luts, root, time = null, effects = false) {
+  if (!file || !luts.length || (!effects && await drawnLive(file, luts))) return null;
   const range = gradeRange(time);
   const key = gradeKey(file, luts, false, range);
-  if (!key) { want(as, null); return null; }
+  if (!key) return null;
   const made = gradedFile(root, key);
-  if (made) { want(as, null); markUsed(made, () => gradeNote({ file, luts })); return { key, from: range?.from ?? 0 }; }
-  if (gradeFailed.has(`${root}\0${key}`)) { want(as, null); return null; }
+  if (made) { markUsed(made, () => gradeNote({ file, luts })); return { key, from: range?.from ?? 0 }; }
   const id = `${root}\0${key}`;
-  if (!previewJobs.has(id)) {
-    const job = { controller: new AbortController(), wanted: new Set() };
+  if (gradeFailed.has(id)) return null;
+  const asked = previewJobs.get(id);
+  if (asked) asked.lastAsked = Date.now();
+  else {
+    const job = { controller: new AbortController(), lastAsked: Date.now() };
     previewJobs.set(id, job);
+    watchJobs();
     void (async () => {
       if (previewSlots.free) previewSlots.free--;
       else await new Promise((/** @type {(value?: unknown) => void} */ go) => previewSlots.waiting.push(go));
@@ -883,7 +884,6 @@ export async function gradeSoon(file, luts, root, time = null, effects = false, 
       }
     })();
   }
-  want(as, id);
   /* a look that grades the person apart is never drawn in the page (its LUT alone is not its picture): its copy only */
   return { making: true, live: !mixOf(file, luts) };
 }

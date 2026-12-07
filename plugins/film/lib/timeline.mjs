@@ -1132,7 +1132,6 @@ function wake(c, from = null) {
   /* graded by LUTs: its file once the host says where its graded copy is (see gradeOf); while an editor shows a grade
      not written yet (c.draft), its own file, drawn through that grade (gradeLive) */
   const ask = c.graded = gradeAsk(c);
-  wantGrade(c, ask);
   /* split in two (an editor's before and after): its own file, its grade drawn over the half after the line */
   if (ask && splitAt != null && !c.draft) {
     /* its own file plays now, not the graded copy it may have played before */
@@ -1598,16 +1597,6 @@ function gradeAsk(c) {
   if (videoEffectsOn(c) || !largestLut()) ask.set('fx', '1');
   return ask.toString();
 }
-/* this page's own name for its clips, to the host: each clip's graded copy is made while it wants it (and stopped once
-   no clip wants it any more), whatever other pages of the film want */
-const PAGE_NAME = `${performance.timeOrigin.toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
-/** Clip `c` wants grade `ask` now (null: none, or it is gone), told to the host once a change. */
-function wantGrade(c, ask) {
-  if (c.wantsAsk === ask) return;
-  c.wantsAsk = ask;
-  const as = new URLSearchParams({ as: `${PAGE_NAME}:${c.id}` });
-  void fetch(new URL(`__film/graded?${ask ? `${ask}&` : ''}${as}`, location.href), { cache: 'no-store' }).catch(() => {});
-}
 /** What the host says of a grade: `{ src }` (its copy's address, from the film's folder, or null), `from` (the source
     second the copy starts at) and `making`. */
 const askGrade = (ask) => fetch(new URL(`__film/graded?${ask}`, location.href), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -1713,7 +1702,6 @@ function regradeTo(c, ask) {
   /* each change of the grade wanted its own turn: a LUT that comes after another was asked for (or the one shown asked
      for again: an Undo before the new one came) is never put on */
   const turn = c.gradeTurn = (c.gradeTurn ?? 0) + 1;
-  wantGrade(c, ask);
   c.wantsGrade = ask === c.graded ? undefined : ask;
   if (c.wantsGrade === undefined) return;
   const swap = (lut) => {
@@ -2651,7 +2639,6 @@ async function change(value, look) {
   for (const c of clips) {
     if (now.has(c)) continue;
     if (c.kind === 'video' || c.kind === 'page') rest(c);
-    if (c.kind === 'video') wantGrade(c, null);
     c.node.remove();
   }
   clips.splice(0, clips.length, ...records);
