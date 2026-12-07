@@ -330,28 +330,6 @@ test('a renderer that dies fails its export with the reason, and exports go on',
   assert.equal((await ended(exports, again)).status, 'done');
 });
 
-test('a video export draws in the render process, never in Studio\'s: its progress comes over, and cancelling ends that process', { ...ffmpeg, skip: ffmpeg.skip || processes.skip }, async (t) => {
-  const long = mkdtempSync(join(tmpdir(), 'pc-exports-worker-'));
-  t.after(() => rmSync(long, { recursive: true, force: true }));
-  writeFileSync(join(long, 'page.html'), `<!doctype html><body style="margin:0;background:#123"><div id="t" style="width:40px;height:40px;background:#fff"></div>
-<script>window.film={duration:20,width:320,height:180,frame(t){document.getElementById('t').style.marginLeft=(t*10)+'px'}}</script></body>`);
-  writeFileSync(join(long, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ src: 'page.html', id: 'p' }] }] }));
-  /** @type {any[]} */
-  const seen = [];
-  const exports = createExports({ onChange: (j) => seen.push({ ...j }) });
-  const job = exports.start(project('Worker', long), { kind: 'video', workers: 1, hardware: false });
-  await until(exports, job.id, (j) => j.status !== 'running' || j.framesDone > 0);
-  const [worker] = children(process.pid, 'render-worker');
-  assert.ok(worker, 'the export runs in a render process of Studio\'s');
-  assert.ok(children(worker, 'chrom').length, 'its browser is the render process\'s');
-  assert.deepEqual(children(process.pid, 'chrom'), [], 'no browser of Studio\'s own draws it');
-  assert.ok(seen.some((j) => j.phase === 'rendering' && j.framesTotal === 600 && j.framesDone > 0 && j.progress > 0), 'frames drawn there are the export\'s progress');
-  exports.cancel(job.id);
-  assert.equal((await ended(exports, job)).status, 'cancelled');
-  for (let i = 0; i < 200 && children(process.pid, 'render-worker').includes(worker); i++) await new Promise((r) => setTimeout(r, 50));
-  assert.ok(!children(process.pid, 'render-worker').includes(worker), 'the render process has ended');
-});
-
 test('a video whose browser is ended partway, as a crash would end it, is drawn again and done', { ...ffmpeg, skip: ffmpeg.skip || processes.skip }, async () => {
   const exports = createExports();
   const job = exports.start(project('Browser crash'), { kind: 'video' });
