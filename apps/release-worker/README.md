@@ -15,8 +15,8 @@ The worker reads `latest.json` from the bucket. `pnpm --filter @promptcut/deskto
 
 ### 1. Dodo Payments
 
-1. Create the product. Under **License keys**, turn on license keys and set the activation limit (the number of Macs per key, for example 2).
-2. Copy the product's checkout link into `packages/promptcut/product.json` as `desktop.dodo.buyUrl`.
+1. Create the product. Under **License keys**, turn on license keys and set the **activation limit to 1**. One key works on one Mac. To move it to another Mac, the person uses Promptcut → License… → Deactivate this Mac, which frees the key. A second Mac trying the same key is told: "This key is already used on another Mac. Deactivate it there (Promptcut → License… → Deactivate this Mac), or contact support."
+2. Copy the product's checkout link into `packages/promptcut/product.json` as `desktop.dodo.buyUrl`. Put your support page or a `mailto:` address in `desktop.supportUrl`. The licence screen links to it next to that message. If someone can't reach their old Mac, you can deactivate the key's instance from the Dodo dashboard.
 3. Try everything in test mode first, with `desktop.dodo.mode: "test"` and `DODO_MODE = "test"`. Then switch both to `"live"`.
 
 The license endpoints are public, so neither the app nor this worker needs a Dodo API key.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CHECK_EVERY_MS, GRACE_MS, createDodo, createLicense, licenseFile, maskKey } from './license.mjs';
+import { CHECK_EVERY_MS, GRACE_MS, LICENSE_WORDS, createDodo, createLicense, licenseFile, maskKey } from './license.mjs';
 
 const DAY = 24 * 60 * 60_000;
 const KEY = 'PC-1234-5678-ABCD';
@@ -112,6 +112,12 @@ test('deactivate frees the instance on Dodo and forgets the key; offline, it kee
   assert.deepEqual(f.dodo.calls.at(-1).body, { license_key: KEY, license_key_instance_id: 'lki_abc' });
   assert.equal(f.store.read(), null);
   assert.equal(license.state().locked, 'none');
+});
+
+test('a key used on another Mac (one Mac a key) says where to free it', async () => {
+  const license = fixture({ '/licenses/activate': [422, null] }).make();
+  assert.deepEqual(await license.activate(KEY, 'Mac'), { ok: false, reason: 'limit' });
+  assert.match(LICENSE_WORDS.limit.replaceAll('{name}', 'Promptcut'), /^This key is already used on another Mac\. Deactivate it there \(Promptcut → License… → Deactivate this Mac\), or contact support\.$/);
 });
 
 test('a key is never shown whole', () => {

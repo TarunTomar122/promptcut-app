@@ -25,8 +25,9 @@ it is unsigned. Like a run from source, it never looks for updates: the feed com
 
 The packaged app asks for a Dodo Payments license key the first time it opens (`src/license.mjs`, `src/licensing.mjs`).
 It checks the key on start and every 3 days, and stays usable for 14 days without a connection. Dev and preview builds
-skip this. Settings for it are in `product.json`'s `desktop` section: `dodo.mode` (`test` or `live`), `dodo.buyUrl`, and
-`updatesUrl`, the release server in `apps/release-worker`. With `updatesUrl` empty, the app never checks for updates.
+skip this. One key works on one Mac: License… → Deactivate this Mac frees it for another. Settings for it are in
+`product.json`'s `desktop` section: `dodo.mode` (`test` or `live`), `dodo.buyUrl`, `supportUrl` (a page or a `mailto:`
+link, shown when a key is already used on another Mac), and `updatesUrl`, the release server in `apps/release-worker`. With `updatesUrl` empty, the app never checks for updates.
 
 The app looks for a new version on start and every 6 hours, and downloads it only when someone clicks Update
 (`src/licensed-updates.mjs`, `src/release-update.mjs`). `npm run release:publish` builds a release and uploads it

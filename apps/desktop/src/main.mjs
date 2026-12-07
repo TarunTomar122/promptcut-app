@@ -95,7 +95,7 @@ const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? appEnv.PROMPTCUT_HOME ?? join(app.getPath('home'), '.promptcut');
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
 /** product.json's `desktop` (the `promptcut` package's, the build's in a release): `dodo` { mode, buyUrl } for the
-    license, `updatesUrl` for the release server (empty: the app never looks) */
+    license, `supportUrl` (a page or mailto:), `updatesUrl` for the release server (empty: the app never looks) */
 const PRODUCT = (() => {
   try { return JSON.parse(readFileSync(join(dirname(createRequire(import.meta.url).resolve('promptcut/package.json')), 'product.json'), 'utf8')).desktop ?? {}; } catch { return {}; }
 })();
@@ -758,7 +758,8 @@ async function studioBusy() {
 async function start() {
   /* the license (licensing.mjs): no good key, the license screen instead of the app */
   licensing = startLicensing({
-    required: SOLD && Boolean(PRODUCT.dodo?.mode), dataDir: DATA, productName: PRODUCT_NAME, dodo: PRODUCT.dodo ?? null, seal, unseal, getWindow: () => win,
+    required: SOLD && Boolean(PRODUCT.dodo?.mode), dataDir: DATA, productName: PRODUCT_NAME, dodo: PRODUCT.dodo ?? null,
+    supportUrl: typeof PRODUCT.supportUrl === 'string' ? PRODUCT.supportUrl.trim() : '', seal, unseal, getWindow: () => win,
   });
   const licensed = await licensing.ensure();
   if (!licensed.ok) { app.quit(); return; }

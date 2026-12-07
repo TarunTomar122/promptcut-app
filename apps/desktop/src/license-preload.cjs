@@ -2,7 +2,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('license', {
-  /* → { ok } | { ok: false, message } */
+  /* → { ok } | { ok: false, message, support }: `support`, offer the support link (a key in use on another Mac) */
   activate: (key) => ipcRenderer.invoke('license:activate', String(key ?? '')),
   buy: () => ipcRenderer.invoke('license:buy'),
+  support: () => ipcRenderer.invoke('license:support'),
 });

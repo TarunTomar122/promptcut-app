@@ -22,7 +22,7 @@ export const LICENSE_WORDS = {
   none: 'Enter your license key to start using {name}.',
   unknown: 'That key wasn’t found. Check it and try again.',
   inactive: 'This key has expired or been turned off.',
-  limit: 'This key is already active on the most Macs it allows. Deactivate it on another Mac first.',
+  limit: 'This key is already used on another Mac. Deactivate it there ({name} → License… → Deactivate this Mac), or contact support.',
   revoked: 'Your license is no longer active.',
   grace: '{name} couldn’t check your license for 14 days. Connect to the internet and try again.',
   offline: 'Couldn’t reach the license server. Check your connection and try again.',
