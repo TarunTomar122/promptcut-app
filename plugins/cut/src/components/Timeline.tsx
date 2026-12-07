@@ -5213,6 +5213,7 @@ export const Timeline = React.memo(function Timeline({
         {hasLanes && !layers ? (
           <TrackHeadDividerToggle
             x={headW - 0.5}
+            top={RULER_H + trackInset}
             bottom={H_SCROLL_H}
             collapsed={headsCollapsed}
             disabled={inHandRef.current}
