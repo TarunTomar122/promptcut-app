@@ -1,19 +1,19 @@
 # Promptcut release server
 
-A Cloudflare Worker (`src/index.mjs`). It gives a licensed Promptcut a link to the latest release. Releases are kept in a private R2 bucket. A link only goes out for a Promptcut license key that Dodo Payments says is good, and it lasts 10 minutes.
+A Cloudflare Worker (`src/index.mjs`). It gives a licensed Promptcut a link to the latest release. Releases are kept in a private R2 bucket. A link only goes out for a Promptcut license key that Dodo Payments says is good, and it lasts 15 minutes.
 
 | Request | Answer |
 | --- | --- |
 | `POST /activate` `{ license_key, name }` | Dodo's activation of the key on this Mac, plus a `token`. The app's license screen sends this. |
 | `POST /latest` `{ key, instance, token, arch }` | `{ version, notes, url, sha512, size }` for the update `.zip`. The app sends this. |
 
-Only Dodo's activate answer says which product a key is for, so keys are activated here. A key for any other product than `PRODUCT_ID` (of `BUSINESS_ID`) is refused, and its activation is given back. A Promptcut key's instance is signed with `LICENSE_SECRET`; that is the `token`. `/latest` takes only a signed instance, and asks Dodo whether the key is still good on it. A bad key or token gets a 403. If Dodo can't be reached or is busy, the server answers 503 and the app tries again later.
+Only Dodo's activate answer says which product a key is for, so keys are activated here. A key for any other product than `PRODUCT_ID` (of `BUSINESS_ID`) is refused, and its activation is given back. A Promptcut key's instance is signed with `LICENSE_SECRET`; that is the `token`. `/latest` takes only a signed instance (checked before anything in the bucket is read), and asks Dodo whether the key is still good on it. A bad key or token gets a 403. If Dodo can't be reached or is busy, the server answers 503 and the app tries again later.
 
 ## What it can cost: nothing
 
 The only thing here that could ever charge is R2. Workers on the free plan never bill. Past 100,000 requests a day they return errors until the next day. Dodo's license endpoints are free. R2 is kept below 75% of its free monthly allowance, with a hard stop at 95%:
 
-- **Storage.** `release:publish` keeps the newest 10 versions, and only the newest keeps its `.dmg` (about 0.46 GB × 9 + 0.92 GB ≈ 5 GB). If the bucket would still go over 7.5 GB (75% of the free 10 GB), it deletes the oldest versions until the new one fits, and refuses only when the new one doesn't fit by itself. It deletes before uploading and prints what it removed. If it can't read `latest.json`, it deletes nothing.
+- **Storage.** `release:publish` keeps the newest 10 versions, and only the newest keeps its `.dmg` (about 0.46 GB × 9 + 0.92 GB ≈ 5 GB). It uploads the new files and writes `latest.json` first, and deletes old ones only after that, printing what it removed. It refuses a release that would take the bucket over 7.5 GB (75% of the free 10 GB) while the new files sit beside the old ones. It also refuses when `latest.json` has no valid version, or is missing from a bucket that has releases.
 - **Pause.** Every hour a cron trigger asks Cloudflare's GraphQL Analytics API for this month's R2 use on the account. That is one call. Limits:
 
   | Measure | 75%: pause | 95%: hard stop |
@@ -22,7 +22,7 @@ The only thing here that could ever charge is R2. Workers on the free plan never
   | Class A operations | 750,000 | 950,000 |
   | Class B operations | 7.5 million | 9.5 million |
 
-  At 75% the cron writes `paused.json` to the bucket. It deletes it once use is back under, which for operations means on the 1st of the month. At 95% it writes `paused.json` with `"hard": true`. Nothing removes that automatically. While `paused.json` is there, `/latest` answers 503 `{ "paused": true }` and the app says "Updates are paused for a bit. Your app keeps working." The cron writes only when the state changes.
+  At 75% the cron writes `paused.json` to the bucket. It deletes it once use is back under, which for operations means on the 1st of the month. At 95% it writes `paused.json` with `"hard": true`. Nothing removes that automatically. While `paused.json` is there, `/latest` answers 503 `{ "paused": true }` and the app says "Updates are paused for a bit. Your app keeps working." If the check itself fails for 24 hours in a row, the cron writes a soft pause too, and logs it; the next check that works lifts it. The cron writes only when the state changes.
 - **Lifting a hard stop.** Check usage in the dashboard first, then delete the file:
 
   ```sh

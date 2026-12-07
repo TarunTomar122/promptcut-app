@@ -57,6 +57,14 @@ export function startLicensing({ required, dataDir, productName, dodo, supportUr
     activated?.(true);
     return { ok: true };
   });
+  /* "Check again": the kept key and instance validated with Dodo (never a new activation) */
+  ipcMain.handle('license:recheck', async (event) => {
+    if (!fromScreen(event)) return { ok: false };
+    const result = await license.check();
+    if (!result.ok) return { ok: false, message: say(result.reason) };
+    activated?.(true);
+    return { ok: true };
+  });
   ipcMain.handle('license:buy', (event) => { if (fromScreen(event) && buyUrl) void shell.openExternal(buyUrl); });
   ipcMain.handle('license:support', (event) => { if (fromScreen(event) && support) void shell.openExternal(support); });
 
@@ -73,7 +81,8 @@ export function startLicensing({ required, dataDir, productName, dodo, supportUr
     });
     const shown = screen;
     shown.once('ready-to-show', () => shown.show());
-    void shown.loadFile(here('./license.html'), { query: { name: productName, reason: say(reason), buy: buyUrl ? '1' : '' } });
+    const recheck = reason !== 'none' && license.state().key ? '1' : '';
+    void shown.loadFile(here('./license.html'), { query: { name: productName, reason: say(reason), buy: buyUrl ? '1' : '', recheck } });
     shownFor = new Promise((done) => {
       activated = (ok) => { activated = null; shownFor = null; if (ok) shown.hide(); done(ok); };
       shown.on('closed', () => { screen = null; activated?.(false); });

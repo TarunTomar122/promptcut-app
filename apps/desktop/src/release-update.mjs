@@ -65,7 +65,8 @@ export function createReleaseFeed({ url, credentials, version, bundleId, dir, ar
     /* the server paused itself to stay in its free allowance (apps/release-worker): the app is fine, updates wait */
     if (res.status === 503 && body?.paused === true) throw Object.assign(new Error('updates paused'), { code: 'ERR_UPDATES_PAUSED' });
     if (!res.ok) throw Object.assign(new Error(`update server ${res.status}`), { statusCode: res.status });
-    if (!/^\d+\.\d+\.\d+$/.test(body?.version ?? '') || typeof body.url !== 'string' || !secure(body.url) || typeof body.sha512 !== 'string') throw new Error('not a release');
+    if (!/^\d+\.\d+\.\d+$/.test(body?.version ?? '') || typeof body.url !== 'string' || !secure(body.url) || typeof body.sha512 !== 'string'
+      || !(Number.isInteger(body.size) && body.size > 0)) throw new Error('not a release');
     return body;
   }
 
@@ -103,7 +104,7 @@ export function createReleaseFeed({ url, credentials, version, bundleId, dir, ar
     const zip = join(dir, `update-${want.version}.zip`);
     const res = await get(want.url, { signal: AbortSignal.timeout(30 * 60_000) }).catch((error) => { throw offline(error); });
     if (!res.ok || !res.body) throw Object.assign(new Error(`download ${res.status}`), { statusCode: res.status });
-    const total = Number(want.size) || Number(res.headers.get('content-length')) || 0;
+    const total = want.size;
     const hash = createHash('sha512');
     let got = 0;
     let shown = -1;
@@ -117,7 +118,7 @@ export function createReleaseFeed({ url, credentials, version, bundleId, dir, ar
       }
     }, createWriteStream(zip)).catch((error) => { throw error?.code ? error : offline(error); });
     /* the SHA-512 (base64, as electron-builder's feeds have it) latest.json gives */
-    if (hash.digest('base64') !== want.sha512 || (want.size && got !== Number(want.size))) throw badFile('the download is not the release (SHA-512 or size)');
+    if (hash.digest('base64') !== want.sha512 || got !== want.size) throw badFile('the download is not the release (SHA-512 or size)');
 
     const { stdout } = await run('/usr/bin/zipinfo', ['-1', zip], { maxBuffer: 64 * 1024 * 1024 });
     if (stdout.split('\n').some((name) => name.startsWith('/') || name.split('/').includes('..'))) throw badFile('the release has a path out of its folder');
@@ -140,8 +141,9 @@ export function createReleaseFeed({ url, credentials, version, bundleId, dir, ar
     return app;
   }
 
-  /** the unpacked app, once downloaded */
+  /** the unpacked app, once downloaded; `unstage` forgets it (a swap that failed took it), so Update downloads again */
   feed.staged = () => staged;
+  feed.unstage = () => { staged = null; };
   feed.notes = () => (typeof release?.notes === 'string' ? release.notes : '');
   return feed;
 }

@@ -1,6 +1,6 @@
 /**
  * Promptcut's release server, a Cloudflare Worker. Releases sit in a private R2 bucket; only a Promptcut license key
- * gets a link to one, and the link lasts 10 minutes.
+ * gets a link to one, and the link lasts 15 minutes.
  *
  *   POST /activate { license_key, name }              → Dodo's activation, plus `token`   (the app's license screen)
  *   POST /latest   { key, instance, token, arch }     → { version, notes, url, sha512, size }   the update .zip
@@ -17,7 +17,7 @@
  * The spending guard (`guardUsage`, the hourly cron): this month's R2 use on the account, from Cloudflare's GraphQL
  * Analytics API in one call. At 75% of R2's free allowance on any of storage, Class A or Class B operations it writes
  * paused.json; back under (operations start over on the 1st), it deletes it. At 95% it writes paused.json with
- * `hard: true`, which stays until it is deleted by hand (README). While paused.json is there /latest answers 503
+ * `hard: true`, which stays until it is deleted by hand (README). A check failing for 24 hours pauses too (soft). While paused.json is there /latest answers 503
  * { paused: true } and the app says updates are paused. It and latest.json are read at most every 10 minutes per
  * Worker instance.
  */
@@ -25,9 +25,12 @@ import { Buffer } from 'node:buffer';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const DODO = { live: 'https://live.dodopayments.com', test: 'https://test.dodopayments.com' };
-const EXPIRES_S = 600;
+const EXPIRES_S = 900;
+const DAY_MS = 24 * 60 * 60_000;
 const CACHE_MS = 10 * 60_000;
 export const PAUSED = 'paused.json';
+/** since when the usage check has failed without a break (the cron's own note) */
+export const FAILING = 'usage-failing.json';
 export const FREE = Object.freeze({ storageBytes: 10e9, classA: 1_000_000, classB: 10_000_000 });
 export const SHARE = 0.75;
 export const HARD_SHARE = 0.95;
@@ -56,8 +59,10 @@ export async function handle(request, env, { fetch: get = fetch, now = Date.now,
   try {
     const body = await request.json().catch(() => ({}));
     if (url.pathname === '/activate') return await activate(env, get, body);
+    /* the signature first: a request without one costs no read of the bucket */
+    if (!signed(env, body?.instance, body?.token)) return json({ error: 'license' }, 403);
     if (await cached(cache, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) return json({ paused: true }, 503);
-    if (!signed(env, body?.instance, body?.token) || !(await licensed(env, get, body?.key, body.instance))) return json({ error: 'license' }, 403);
+    if (!(await licensed(env, get, body?.key, body.instance))) return json({ error: 'license' }, 403);
     const release = await cached(cache, 'latest.json', now(), async () => (await env.RELEASES.get('latest.json'))?.json() ?? null);
     const file = release?.files?.[body?.arch === 'x64' ? 'x64' : 'arm64']?.zip;
     if (!file) return json({ error: 'no release' }, 404);
@@ -160,19 +165,35 @@ export async function readUsage(env, { fetch: get = fetch, now = Date.now } = {}
 /** Which of storage, classA, classB are at `share` of the free allowance or past it. */
 export const overLimits = (usage, share = SHARE) => Object.keys(FREE).filter((what) => usage[what] >= FREE[what] * share);
 
-/** The hourly check: a hard pause at 95% stays; else pause at 75% or lift it below. One write at most, only on a change. */
+/**
+ * The hourly check: a hard pause at 95% stays; else pause at 75% or lift it below. Writes only on a change. A check
+ * that has failed for 24 hours without a break pauses too (soft: the next check that works lifts it).
+ */
 export async function guardUsage(env, options = {}) {
   const now = options.now ?? Date.now;
   const marker = await env.RELEASES.get(PAUSED);
   /* unreadable counts as hard: a pause nobody can read is lifted by hand */
   const held = marker ? await marker.json().catch(() => ({ hard: true })) : null;
   if (held?.hard) return { hard: true, paused: true };
-  const usage = await readUsage(env, options);
-  const write = (value) => env.RELEASES.put(PAUSED, JSON.stringify({ since: new Date(now()).toISOString(), ...value, usage }));
+  const write = (value) => env.RELEASES.put(PAUSED, JSON.stringify({ since: new Date(now()).toISOString(), ...value }));
+  let usage;
+  try {
+    usage = await readUsage(env, options);
+  } catch (error) {
+    const failing = await env.RELEASES.get(FAILING);
+    const since = failing ? Date.parse((await failing.json().catch(() => null))?.since) : NaN;
+    if (!(since <= now())) await env.RELEASES.put(FAILING, JSON.stringify({ since: new Date(now()).toISOString() }));
+    else if (now() - since >= DAY_MS && !held) {
+      console.error('The R2 usage check has failed for 24 hours: updates are paused until it works again.');
+      await write({ hard: false, over: ['unchecked'] });
+    }
+    throw error;
+  }
+  if (await env.RELEASES.head(FAILING)) await env.RELEASES.delete(FAILING);
   const hard = overLimits(usage, HARD_SHARE);
-  if (hard.length) { await write({ hard: true, over: hard }); return { usage, over: hard, hard: true, paused: true }; }
+  if (hard.length) { await write({ hard: true, over: hard, usage }); return { usage, over: hard, hard: true, paused: true }; }
   const over = overLimits(usage);
-  if (over.length && !held) await write({ hard: false, over });
+  if (over.length && !held) await write({ hard: false, over, usage });
   else if (!over.length && held) await env.RELEASES.delete(PAUSED);
   return { usage, over, hard: false, paused: over.length > 0 };
 }

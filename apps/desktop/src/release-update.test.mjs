@@ -203,6 +203,14 @@ test('an update server or a link that is not HTTPS is not used', async () => {
   await assert.rejects(link.checkForUpdates(), /not a release/);
 });
 
+test('a release without a positive size is not one', async () => {
+  for (const size of [undefined, 0, -5, '100']) {
+    const feed = createReleaseFeed({ url: 'https://releases.example', credentials, version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(),
+      fetch: async () => Response.json({ version: '0.6.0', url: 'https://files.example/a.zip', sha512: 'x', size }) });
+    await assert.rejects(feed.checkForUpdates(), /not a release/, String(size));
+  }
+});
+
 test('an app run from the disk image, moved aside by macOS, or in a folder it cannot write is not replaced', async () => {
   assert.equal(await replaceable('/Volumes/Promptcut/Promptcut.app'), false);
   assert.equal(await replaceable('/private/var/folders/x/AppTranslocation/1234/d/Promptcut.app'), false);
