@@ -233,16 +233,6 @@
                       }
                     },
                     "additionalProperties": false
-                  },
-                  "sfx": {
-                    "type": "object",
-                    "description": "Sound effects: a few on the edit's moments (a picture coming on, a punch-in), off by default. Turn on only when the person asks for sound effects.",
-                    "properties": {
-                      "on": {
-                        "type": "boolean"
-                      }
-                    },
-                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -466,16 +456,6 @@
                         "type": "integer",
                         "minimum": 101,
                         "maximum": 130
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "sfx": {
-                    "type": "object",
-                    "description": "Sound effects: a few on the edit's moments (a picture coming on, a punch-in), off by default. Turn on only when the person asks for sound effects.",
-                    "properties": {
-                      "on": {
-                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false

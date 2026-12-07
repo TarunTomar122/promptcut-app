@@ -31,7 +31,7 @@
       "actions": {
         "sound-library": {
           "title": {"en": "Find music and sound effects"},
-          "description": "Find licensed bundled and Saved music by mood, energy and fit for a time range, or find sound effects by name or kind (whoosh, hit, click, pop, riser). Effects are the person's own, those found online for this project, and the bundled ones; each says its kind and any problem heard. Returns exact IDs and credits.",
+          "description": "Find licensed bundled and Saved music by mood, energy and fit for a time range, or find local and bundled sound effects by name. Returns exact IDs and credits.",
           "effects": "read",
           "command": "sound-library",
           "input": {
@@ -80,7 +80,7 @@
         },
         "sound-voice": {
           "title": {"en": "Clean and level dialogue"},
-          "description": "Clean dialogue in a range with high-pass, denoise matched to the recording's noise, de-ess, compression, and presence EQ. Video and mix exports with audible cleaned dialogue target -14 LUFS and -1.5 dBTP. Returns measured before and after cleanup. Use restore to bring the original back.",
+          "description": "Clean dialogue in a range with high-pass, gentle denoise, de-ess, compression, and presence EQ. Video and mix exports with audible cleaned dialogue target -14 LUFS and -1.5 dBTP. Returns measured before and after cleanup. Use restore to bring the original back.",
           "effects": "write",
           "command": "sound-voice",
           "input": {
@@ -90,7 +90,7 @@
               "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0},
               "clip": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timeline clip ID."},
               "track": {"type": "integer", "description": "One-based track number.", "minimum": 1},
-              "denoise": {"type": "boolean", "description": "Apply FFT denoise, as strong as the noise needs, if available. Defaults to true."},
+              "denoise": {"type": "boolean", "description": "Apply gentle FFT denoise if available. Defaults to true."},
               "restore": {"type": "boolean", "description": "Restore original dialogue in the range."}
             },
             "additionalProperties": false
@@ -99,7 +99,7 @@
         },
         "sound-sfx": {
           "title": {"en": "Place a sound effect or cue sheet"},
-          "description": "Place one effect by timeline second or timed transcript word, or place a whole cue sheet. Each effect lands on its cue by its own sound: a hit's first transient, a whoosh's peak. Keeps effects quiet and spaced. Cue times are absolute film seconds.",
+          "description": "Place one effect by timeline second or timed transcript word, or place a whole cue sheet. Keeps effects quiet and spaced. Cue times are absolute film seconds.",
           "effects": "write",
           "command": "sound-sfx",
           "args": ["id"],
@@ -114,7 +114,6 @@
               "near": {"type": "number", "description": "Resolve a repeated word near this timeline second.", "minimum": 0},
               "peak": {"type": "number", "description": "Peak target in dBFS.", "minimum": -32, "maximum": -27},
               "shutter": {"type": "boolean", "description": "This beat is a camera shutter. Required for clicks."},
-              "pan": {"type": "number", "description": "Where it sits, from -1 (left) to 1 (right). Defaults to the middle.", "minimum": -1, "maximum": 1},
               "cues": {
                 "type": "array", "description": "Cue sheet as JSON or a project JSON file. Entries have id and at or word, or are [at, id, peak].", "minItems": 1, "maxItems": 100,
                 "items": { "oneOf": [
@@ -124,8 +123,7 @@
                     "word": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timed word or phrase in the project transcript."},
                     "near": {"type": "number", "description": "Resolve a repeated word near this timeline second.", "minimum": 0},
                     "peak": {"type": "number", "description": "Peak target in dBFS.", "minimum": -32, "maximum": -27},
-                    "shutter": {"type": "boolean", "description": "This beat is a camera shutter. Required for clicks."},
-                    "pan": {"type": "number", "description": "From -1 (left) to 1 (right).", "minimum": -1, "maximum": 1}
+                    "shutter": {"type": "boolean", "description": "This beat is a camera shutter. Required for clicks."}
                   } },
                   { "type": "array", "minItems": 2, "maxItems": 3 }
                 ] }
@@ -134,57 +132,6 @@
             "additionalProperties": false
           },
           "run": "actions.mjs#soundSfx"
-        },
-        "sound-find": {
-          "title": {"en": "Find sound effects online"},
-          "description": "Search Openverse's free sound library for an effect, listen to each result and keep the good ones in the project with their credits. CC0 and CC BY only. Returns sound IDs for sound-sfx and why others were turned down.",
-          "effects": "write",
-          "command": "sound-find",
-          "args": ["term"],
-          "input": {
-            "type": "object",
-            "properties": {
-              "term": {"type": "string", "minLength": 1, "maxLength": 200, "description": "What to look for, such as whoosh or soft pop."},
-              "kind": {"type": "string", "enum": ["whoosh", "riser", "hit", "click", "pop", "chime"], "description": "Keep only sounds heard as this kind."},
-              "n": {"type": "integer", "description": "How many to keep, 1 to 8. Defaults to 3.", "minimum": 1, "maximum": 8}
-            },
-            "required": ["term"],
-            "additionalProperties": false
-          },
-          "run": "actions.mjs#soundFind"
-        },
-        "sound-auto": {
-          "title": {"en": "Add sound effects to the edit"},
-          "description": "Only when the person asks for sound effects. Finds the moments in the edit that want one (a picture, card or title coming on, a punch-in, a clip starting to move), keeps a few, and places one fitting, varied sound on each, on the frame. Run again, it replaces its own effects and keeps ones placed by hand. dry lists the cues without placing them; remove takes its effects off.",
-          "effects": "write",
-          "command": "sound-auto",
-          "input": {
-            "type": "object",
-            "properties": {
-              "start": {"type": "number", "description": "Start in film seconds. Defaults to 0.", "minimum": 0},
-              "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0},
-              "dry": {"type": "boolean", "description": "List the cues without placing them."},
-              "remove": {"type": "boolean", "description": "Take off the effects this placed."}
-            },
-            "additionalProperties": false
-          },
-          "run": "actions.mjs#soundAuto"
-        },
-        "sound-room": {
-          "title": {"en": "Room tone under the dialogue"},
-          "description": "Only when the person asks for it. Loops the take's own quietest half-second under all the talking, 3 dB down, so cuts never fall to digital silence. Refuses when the take has no quiet stretch. Run again, it replaces its own; remove takes it off.",
-          "effects": "write",
-          "command": "sound-room",
-          "input": {
-            "type": "object",
-            "properties": {
-              "start": {"type": "number", "description": "Start in film seconds. Defaults to 0.", "minimum": 0},
-              "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0},
-              "remove": {"type": "boolean", "description": "Take off the room tone this placed."}
-            },
-            "additionalProperties": false
-          },
-          "run": "actions.mjs#soundRoom"
         },
         "sound-mix": {
           "title": {"en": "Set gain, fades, mute or solo"},
