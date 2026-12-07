@@ -23,7 +23,7 @@ import {
   ADJUST_KEYS, ADJUST_RANGE, adjustWrite, clipAdjust, clipFilter, clipLut, colorPaths, copyWrite, filterWrite, isFilter, layerWrite, lutName, lutWrite, ownPath, readLut,
   type Adjust, type AdjustKey, type ColorClip, type ColorWrite,
 } from '../lib/clip-color';
-import { STANDARD, readColorTexts, useColorFiles, type ColorHost } from '../lib/color-files';
+import { STANDARD, queueColorWrite, queuedStyle, readColorTexts, useColorFiles, type ColorHost } from '../lib/color-files';
 import { filmApi } from '@promptcut/film/page';
 import { MIXED } from '../lib/mixed';
 import { HSL_COLORS, PLAIN_CURVE, RGB_CURVES, ZONES, ZONE_LIMIT, curvesOf, hslOf, wheelsOf, withAdjust, withCurves, withHsl, withWheels, type HslBand, type HslColor, type Points, type RgbCurve, type Wheel, type Zone, elementsOf, newCtf, setOp } from 'promptcut/color';
@@ -81,12 +81,15 @@ function Wide({ children }: { children: (w: number) => React.ReactNode }) {
   return <div ref={ref} className="w-full">{w ? children(w) : null}</div>;
 }
 
-export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip[]; host: ColorHost; t: T }) {
+export function ClipColorSection({ clips: given, host, t }: { clips: readonly ColorClip[]; host: ColorHost; t: T }) {
   const lang = useLanguage();
   const index = useLibraryIndex();
-  const paths = React.useMemo(() => clips.flatMap(colorPaths), [clips]);
+  const paths = React.useMemo(() => given.flatMap(colorPaths), [given]);
+  /* the files, and the clips' styles, as the changes still being written leave them (lib/color-files): what is shown,
+     and what the next change is made from */
   const { text, ready } = useColorFiles(host.projectId, paths);
-  const ids = React.useMemo(() => clips.map((c) => c.id), [clips]);
+  const clips = given.map((c) => { const style = queuedStyle(host.projectId, c.id); return style === undefined ? c : { id: c.id, style: style ?? undefined }; });
+  const ids = React.useMemo(() => given.map((c) => c.id), [given]);
   const first = clips[0]!;
   const [why, setWhy] = React.useState<string | null>(null);
   const [said, setSaid] = React.useState<string | null>(null);
@@ -105,7 +108,8 @@ export function ClipColorSection({ clips, host, t }: { clips: readonly ColorClip
   const revert = () => host.preview(null, ids);
   const write = async (w: ColorWrite) => {
     setWhy(null); setSaid(null);
-    const failed = await host.commit(w, 'plugin.cut.history.stepColor');
+    /* after any change still being written, so none is written over by one made before it landed */
+    const failed = await queueColorWrite(host.projectId, w, (next) => host.commit(next, 'plugin.cut.history.stepColor'));
     if (failed) { host.preview(null, ids); setWhy(failed); }
     return !failed;
   };

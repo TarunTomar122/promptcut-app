@@ -113,9 +113,6 @@ from inspection when the person singles out one clip or track.
 | `film_sound-music` | `promptcut sound-music add --mood chill --start 12 --end 18` |
 | `film_sound-voice` | `promptcut sound-voice --start 12 --end 18` |
 | `film_sound-sfx` | `promptcut sound-sfx whoosh --at 14.25 --start 12 --end 18` |
-| `film_sound-find` | `promptcut sound-find "soft whoosh" --n 3` |
-| `film_sound-auto` | `promptcut sound-auto --dry` (only when asked for sound effects) |
-| `film_sound-room` | `promptcut sound-room` (only when the person asks for it) |
 | `film_sound-mix` | `promptcut sound-mix adjust --clip bed --fadeOut 2 --start 16 --end 18` |
 | `film_sound-inspect` | `promptcut sound-inspect --start 12 --end 18` |
 
@@ -132,23 +129,16 @@ from inspection when the person singles out one clip or track.
   An NC track also needs `"commercial": true` in that grant. Give a clip ID or track when swapping or removing
   hand-placed music.
 - **Dialogue.** For “fix the sound”, clean the selected dialogue with `sound-voice`. It keeps the original
-  source and reports before/after integrated LUFS and true peak. It applies an 80 Hz high-pass, FFT
-  denoise set by the recording's noise floor, de-ess, light compression, and presence EQ. The cleaned window crossfades into
+  source and reports before/after integrated LUFS and true peak. It applies an 80 Hz high-pass, gentle FFT
+  denoise when available, de-ess, light compression, and presence EQ. The cleaned window crossfades into
   the original over 12 ms. Later dialogue edits collect unused patches after a 24-hour grace period.
   Video and mix exports use a single final loudness stage targeting −14 LUFS /
   −1.5 dBTP when they contain audible cleaned dialogue.
-  Only when the person asks for room tone (for example, because cuts drop to dead silence), `sound-room` fills
-  the gaps between dialogue clips with the take's own room sound. Never add it unasked. `--remove` takes it off.
   Use `--denoise=false` for clean recordings. Use `--restore` with the original range to bring back the dry
   sound, or `--clip <id> --restore` to restore the entire clip. Preserve the natural delivery.
-- **Effects.** Add sound effects only when the person asks for them. Use `sound-library --kind sfx`,
-  preferring the person's own sounds. Each result says its kind (whoosh, hit, click, pop, riser) and any problem
-  heard. When nothing fits, `sound-find "<word>"` searches Openverse's free sounds, keeps the good ones in the
-  project with their credits, and returns their IDs. The bundled CC0 effects are a fallback. For the whole edit,
-  `sound-auto` finds the moments (a picture or card coming on, a punch-in, a clip starting to move), keeps a few
-  and places a varied sound on each; `--dry` lists them first, `--remove` takes them off. Each effect lands by its
-  own sound: a hit's first transient on the cue, a whoosh's peak on the cut with its swell before it. Use one cue
-  for a cluster, leave most beats quiet, and use clicks for camera shutters with `--shutter`. The cue engine applies a 9 kHz low-pass and a −32 to −27 dBFS peak target; the sound balance then
+- **Effects.** Use `sound-library --kind sfx`, preferring the person's own sounds. The bundled CC0 effects
+  are a fallback. Use one cue for a cluster, leave most beats quiet, and use clicks for camera shutters with
+  `--shutter`. The cue engine applies a 9 kHz low-pass and a −32 to −27 dBFS peak target; the sound balance then
   sets each effect 13 dB under the voice, so leave its level alone unless the person asks. It warns above
   four cues in any 30 s and refuses ten, a repeated sound within 3 s, or two identical sounds in a row.
   Use `promptcut sound-sfx --cues cues.json --start 12 --end 26` for a batch. A cue sheet can contain
