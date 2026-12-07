@@ -1,7 +1,7 @@
 import { appEnv } from 'promptcut/kernel/brand-compat';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withoutLayer, withScreen } from 'promptcut/color';
+import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
 import { hash, lookStyle, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
@@ -110,7 +110,6 @@ const PREVIEW_BASE = 'data-promptcut-preview-base';
 const DRAFT = 'data-autocut-draft';
 const PREVIEW_OWNED = 'data-promptcut-preview-owned';
 const FLIP = '--pc-flip-x';
-const LUT = '--pc-lut';
 const styleText = (declarations) => declarations.map(([key, value]) => value ? `${key}: ${value}` : key).join('; ');
 const mirrored = (film, style) => styleText([...film.declarations(style ?? '').filter(([key]) => key !== FLIP), [FLIP, '-1']]);
 
@@ -123,26 +122,6 @@ function chainDifference(from, other) {
     remaining.splice(match, 1);
     return [];
   });
-}
-
-/**
- * A clip's chain with the look of `before` (the chain the old look gave) changed for that of `after` (the new one's):
- * only the look's own files swapped, the rest of the clip's grade (its own layer the inspector writes, a filter) kept.
- */
-function swapLook(chain, before, after) {
-  const look = (path) => !['input', 'output'].includes(roleOf(path));
-  const gone = chainDifference(before, after).map(([, path]) => path).filter(look);
-  const added = chainDifference(after, before).map(([, path]) => path).filter(look);
-  let next = [...chain];
-  for (let i = 0; i < Math.max(gone.length, added.length); i++) {
-    const old = gone[i], now = added[i];
-    /* the new look where the old one was (one of the same kind), so what the person put after it stays after it */
-    const at = old === undefined || now === undefined || isImportedLut(old) !== isImportedLut(now) ? -1 : next.lastIndexOf(old);
-    if (at !== -1) { next[at] = now; continue; }
-    if (old !== undefined) next = withoutLayer(next, old);
-    if (now !== undefined) next = isImportedLut(now) ? withScreen(next, now, () => false) : withLayer(next, now);
-  }
-  return next;
 }
 
 function gradeChanges(before, shown) {
@@ -655,9 +634,7 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   const styleClip = (clip) => {
     if (!lookChanged || film.kindOf(clip) !== 'video' || (clip.id !== anchor.id && clip.attrs?.[OWNER] !== anchor.id)) return clip;
     const own = film.declarations(clip.style ?? '').filter(([key]) => !keys.has(key));
-    let style = styleText([...own, ...[...keys].filter((key) => key !== LUT && now[key] != null).map((key) => [key, now[key]])]);
-    /* the grade: the look's files changed in the clip's own chain, never the person's own color in it put out */
-    if (keys.has(LUT)) style = withChain(style, swapLook(chainOf(clip.style), chainOf(`${LUT}: ${was[LUT] ?? ''}`), chainOf(`${LUT}: ${now[LUT] ?? ''}`)));
+    const style = styleText([...own, ...[...keys].filter((key) => now[key] != null).map((key) => [key, now[key]])]);
     const next = { ...clip, style };
     if (!style) delete next.style;
     return next;

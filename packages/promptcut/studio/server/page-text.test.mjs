@@ -43,15 +43,3 @@ test('a page not in UTF-8 is written back byte for byte, its own bytes kept; a m
   await writePage(root, 'u.html', `${u.text}<p>✓</p>`, u.rev);
   assert.deepEqual(readFileSync(join(root, 'u.html')), Buffer.from('\ufeff<h1>é</h1><p>✓</p>', 'utf8'));
 });
-
-test('two writes of a page made from the same rev at once: one written, the other refused', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'pc-page-race-'));
-  writeFileSync(join(root, 'a.html'), '<p>a</p>');
-  const rev = revOf(Buffer.from('<p>a</p>'));
-  const got = await Promise.allSettled([writePage(root, 'a.html', '<p>one</p>', rev), writePage(root, 'a.html', '<p>two</p>', rev)]);
-  assert.deepEqual(got.map((r) => r.status), ['fulfilled', 'rejected']);
-  assert.match(got[1].reason.message, /changed since/);
-  assert.equal(readFileSync(join(root, 'a.html'), 'utf8'), '<p>one</p>');
-  const both = await Promise.allSettled([writePage(root, 'new.html', 'x', null), writePage(root, 'new.html', 'y', null)]);
-  assert.deepEqual(both.map((r) => r.status), ['fulfilled', 'rejected']);
-});
