@@ -1132,19 +1132,28 @@ function wake(c, from = null) {
   /* graded by LUTs: its file once the host says where its graded copy is (see gradeOf); while an editor shows a grade
      not written yet (c.draft), its own file, drawn through that grade (gradeLive) */
   const ask = c.graded = gradeAsk(c);
+  /* woken with the grade its row has now: a change on its way (syncGrade) is this one, done here; what it, and this
+     wake's own asks, find later is used only if nothing changed since (the same generation, the same grade) */
+  if (c.gradeTo !== undefined) { c.gradeGen = (c.gradeGen ?? 0) + 1; c.gradeTo = undefined; }
+  const gen = c.gradeGen ?? 0;
+  const current = () => !signal.aborted && gen === (c.gradeGen ?? 0) && gradeAsk(c) === ask;
+  /* its grade's LUT, drawn at the next frame once it is here */
+  const drawLive = () => void liveGrade(ask).then((lut) => { if (current()) c.liveLut = lut; window.__filmEditor.redraw?.(); });
+  /* never another grade's LUT over this one's picture meanwhile (its picture held instead: gradeLive) */
+  if (c.liveLut && c.liveLut.key !== ask) c.liveLut = null;
   /* split in two (an editor's before and after): its own file, its grade drawn over the half after the line */
   if (ask && splitAt != null && !c.draft) {
     /* its own file plays now, not the graded copy it may have played before */
     c.gradedSrc = null;
     playsFrom(v, 0);
-    void liveGrade(ask).then((lut) => { if (!signal.aborted && c.graded === ask) { c.liveLut = lut; window.__filmEditor.redraw?.(); } });
+    drawLive();
   }
   if (ask && !c.draft && splitAt == null) {
     void gradeOf(ask).then((copy) => {
       if (signal.aborted) return;
       const href = copy.href;
       c.gradedSrc = href;
-      if (copy.live) void liveGrade(ask).then((lut) => { if (!signal.aborted && c.graded === ask) c.liveLut = lut; });
+      if (copy.live) drawLive();
       playsFrom(v, copy.from);
       loadSource(href ?? clipHref(c));
     }).catch((error) => { clean(); pending.reject(error); });
@@ -1609,7 +1618,7 @@ function gradeOf(ask) {
   if (!asking.has(ask)) {
     asking.set(ask, askGrade(ask).then((said) => {
       const live = !said?.src && said?.live !== false;
-      if (said?.making) { pollGrade(ask); if (live) void liveGrade(ask); }
+      if (said?.making) pollGrade(ask);
       return { href: said?.src ? new URL(said.src, location.href).href : null, from: said?.src ? Number(said.from) || 0 : 0, live };
     }).finally(() => asking.delete(ask)));
   }
@@ -1657,70 +1666,43 @@ function liveBake(files, texts = {}, key = '') {
 /** The files a grade's ask names, as urls. */
 const askFiles = (ask) => new URLSearchParams(ask).getAll('lut').map((lut) => new URL(lut, location.href).href);
 function liveGrade(ask) {
-  if (!liveGrades.has(ask)) {
-    liveGrades.set(ask, liveBake(askFiles(ask), {}, ask).then((lut) => {
-      /* the clips playing this grade's video as it is get it at the next frame drawn */
-      let any = false;
-      for (const c of clips) if (c.kind === 'video' && c.graded === ask && !c.gradedSrc) { c.liveLut = lut; any = true; }
-      if (any) window.__filmEditor.redraw?.();
-      return lut;
-    }));
-  }
+  if (!liveGrades.has(ask)) liveGrades.set(ask, liveBake(askFiles(ask), {}, ask));
   return liveGrades.get(ask);
 }
 
 /**
- * Clip `c` drawn through its grade as written again: its grade's files read anew (one changed on disk), and once they
- * are baked, the grade an editor showed meanwhile (`c.draft`) let go of and the clip woken again, so its graded copy is
- * asked for anew. Nothing between the two grades is drawn: the draft stays until the written one is ready.
+ * Clip `c` given the grade its row has now (gradeAsk), without a flicker: another look picked (mid-play or not), an
+ * Undo, its grade written by an editor (`fresh`: its files read anew, the editor's draft let go of once the written one
+ * is ready), or its files changed on disk (`fresh`). The host is asked first (gradeOf): a grade the page may draw has
+ * its LUT made here (the clip shows its old grade meanwhile); then a clip playing its own file and holding the part it
+ * plays has the new grade drawn over it at once (its copy, if one is made, taken once the film is paused: pollGrade);
+ * any other is woken again (its copy, or its own file drawn through the grade), its picture held until the new one
+ * shows. One change at a time a clip: each call (and each wake, and each draft an editor shows) is a new generation,
+ * and whatever an older one finds comes too late and is dropped, so a grade undone before its LUT came never shows.
+ * @param {object} c @param {boolean} [fresh]
  */
-function regrade(c) {
+function syncGrade(c, fresh = false) {
+  const gen = c.gradeGen = (c.gradeGen ?? 0) + 1;
   const ask = gradeAsk(c);
-  const token = c.settling = (c.settling ?? 0) + 1;
-  const done = (lut) => {
-    if (c.settling !== token) return;
-    c.settling = 0;
-    c.draft = null;
-    if (ask) { c.graded = ask; c.liveLut = lut; c.lutAmount = 1; }
-    /* drawn through the new grade here at once when it plays its own file (no copy to ask for again); else woken again */
-    if (c.awake && !(ask && !c.gradedSrc && splitAt == null && partHeld(partOf(c.row), c.part))) rest(c, true);
-    else if (ask) pollGrade(ask);
-    window.__filmEditor.redraw?.();
-  };
-  if (!ask) { done(null); return; }
-  liveGrades.delete(ask);
-  void liveGrade(ask).then(done);
-}
-
-/**
- * Video clip `c` given grade `ask` (another look picked, mid-play or not) without a flicker: the grade's LUT baked
- * first (the clip shows its old grade meanwhile); then a clip playing its own file (drawn through its grade here, and
- * holding the part it plays) has the new grade drawn over it at once, no new file, its graded copy taken once the film
- * is paused (pollGrade); one playing its old graded copy is given its own file, its picture held until the new one shows.
- */
-function regradeTo(c, ask) {
-  /* each change of the grade wanted its own turn: a LUT that comes after another was asked for (or the one shown asked
-     for again: an Undo before the new one came) is never put on */
-  const turn = c.gradeTurn = (c.gradeTurn ?? 0) + 1;
-  c.wantsGrade = ask === c.graded ? undefined : ask;
-  if (c.wantsGrade === undefined) return;
-  const swap = (lut) => {
-    if (c.gradeTurn !== turn || gradeAsk(c) !== ask) return;
-    c.wantsGrade = undefined;
-    if (!c.awake) { c.graded = ask; return; }
+  if (fresh && ask) liveGrades.delete(ask);
+  /* the grade it shows already (an Undo before the new one came): the newer generation alone drops that one */
+  c.gradeTo = ask === c.graded && !fresh ? undefined : ask;
+  if (c.gradeTo === undefined) { window.__filmEditor.redraw?.(); return; }
+  const settled = (/** @type {{ href: string | null, live: boolean } | null} */ said, lut) => {
+    if (gen !== c.gradeGen || gradeAsk(c) !== ask) { window.__filmEditor.redraw?.(); return; }
+    c.gradeTo = undefined;
+    if (fresh) c.draft = null;
     c.lutAmount = 1;
-    if (!c.gradedSrc && !c.draft && splitAt == null && partHeld(partOf(c.row), c.part)) {
-      c.graded = ask;
-      c.liveLut = lut;
-      if (ask) pollGrade(ask);
-    } else {
-      c.liveLut = lut;
-      rest(c, true);
+    c.graded = ask;
+    c.liveLut = lut;
+    if (c.awake) {
+      if (ask && lut && !said?.href && !c.gradedSrc && !c.draft && splitAt == null && partHeld(partOf(c.row), c.part)) pollGrade(ask);
+      else rest(c, true);
     }
     window.__filmEditor.redraw?.();
   };
-  /* a grade the page may not draw (a mixed look) shows by its copy alone */
-  if (ask) void gradeOf(ask).then((said) => (said.live ? liveGrade(ask) : null)).then(swap); else swap(null);
+  if (!ask) { settled(null, null); return; }
+  void gradeOf(ask).then(async (said) => settled(said, said.live ? await liveGrade(ask) : null));
 }
 
 /** the grades whose copies are being made, asked again until they are */
@@ -1912,12 +1894,12 @@ function settle(c, row, track, ti) {
   /* a page that sets no size of its own is laid out at its clip's size, else the stage's */
   if (c.kind === 'page') { const own = c.own ?? row.size ?? stage; c.nw = own.w; c.nh = own.h; }
   dress(c, row);
-  /* a video whose grade changed (its style as dressed now) is given it without a flicker (regradeTo); one that plays
+  /* a video whose grade changed (its style as dressed now) is given it without a flicker (syncGrade); one that plays
      past the part it was given its file for (a proxy of the film's parts may not have it, see partOf) lets its file
      go, and is given it again when drawn next (see wake): trimmed inward, it keeps it */
   if (c.kind === 'video' && c.awake) {
     const ask = gradeAsk(c);
-    if (ask !== (c.wantsGrade === undefined ? c.graded : c.wantsGrade)) regradeTo(c, ask);
+    if (ask !== (c.gradeTo === undefined ? c.graded : c.gradeTo)) syncGrade(c);
     else if (!c.gradedSrc && !partHeld(partOf(row), c.part)) { rest(c); window.__filmEditor.redraw?.(); }
   }
   /* the tweaks of a page's elements (the clip's own entry, its fades, is not one) */
@@ -2849,8 +2831,10 @@ window.__filmEditor = {
         return;
       }
       /* written: shown as written once that is ready, the draft until then */
-      if (lut && 'written' in lut) { c.drafting = (c.drafting ?? 0) + 1; regrade(c); return; }
+      if (lut && 'written' in lut) { c.drafting = (c.drafting ?? 0) + 1; syncGrade(c, true); return; }
       if (!lut) c.drafting = (c.drafting ?? 0) + 1;
+      /* an editor's grade shown now: a change of the written one on its way is dropped (written, it comes again) */
+      if (c.gradeTo !== undefined) { c.gradeGen = (c.gradeGen ?? 0) + 1; c.gradeTo = undefined; }
       const had = c.draft;
       c.draft = lut ?? null;
       /* to the file as it is (or back to its copy): woken again */
@@ -2900,7 +2884,7 @@ window.__filmEditor = {
       for (const c of clips) {
         if (c.kind !== 'video' || c.draft) continue;
         const ask = gradeAsk(c);
-        if (ask && askFiles(ask).some((f) => changed.has(f))) regrade(c);
+        if (ask && askFiles(ask).some((f) => changed.has(f))) syncGrade(c, true);
       }
     },
   },

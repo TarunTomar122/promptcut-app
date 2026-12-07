@@ -113,6 +113,18 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
   await until((s) => s.live && s.rgb[0] > 150 && s.rgb[2] < 70, 'undo restores the imported LUT');
 });
 
+test('a paused clip woken with a grade whose LUT is made already shows it graded at once: nothing else need draw it again', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+  const { filmFrame, until, settled } = await opened(t, '--pc-lut: url(swap.cube)');
+  await until((s) => s.live && s.rgb[0] > 150 && s.rgb[2] < 70, 'the graded picture');
+  await settled();
+  /* its grade left off and put back (an editor's before and after): each wakes the clip again, the film paused; its
+     LUT is baked already, so it comes back from the cache, with no frame drawn after it unless the clip asks */
+  await filmFrame()?.evaluate(() => /** @type {any} */ (window).__filmEditor.stage.compare(true));
+  await until((s) => !s.live && s.rgb[2] > 150 && s.rgb[0] < 70, 'as it is');
+  await filmFrame()?.evaluate(() => /** @type {any} */ (window).__filmEditor.stage.compare(false));
+  await until((s) => s.live && s.rgb[0] > 150 && s.rgb[2] < 70, 'graded again, without a frame asked for');
+});
+
 test('a film written with only its clips\' grade changed (a look put on) is drawn in place: the preview is not loaded again', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
   const { root, page, filmFrame, until, settled } = await opened(t, '');
   await until((s) => !s.live && s.rgb[2] > 150 && s.rgb[0] < 70, 'the video as it is');
