@@ -672,16 +672,16 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
       if (!on.includes(l)) return false;
       const above = on.slice(0, on.indexOf(l)).filter((o) => o.kind !== 'page');
       if (!above.length) return true;
+      /* the part of its picture on the stage, on a grid */
       const p = placed(l, 1), N = 16;
-      let shown = 0, hidden = 0;
+      const x0 = Math.max(0, p.x), y0 = Math.max(0, p.y), x1 = Math.min(film.stage.w, p.x + p.cw), y1 = Math.min(film.stage.h, p.y + p.ch);
+      if (x1 <= x0 || y1 <= y0) return false;
+      let hidden = 0;
       for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-        const x = p.x + ((i + 0.5) * p.cw) / N, y = p.y + ((j + 0.5) * p.ch) / N;
-        /* only what is on the stage counts */
-        if (x < 0 || y < 0 || x >= film.stage.w || y >= film.stage.h) continue;
-        shown++;
+        const x = x0 + ((i + 0.5) * (x1 - x0)) / N, y = y0 + ((j + 0.5) * (y1 - y0)) / N;
         if (above.some((o) => x >= o.box.x && x < o.box.x + o.box.w && y >= o.box.y && y < o.box.y + o.box.h)) hidden++;
       }
-      return shown > 0 && hidden <= shown / 2;
+      return hidden <= (N * N) / 2;
     };
     for (const l of layers) {
       const halves = Math.ceil((l.end - l.at) * 2);
