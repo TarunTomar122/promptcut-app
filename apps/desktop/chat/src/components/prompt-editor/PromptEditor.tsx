@@ -58,7 +58,7 @@ export interface PromptEditorHandle {
    * Inserts several, separated by spaces. With `point` (the drop position, in window
    * coordinates) they land at the text there; off the text, they go to the caret.
    */
-  insertReferences: (references: PromptReference[], point?: { x: number; y: number }) => void;
+  insertReferences: (references: PromptReference[], point?: { x: number; y: number }, options?: { focus?: boolean }) => void;
   /** Removes every pill with this id (and the space inserted after it); does nothing if there is none. */
   removeReference: (id: string) => void;
   /** Inserts ready-made text at the caret, or at the end if the editor was never focused. */
@@ -371,6 +371,7 @@ function insertReferencesAt(
   editor: LexicalEditor,
   references: PromptReference[],
   point?: { x: number; y: number },
+  focus = true,
 ): void {
   if (!references.length) return;
   editor.update(() => {
@@ -395,8 +396,8 @@ function insertReferencesAt(
       space.remove();
       if ($isTextNode(next)) next.select(1, 1);
     }
-  });
-  editor.focus();
+  }, focus ? undefined : { tag: 'skip-dom-selection' });
+  if (focus) editor.focus();
 }
 
 /**
@@ -463,7 +464,7 @@ const HandlePlugin = React.forwardRef<
       /* Never focused: insert at the end, since the user may be pointing at something
          elsewhere. A space follows, so the pill and the next typed text stay apart. */
       insertReference: (reference) => insertReferencesAt(editor, [reference]),
-      insertReferences: (references, point) => insertReferencesAt(editor, references, point),
+      insertReferences: (references, point, options) => insertReferencesAt(editor, references, point, options?.focus ?? true),
       removeReference: (id) => {
         editor.update(() => {
           for (const node of $nodesOfType(PromptReferenceNode)) {
@@ -478,7 +479,8 @@ const HandlePlugin = React.forwardRef<
             }
             node.remove();
           }
-        });
+          /* a pill taken out from elsewhere (Studio's selection, an un-reference) leaves the keys where they are */
+        }, editor.getRootElement()?.contains(document.activeElement) ? undefined : { tag: 'skip-dom-selection' });
       },
       insertText: (text) => {
         editor.update(() => {

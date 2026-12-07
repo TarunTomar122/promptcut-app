@@ -737,6 +737,33 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     return refs.length ? takeStudioRefs(refs) : null;
   }, [takeStudioRefs]);
 
+  /*
+   * What the person clicks in Studio comes along in the message by itself: a clip selected puts its pill in the
+   * composer (without taking the keys from Studio), another selected swaps it, and deselecting takes it back out while
+   * nothing else is written. A pill the person put there themselves (⌘L, @, right-click) is theirs and stays. Not on
+   * opening the chat: only a click from then on.
+   */
+  const autoPills = React.useRef<string[]>([]);
+  const selectionKey = selection ? selection.refs.map((ref) => ref.id).join('|') : null;
+  const lastSelectionKey = React.useRef(selectionKey);
+  React.useEffect(() => {
+    if (selectionKey === lastSelectionKey.current) return;
+    lastSelectionKey.current = selectionKey;
+    const editor = composerRef.current;
+    if (!editor) return;
+    const picked = selection?.refs ?? [];
+    const segments = splitPromptReferenceText(latestDraft.current);
+    const inDraft = new Set(segments.flatMap((segment) => (segment.kind === 'reference' ? [segment.id] : [])));
+    const stillAuto = autoPills.current.filter((id) => inDraft.has(id));
+    const written = segments.some((segment) => segment.kind === 'text' && segment.value.trim());
+    if (!picked.length && written) { autoPills.current = stillAuto; return; }
+    const keep = new Set(picked.map((ref) => ref.id));
+    for (const id of stillAuto) if (!keep.has(id)) editor.removeReference(id);
+    const fresh = picked.filter((ref) => !inDraft.has(ref.id));
+    if (fresh.length) editor.insertReferences(takeStudioRefs(fresh), undefined, { focus: false });
+    autoPills.current = [...stillAuto.filter((id) => keep.has(id)), ...fresh.map((ref) => ref.id)];
+  }, [selectionKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* ⌘L in the composer points at what Studio's ⌘L would (Studio leaves the keys pressed in the chat alone) */
   const onComposerKey = (event: React.KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'l') return;
