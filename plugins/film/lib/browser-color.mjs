@@ -16,7 +16,7 @@
  * be written) is no look: such a picture is drawn by the browser.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sharedHome } from 'promptcut/kernel/locations';
@@ -224,13 +224,51 @@ window.film = { duration: 1, width: ${w}, height: ${h},
 /** @type {Record<string, Promise<string | null>>} tables being learned in this process, and those that could not be, by their key */
 const learn = {};
 
+/** How far a table may move a color, in levels of 255, and still be no table: the most and the average over its
+    colors. The browser shows a graded copy (tagged sRGB, seekable.mjs) as ffmpeg's plain conversion does: its table
+    is 2 levels at most from none, 0.9 on average, under what tells a composed frame from the browser's (FRAME_APART). */
+const FLAT = { most: 2.5, mean: 1 };
+/** @type {Map<string, boolean>} */
+const flats = new Map();
+/**
+ * Whether a table (a name in looksDir()) changes no color by more than FLAT: then the picture's own conversion is the
+ * browser's, and the table, three quarters of a composed frame's work, is left out.
+ * @param {string} cube
+ */
+export function flatTable(cube) {
+  let flat = flats.get(cube);
+  if (flat != null) return flat;
+  flat = false;
+  try {
+    const rows = readFileSync(join(looksDir(), cube), 'utf8').split('\n');
+    const n = Number(/^LUT_3D_SIZE (\d+)/.exec(rows[0] ?? '')?.[1]);
+    const values = rows.slice(1).filter((r) => r.trim());
+    if (n > 1 && values.length === n ** 3) {
+      let most = 0, sum = 0;
+      values.forEach((row, i) => {
+        const v = row.split(' ').map(Number);
+        /* red changes fastest */
+        const far = Math.max(Math.abs(v[0] - (i % n) / (n - 1)), Math.abs(v[1] - (Math.floor(i / n) % n) / (n - 1)), Math.abs(v[2] - Math.floor(i / n / n) / (n - 1))) * 255;
+        sum += far;
+        if (far > most) most = far;
+      });
+      flat = most <= FLAT.most && sum / values.length <= FLAT.mean;
+    }
+  } catch { flat = false; }
+  flats.set(cube, flat);
+  return flat;
+}
+
 /**
  * ffmpeg's filters that take a decoded picture of `kind` to the colors the browser shows it in, through a table
  * (`cube`, a name in looksDir(): ffmpeg is run there): its matrix undone at full range into 16-bit R'G'B', then the
- * table, tetrahedral, as graders' tools read one.
+ * table, tetrahedral, as graders' tools read one. A table that changes nothing (flatTable) is left out, and the
+ * picture goes to 8-bit R'G'B' at once.
  * @param {Kind} kind @param {string} cube
  */
 export function lookChain(kind, cube) {
-  const into = kind.source === 'image' ? 'format=gbrp16le' : `scale=flags=bilinear+accurate_rnd+full_chroma_int:in_color_matrix=${({ bt2020nc: 'bt2020', bt470bg: 'bt470' })[kind.matrix] ?? kind.matrix}:in_range=${kind.range}:out_range=pc,format=gbrp16le`;
-  return `${into},lut3d=file=${cube}:interp=tetrahedral`;
+  const flat = flatTable(cube);
+  const depth = flat ? 'gbrp' : 'gbrp16le';
+  const into = kind.source === 'image' ? `format=${depth}` : `scale=flags=bilinear+accurate_rnd+full_chroma_int:in_color_matrix=${({ bt2020nc: 'bt2020', bt470bg: 'bt470' })[kind.matrix] ?? kind.matrix}:in_range=${kind.range}:out_range=pc,format=${depth}`;
+  return flat ? into : `${into},lut3d=file=${cube}:interp=tetrahedral`;
 }

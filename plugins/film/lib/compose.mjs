@@ -37,8 +37,11 @@ import { ffmpeg, fileOf, hash, outDir } from './shared.mjs';
  * @typedef {{ kind: 'pct' | 'px', v: number }} Offset one of object-position's two
  * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, end: number,
  *   file: string | null, from: number, speed: number, box: { x: number, y: number, w: number, h: number }, own: { w: number, h: number },
- *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null }} Layer
- *   a picture clip that is drawn; one that is composed here has a `look` (and no `why`)
+ *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null,
+ *   flip: boolean, zoom: number, busy: [number, number][] }} Layer
+ *   a picture clip that is drawn; one that is composed here has a `look` (and no `why`). `flip`: mirrored; `zoom`: its
+ *   CSS scale (its box is its rect, already scaled); `busy`: the film's seconds an animation or fade of it runs, when
+ *   it is drawn in the browser
  * @typedef {{ stage: { w: number, h: number }, ground: string, layers: Layer[] }} Film
  * @typedef {{ layer: Layer, first: number, frames: number, want: number }} Piece frames [first, first + frames) of a plan of one clip
  * @typedef {{ state: number, runs: [number, number][], at: number }} Picture the pages' picture over frames [from, to) of a plan, drawn at the film's frame `at`
@@ -51,7 +54,7 @@ const COST = { browser: 34, picture: 36, composed: 2 };
 /** A stretch is composed when that costs less than this share of drawing it. */
 const WORTH = 0.8;
 /** Changing how a way is composed or checked forgets the ways found alike before. */
-const CHECKS = 1;
+const CHECKS = 3;
 
 /** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
 const pageLayers = () => {
@@ -67,23 +70,92 @@ const pageLayers = () => {
     /* a clip not on draws no filter (the host's rule, host.mjs): it is read as it is when on */
     const was = el.style.visibility;
     el.style.visibility = 'visible';
+    /* its animations and fades, each running over a stretch of its own clock (hold() in timeline.mjs plays them at
+       t − at): it is drawn in the browser while one runs (`busy`), and read where none does, held there, as it stays */
     const css = getComputedStyle(el);
-    const r = el.getBoundingClientRect();
-    const moved = /^matrix\(1, 0, 0, 1, (-?[\d.e+-]+), (-?[\d.e+-]+)\)$/.test(css.transform);
-    const why = [
-      css.opacity !== '1' && 'opacity', !flat(css.mixBlendMode) && 'blend', !flat(css.clipPath) && 'clip-path', !flat(css.maskImage) && 'mask',
-      !flat(css.animationName) && 'animation', !(css.transform === 'none' || moved) && 'transform', !flat(css.rotate) && 'rotate', !flat(css.scale) && 'scale',
-      !flat(css.translate) && 'translate', !flat(css.boxShadow) && 'shadow', !flat(css.backdropFilter) && 'backdrop-filter',
-      /* a part of the picture shown (a crop, as the edit's zoom writes it): not a box ffmpeg fits the whole picture to */
-      !flat(css.getPropertyValue('object-view-box')) && 'object-view-box',
-      [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius, css.borderTopWidth, css.borderRightWidth,
-        css.borderBottomWidth, css.borderLeftWidth, css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft].some((v) => parseFloat(v) !== 0) && 'border',
-      !['rgba(0, 0, 0, 0)', 'transparent'].includes(css.backgroundColor) && 'background',
-      c.fade && 'fade', c.anim && 'moving picture',
-    ].filter(Boolean);
     const span = spans.get(c.id);
+    const length = Math.max(0, Number(span?.end) - Number(span?.at)) || Number(c.span?.length) || 0;
+    /** @type {[number, number][]} */
+    const runs = [];
+    let endless = false;
+    const list = (/** @type {string} */ v) => v.split(',').map((x) => x.trim());
+    const secs = (/** @type {string} */ v) => list(v).map((x) => (x.endsWith('ms') ? parseFloat(x) / 1000 : parseFloat(x)) || 0);
+    const delays = secs(css.animationDelay), durations = secs(css.animationDuration);
+    const counts = list(css.animationIterationCount).map((x) => (x === 'infinite' ? Infinity : parseFloat(x)));
+    list(css.animationName).forEach((name, i) => {
+      if (name === 'none') return;
+      const d = delays[i % delays.length], active = durations[i % durations.length] * counts[i % counts.length];
+      if (!Number.isFinite(active)) endless = true; else if (active >= 0) runs.push([d, d + active]);
+    });
+    /* those it plays now and those held before (one past its end without a fill is no longer the element's) */
+    const live = [...new Set([...(c.anims ?? []), ...el.getAnimations()])].filter((a) => a.playState !== 'idle' && a.effect?.target === el);
+    for (const a of live) {
+      const d = Number(a.effect?.getTiming().delay) / 1000 || 0, active = Number(a.effect?.getComputedTiming().activeDuration) / 1000;
+      if (!Number.isFinite(active)) endless = true; else if (active >= 0) runs.push([d, d + active]);
+    }
+    if (c.fade && length > 0) {
+      if (c.fade[0] > 0) runs.push([0, c.fade[0]]);
+      if (c.fade[1] > 0) runs.push([length - c.fade[1], length]);
+    }
+    /* a little either side: a frame's own time is worked out in floats (t − at) */
+    const EPS = 0.002;
+    /** @type {[number, number][]} */
+    let busy = runs.map(([x, y]) => /** @type {[number, number]} */ ([Math.max(0, x - EPS), Math.min(length, y + EPS)])).filter(([x, y]) => y > x);
+    /* the stretches where nothing runs, cut where anything starts or ends: one that takes no time (a jump, at its
+       delay) changes the clip there, so the stretches either side of it are read apart */
+    const points = [...new Set([0, length, ...runs.flat()].filter((t) => t >= 0 && t <= length))].sort((p, q) => p - q);
+    /** @type {[number, number][]} */
+    const gaps = [];
+    for (let i = 1; i < points.length; i++) {
+      const mid = (points[i - 1] + points[i]) / 2;
+      if (points[i] - points[i - 1] > 2 * EPS && !busy.some(([x, y]) => mid >= x && mid < y)) gaps.push([points[i - 1], points[i]]);
+    }
+    gaps.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]));
+    const times = live.map((a) => a.currentTime);
+    const at = (/** @type {number} */ local) => { for (const a of live) a.currentTime = local * 1000; };
+    /* all of it ffmpeg goes by, at a moment of its clock */
+    const read = () => {
+      const k = getComputedStyle(el), b = el.getBoundingClientRect();
+      return { rect: [b.x, b.y, b.width, b.height], transform: k.transform, scale: k.scale, translate: k.translate, rotate: k.rotate,
+        opacity: c.faded && c.base != null ? Number(c.base) : Number(k.opacity), blend: k.mixBlendMode, clip: k.clipPath, mask: k.maskImage,
+        shadow: k.boxShadow, backdrop: k.backdropFilter, view: k.getPropertyValue('object-view-box'), filter: k.filter, fit: k.objectFit,
+        position: k.objectPosition, background: k.backgroundColor,
+        edges: [k.borderTopLeftRadius, k.borderTopRightRadius, k.borderBottomLeftRadius, k.borderBottomRightRadius, k.borderTopWidth, k.borderRightWidth,
+          k.borderBottomWidth, k.borderLeftWidth, k.paddingTop, k.paddingRight, k.paddingBottom, k.paddingLeft].map(parseFloat) };
+    };
+    /* read where nothing runs, the longest such stretch; one that shows otherwise is drawn too. None: all of it is */
+    let now;
+    if (!gaps.length || endless) { now = read(); busy = [[0, length]]; } else {
+      at((gaps[0][0] + gaps[0][1]) / 2);
+      now = read();
+      const kept = JSON.stringify(now);
+      for (const g of gaps.slice(1)) { at((g[0] + g[1]) / 2); if (JSON.stringify(read()) !== kept) busy.push(g); }
+    }
+    live.forEach((a, i) => { if (times[i] != null) a.currentTime = times[i]; });
+    /* placed and sized alike on both axes, mirrored or not, never turned: the box it lands in is its rect */
+    const m = now.transform === 'none' ? null : new DOMMatrix(now.transform);
+    const square = !m || (m.is2D && Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6 && m.d > 0 && Math.abs(Math.abs(m.a) - m.d) < 1e-6);
+    const [sx = 1, sy = sx, sz = 1] = flat(now.scale) ? [] : now.scale.split(/\s+/).map(Number);
+    const even = sx > 0 && Math.abs(sx - sy) < 1e-6 && sz === 1;
+    const lifted = !flat(now.translate) && Number.parseFloat(now.translate.split(/\s+/)[2] ?? '0') !== 0;
+    /* a background shows where the picture leaves room in its box: none for a video covering or filling it from a
+       position in its own box (a share of 0 to 100%) */
+    const fills = c.kind === 'video' && ['cover', 'fill'].includes(now.fit)
+      && now.position.split(/\s+/).every((/** @type {string} */ v) => /%$/.test(v) && parseFloat(v) >= 0 && parseFloat(v) <= 100);
+    const why = [
+      now.opacity !== 1 && 'opacity', !flat(now.blend) && 'blend', !flat(now.clip) && 'clip-path', !flat(now.mask) && 'mask',
+      !square && 'transform', !flat(now.rotate) && 'rotate', !even && 'scale',
+      lifted && 'translate', !flat(now.shadow) && 'shadow', !flat(now.backdrop) && 'backdrop-filter',
+      /* a part of the picture shown (a crop, as the edit's zoom writes it): not a box ffmpeg fits the whole picture to */
+      !flat(now.view) && 'object-view-box',
+      now.edges.some((v) => v !== 0) && 'border',
+      !['rgba(0, 0, 0, 0)', 'transparent'].includes(now.background) && !fills && 'background',
+      c.anim && 'moving picture',
+    ].filter(Boolean);
+    const r = { x: now.rect[0], y: now.rect[1], width: now.rect[2], height: now.rect[3] };
     layers.push({ id: c.id, kind: c.kind, track: c.track, order, src: c.src, at: span?.at, end: span?.end, native: span?.native ?? null, w: span?.w ?? 0, h: span?.h ?? 0,
-      rect: [r.x, r.y, r.width, r.height], fit: css.objectFit, position: css.objectPosition, filter: css.filter, style: String(c.row?.style ?? ''), why });
+      rect: [r.x, r.y, r.width, r.height], fit: now.fit, position: now.position, filter: now.filter, style: String(c.row?.style ?? ''), why,
+      flip: !!m && m.a < 0, zoom: (m ? m.d : 1) * sx, busy });
     el.style.visibility = was;
   });
   return { ground: body.backgroundColor, picture: body.backgroundImage, depth: body.perspective, layers };
@@ -138,7 +210,9 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     /** @type {Layer} */
     const layer = { id: f.id, kind: f.kind, track: f.track, order: f.order, at: f.at, end: f.end, file: null, from: 0, speed: 1,
       box: { x: f.rect[0], y: f.rect[1], w: f.rect[2], h: f.rect[3] }, own: { w: f.w, h: f.h }, fit: f.fit, position: positionOf(f.position),
-      filter: lookFilter(f.filter), why: [...f.why, ...(styleHasEffect(f.style) ? ['effect'] : [])], look: null };
+      /* the mirror is read from the transform (flip): its variable is not an effect here */
+      filter: lookFilter(f.filter), why: [...f.why, ...(styleHasEffect(f.style.replace(/--(?:pc|of)-flip-x\s*:[^;]*;?/g, '')) ? ['effect'] : [])], look: null,
+      flip: !!f.flip, zoom: f.zoom > 0 ? f.zoom : 1, busy: (f.busy ?? []).map(([a, b]) => /** @type {[number, number]} */ ([f.at + a, f.at + b])) };
     if (f.kind === 'page') { layers.push(layer); continue; }
     try { layer.file = fileOf(root, entry, srcHref(row.src)); } catch { layer.why.push('a file out of the folder'); }
     if (layer.file && (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(row.src) || !existsSync(layer.file))) { layer.why.push('a file not here'); layer.file = null; }
@@ -197,7 +271,7 @@ export function composable(film, t) {
   let under = false;
   for (const l of on) {
     if (l.kind === 'page') { if (under) return false; continue; }
-    if (!l.look) return false;
+    if (!l.look || l.busy.some(([a, b]) => t >= a && t < b)) return false;
     under = true;
   }
   return true;
@@ -217,6 +291,11 @@ const pagesAt = async (/** @type {number[]} */ times) => {
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return 4294967296 * (2097151 & h2) + (h1 >>> 0);
   };
+  /** An animation in its active stretch: between its delay and its end (one without an end is always). @param {Animation} a */
+  const running = (a) => {
+    const k = a.effect?.getComputedTiming(), delay = Number(a.effect?.getTiming().delay) || 0, local = Number(k?.localTime);
+    return a.playState !== 'idle' && local >= delay && local < delay + Number(k?.activeDuration);
+  };
   /** @type {(number | null)[]} */
   const out = [];
   for (const t of times) {
@@ -227,13 +306,19 @@ const pagesAt = async (/** @type {number[]} */ times) => {
     const parts = [];
     for (const c of W.__filmEditor.stage.clips()) {
       if (c.kind !== 'page' || !c.el || c.el.style.visibility !== 'visible') continue;
-      parts.push(c.id, c.el.getAttribute('style') ?? '');
+      const own = getComputedStyle(c.el);
+      parts.push(c.id, c.el.getAttribute('style') ?? '', own.opacity, own.transform, own.scale, own.translate, own.rotate, own.filter, own.clipPath, own.maskImage);
+      /* its own animation running now (a fade, a crop wiping in): a picture of each moment */
+      if (c.el.getAnimations().some(running)) { moving = true; break; }
       /** @type {Document | undefined} */
       const d = c.win?.document;
       if (!d) { moving = true; break; }
       parts.push(d.documentElement.outerHTML);
       if (d.querySelector('canvas, video, iframe, object, embed, animate, animateTransform, animateMotion, set')) moving = true;
-      else if (d.getAnimations?.().some((a) => a.effect?.getComputedTiming().progress != null)) moving = true;
+      /* one running now is a picture of each moment; one waiting to start or held at its end (an entrance that
+         stays) is the same picture all that time: where it is goes into the picture's number */
+      else if (d.getAnimations?.().some(running)) moving = true;
+      else for (const a of d.getAnimations?.() ?? []) parts.push(String(a.effect?.getComputedTiming().progress ?? ''), String(a.effect?.getComputedTiming().currentIteration ?? ''));
       if (moving) break;
     }
     for (const el of document.querySelectorAll('[data-film-captions]')) parts.push(el.outerHTML);
@@ -376,14 +461,16 @@ export function placed(l, scale) {
   const w = l.fit === 'fill' ? Math.round(bw) : Math.max(1, Math.round(l.own.w * k));
   const h = l.fit === 'fill' ? Math.round(bh) : Math.max(1, Math.round(l.own.h * k));
   const [px, py] = /** @type {[Offset, Offset]} */ (l.position);
-  const off = (/** @type {Offset} */ o, /** @type {number} */ room) => (o.kind === 'pct' ? room * o.v : o.v * scale);
+  const off = (/** @type {Offset} */ o, /** @type {number} */ room) => (o.kind === 'pct' ? room * o.v : o.v * scale * l.zoom);
   /* the picture's corner from the box's: negative where it overflows */
   const ox = Math.round(off(px, bw - w)), oy = Math.round(off(py, bh - h));
   const x0 = Math.round(l.box.x * scale), y0 = Math.round(l.box.y * scale);
   /* the part inside the box */
   const cx = Math.max(0, -ox), cy = Math.max(0, -oy);
   const cw = Math.min(w - cx, Math.round(bw) - Math.max(0, ox)), ch = Math.min(h - cy, Math.round(bh) - Math.max(0, oy));
-  return { w, h, cx, cy, cw, ch, x: x0 + Math.max(0, ox), y: y0 + Math.max(0, oy) };
+  const x = x0 + Math.max(0, ox);
+  /* mirrored: the picture as it is, then turned over inside its box */
+  return { w, h, cx, cy, cw, ch, x: l.flip ? 2 * x0 + Math.round(bw) - x - cw : x, y: y0 + Math.max(0, oy) };
 }
 
 /**
@@ -408,7 +495,7 @@ export function composeGraph(plan, film, { size, scale, rate, decoding = [], pic
     const look = /** @type {{ kind: Kind, cube: string }} */ (l.look);
     const at0 = placed(l, scale);
     if (at0.cw <= 0 || at0.ch <= 0) continue;
-    const fit = `scale=${at0.w}:${at0.h}:flags=bilinear,crop=${at0.cw}:${at0.ch}:${at0.cx}:${at0.cy}`;
+    const fit = `scale=${at0.w}:${at0.h}:flags=bilinear,crop=${at0.cw}:${at0.ch}:${at0.cx}:${at0.cy}${l.flip ? ',hflip' : ''}`;
     if (l.kind === 'video') {
       const frames = footageFrames(/** @type {string} */ (l.file), { want: p.want, speed: l.speed, frames: p.frames }, rate, decoding);
       inputs.push(...frames.input);
@@ -487,7 +574,7 @@ const COLOR_APART = 1.8;
  * pixels (`most`, the furthest block apart; `mean`, all of it) and in color over all of it, in levels of 255. Null
  * when it could not be told.
  * @param {Plan} plan @param {Film} film @param {Buffer} drawn
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string> }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, pictures: Map<number, string>, decoding?: string[] }} how
  * @param {{ x: number, y: number, w: number, h: number }} [region]
  * @returns {Promise<{ most: number, mean: number, color: number } | null>}
  */
@@ -528,15 +615,16 @@ export const alikeComposed = (far) => !!far && far.most < BLOCK_APART && far.mea
 /**
  * The ways clips are composed, told by the picture: for each (files of a kind, through a look, fitted alike), a frame
  * where it is on and composed is drawn by the film's page (`drawn`, at the export's scale) and composed here; one that
- * is not the same picture keeps its clips in the browser (their look taken off, `why` said). `picture(f)`: the pages'
- * picture at frame f, a PNG with alpha at the export's size.
+ * is not the same picture keeps its clips in the browser (their look taken off, `why` said). The footage alone: the
+ * film's page has its pages and captions off (composeFilm), and none are laid over what is composed, so a page over a
+ * clip can neither hide it nor stand in for it.
  * @param {{ seek: (t: number) => Promise<unknown>, capture: (how: { format: 'png' }) => Promise<Buffer> }} drawn
  * @param {Film} film @param {Int32Array} states @param {number} f0 @param {number} f1
  * A way found alike is remembered (`known`, by the browser it was found with): it is not checked again.
- * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, picture: (f: number, state: number) => Promise<string>, known?: string }} how
+ * @param {{ size: { w: number, h: number }, scale: number, rate: Rate, duration: number, known?: string }} how
  * @returns {Promise<{ checked: number, known: number, refused: string[] }>}
  */
-export async function composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, picture, known }) {
+export async function composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration, known }) {
   const fps = rate.fps;
   /** @type {Map<string, Layer[]>} */
   const ways = new Map();
@@ -545,12 +633,13 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
     /* files of one kind through one look, fitted alike, compose alike: one is checked for all (a film of fifteen
        phone clips in two places checks two, not fifteen) */
     const p = placed(l, scale);
-    const way = JSON.stringify([l.kind, l.look.kind, l.look.cube, l.fit, l.own, p.w, p.h, p.cx, p.cy, p.cw, p.ch]);
+    const way = JSON.stringify([l.kind, l.look.kind, l.look.cube, l.fit, l.own, p.w, p.h, p.cx, p.cy, p.cw, p.ch, l.flip]);
     ways.set(way, [...(ways.get(way) ?? []), l]);
   }
   /** @type {string[]} */
   const refused = [];
   let checked = 0, skipped = 0, warm = false;
+  const chip = await hardwareDecoding();
   /* the ways found alike before, by this browser on this machine (composeFilm's `known`) */
   const book = join(looksDir(), 'alike.json');
   /** @type {Record<string, number>} */
@@ -559,27 +648,54 @@ export async function composeChecked(drawn, film, states, f0, f1, { size, scale,
   const keyOf = (/** @type {string} */ way) => hash(Buffer.from(`${known}\0${scale}\0${way}`));
   for (const [way, layers] of ways.entries()) {
     if (known && alike[keyOf(way)]) { skipped++; continue; }
-    /* a frame a quarter into one of its clips, where everything on is composed */
+    /* a frame of one of its clips where everything on is composed and it is the top picture (none covers it): a
+       quarter in, the middle, three quarters, else any half second of it. One with no such frame here is not
+       composed: nothing has said it is the browser's picture */
     let f = -1;
-    for (const l of layers) {
-      for (const share of [0.25, 0.5, 0.75]) {
-        const g = Math.round((l.at + (l.end - l.at) * share) * fps);
-        if (g >= f0 && g < f1 && composable(film, secondOf(g, fps, duration))) { f = g; break; }
+    /** @type {Layer | null} */
+    let picked = null;
+    /* on at that frame, and at least half of its picture uncovered by the footage and stills above it (each point
+       counted once, on a grid of its picture); pages are off in the check */
+    const seen = (/** @type {Layer} */ l, /** @type {Layer[]} */ on) => {
+      if (!on.includes(l)) return false;
+      const above = on.slice(0, on.indexOf(l)).filter((o) => o.kind !== 'page');
+      if (!above.length) return true;
+      const p = placed(l, 1), N = 16;
+      let hidden = 0;
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const x = p.x + ((i + 0.5) * p.cw) / N, y = p.y + ((j + 0.5) * p.ch) / N;
+        if (above.some((o) => x >= o.box.x && x < o.box.x + o.box.w && y >= o.box.y && y < o.box.y + o.box.h)) hidden++;
       }
-      if (f >= 0) break;
+      return hidden <= (N * N) / 2;
+    };
+    for (const l of layers) {
+      const halves = Math.ceil((l.end - l.at) * 2);
+      const shares = [0.25, 0.5, 0.75, ...Array.from({ length: halves }, (_, i) => (i + 0.5) / halves)];
+      for (const share of shares) {
+        const g = Math.round((l.at + (l.end - l.at) * share) * fps);
+        const t = secondOf(g, fps, duration);
+        if (g >= f0 && g < f1 && t >= l.at && t < l.end && composable(film, t) && seen(l, onAt(film, t))) { f = g; picked = l; break; }
+      }
+      if (picked) break;
     }
-    if (f < 0) continue;
+    if (!picked) {
+      const here = layers.filter((l) => l.end * fps > f0 && l.at * fps < f1);
+      for (const l of here) { l.look = null; l.why.push('no frame to check it on'); }
+      refused.push(...here.map((l) => l.id));
+      continue;
+    }
     const t = secondOf(f, fps, duration);
-    const plan = composePlan(film, states, f0, f, f + 1, fps, duration);
-    /** @type {Map<number, string>} */
+    const plan = { ...composePlan(film, states, f0, f, f + 1, fps, duration), pictures: [] };
     const pictures = new Map();
-    for (const pic of plan.pictures) pictures.set(pic.state, await picture(pic.at, pic.state));
     if (!warm) { await drawn.seek(secondOf(Math.max(0, f - 1), fps, duration)); await drawn.capture({ format: 'png' }); warm = true; }
     await drawn.seek(t);
     const shot = await drawn.capture({ format: 'png' });
     /* within the clip's own box: what another clip on at that frame does is that clip's to answer for */
-    const p = placed(layers[0], scale);
-    const far = await composedApart(plan, film, shot, { size, scale, rate, pictures }, { x: p.x, y: p.y, w: p.cw, h: p.ch });
+    const p = placed(picked, scale);
+    /* decoded as the export decodes it: on the graphics chip where it can be */
+    const region = { x: p.x, y: p.y, w: p.cw, h: p.ch };
+    const far = (chip.length ? await composedApart(plan, film, shot, { size, scale, rate, pictures, decoding: chip }, region) : null)
+      ?? await composedApart(plan, film, shot, { size, scale, rate, pictures }, region);
     checked++;
     if (alikeComposed(far)) {
       if (known) {
@@ -647,7 +763,10 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     };
     /* a way checked alike before by this browser, on this machine, is not checked again */
     const known = JSON.stringify([CHECKS, browser.version(), renderer, process.platform, process.arch]);
-    const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, picture, known });
+    /* the check compares the footage alone (composeChecked): the pages and captions of the page it draws off */
+    await drawn.page.addStyleTag({ content: '[data-film-captions] { visibility: hidden !important; }' });
+    await drawn.page.evaluate(() => { for (const c of /** @type {any} */ (window).__filmEditor.stage.clips()) if (c.kind === 'page') c.hidden = true; });
+    const checks = await composeChecked(drawn, film, states, f0, f1, { size, scale, rate, duration: end, known });
     await drawn.close().catch(() => {});
     drawn = null;
     const runs = composeRuns(film, states, f0, f1, rate.fps, end, { grid: second, least: second, pixels: size.w * size.h, workers });

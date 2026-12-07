@@ -15,7 +15,7 @@ const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 300_000 };
 /** A layer as composeLayers makes one: composed (a look) unless `why`. */
 const layer = (/** @type {Record<string, any>} */ over) => ({ id: 'v', kind: 'video', track: 1, order: 0, at: 0, end: 10, file: '/v.mp4', from: 0, speed: 1,
   box: { x: 0, y: 0, w: 640, h: 360 }, own: { w: 1280, h: 720 }, fit: 'cover', position: positionOf('50% 50%'), filter: '', why: [],
-  look: { kind: lookKind({ codec_name: 'h264', pix_fmt: 'yuv420p', height: 720 }), cube: 'x.cube' }, ...over });
+  look: { kind: lookKind({ codec_name: 'h264', pix_fmt: 'yuv420p', height: 720 }), cube: 'x.cube' }, flip: false, zoom: 1, busy: [], ...over });
 
 test('a clip\'s colors are learned through the CSS filters that change each pixel alone; a blur or a shadow is not a look', () => {
   assert.equal(lookFilter('none'), '');
@@ -50,6 +50,25 @@ test('a picture lands where CSS fits it in its box: cover crops at its position,
   assert.deepEqual(placed(wide, 1), { w: 400, h: 225, cx: 0, cy: 0, cw: 400, ch: 225, x: 100, y: 175 });
   const stretched = layer({ own: { w: 100, h: 100 }, box: { x: 0, y: 0, w: 300, h: 150 }, fit: 'fill' });
   assert.deepEqual(placed(stretched, 1), { w: 300, h: 150, cx: 0, cy: 0, cw: 300, ch: 150, x: 0, y: 0 });
+});
+
+test('a mirrored clip is turned over inside its box: what sat at its left edge sits at its right', () => {
+  const left = layer({ own: { w: 400, h: 225 }, box: { x: 100, y: 0, w: 800, h: 225 }, fit: 'contain', position: positionOf('0% 50%') });
+  assert.equal(placed(left, 1).x, 100);
+  assert.equal(placed({ ...left, flip: true }, 1).x, 500);
+  /* centered, it stays where it was */
+  assert.equal(placed({ ...left, position: positionOf('50% 50%'), flip: true }, 1).x, placed({ ...left, position: positionOf('50% 50%') }, 1).x);
+  /* pixels of object-position grow with the clip's own CSS scale */
+  const nudged = layer({ own: { w: 400, h: 225 }, box: { x: 0, y: 0, w: 800, h: 225 }, fit: 'contain', position: positionOf('10px 0px'), zoom: 2 });
+  assert.equal(placed(nudged, 1).x, 20);
+});
+
+test('a clip is drawn in the browser only while its fade or animation runs, composed the rest of its time', () => {
+  const film = { stage: { w: 640, h: 360 }, ground: '0x000000', layers: [layer({ at: 2, end: 6, busy: [[2, 2.25], [5.5, 6]] })] };
+  assert.equal(composable(film, 2.1), false);
+  assert.equal(composable(film, 2.25), true);
+  assert.equal(composable(film, 4), true);
+  assert.equal(composable(film, 5.7), false);
 });
 
 test('composed where every picture on is composed with pages only over them, and where that costs less than drawing', () => {
@@ -126,6 +145,64 @@ test('a film of footage in boxes, a still and a title composed by ffmpeg is the 
     assert.equal(frames.length, 60);
     /* a picture missing, a frame a cut off or the wrong title is under 25 dB */
     assert.ok(Math.min(...frames) > 35, `the frame furthest apart: ${Math.min(...frames)} dB at ${frames.indexOf(Math.min(...frames))}`);
+  } finally {
+    if (!process.env.KEEP_DIR) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('mirrored footage and a B-roll that fades in are composed by ffmpeg, the fade itself drawn: the film its page draws', ffmpeg, async () => {
+  const dir = process.env.KEEP_DIR || mkdtempSync(join(tmpdir(), 'pc-compose-mirror-'));
+  try {
+    mkdirSync(join(dir, 'assets'));
+    for (const [name, src] of [['a', 'testsrc2=size=1280x720:rate=30'], ['b', 'smptehdbars=size=640x360:rate=30']]) {
+      execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', src, '-t', '4', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12',
+        '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', join(dir, 'assets', `${name}.mp4`)]);
+    }
+    /* as Auto Cut writes a talk (mirrored) and a B-roll over it (its way in an animation of its opacity) */
+    writeFileSync(join(dir, 'film.html'), '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=640, height=360">\n'
+      + '<style>@keyframes brin { from { opacity: 0 } to { opacity: 1 } }</style>\n</head>\n<body>\n'
+      + '<section>\n  <video id="b" src="assets/b.mp4#t=0,1.5" at="1" muted style="left: 320px; top: 0px; width: 320px; height: 180px; animation: brin .25s ease-out both"></video>\n</section>\n'
+      + '<section>\n  <video id="a" src="assets/a.mp4#t=0.4,3.4" muted style="--pc-flip-x: -1; object-fit: cover; object-position: 30% 50%"></video>\n</section>\n</body>\n</html>\n');
+    const LOSSLESS = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', tag: [] };
+    const quiet = { silent: true, onProgress() {}, workers: 1, fps: 30, format: LOSSLESS };
+    const made = await render([dir], { ...quiet, out: join(dir, 'composed.mp4') });
+    const drawn = await render([dir], { ...quiet, out: join(dir, 'drawn.mp4'), compose: false });
+    /* the second the B-roll fades in is drawn; the rest, mirrored talk and B-roll alike, composed */
+    assert.equal(made.composed, 60, made.lines.join('\n'));
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', made.out, '-i', drawn.out, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
+    const frames = readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n').map((l) => (/psnr_avg:inf/.test(l) ? 99 : Number(/psnr_avg:([\d.]+)/.exec(l)?.[1])));
+    assert.equal(frames.length, 90);
+    /* a picture not mirrored, or the B-roll whole before its fade, is far under 35 dB */
+    assert.ok(Math.min(...frames) > 35, `the frame furthest apart: ${Math.min(...frames)} dB at ${frames.indexOf(Math.min(...frames))}`);
+  } finally {
+    if (!process.env.KEEP_DIR) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('what an animation leaves behind stays: a jump at a delay, a filter held at its end, a background a picture leaves room for', ffmpeg, async () => {
+  const dir = process.env.KEEP_DIR || mkdtempSync(join(tmpdir(), 'pc-compose-after-'));
+  try {
+    mkdirSync(join(dir, 'assets'));
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '5', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12',
+      '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', join(dir, 'assets', 'a.mp4')]);
+    /* each on its own second pair: what it shows before its change is composed, what it shows after is drawn. Composed,
+       each would be wrong: in color after it went gray, shown after it was hidden at once, its red strip missing */
+    writeFileSync(join(dir, 'film.html'), '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=640, height=360">\n'
+      + '<style>@keyframes gone { to { opacity: 0 } } @keyframes gray { to { filter: grayscale(1) } }</style>\n</head>\n<body>\n'
+      + '<section>\n  <video id="gray" src="assets/a.mp4#t=0,2" muted style="left: 0px; top: 0px; width: 320px; height: 180px; animation: gray .2s 1s forwards"></video>\n'
+      + '  <video id="hide" src="assets/a.mp4#t=1,3" at="2" muted style="left: 320px; top: 0px; width: 320px; height: 180px; animation: gone 0s 1s forwards"></video>\n'
+      + '  <video id="room" src="assets/a.mp4#t=2,3" at="4" muted style="left: 0px; top: 180px; width: 640px; height: 180px; object-fit: fill; object-position: 40px 0px; background-color: red"></video>\n</section>\n'
+      + '</body>\n</html>\n');
+    const LOSSLESS = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', tag: [] };
+    const quiet = { silent: true, onProgress() {}, workers: 1, fps: 30, format: LOSSLESS };
+    const made = await render([dir], { ...quiet, out: join(dir, 'composed.mp4') });
+    const drawn = await render([dir], { ...quiet, out: join(dir, 'drawn.mp4'), compose: false });
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', made.out, '-i', drawn.out, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
+    const frames = readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n').map((l) => (/psnr_avg:inf/.test(l) ? 99 : Number(/psnr_avg:([\d.]+)/.exec(l)?.[1])));
+    assert.equal(frames.length, 150);
+    /* a clip shown after it was hidden, in color after it went gray, or its red strip missing: far under 35 dB */
+    assert.ok(Math.min(...frames) > 35, `the frame furthest apart: ${Math.min(...frames)} dB at ${frames.indexOf(Math.min(...frames))}; ${made.composed ?? 0} composed`);
+    assert.equal(made.composed, 60, made.lines.join('\n'));
   } finally {
     if (!process.env.KEEP_DIR) rmSync(dir, { recursive: true, force: true });
   }
