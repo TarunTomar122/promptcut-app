@@ -7,7 +7,6 @@ import { readAssetSource, restrictions } from 'promptcut/kernel/server/asset-sou
 import { savedRoot } from 'promptcut/kernel/locations';
 import { namedSoundRole, soundRole } from '../lib/film-doc.mjs';
 import { mediaFacts } from '../lib/host.mjs';
-import { foundSounds } from './sfx-online.mjs';
 
 const AUDIO = /\.(mp3|m4a|wav|aiff?|aac|flac|ogg|opus)$/i;
 const MUSIC = /music|lo.?fi|soundtrack|background tracks/i;
@@ -105,8 +104,7 @@ async function musicLibrary() {
   return [...bundled, ...saved];
 }
 
-/** The effects there are: the person's own, those found online for this project (`root`), then the bundled ones. @param {string | null} [root] */
-export async function sfxLibrary(root = null) {
+export async function sfxLibrary() {
   const base = appEnv.PROMPTCUT_LOCAL_SOUNDS ?? join(homedir(), 'Documents', 'Content', 'sounds');
   const local = (await audioFiles(base)).filter(({ rel }) => !MUSIC.test(rel)).map(({ rel, file }) => {
     const cue = curated.get(rel);
@@ -118,7 +116,7 @@ export async function sfxLibrary(root = null) {
     shutter: name === 'shutter', tags: name === 'sweep' ? ['whoosh', 'transition'] : name === 'shutter' ? ['click'] : [],
     source: { provider: 'bundled', kind: 'audio', source_url: KENNEY, title: name, author: 'Kenney', license: 'CC0-1.0', license_url: CC0 },
   }));
-  return [...local, ...(root ? await foundSounds(root) : []), ...bundled];
+  return [...local, ...bundled];
 }
 
 export async function musicCandidates({ id, mood, energy, length, limit = 8 }) {
@@ -144,6 +142,5 @@ export async function musicCandidates({ id, mood, energy, length, limit = 8 }) {
 
 export function publicSound(item) {
   return { id: item.id, title: item.title, duration: item.duration ?? item.length, energy: item.energy, tags: item.tags,
-    mood: item.mood, local: item.local, found: item.found, kind: item.kind, problem: item.problem,
-    credit: item.source?.attribution, license: item.source?.license, terms: item.source?.terms };
+    mood: item.mood, local: item.local, credit: item.source?.attribution, license: item.source?.license, terms: item.source?.terms };
 }
