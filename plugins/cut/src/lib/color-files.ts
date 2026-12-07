@@ -79,7 +79,7 @@ const queued = new Map<string, Queue>();
 
 /** What the changes in `q` leave, the later over the earlier. */
 function left(q: Queue): void {
-  q.texts = new Map(q.writes.flatMap((w) => w.files.map((f) => [f.path, f.text] as const)));
+  q.texts = new Map(q.writes.flatMap((w) => w.files.flatMap((f) => (f.text != null ? [[f.path, f.text] as const] : []))));
   q.styles = new Map(q.writes.flatMap((w) => w.styles.map((s) => [s.id, s.style] as const)));
 }
 
@@ -177,9 +177,10 @@ export async function writeColorFiles(projectId: string, writes: readonly ColorF
   };
   const got = await Promise.allSettled(writes.map(async (w, i) => {
     const was = now[i] ?? null;
-    if (was?.text === w.text) return;
-    set(w.path, w.text, await filmApi.writePage(projectId, w.path, w.text, was?.rev ?? null));
-    done.push({ path: w.path, was: was?.text ?? null, text: w.text });
+    const text = w.text;
+    if (text == null || was?.text === text) return;
+    set(w.path, text, await filmApi.writePage(projectId, w.path, text, was?.rev ?? null));
+    done.push({ path: w.path, was: was?.text ?? null, text });
   }));
   /* each undo and redo puts each file as it was (or as written), file by file, as read anew (not there: only when the
      folder says so; a read that fails is a failure): one that is so already is left as it is (so one taken half-way,
