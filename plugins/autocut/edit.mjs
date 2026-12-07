@@ -129,9 +129,17 @@ function chainDifference(from, other) {
  */
 function swapLook(chain, before, after) {
   const look = (path) => !['input', 'output'].includes(roleOf(path));
+  const gone = chainDifference(before, after).map(([, path]) => path).filter(look);
+  const added = chainDifference(after, before).map(([, path]) => path).filter(look);
   let next = [...chain];
-  for (const [, path] of chainDifference(before, after)) if (look(path)) next = withoutLayer(next, path);
-  for (const [, path] of chainDifference(after, before)) if (look(path)) next = isImportedLut(path) ? withScreen(next, path, () => false) : withLayer(next, path);
+  for (let i = 0; i < Math.max(gone.length, added.length); i++) {
+    const old = gone[i], now = added[i];
+    /* the new look where the old one was (one of the same kind), so what the person put after it stays after it */
+    const at = old === undefined || now === undefined || isImportedLut(old) !== isImportedLut(now) ? -1 : next.lastIndexOf(old);
+    if (at !== -1) { next[at] = now; continue; }
+    if (old !== undefined) next = withoutLayer(next, old);
+    if (now !== undefined) next = isImportedLut(now) ? withScreen(next, now, () => false) : withLayer(next, now);
+  }
   return next;
 }
 
