@@ -182,6 +182,9 @@ for (const factorySettings of [false, true]) test(`video volume remains original
     await importDrop(mov, 'IMG_0002.MOV');
     await original('MOV external drop onto occupied timeline');
 
+    /* a clip picked has its settings in the library's place: the library is given back before a file of it is reached for */
+    const back = page.locator('[data-library-back]');
+    if (await back.isVisible()) await back.click();
     const tile = page.locator('[data-media-path="assets/IMG_0001.mp4"]');
     await tile.click();
     let count = (await clips()).length;

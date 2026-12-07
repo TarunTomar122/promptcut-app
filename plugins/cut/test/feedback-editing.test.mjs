@@ -94,6 +94,9 @@ test('editing feedback: nested video sound, overlapping group move, vertical sel
     });
 
     await t.test('I/O marks are carried by a native drag from the source viewer onto the timeline', async () => {
+      /* the clip picked before this has its settings in the library's place: the library is given back first */
+      const back = page.locator('[data-library-back]');
+      if (await back.isVisible()) await back.click();
       await page.locator('[data-media-path="assets/source.mp4"]').dblclick();
       const source = page.locator('[data-source-drag]');
       await source.waitFor();
