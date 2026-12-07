@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyOps, DEFAULT_STAGE, EditError, FILM, filmApi, filmHead } from '@promptcut/film/page';
 import { type Film, type Op, type ProjectFilm } from '@promptcut/film/page';
 import { inverse } from './undo';
+import { styleOnly } from './style-only';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
 import { ApiError, pluginApi, projectEvents } from 'promptcut/studio';
 import { startWork } from '../lib/auto-run';
@@ -102,7 +103,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   }, [prepare]);
 
   /** Accept a disk snapshot only while it still belongs to this view and no newer edit superseded it. */
-  const fromServer = useCallback(async ({ signal, accept = () => true, force = false, recover = false }: { signal?: AbortSignal; accept?: () => boolean; force?: boolean; recover?: boolean } = {}) => {
+  const fromServer = useCallback(async ({ signal, accept = () => true, force = false, recover = false, reload = false }: { signal?: AbortSignal; accept?: () => boolean; force?: boolean; recover?: boolean; reload?: boolean } = {}) => {
     const read0 = await filmApi.film(projectId, signal);
     if (!accept()) return 'stale';
     read.current(read0);
@@ -121,7 +122,10 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     /* a timeline with nothing on it has no picture to keep in step with: the new film shows on it at once (a first
        edit of a dozen new videos is long to draw), the preview drawing it after */
     const shownEmpty = Boolean(ref.current) && ref.current!.value.tracks.every((track) => !track.clips.length);
-    if (presentOnDraw && !recover && !shownEmpty) {
+    /* nor has one whose clips only changed their style (a look put on): changed in place in the picture, at once (not
+       when the picture asked to be loaded again: it could not change in place) */
+    const restyled = !reload && Boolean(ref.current) && !candidateRef.current && styleOnly(ref.current!.value, next.value);
+    if (presentOnDraw && !recover && !shownEmpty && !restyled) {
       prepare({ ...next, head: filmHead(latest.text), before: ref.current });
       return 'current';
     }
@@ -136,7 +140,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
      before another change or an optimistic edit is rechecked after it, instead of painting an older timeline. */
   useEffect(() => {
     const life = new AbortController();
-    let wanted: { rev?: string; force: boolean } | null = null;
+    let wanted: { rev?: string; force: boolean; reload?: boolean } | null = null;
     let reading = false, failures = 0;
     let retry: ReturnType<typeof setTimeout> | null = null;
     const sync = async () => {
@@ -151,7 +155,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
         const before = ref.current;
         try {
           const result = await fromServer({
-            signal: AbortSignal.any([life.signal, AbortSignal.timeout(8000)]), force: job.force,
+            signal: AbortSignal.any([life.signal, AbortSignal.timeout(8000)]), force: job.force, reload: job.reload,
             accept: () => !life.signal.aborted && !wanted && !pending.current && ref.current === before,
           });
           if (result === 'stale') wanted ??= job;
@@ -168,13 +172,13 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
         if (wanted) void sync();
       }
     };
-    const request = (rev?: string, force = false) => {
-      wanted = { rev, force: force || Boolean(wanted?.force) };
+    const request = (rev?: string, force = false, reload = false) => {
+      wanted = { rev, force: force || Boolean(wanted?.force), reload: reload || Boolean(wanted?.reload) };
       failures = 0;
       if (retry) { clearTimeout(retry); retry = null; }
       void sync();
     };
-    requestLatest.current = () => request(undefined, true);
+    requestLatest.current = () => request(undefined, true, true);
     let soundTimer: ReturnType<typeof setTimeout> | undefined;
     const scheduleSound = () => {
       clearTimeout(soundTimer);

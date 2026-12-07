@@ -1384,5 +1384,6 @@ export function filmHtml(value, before = '') {
     }
   }
   for (const e of edits.sort((a, b) => b.start - a.start)) head = head.slice(0, e.start) + e.text + head.slice(e.end);
-  return head + body + old.text.slice(old.layout.bodyEnd);
+  /* a film with no <body> tag has its first track right after the head: written again as it was, no line added */
+  return head + (old.text[old.layout.bodyStart] === '\n' ? body : body.slice(1)) + old.text.slice(old.layout.bodyEnd);
 }

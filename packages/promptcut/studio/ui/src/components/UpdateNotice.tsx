@@ -10,8 +10,7 @@ import { useT } from '@/i18n';
 import { useHostUpdate } from '@/lib/host';
 import styles from './UpdateNotice.module.css';
 
-const WAITING = { 'agent-busy': 'update.agentBusy', exporting: 'update.exporting', 'install-failed': 'update.installFailed', unsure: 'update.unsure', failed: 'update.failed', paused: 'update.paused' } as const;
-const INSTALL_WAITING = { 'agent-busy': 'update.waitAgent', exporting: 'update.waitExport' } as const;
+const WAITING = { 'agent-busy': 'update.agentBusy', exporting: 'update.exporting', 'install-failed': 'update.installFailed' } as const;
 const LATER_KEY = 'promptcut.update.later';
 
 export function UpdateNotice() {
@@ -20,29 +19,24 @@ export function UpdateNotice() {
   const [later, setLater] = React.useState(() => { try { return readKeptValue(localStorage, LATER_KEY); } catch { return null; } });
   if (!host) return null;
   const { update, restart } = host;
-  if ((update.status === 'ready' || update.status === 'available') && later === update.version) return null;
+  if (update.status === 'ready' && later === update.version) return null;
   const words = (key: string) => t(key).replace('{version}', update.version);
   const waiting = update.waiting ? words(WAITING[update.waiting]) : null;
   const installing = update.status === 'installing';
-  const downloading = update.status === 'downloading';
-  const available = update.status === 'available';
-  const note = downloading ? `${words('update.downloading')} ${Math.round(update.progress ?? 0)}%`
-    : installing ? (update.waiting === 'agent-busy' || update.waiting === 'exporting' ? t(INSTALL_WAITING[update.waiting]) : t('update.installing'))
-    : waiting ?? (available ? words('update.available') : t('update.cardNote'));
   return (
     <section className={styles.card} data-update-notice={update.status} aria-label={words('update.cardTitle')}>
       <div className={styles.head}>
-        <span className={styles.mark}>{installing || downloading ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArrowDownToLine size={14} aria-hidden />}</span>
+        <span className={styles.mark}>{installing ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArrowDownToLine size={14} aria-hidden />}</span>
         <div className={styles.text}>
           <strong>{words('update.cardTitle')}</strong>
-          <small role={waiting || downloading ? 'status' : undefined}>{note}</small>
+          <small role={waiting ? 'status' : undefined}>{installing ? t('update.installing') : waiting ?? t('update.cardNote')}</small>
         </div>
-        {!installing && !downloading && <button type="button" className={styles.later} aria-label={t('update.later')} title={t('update.later')}
+        {!installing && <button type="button" className={styles.later} aria-label={t('update.later')} title={t('update.later')}
           onClick={() => { setLater(update.version); try { localStorage.setItem(LATER_KEY, update.version); } catch { /* private window */ } }}>
           <X size={13} aria-hidden />
         </button>}
       </div>
-      {!installing && !downloading && <button type="button" className={styles.restart} data-update-restart onClick={() => void restart()}>{t(available ? 'update.update' : 'update.restart')}</button>}
+      {!installing && <button type="button" className={styles.restart} data-update-restart onClick={() => void restart()}>{t('update.restart')}</button>}
     </section>
   );
 }

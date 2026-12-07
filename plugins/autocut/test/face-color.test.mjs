@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { library, readable } from 'promptcut/plugin-server';
+import { applyModules } from '../edit.mjs';
+import { takeLook, takeMatte } from '../grade-fit.mjs';
+
+const film = await library('film');
+const off = { cuts: { on: false }, captions: { on: false }, broll: { on: false }, look: { on: false }, mirror: { on: false } };
+/* the identity, 9 points: a look that changes nothing, fitted to the take (its white balance before it) */
+const IDENTITY = (() => {
+  const rows = [];
+  for (let b = 0; b < 9; b++) for (let g = 0; g < 9; g++) for (let r = 0; r < 9; r++) rows.push([r, g, b].map((v) => (v / 8).toFixed(6)).join(' '));
+  return `LUT_3D_SIZE 9\n${rows.join('\n')}\n`;
+})();
+/* a face finder that finds the box in the middle of each frame, and the person there (white in the middle) */
+const finder = {
+  drawing: async () => ({
+    withFaceTracking: async (_dir, use) => use(async (names) => names.map(() => [[0.4, 0.2, 0.6, 0.6]]),
+      async (names) => names.map(() => ({ w: 32, h: 18, data: Buffer.from(Array.from({ length: 576 }, (_, i) => (i % 32 >= 12 && i % 32 < 20 ? 255 : 0))).toString('base64') }))),
+  }),
+};
+
+/**
+ * A cut of a take whose face is lit cooler than the warm wall behind it (the room needs a balance of its own, so face
+ * color has something to fix), with the take measured and its matte made already (as a person's face finder would).
+ */
+async function project(t) {
+  const root = await mkdtemp(join(tmpdir(), 'promptcut-face-color-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'assets'));
+  await mkdir(join(root, 'looks/luts'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0xd1ad80:size=320x180:rate=30,format=yuv420p,drawbox=x=128:y=36:w=64:h=72:color=0x8c6e63:t=fill,noise=c0s=24:c0f=t',
+    '-f', 'lavfi', '-i', 'anullsrc=channel_layout=mono:sample_rate=48000', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'assets/source.mp4')]);
+  await writeFile(join(root, 'film.html'), '<!doctype html><meta name="viewport" content="width=320,height=180"><section><video id="host" src="assets/source.mp4#t=0,4"></video></section>');
+  await writeFile(join(root, 'looks/luts/plain.cube'), IDENTITY);
+  await applyModules(root, { clipId: 'host', modules: off });
+  const file = readable(root, 'assets/source.mp4');
+  const take = await takeLook(finder, root, file, undefined, [0, 4]);
+  assert.ok(take?.skin && take.neutral, 'the take has a face and a room');
+  assert.ok(await takeMatte(finder, root, file, { duration: 4 }), 'its matte made');
+  return root;
+}
+
+const lutOf = async (root) => /--pc-lut:\s*url\(([^)]+)\)/.exec((await film.readProjectFilm(root)).value.tracks[0].clips[0].style ?? '')?.[1];
+const look = { on: true, path: 'looks/luts/plain.cube', strength: 90 };
+
+test('a look picked never builds or uses the person matte: its fitted LUT alone, even with a matte there to use', async (t) => {
+  const root = await project(t);
+  const steps = [];
+  const done = await applyModules(root, { clipId: 'host', modules: { look } }, { progress: (e) => steps.push(e.step) });
+  assert.equal(done.restyled, true);
+  assert.ok(!steps.includes('matte'), 'no matte step');
+  const lut = await lutOf(root);
+  assert.match(lut, /^looks\/luts\/autocut-[0-9a-f]{24}\.cube$/);
+  assert.doesNotMatch(await readFile(join(root, lut), 'utf8'), /promptcut-mix/);
+  assert.equal(done.modules.look.faceColor, false);
+  assert.equal(done.said, undefined, 'nothing said for a look');
+});
+
+test('face color turned on mixes the person and the room by the matte, said with its Undo; off puts back the plain look, and on again is the same', async (t) => {
+  const root = await project(t);
+  await applyModules(root, { clipId: 'host', modules: { look } });
+  const plain = await lutOf(root);
+  const history = [];
+  const on = await applyModules(root, { clipId: 'host', modules: { look: { faceColor: true } } }, { onHistory: (step) => history.push(step.label) });
+  assert.equal(on.modules.look.faceColor, true);
+  assert.deepEqual([on.title, on.undo], ['Face color fixed', 'Fix face color']);
+  assert.deepEqual(history, ['Fix face color']);
+  const mixed = await lutOf(root);
+  assert.notEqual(mixed, plain);
+  const line = /^# promptcut-mix matte="([^"]+)" source="[^"]+" mixer="([^"]+)"\n/.exec(await readFile(join(root, mixed), 'utf8'));
+  assert.ok(line, 'the mix line');
+  assert.ok(await stat(join(root, 'looks/luts', line[1])), 'its matte, from the LUT\'s folder');
+  /* the same fitted LUT under it */
+  assert.equal((await readFile(join(root, mixed), 'utf8')).slice(line[0].length), await readFile(join(root, plain), 'utf8'));
+
+  const off = await applyModules(root, { clipId: 'host', modules: { look: { faceColor: false } } });
+  assert.equal(off.modules.look.faceColor, false);
+  assert.equal(await lutOf(root), plain, 'the plain look back');
+  assert.equal(off.undo, undefined);
+  /* the matte kept: on again at once, the same file */
+  const steps = [];
+  await applyModules(root, { clipId: 'host', modules: { look: { faceColor: true } } }, { progress: (e) => steps.push(e.step) });
+  assert.equal(await lutOf(root), mixed);
+  assert.ok(!steps.includes('matte'), 'not made again');
+});
+
+test('face color on a take with no face: said so, and left off', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'promptcut-face-color-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'assets'));
+  await mkdir(join(root, 'looks/luts'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0xd1ad80:size=320x180:rate=30,format=yuv420p,noise=c0s=24:c0f=t',
+    '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'assets/source.mp4')]);
+  await writeFile(join(root, 'film.html'), '<!doctype html><meta name="viewport" content="width=320,height=180"><section><video id="host" src="assets/source.mp4#t=0,2"></video></section>');
+  await writeFile(join(root, 'looks/luts/plain.cube'), IDENTITY);
+  await applyModules(root, { clipId: 'host', modules: off });
+  const nobody = { drawing: async () => ({ withFaceTracking: async (_dir, use) => use(async (names) => names.map(() => [])) }) };
+  assert.equal((await takeLook(nobody, root, readable(root, 'assets/source.mp4'), undefined, [0, 2]))?.skin, null);
+  await applyModules(root, { clipId: 'host', modules: { look } });
+  const plain = await lutOf(root);
+  const steps = [];
+  const done = await applyModules(root, { clipId: 'host', modules: { look: { faceColor: true } } }, { progress: (e) => steps.push(e.step) });
+  assert.equal(done.modules.look.faceColor, false, 'left off');
+  assert.deepEqual([done.title, done.said, done.undo], ['Face color', 'No face was found to fix here.', undefined]);
+  assert.ok(!steps.includes('matte'));
+  assert.equal(await lutOf(root), plain, 'the look as it was');
+});

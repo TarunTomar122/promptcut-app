@@ -11,9 +11,9 @@ import { localModels } from './local-models.mjs';
 import { localModelsChanged } from './providers/index.mjs';
 
 const TURBO = {
-  url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin',
-  bytes: 874188075,
-  sha256: '317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1',
+  url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin',
+  bytes: 1624555275,
+  sha256: '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69',
 };
 const NATIVE_NAME = 'Whisper Large v3 Turbo';
 

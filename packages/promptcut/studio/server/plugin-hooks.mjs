@@ -277,13 +277,13 @@ export async function noteSaid(id, home) {
 
 /**
  * What a plugin on runs that must not be cut off (its server code's `busy`), in the project with id `id` or in any: the
- * first one said, or null. A plugin whose check fails can't say it is idle: `code: 'unknown'`.
+ * first one said, or null.
  * @param {string} [id] @param {string} [home] @returns {Promise<{ error: string, code: string } | null>}
  */
 export async function busyInPlugins(id, home) {
   for (const { value } of await fromPlugins('busy', home)) {
     if (typeof value !== 'function') continue;
-    const said = await Promise.resolve().then(() => value(id)).catch(() => ({ error: 'a plugin could not say whether it is busy', code: 'unknown' }));
+    const said = await Promise.resolve().then(() => value(id)).catch(() => null);
     if (said && typeof said.error === 'string') return { error: said.error, code: String(said.code ?? 'busy') };
   }
   return null;
