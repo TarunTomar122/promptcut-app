@@ -28,6 +28,7 @@ import { clipSpan, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { footageFrames, num } from './direct.mjs';
 import { learnedLook, lookChain, lookFilter, lookKind, looksDir } from './browser-color.mjs';
 import { hardwareDecoding } from 'promptcut/kernel/encoders';
+import { hasAlpha } from 'promptcut/kernel/seekable';
 import { ffmpegRate } from './rate.mjs';
 import { ffmpeg, fileOf, hash, outDir } from './shared.mjs';
 
@@ -42,7 +43,7 @@ import { ffmpeg, fileOf, hash, outDir } from './shared.mjs';
  *   a picture clip that is drawn; one that is composed here has a `look` (and no `why`). `flip`: mirrored; `zoom`: its
  *   CSS scale (its box is its rect, already scaled); `busy`: the film's seconds an animation or fade of it runs, when
  *   it is drawn in the browser
- * @typedef {{ stage: { w: number, h: number }, ground: string, layers: Layer[] }} Film
+ * @typedef {{ stage: { w: number, h: number }, ground: string, layers: Layer[], captions?: number[] }} Film
  * @typedef {{ layer: Layer, first: number, frames: number, want: number }} Piece frames [first, first + frames) of a plan of one clip
  * @typedef {{ state: number, runs: [number, number][], at: number }} Picture the pages' picture over frames [from, to) of a plan, drawn at the film's frame `at`
  * @typedef {{ frames: number, pieces: Piece[], pictures: Picture[] }} Plan
@@ -108,7 +109,9 @@ const pageLayers = () => {
     const gaps = [];
     for (let i = 1; i < points.length; i++) {
       const mid = (points[i - 1] + points[i]) / 2;
-      if (points[i] - points[i - 1] > 2 * EPS && !busy.some(([x, y]) => mid >= x && mid < y)) gaps.push([points[i - 1], points[i]]);
+      if (busy.some(([x, y]) => mid >= x && mid < y)) continue;
+      /* a stretch too short to read is drawn */
+      if (points[i] - points[i - 1] > 2 * EPS) gaps.push([points[i - 1], points[i]]); else busy.push([points[i - 1], points[i]]);
     }
     gaps.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]));
     const times = live.map((a) => a.currentTime);
@@ -119,7 +122,7 @@ const pageLayers = () => {
       return { rect: [b.x, b.y, b.width, b.height], transform: k.transform, scale: k.scale, translate: k.translate, rotate: k.rotate,
         opacity: c.faded && c.base != null ? Number(c.base) : Number(k.opacity), blend: k.mixBlendMode, clip: k.clipPath, mask: k.maskImage,
         shadow: k.boxShadow, outline: k.outlineStyle === 'none' ? 0 : parseFloat(k.outlineWidth) || 0, backdrop: k.backdropFilter, view: k.getPropertyValue('object-view-box'), filter: k.filter, fit: k.objectFit,
-        position: k.objectPosition, background: k.backgroundColor,
+        position: k.objectPosition, background: k.backgroundColor, backgroundImage: k.backgroundImage, visibility: k.visibility,
         edges: [k.borderTopLeftRadius, k.borderTopRightRadius, k.borderBottomLeftRadius, k.borderBottomRightRadius, k.borderTopWidth, k.borderRightWidth,
           k.borderBottomWidth, k.borderLeftWidth, k.paddingTop, k.paddingRight, k.paddingBottom, k.paddingLeft].map(parseFloat) };
     };
@@ -149,7 +152,9 @@ const pageLayers = () => {
       /* a part of the picture shown (a crop, as the edit's zoom writes it): not a box ffmpeg fits the whole picture to */
       !flat(now.view) && 'object-view-box',
       now.edges.some((v) => v !== 0) && 'border',
-      !['rgba(0, 0, 0, 0)', 'transparent'].includes(now.background) && !fills && 'background',
+      (!['rgba(0, 0, 0, 0)', 'transparent'].includes(now.background) || !flat(now.backgroundImage)) && !fills && 'background',
+      /* hidden where nothing runs (an animation of its visibility): drawn */
+      now.visibility !== 'visible' && 'visibility',
       c.anim && 'moving picture',
     ].filter(Boolean);
     const r = { x: now.rect[0], y: now.rect[1], width: now.rect[2], height: now.rect[3] };
@@ -175,7 +180,7 @@ export function positionOf(css) {
 function probed(file) {
   return new Promise((done) => {
     execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
-      'stream=codec_name,pix_fmt,width,height,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range', '-of', 'json', file],
+      'stream=codec_name,pix_fmt,width,height,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range,view_ids_available:stream_tags=alpha_mode', '-of', 'json', file],
     { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
       try { done(error ? null : JSON.parse(String(stdout)).streams?.[0] ?? null); } catch { done(null); }
     });
@@ -244,6 +249,8 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
       }
       if (stream?.sample_aspect_ratio && !['1:1', '0:1', 'N/A'].includes(stream.sample_aspect_ratio)) { layer.why.push('pixels not square'); continue; }
       if (stream?.field_order && !['progressive', 'unknown'].includes(stream.field_order)) { layer.why.push('fields'); continue; }
+      /* a video with an alpha (HEVC's, ProRes 4444) shows what is under it through its clear parts: drawn */
+      if (stream && hasAlpha(stream)) { layer.why.push('a video with alpha'); continue; }
     } else {
       /* a still with an alpha shows what is under it through its clear parts: drawn by the browser */
       stream = await probed(layer.file);
@@ -256,7 +263,8 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     if (!cube) { layer.why.push('colors not learned'); continue; }
     layer.look = { kind, cube };
   }
-  return { stage: doc.stage, ground, layers };
+  /* the tracks of captions: laid over all the footage composed, so none may be under a picture */
+  return { stage: doc.stage, ground, layers, captions: doc.tracks.flatMap((t, i) => (t.captions && !t.hidden ? [i] : [])) };
 }
 
 /** The clips on at t, the top one first (the first track's; within a track, the later clip, painted over the earlier). @param {Film} film @param {number} t */
@@ -273,6 +281,8 @@ export function composable(film, t) {
     /* a page laid over the footage, as it is: not one that blends with it */
     if (l.kind === 'page') { if (under || l.why.includes('blend') || l.why.includes('backdrop-filter')) return false; continue; }
     if (!l.look || l.busy.some(([a, b]) => t >= a && t < b)) return false;
+    /* captions are laid over every picture composed: a picture over a track of captions is drawn */
+    if (film.captions?.some((track) => track > l.track)) return false;
     under = true;
   }
   return true;
@@ -315,7 +325,9 @@ const pagesAt = async (/** @type {number[]} */ times) => {
       const own = getComputedStyle(c.el);
       parts.push(c.id, c.el.getAttribute('style') ?? '', own.opacity, own.transform, own.scale, own.translate, own.rotate, own.filter, own.clipPath, own.maskImage);
       /* its own animation running now (a fade, a crop wiping in): a picture of each moment */
-      if (c.el.getAnimations().some(running)) { moving = true; break; }
+      const anims = c.el.getAnimations();
+      if (anims.some(running)) { moving = true; break; }
+      for (const a of anims) parts.push(held(a));
       /** @type {Document | undefined} */
       const d = c.win?.document;
       if (!d) { moving = true; break; }
