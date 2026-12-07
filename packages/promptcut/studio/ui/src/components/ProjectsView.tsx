@@ -656,36 +656,13 @@ export function ProjectsView({
     );
   };
 
-  /* the list's search and tools: in the head of "Your videos" at the top level, in the folder's own row inside one */
-  const listSearch = (
-    <SidePageSearch inputRef={search} value={query} placeholder={t('desktopNavigation.searchProjects')}
-      onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
-  );
-  const listTools = <>
-    <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />}
-      label={`${t('desktopNavigation.libSortLabel')} · ${t(SORT_OPTIONS.find(option => option.id === sort)?.labelKey ?? 'library.sortRecent')}`}
-      data={{ 'data-projects-sort': sort }}
-      items={SORT_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey), checked: option.id === sort, onSelect: () => { setSort(option.id); setReversed(false); } }))} />
-    <SidePageMenuButton iconOnly icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />}
-      label={`${t('desktopNavigation.libView')} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`}
-      items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })),
-        { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => onDisplay('list') }]} />
-    <span className="side-page-tool-sep" aria-hidden />
-    <Tooltip label={t('projects.newFolder')} side="bottom">
-      <button type="button" className="side-page-icon" aria-label={t('projects.newFolder')} data-projects-new-folder="" onClick={() => void newFolder()}><FolderPlus size={17} strokeWidth={1.7} /></button>
-    </Tooltip>
-    {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom">
-      <button type="button" className="side-page-icon side-page-icon-danger" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button>
-    </Tooltip> : null}
-  </>;
   return (
     <div className={styles.browser} onKeyDown={onKeyDown} data-project-browser="" data-icon-size={display} style={{ '--resource-tile': `${RESOURCE_TILE_SIZE[display === 'list' ? 'medium' : display]}px`, ...(shown ? {} : { display: 'none' }) } as React.CSSProperties}>
       {inPage ? <>
         {/* The breadcrumb and heading follow the current folder. Search filters the contents below. */}
         <SidePageBar>
           <nav className="side-page-way" aria-label={t('projectBrowser.path')}>
-            {/* at the top level the bar says the app's name, as the editor's says the video's; in a folder, the way back to every video */}
-            {folderId ? <button type="button" onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.yourVideos')}</button> : <span aria-current="page">Promptcut</span>}
+            {folderId ? <button type="button" onClick={() => navigate(null)} {...dropProps(null)}>{t('projects.sideProjects')}</button> : <span aria-current="page">{t('projects.sideProjects')}</span>}
             {trail.map((folder, index) => {
               const here = index === trail.length - 1;
               return <React.Fragment key={folder.id}>
@@ -694,8 +671,6 @@ export function ProjectsView({
               </React.Fragment>;
             })}
           </nav>
-          {/* at the bar's right, as the editor's own buttons are: New project, with the other ways in its menu */}
-          {barEnd ? <><span className="side-page-fill" />{barEnd}</> : null}
         </SidePageBar>
         {/* the place's head in a folder: its name, New at its right. At the top level the start (DropStart) is the head */}
         {folderId ? <SidePageHead
@@ -704,14 +679,32 @@ export function ProjectsView({
           actions={<>
             <button type="button" className="side-page-primary" disabled={creating} onClick={() => onNewProject(folderId)}><Plus size={15} strokeWidth={2.2} aria-hidden />{t('projects.newProject')}</button>
           </>} /> : null}
-        {/* in a folder, as every page's toolbar: the search at the left; at the right the order and the view (marks only),
-            a rule, then what is done here (a new folder, the recycle bin). At the top level these are in the head of
-            "Your videos" (listHead, below), so the home has no row of its own under its bar */}
-        {folderId ? <SidePageToolbar className={styles.pageTools}>
-          {listSearch}
+        {/* as every page's toolbar (the Library's files'): the search at the left; at the right the order and the view
+            (marks only), a rule, then what is done here (a new folder, the recycle bin) */}
+        <SidePageToolbar className={styles.pageTools}>
+          <SidePageSearch inputRef={search} value={query} placeholder={t('desktopNavigation.searchProjects')}
+            onChange={(value) => { setQuery(value); setSelected(new Set()); }} />
           <span className="side-page-fill" {...dropProps(folderId)} />
-          {listTools}
-        </SidePageToolbar> : null}
+          {/* the tools for projects, once there are some: none shown over an empty home */}
+          {bareHome ? null : <>
+          <SidePageMenuButton iconOnly icon={<ArrowUpDown size={16} strokeWidth={1.8} aria-hidden />}
+            label={`${t('desktopNavigation.libSortLabel')} · ${t(SORT_OPTIONS.find(option => option.id === sort)?.labelKey ?? 'library.sortRecent')}`}
+            data={{ 'data-projects-sort': sort }}
+            items={SORT_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey), checked: option.id === sort, onSelect: () => { setSort(option.id); setReversed(false); } }))} />
+          <SidePageMenuButton iconOnly icon={display === 'list' ? <List size={16} strokeWidth={1.8} aria-hidden /> : <LayoutGrid size={16} strokeWidth={1.8} aria-hidden />}
+            label={`${t('desktopNavigation.libView')} · ${t('desktopNavigation.zoomHint').replace('{key}', ZOOM_KEY)}`}
+            items={[...TILE_SIZES.slice().reverse().map((size) => ({ id: size, label: t(`resourceCenter.view_${size}`), checked: display === size, onSelect: () => onDisplay(size) })),
+              { id: 'list', label: t('resourceCenter.view_list'), checked: display === 'list', onSelect: () => onDisplay('list') }]} />
+          <span className="side-page-tool-sep" aria-hidden />
+          <Tooltip label={t('projects.newFolder')} side="bottom">
+            <button type="button" className="side-page-icon" aria-label={t('projects.newFolder')} data-projects-new-folder="" onClick={() => void newFolder()}><FolderPlus size={17} strokeWidth={1.7} /></button>
+          </Tooltip>
+          {onBin ? <Tooltip label={t('recycleBin.title')} side="bottom">
+            <button type="button" className="side-page-icon side-page-icon-danger" aria-label={t('recycleBin.title')} data-open-recycle-bin="" onClick={onBin}><Trash2 size={17} strokeWidth={1.7} /></button>
+          </Tooltip> : null}
+          </>}
+          {folderId || !barEnd ? null : <>{bareHome ? null : <span className="side-page-tool-sep" aria-hidden />}{barEnd}</>}
+        </SidePageToolbar>
       </> : null}
       <div className={styles.body}>
         <main className={styles.main} aria-label={t('projects.sideProjects')}>
@@ -788,18 +781,10 @@ export function ProjectsView({
             {/* Promptcut's home: the start (a headline, one prompt, quick starts), then the person's own videos, the
                 latest first, and under them the library of videos to copy (HomeLibrary, after the list). With no video
                 yet the start is the whole page; with some it is short, so "Your videos" comes up into view */}
-            {inPage && !folderId && !query ? <HomeStart returning={!bareHome} />
-              : !folderId && !query ? <div className={styles.homeSection}><div className={startStyles.startRow}><DropStart /></div></div> : null}
-            {/* the head of the person's videos: its name, and at its right the search (⌘K finds across everything) and
-                the list's tools. There while there are videos, and while a search is typed (it is typed here) */}
-            {inPage && !folderId && !bareHome ? (
-              <div className={styles.listHead} data-your-videos="">
-                <h2 className={`${styles.homeTitle} ${styles.yourVideos}`}>{t('projects.yourVideos')}</h2>
-                <span className="side-page-fill" {...dropProps(null)} />
-                {listSearch}
-                {listTools}
-              </div>
-            ) : null}
+            {inPage && !folderId && !query ? <>
+              <HomeStart returning={!bareHome} />
+              {bareHome ? null : <h2 className={`${styles.homeTitle} ${styles.recentTitle} ${styles.yourVideos}`} data-your-videos="">Your videos</h2>}
+            </> : !folderId && !query ? <div className={styles.homeSection}><div className={startStyles.startRow}><DropStart /></div></div> : null}
             {!inPage && !folderId ? (
               <div className={styles.starts}>
                 <button type="button" className={`${styles.startCard} ${styles.startNew}`} disabled={creating} data-start="new" onClick={() => onNewProject(null)}>

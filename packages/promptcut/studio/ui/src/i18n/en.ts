@@ -307,8 +307,6 @@ export const en = {
     newProjectNote: "A blank project. Tell your AI in the chat what video you want",
     listTitle: "All projects",
     sideProjects: "Projects",
-    yourVideos: "Your videos",
-    emptyProject: "Empty project",
     sideStart: "Start with",
     sideStartOn: 'A new project, opened in {name}',
     versionLine: "Promptcut {version}",
