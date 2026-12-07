@@ -46,6 +46,7 @@ import { compactScale, cropOf, declared, filmClipKind, filmDocLoc, filmSrcKind, 
 import { isLibraryClip, isTextClip, regionBox, regionClipIds, regionTexts, withRootVars } from '@promptcut/film/page';
 import { type KeyPress } from 'promptcut/studio';
 import { TEXT_ROOM } from '../lib/text-box';
+import { popupOpen } from '../lib/popup-open';
 import type { OverrideGeometry } from '../lib/film-overrides';
 import {
   mgSize, moveTransform, rotateTransform, sameMgTransform, snapMove, type MgBox, type MgGuide, type MgTransform,
@@ -1332,7 +1333,7 @@ function FilmStageSelectImpl({
       if (cropRef.current) {
         if (typingNow() || (document.activeElement as HTMLElement | null)?.closest?.('[data-crop-bar]')) return;
         /* a panel open over the inspector closes on its own Esc */
-        if (e.key === 'Escape' && document.querySelector('[data-popover-panel], [role="menu"], [role="listbox"], [role="dialog"]')) return;
+        if (e.key === 'Escape' && popupOpen('[data-popover-panel], [role="menu"], [role="listbox"], [role="dialog"]')) return;
         if (e.key === 'Enter' || e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
@@ -1429,7 +1430,7 @@ function FilmStageSelectImpl({
       if (document.querySelector('[data-timeline][data-speed-mode]')) return;
       /* a panel open over the inspector (the color picker, the font list, a menu) closes on its own Esc: the
          selection stays */
-      if (document.querySelector('[data-popover-panel], [role="menu"], [role="listbox"], [role="dialog"]')) return;
+      if (popupOpen('[data-popover-panel], [role="menu"], [role="listbox"], [role="dialog"]')) return;
       /* a layer gone into in a thing of the library: Esc goes back out, its whole clip in hand */
       const inLayer = pickedRef.current?.layer;
       const outer = inLayer && isWholeClipId(inLayer.clip) ? clipLocOf(docRef.current, inLayer.clip) : undefined;

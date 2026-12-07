@@ -65,6 +65,7 @@ import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, bl
 import { filmReference, isFilterLayer, isLibraryEffect, isLibraryTransition, isLibrarySticker, orderedRange, rangeLabel, type FilmRange, type FilmRef, type Op } from '@promptcut/film/page';
 import { fillTrackHeights, MAIN_TRACK_MIN_H, ownTrackHeight, TRACK_FILL_MAX } from '../lib/track-heights';
 import { fitZoomOf, openingFit } from '../lib/timeline-fit';
+import { popupOpen } from '../lib/popup-open';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
 import {
@@ -2684,7 +2685,7 @@ export const Timeline = React.memo(function Timeline({
       if ((e.target as Element | null)?.closest?.('[role="dialog"]')) return;
       const picked = tracks.flatMap((tr) => tr.blocks).filter((b) => selected.includes(b.id) && b.loc);
       if (e.key === 'Escape' && (selected.length || gap || pickedTransition || range) && !e.metaKey && !e.ctrlKey && !e.altKey
-        && !document.querySelector('[role="menu"], [role="listbox"], [data-popover-panel]')) {
+        && !popupOpen('[role="menu"], [role="listbox"], [data-popover-panel]')) {
         e.preventDefault();
         setSelected([]);
         setGap(null);
@@ -3485,7 +3486,7 @@ export const Timeline = React.memo(function Timeline({
     const onKey = (e: KeyboardEvent) => {
       if (scrollRef.current?.closest('[inert]')) return;
       if (e.key !== 'Escape' || inHandRef.current || isTypingTarget(e.target) || inHostPanel(e.target)) return;
-      if (document.querySelector('[data-popover-panel], [role="menu"], [role="listbox"], [role="dialog"]')) return;
+      if (popupOpen('[data-popover-panel], [role="menu"], [role="listbox"], [role="dialog"]')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       cancelDrag();

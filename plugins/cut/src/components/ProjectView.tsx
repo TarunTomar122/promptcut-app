@@ -74,6 +74,7 @@ import { canvasFor, firstPictureSize, fitToCanvas } from '../lib/canvas-fit';
 import { positionOf } from '../lib/stage-crop';
 import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, sameClip, NO_DRAFT, type DraftMarks, type PictureMarks } from '../lib/chat-marks';
 import { filmChat } from '../lib/film-chat';
+import { popupOpen } from '../lib/popup-open';
 import { FrameMarkLayer } from './FrameMarkLayer';
 import { focusedSpot, focusSpot, onSpotFocus, setSpotPlayer, useFocusedSpot } from '../lib/spot-focus';
 import { usePageChanges } from './use-page-changes';
@@ -4748,7 +4749,7 @@ export function ProjectView({ projectId, onProject }: {
     }
     if (event.defaultPrevented || isTypingTarget(el) || el?.closest?.('[role="dialog"]')) return;
     /* Esc lets the range go as it lets the selection go (those listen on their own); a menu or a panel open takes it */
-    if (event.key === 'Escape' && !document.querySelector('[role="menu"], [role="listbox"], [data-popover-panel]')) {
+    if (event.key === 'Escape' && !popupOpen('[role="menu"], [role="listbox"], [data-popover-panel]')) {
       if (dismissLibraryPreview.current()) { event.preventDefault(); return; }
       if (markedRange) setMarkedRange(null);
     }
