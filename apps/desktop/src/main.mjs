@@ -29,7 +29,7 @@ import { createPagePresentation, paintPage, preparePage, revealPage, syncPagePoi
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
 import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
-import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
+import { QUIT_BUSY_WORDS, QUIT_UNSURE_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
@@ -771,16 +771,19 @@ async function start() {
     /* every packaged release: product.json unreadable or without its ids is a license screen no key opens, never no gate */
     required: SOLD, dataDir: DATA, productName: PRODUCT_NAME, dodo: PRODUCT.dodo ?? null,
     supportUrl: typeof PRODUCT.supportUrl === 'string' ? PRODUCT.supportUrl.trim() : '', updatesUrl, seal, unseal, getWindow: () => win, showMessage,
-    onLock: async () => {
+    onLock: async (stillLocked) => {
       licenseLocked = true;
-      /* an export under way is the person's work: it finishes first */
-      while (studio && await studioBusy().catch(() => false)) await new Promise((resolve) => setTimeout(resolve, 30_000));
+      /* an export under way is the person's work: it finishes first. Studio that can't say is waited for the same way;
+         a key entered meanwhile ends the wait, and Studio keeps running */
+      while (studio && stillLocked() && await studioBusy().catch(() => true)) await new Promise((resolve) => setTimeout(resolve, 30_000));
+      if (!stillLocked()) return;
       const running = studio;
       studio = null;
       await running?.quit();
     },
     onUnlock: async () => {
       licenseLocked = false;
+      if (studio) return;
       try { await runStudio(env); } catch (error) { log(`Studio did not start again: ${error.stack ?? error}\n`); }
     },
   });
@@ -1519,10 +1522,12 @@ let quitAsked = false;
 app.on('before-quit', (event) => {
   if (!quitting && !quitAsked && studio) {
     event.preventDefault();
-    void studioBusy().catch(() => false).then(async (busy) => {
-      if (busy) {
+    /* busy, or Studio couldn't say (null): asked; only a Studio that says it is idle quits at once */
+    void studioBusy().catch(() => null).then(async (busy) => {
+      if (busy !== false) {
         const language = appLanguage(state.language, app.getPreferredSystemLanguages());
-        const [message, detail, quitAnyway, keepWorking] = QUIT_BUSY_WORDS[language] ?? QUIT_BUSY_WORDS.en;
+        const words = busy ? QUIT_BUSY_WORDS : QUIT_UNSURE_WORDS;
+        const [message, detail, quitAnyway, keepWorking] = words[language] ?? words.en;
         const options = { type: /** @type {const} */ ('warning'), title: PRODUCT_NAME, message, detail, buttons: [quitAnyway, keepWorking], defaultId: 1, cancelId: 1 };
         const { response } = await showMessage(options);
         if (response !== 0) return;

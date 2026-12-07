@@ -13,7 +13,7 @@ Only Dodo's activate answer says which product a key is for, so keys are activat
 
 The only thing here that could ever charge is R2. Workers on the free plan never bill. Past 100,000 requests a day they return errors until the next day. Dodo's license endpoints are free. R2 is kept below 75% of its free monthly allowance, with a hard stop at 95%:
 
-- **Storage.** `release:publish` keeps the newest 10 versions, and only the newest keeps its `.dmg` (about 0.46 GB × 9 + 0.92 GB ≈ 5 GB). It uploads the new files and writes `latest.json` first, and deletes old ones only after that, printing what it removed. It refuses a release that would take the bucket over 7.5 GB (75% of the free 10 GB) while the new files sit beside the old ones. It also refuses when `latest.json` has no valid version, or is missing from a bucket that has releases.
+- **Storage.** `release:publish` keeps the newest 10 versions, and only the newest keeps its `.dmg` (about 0.46 GB × 9 + 0.92 GB ≈ 5 GB). It uploads the new files and writes `latest.json` first, and deletes old ones only after that, printing what it removed. It refuses a release that would take the bucket over 7.5 GB (75% of the free 10 GB) while the new files sit beside everything already there. It also refuses a version that isn't newer than the one out, a `latest.json` with no valid version, and a missing `latest.json` when the bucket holds anything but this build's own files and this server's notes.
 - **Pause.** Every hour a cron trigger asks Cloudflare's GraphQL Analytics API for this month's R2 use on the account. That is one call. Limits:
 
   | Measure | 75%: pause | 95%: hard stop |

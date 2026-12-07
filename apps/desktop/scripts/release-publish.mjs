@@ -15,8 +15,9 @@
  *      this one with its .dmg, the others with their .zip alone. What goes is printed.
  *
  * Refused before anything changes: a paid build without its release server and Dodo product in product.json, a
- * latest.json unreadable or without a version (or missing from a bucket with releases), and a release that would take
- * the bucket over MAX_BYTES (7.5 GB: 75% of R2's free 10 GB) while it goes up beside the old ones.
+ * latest.json unreadable or without a version (or missing from a bucket that holds more than this build's files), a
+ * version not newer than the one out, and a release that would take the bucket over MAX_BYTES (7.5 GB: 75% of R2's
+ * free 10 GB) while it goes up beside the old ones.
  *
  * --dry-run does all but the upload and the deletions (it says what they would be, when the bucket's keys are set) and
  * puts the version back. --no-build takes the last build as it is (a retry).
@@ -41,6 +42,8 @@ const TYPES = { dmg: 'application/x-apple-diskimage', zip: 'application/zip' };
 export const KEEP_VERSIONS = 10;
 export const MAX_BYTES = 7.5e9;
 const VERSION = /^desktop\/(\d+\.\d+\.\d+)\//;
+/** what the release server (apps/release-worker) keeps in the bucket itself */
+const WORKER_FILES = ['paused.json', 'usage-failing.json'];
 const byVersion = (a, b) => b.split('.').map(Number).reduce((r, n, i) => r || n - Number(a.split('.')[i]), 0);
 const gb = (bytes) => `${(bytes / 1e9).toFixed(2)} GB`;
 
@@ -146,9 +149,10 @@ export function plan({ objects, version, uploads, named }) {
 /**
  * Upload each chip's files (or keep those an upload cut off left, when they are this build), check them, then write
  * latest.json, and only then delete what `plan` says: nothing latest.json points to goes before the new one is in
- * place. Refused, with nothing changed, when latest.json is unreadable or has no version, when the version is already
- * out (published versions never change), or when the bucket would go over MAX_BYTES while the new files are in it
- * beside the old ones. Returns latest.json.
+ * place. Refused, with nothing changed, when latest.json is unreadable or has no version, when the version is not
+ * newer than the one out (published versions never change), when there is no latest.json but the bucket holds more than
+ * this build's files, or when the bucket would go over MAX_BYTES with the new files and latest.json in it beside
+ * everything already there. Returns latest.json.
  * @param {{ version: string, notes?: string, files: Record<string, { zip: string, dmg: string }>,
  *           bucket: Pick<ReturnType<typeof r2Bucket>, 'name' | 'head' | 'put' | 'putFile' | 'list' | 'remove' | 'text' | 'sha512'> | null,
  *           dryRun?: boolean, log?: (line: string) => void }} options
@@ -166,6 +170,7 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
     }
   }
   const of = (object) => VERSION.exec(object.key)?.[1];
+  const manifest = `${JSON.stringify(latest, null, 2)}\n`;
   let held = [];
   let live = null;
   /** uploads already in the bucket, this build's (a publish cut off before latest.json) */
@@ -174,22 +179,36 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
   if (bucket) {
     held = await bucket.list();
     const text = await bucket.text('latest.json');
+    /** a file of this version already there is this build's (read once) */
+    const checked = new Map();
+    const sameBuild = (o) => {
+      const upload = uploads.find((u) => u.key === o.key);
+      if (!checked.has(o.key)) checked.set(o.key, Boolean(upload) && o.size === upload.size && bucket.sha512(o.key).then((sha) => sha === upload.sha512));
+      return checked.get(o.key);
+    };
     if (text === null) {
-      /* no latest.json: only a bucket with no release in it (this version's files, a first publish cut off, aside) */
-      if (held.some((o) => of(o) && of(o) !== version)) throw new Error(`${bucket.name} has releases but no latest.json: nothing was changed. Put latest.json back first.`);
+      /* no latest.json: a bucket with nothing in it but this build's files (a first publish cut off), and the release
+         server's own notes */
+      const other = [];
+      for (const o of held) if (!WORKER_FILES.includes(o.key) && !(of(o) === version && await sameBuild(o))) other.push(o.key);
+      if (other.length) {
+        throw new Error(`${bucket.name} has no latest.json but holds ${other.slice(0, 5).join(', ')}${other.length > 5 ? ` and ${other.length - 5} more` : ''}: nothing was changed. Put latest.json back, or empty the bucket, first.`);
+      }
     } else {
       try { live = JSON.parse(text); } catch { /* checked next */ }
-      if (!/^\d+\.\d+\.\d+$/.test(live?.version ?? '')) throw new Error(`latest.json in ${bucket.name} has no valid version: nothing was changed. Fix it first.`);
+      if (typeof live?.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(live.version)) throw new Error(`latest.json in ${bucket.name} has no valid version: nothing was changed. Fix it first.`);
     }
     if (live?.version === version) throw new Error(`${version} is already out in ${bucket.name}: a published version never changes, release a higher one`);
-    for (const o of held.filter((h) => of(h) === version)) {
-      const upload = uploads.find((u) => u.key === o.key);
-      if (upload && o.size === upload.size && (await bucket.sha512(o.key)) === upload.sha512) kept.add(o.key);
-    }
-    /* while the new files go up, everything already there stays */
-    const during = [...held.filter((o) => of(o) !== version), ...uploads].reduce((n, o) => n + o.size, 0);
-    if (during > MAX_BYTES) {
-      throw new Error(`${bucket.name} would hold ${gb(during)} while ${version} goes up (old versions go only after latest.json moves), over ${gb(MAX_BYTES)} (75% of R2's free 10 GB): nothing was uploaded or removed.`);
+    if (live && byVersion(live.version, version) <= 0) throw new Error(`${version} is not newer than ${live.version}, out in ${bucket.name}: nothing was changed. Release a higher one.`);
+    for (const o of held.filter((h) => of(h) === version)) if (await sameBuild(o)) kept.add(o.key);
+    /* the most it holds: everything there now (old versions go only after latest.json moves), the new files over any
+       of the same name, and the new latest.json */
+    const after = new Map(held.map((o) => [o.key, o.size]));
+    for (const u of uploads) after.set(u.key, u.size);
+    after.set('latest.json', Buffer.byteLength(manifest));
+    const peak = [...after.values()].reduce((n, size) => n + size, 0);
+    if (peak > MAX_BYTES) {
+      throw new Error(`${bucket.name} would hold ${gb(peak)} while ${version} goes up (old versions go only after latest.json moves), over ${gb(MAX_BYTES)} (75% of R2's free 10 GB): nothing was uploaded or removed.`);
     }
   }
   for (const file of uploads) {
@@ -200,7 +219,7 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
     if ((await bucket.head(file.key)) !== file.size) throw new Error(`${file.key} in ${bucket.name} is not what was sent`);
   }
   log(`  ${dryRun ? 'would put' : 'put'}  latest.json  (${version})`);
-  if (!dryRun && bucket) await bucket.put('latest.json', `${JSON.stringify(latest, null, 2)}\n`, 'application/json');
+  if (!dryRun && bucket) await bucket.put('latest.json', manifest, 'application/json');
   if (bucket) {
     const { remove } = plan({ objects: held, version, uploads, named: live?.version ?? null });
     for (const o of remove) if (!dryRun) await bucket.remove(o.key);

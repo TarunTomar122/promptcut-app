@@ -182,6 +182,10 @@ test('the clock set back: a check is due, and it stays locked until Dodo answers
   assert.deepEqual(await license.check(), { ok: false, reason: 'clock' });
   assert.equal(license.credentials(), null);
   assert.equal(f.make().state().locked, 'clock', 'the next launch starts locked');
+  /* the clock set right again: still locked, until Dodo answers */
+  f.clock.now += DAY + 60_000;
+  assert.equal(f.make().state().locked, 'clock');
+  assert.deepEqual(await f.make().check(), { ok: false, reason: 'clock' });
   answers['/licenses/validate'] = [500, null];
   assert.deepEqual(await f.make().check(), { ok: false, reason: 'clock' }, 'Dodo down is no answer either');
   /* Dodo says it is good: open, and the clock as it is now is the clock */
@@ -193,18 +197,34 @@ test('the clock set back: a check is due, and it stays locked until Dodo answers
   assert.deepEqual(await f.make().check(), { ok: true, offline: true });
 });
 
-test('Dodo’s time counts, not this Mac’s: a clock set ahead for a check gains nothing later', async () => {
-  const real = 1_000_000;
-  const answers = { '/licenses/activate': [201, { id: 'lki_abc' }, real], '/licenses/validate': [200, { valid: true }, real] };
-  const f = fixture(answers, { at: real });
+test('one clock: a Mac whose clock is behind Dodo’s still checks every 3 days and locks 14 days on; set ahead for a check, it locks once set back', async () => {
+  const at = 1_000_000;
+  /* Dodo's clock 5 days ahead of this Mac's: its Date header changes nothing */
+  const answers = { '/licenses/activate': [201, { id: 'lki_abc' }, at + 5 * DAY], '/licenses/validate': [200, { valid: true }, at + 5 * DAY] };
+  const f = fixture(answers, { at });
   await f.make().activate(KEY, 'Mac');
-  f.clock.now = real + 365 * DAY;
-  const license = f.make();
-  assert.deepEqual(await license.check(), { ok: true });
-  /* the Mac's clock a year ahead, Dodo's says otherwise: the good check is at Dodo's time */
+  f.clock.now = at + CHECK_EVERY_MS;
+  assert.equal(f.make().due(), true);
   answers['/licenses/validate'] = 'offline';
-  f.clock.now = real + 365 * DAY + DAY;
+  f.clock.now = at + GRACE_MS + DAY;
   assert.deepEqual(await f.make().check(), { ok: false, reason: 'grace' });
+  /* set a year ahead for a good check, then back: locked until Dodo answers */
+  answers['/licenses/validate'] = [200, { valid: true }];
+  f.clock.now = at + 365 * DAY;
+  assert.deepEqual(await f.make().check(), { ok: true });
+  f.clock.now = at + GRACE_MS + 2 * DAY;
+  answers['/licenses/validate'] = 'offline';
+  assert.equal(f.make().state().locked, 'clock');
+});
+
+test('a build without its product ids opens for no kept license either', async () => {
+  const f = fixture({ '/licenses/activate': [201, { id: 'lki_abc' }], '/licenses/validate': [200, { valid: true }] });
+  await f.make().activate(KEY, 'Mac');
+  const license = f.make({ productId: '', businessId: '' });
+  assert.equal(license.state().locked, 'broken');
+  assert.equal(license.credentials(), null);
+  assert.deepEqual(await license.check(), { ok: false, reason: 'broken' });
+  assert.equal(f.dodo.calls.filter((c) => c.path === '/licenses/validate').length, 0);
 });
 
 test('a key Dodo turned down stays locked while Dodo cannot be reached', async () => {

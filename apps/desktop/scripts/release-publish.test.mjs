@@ -92,19 +92,37 @@ test('an upload cut off before latest.json resumes: files already there with thi
 });
 
 test('latest.json without a valid version, or missing from a bucket with releases: refused, nothing changed', async () => {
-  for (const latest of ['{ not json', '{"version":"latest"}', '{}']) {
+  for (const latest of ['{ not json', '{"version":"latest"}', '{}', '{"version":["0.5.0"]}']) {
     const bucket = releasedBucket(12, { latest });
     await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket, log: () => {} }), /no valid version: nothing was changed/);
     assert.equal(bucket.puts.length + bucket.removed.length, 0);
   }
   const missing = releasedBucket(3);
   missing.objects.delete('latest.json');
-  await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket: missing, log: () => {} }), /releases but no latest\.json/);
+  await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket: missing, log: () => {} }), /no latest\.json but holds notes\/readme\.txt, desktop\/0\.5\.0\//);
   assert.equal(missing.puts.length + missing.removed.length, 0);
-  /* a bucket with no release yet has no latest.json: the first one goes up */
-  const empty = memoryBucket({ 'notes/readme.txt': 'kept' });
+  /* a bucket with no release yet has no latest.json: the first one goes up (the release server's notes aside) */
+  const empty = memoryBucket({ 'usage-failing.json': '{}' });
   await publish({ version: '0.6.0', files: release060(), bucket: empty, log: () => {} });
   assert.equal(empty.puts.at(-1).key, 'latest.json');
+});
+
+test('no latest.json: resumed only when the bucket holds this build’s files alone, else refused, saying what is there', async () => {
+  const files = release060();
+  const resumed = memoryBucket({ 'desktop/0.6.0/Promptcut-0.6.0-arm64-mac.zip': readFileSync(files.arm64.zip), 'paused.json': '{}' });
+  await publish({ version: '0.6.0', files, bucket: resumed, log: () => {} });
+  assert.deepEqual(resumed.puts.map((p) => p.key), ['desktop/0.6.0/Promptcut-arm64.dmg', 'latest.json']);
+  for (const [key, bytes] of [['notes/readme.txt', 'x'], ['desktop/0.6.0/Promptcut-arm64.dmg', 'another build']]) {
+    const bucket = memoryBucket({ [key]: bytes });
+    await assert.rejects(publish({ version: '0.6.0', files, bucket, log: () => {} }), new RegExp(`no latest\\.json but holds ${key.replaceAll('.', '\\.')}: nothing was changed`));
+    assert.equal(bucket.puts.length + bucket.removed.length, 0);
+  }
+});
+
+test('a version not newer than the one out is refused, nothing changed', async () => {
+  const bucket = releasedBucket(3, { named: '0.7.0' });
+  await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket, log: () => {} }), /0\.6\.0 is not newer than 0\.7\.0/);
+  assert.equal(bucket.puts.length + bucket.removed.length, 0);
 });
 
 test('no build there, no publish', () => {
@@ -181,6 +199,12 @@ test('a release that would take the bucket over 7.5 GB while it goes up beside t
   await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket: { ...bucket, list: async () => [...await bucket.list(), { key: 'notes/big.bin', size: 0.3e9 }] }, log: () => {} }),
     /7\.50 GB while 0\.6\.0 goes up .*over 7\.50 GB .*nothing was uploaded or removed/);
   assert.equal(bucket.puts.length + bucket.removed.length, 0);
+  /* a file of this version already there (a retry keeps it) counts too */
+  const retry = releasedBucket(4, { each: 0.9e9 });
+  retry.objects.set('desktop/0.6.0/Promptcut-0.6.0-arm64-mac.zip.blockmap', 'x');
+  await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket: { ...retry, list: async () => (await retry.list()).map((o) => (o.key.startsWith('desktop/0.6.0/') ? { ...o, size: 0.4e9 } : o)) }, log: () => {} }),
+    /over 7\.50 GB/);
+  assert.equal(retry.puts.length + retry.removed.length, 0);
   const fits = releasedBucket(4, { each: 0.9e9 });
   await publish({ version: '0.6.0', files: release060(), bucket: fits, log: () => {} });
   assert.equal(fits.puts.at(-1).key, 'latest.json');

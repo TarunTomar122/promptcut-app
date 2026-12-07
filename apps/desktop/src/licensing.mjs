@@ -4,7 +4,8 @@
  * license that stops being good while the app is open hides the window and stops Studio (`onLock`, once no export
  * runs), and a key entered starts it again (`onUnlock`). The person's projects are never touched.
  *
- * Dev and preview builds, and a build whose product has no `desktop.dodo`, have no gate.
+ * Dev and preview builds have no gate. A packaged release whose product.json has no Dodo product ids opens for no key,
+ * kept or typed (license.mjs `broken`).
  */
 import { BrowserWindow, app, ipcMain, nativeTheme, shell } from 'electron';
 import { execFileSync } from 'node:child_process';
@@ -29,7 +30,7 @@ function machineId() {
  * @param {{ required: boolean, dataDir: string, productName: string, dodo: { mode?: string, productId?: string, businessId?: string, buyUrl?: string } | null,
  *           supportUrl?: string, updatesUrl?: string, seal: (text: string) => Buffer, unseal: (data: Buffer) => string,
  *           getWindow: () => Electron.BaseWindow | null, showMessage: (options: Electron.MessageBoxOptions) => Promise<{ response: number }>,
- *           onLock?: () => Promise<void>, onUnlock?: () => Promise<void> }} options
+ *           onLock?: (stillLocked: () => boolean) => Promise<void>, onUnlock?: () => Promise<void> }} options
  */
 export function startLicensing({ required, dataDir, productName, dodo, supportUrl = '', updatesUrl = '', seal, unseal, getWindow, showMessage, onLock = async () => {}, onUnlock = async () => {} }) {
   if (!required) return { ensure: async () => ({ ok: true, dismiss: () => {} }), credentials: () => null, show: null, close: () => {} };
@@ -57,11 +58,11 @@ export function startLicensing({ required, dataDir, productName, dodo, supportUr
     activated?.(true);
     return { ok: true };
   });
-  /* "Check again": the kept key and instance validated with Dodo (never a new activation) */
+  /* "Check again": the kept key and instance validated with Dodo (never a new activation); only Dodo's yes opens */
   ipcMain.handle('license:recheck', async (event) => {
     if (!fromScreen(event)) return { ok: false };
     const result = await license.check();
-    if (!result.ok) return { ok: false, message: say(result.reason) };
+    if (!result.ok || result.offline) return { ok: false, message: say(result.ok ? 'offline' : result.reason) };
     activated?.(true);
     return { ok: true };
   });
@@ -95,8 +96,10 @@ export function startLicensing({ required, dataDir, productName, dodo, supportUr
   /** A license that stopped being good while the app is open: its window hidden and Studio stopped, the screen over it. */
   async function lock(reason) {
     getWindow()?.hide();
-    const stopping = onLock();
-    const ok = await showScreen(reason);
+    let ok = null;
+    /* `stillLocked`: false once a key is in (or the screen closed), so a wait for an export ends */
+    const stopping = onLock(() => ok === null);
+    ok = await showScreen(reason);
     await stopping;
     if (!ok) { app.quit(); return; }
     await onUnlock();
@@ -115,12 +118,16 @@ export function startLicensing({ required, dataDir, productName, dodo, supportUr
     async ensure() {
       timer ??= setInterval(() => { license.tick(); if (license.due() && !screen) void recheck(); }, TICK_MS);
       let { locked } = license.state();
-      if (locked && locked !== 'none' && (await license.check()).ok) locked = null;
+      /* locked stays locked until Dodo says yes (not reaching it is no yes) */
+      if (locked && locked !== 'none') {
+        const result = await license.check();
+        if (result.ok && !result.offline) locked = null;
+      }
       if (!locked) {
         if (license.due()) void recheck();
         return { ok: true, dismiss };
       }
-      return { ok: await showScreen(license.state().locked ?? 'none'), dismiss };
+      return { ok: await showScreen(locked === 'none' ? 'none' : license.state().locked ?? 'offline'), dismiss };
     },
     credentials: license.credentials,
     /** License… in the menu: the key, masked, and Deactivate this Mac. */

@@ -14,8 +14,9 @@
  * key is activated through it: it refuses a key of another product and signs the instance it allows (`token`), which
  * it asks for with each update check. Dodo's secret API key is never needed, and never in the app.
  *
- * Time comes from Dodo's answers (their Date header) where there is one, and the time kept never goes backwards
- * (`seenAt`): setting the Mac's clock back neither stretches the 14 days nor skips a check.
+ * All times are this Mac's clock, so they compare with each other, and the time kept never goes backwards (`seenAt`):
+ * the clock set back by more than a few minutes locks the app (kept, through restarts and the clock set right again)
+ * until Dodo says the key is good.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,6 +39,7 @@ export const LICENSE_WORDS = {
   clock: 'This Mac’s clock went back, so {name} needs to check your license. Connect to the internet and try again.',
   offline: 'Couldn’t reach the license server. Check your connection and try again.',
   failed: 'Something went wrong checking the key. Try again in a minute.',
+  broken: 'This copy of {name} can’t check licenses. Download it again.',
   product: 'This key is for a different product. Use your {name} key.',
 };
 
@@ -47,8 +49,8 @@ export const maskKey = (key) => (key.length > 8 ? `${key.slice(0, 4)}•••�
 /**
  * Dodo's license endpoints. Each answer is `{ ok: true, … }` or `{ ok: false, reason }`, `reason` one of LICENSE_WORDS'
  * keys; `offline` is any answer that says nothing about the key (no network, a timeout, 429, a 5xx).
- * `productId`, `businessId`: what an activated key must be for (product.json `desktop.dodo`); unset, no key is (a build
- * without them fails closed).
+ * `productId`, `businessId`: what an activated key must be for (product.json `desktop.dodo`); unset, no key is, and no
+ * kept license opens the app (`configured`: a build without them fails closed).
  * `activateUrl`: the release server's /activate, which activates with Dodo and checks the product itself.
  * @param {{ mode?: 'test' | 'live', productId?: string, businessId?: string, activateUrl?: string, fetch?: typeof fetch, host?: string }} options
  */
@@ -58,29 +60,30 @@ export function createDodo({ mode = 'live', productId = '', businessId = '', act
       const res = await get(url, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      return { status: res.status, body: await res.json().catch(() => null), date: Date.parse(res.headers.get('date') ?? '') };
+      return { status: res.status, body: await res.json().catch(() => null) };
     } catch {
-      return { status: 0, body: null, date: NaN };
+      return { status: 0, body: null };
     }
   }
   const dodo = (path, body) => post(`${host}/licenses/${path}`, body);
   const failure = (status, byStatus) => ({ ok: false, reason: byStatus[status] ?? (status === 0 || status === 429 || status >= 500 ? 'offline' : 'failed') });
   return {
+    configured: Boolean(productId && businessId),
     async activate(key, name) {
-      const { status, body, date } = await (activateUrl ? post(activateUrl, { license_key: key, name }) : dodo('activate', { license_key: key, name }));
+      const { status, body } = await (activateUrl ? post(activateUrl, { license_key: key, name }) : dodo('activate', { license_key: key, name }));
       if ((status === 200 || status === 201) && typeof body?.id === 'string') {
         if (!productId || !businessId || body.product?.product_id !== productId || body.business_id !== businessId) {
           /* not ours: the activation it just took is given back */
           await dodo('deactivate', { license_key: key, license_key_instance_id: body.id });
           return { ok: false, reason: 'product' };
         }
-        return { ok: true, instance: body.id, token: typeof body.token === 'string' ? body.token : null, date };
+        return { ok: true, instance: body.id, token: typeof body.token === 'string' ? body.token : null };
       }
       return failure(status, { 403: body?.error === 'product' ? 'product' : 'inactive', 404: 'unknown', 422: 'limit' });
     },
     async validate(key, instance) {
-      const { status, body, date } = await dodo('validate', { license_key: key, license_key_instance_id: instance });
-      if (status === 200 && typeof body?.valid === 'boolean') return body.valid ? { ok: true, date } : { ok: false, reason: 'revoked' };
+      const { status, body } = await dodo('validate', { license_key: key, license_key_instance_id: instance });
+      if (status === 200 && typeof body?.valid === 'boolean') return body.valid ? { ok: true } : { ok: false, reason: 'revoked' };
       return failure(status, { 403: 'revoked', 404: 'revoked' });
     },
     async deactivate(key, instance) {
@@ -123,11 +126,11 @@ export function createLicense({ store, dodo, now = Date.now }) {
   const clock = () => Math.max(now(), kept?.seenAt ?? 0);
   const inGrace = () => clock() - (kept?.okAt ?? 0) <= GRACE_MS;
   const rolledBack = () => Boolean(kept) && now() < (kept.seenAt ?? 0) - ROLLBACK_MS;
-  /** why the license screen is shown, or null: the app may open. A launch starts as the last check ended. */
-  let locked = !kept ? 'none' : kept.locked ?? (rolledBack() ? 'clock' : inGrace() ? null : 'grace');
   const save = (patch) => { kept = { ...kept, ...patch }; kept.seenAt = Math.max(kept.seenAt ?? 0, now()); store.write(kept); };
-  /** Dodo's time when it gave one (a clock set ahead and back again gains nothing), else this Mac's */
-  const timeOf = (date) => (Number.isFinite(date) ? date : now());
+  /** the clock gone back: locked, and kept so (a restart, or the clock set right again, does not open it) */
+  const clockLock = () => { try { save({ locked: 'clock' }); } catch { /* locked for now all the same */ } return 'clock'; };
+  /** why the license screen is shown, or null: the app may open. A launch starts as the last check ended. */
+  let locked = !kept ? 'none' : !dodo.configured ? 'broken' : kept.locked ?? (rolledBack() ? clockLock() : inGrace() ? null : 'grace');
 
   return {
     /** `{ locked, key }`: `locked` a reason (LICENSE_WORDS) or null; `key` masked, for the License… dialog */
@@ -145,8 +148,8 @@ export function createLicense({ store, dodo, now = Date.now }) {
       if (!typed) return { ok: false, reason: 'unknown' };
       const result = await dodo.activate(typed, device);
       if (!result.ok) return result;
-      const at = timeOf(result.date);
-      const record = { key: typed, instance: result.instance, token: result.token, okAt: at, checkedAt: at, seenAt: now(), locked: null };
+      const at = now();
+      const record = { key: typed, instance: result.instance, token: result.token, okAt: at, checkedAt: at, seenAt: at, locked: null };
       try {
         store.write(record);
       } catch {
@@ -165,19 +168,19 @@ export function createLicense({ store, dodo, now = Date.now }) {
      */
     async check() {
       if (!kept) return { ok: false, reason: (locked = 'none') };
+      if (!dodo.configured) return { ok: false, reason: (locked = 'broken') };
       const result = await dodo.validate(kept.key, kept.instance);
       if (result.ok) {
-        const at = timeOf(result.date);
         /* Dodo's answer is the truth: what this Mac's clock said before (set ahead, or back) is forgotten */
         kept.seenAt = now();
-        save({ okAt: at, checkedAt: at, locked: null });
+        save({ okAt: now(), checkedAt: now(), locked: null });
         locked = null;
         return { ok: true };
       }
       if (result.reason === 'offline') {
         /* a key Dodo turned down stays turned down, and a clock set back stays locked, until Dodo says otherwise */
         if (!kept.locked && !rolledBack() && inGrace()) { locked = null; return { ok: true, offline: true }; }
-        locked = kept.locked ?? (rolledBack() ? 'clock' : 'grace');
+        locked = kept.locked ?? (rolledBack() ? clockLock() : 'grace');
       } else {
         locked = result.reason;
         save({ checkedAt: clock(), locked });
