@@ -12,10 +12,10 @@ import routes from '../server.mjs';
 /* the film: a cut ('cut', and a piece it owns) from 10 s to 17 s, and another clip elsewhere */
 const FILM = { tracks: [{ clips: [{ id: 'other', src: 'b.mp4', at: 0, time: [0, 5] }, { id: 'cut', src: 'a.mp4', at: 10, time: [0, 4] },
   { id: 'cut-2', src: 'a.mp4', at: 14, time: [5, 8], attrs: { 'data-promptcut-owner': 'cut' } }] }] };
+/* the film plugin's autoSfx as Auto Cut calls it: on the film value, which it gives back changed */
 const filmSpy = () => {
   const calls = [];
-  return { calls, film: { readProjectFilm: async () => ({ value: FILM }),
-    autoSfx: async (_root, input) => { calls.push(input); return { cues: [] }; } } };
+  return { calls, film: { autoSfx: async (_root, { value, ...input }) => { calls.push(input); return { value: { ...value, effects: true } }; } } };
 };
 const SCOPE = { owner: 'cut', start: 10, end: 17 };
 
@@ -24,28 +24,28 @@ test('sound effects are off by default and in every recipe', () => {
   for (const recipe of Object.values(RECIPES)) assert.notEqual(recipe.modules.sfx?.on, true);
 });
 
-test('the effects stage runs only when asked: on places, a recut places again, off removes, never otherwise', async () => {
+test('the effects stage runs only when asked, on the film before it is written: on places, a recut places again, off removes', async () => {
   const off = { sfx: { on: false } }, on = { sfx: { on: true } };
   const steps = [];
   const progress = (p) => steps.push(`${p.step}:${p.status}`);
   const at = { progress, clipId: 'cut' };
   let spy = filmSpy();
-  assert.equal(await effectsStage('/x', spy.film, off, off, { ...at, recut: true }), null);
+  assert.equal(await effectsStage('/x', spy.film, off, off, FILM, { ...at, recut: true }), FILM);
   assert.deepEqual(spy.calls, []);
   assert.deepEqual(steps, []);
   spy = filmSpy();
-  await effectsStage('/x', spy.film, off, on, at);
+  assert.equal((await effectsStage('/x', spy.film, off, on, FILM, at)).effects, true, 'the film comes back with them, to be balanced and written');
   assert.deepEqual(spy.calls, [SCOPE]);
   spy = filmSpy();
-  await effectsStage('/x', spy.film, on, on, at);
+  assert.equal(await effectsStage('/x', spy.film, on, on, FILM, at), FILM);
   assert.deepEqual(spy.calls, [], 'a look change leaves them be');
-  await effectsStage('/x', spy.film, on, on, { ...at, recut: true });
+  await effectsStage('/x', spy.film, on, on, FILM, { ...at, recut: true });
   assert.deepEqual(spy.calls, [SCOPE], 'a new cut places them again');
   spy = filmSpy();
-  await effectsStage('/x', spy.film, on, off, at);
+  await effectsStage('/x', spy.film, on, off, FILM, at);
   assert.deepEqual(spy.calls, [{ ...SCOPE, remove: true }], 'off takes away only this cut\'s own, over its own stretch');
-  const failing = { ...filmSpy().film, autoSfx: async () => { throw new Error('no sounds'); } };
-  assert.equal(await effectsStage('/x', failing, off, on, at), null, 'a failure leaves the cut as it is');
+  const failing = { autoSfx: async () => { throw new Error('no sounds'); } };
+  assert.equal(await effectsStage('/x', failing, off, on, FILM, at), FILM, 'a failure leaves the film as it is');
   assert.equal(steps.at(-1), 'sfx:error');
 });
 

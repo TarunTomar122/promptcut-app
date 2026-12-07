@@ -543,9 +543,7 @@ export const applyModules = (root, input = {}, options = {}) =>
   withScratch((staged) => apply(root, input, { ...options, staged }));
 
 /** Where a cut sits on the film: from its first clip's start to its last clip's end (its clip and those it owns). */
-async function cutRange(root, film, clipId) {
-  if (!clipId || !film.readProjectFilm) return null;
-  const { value } = await film.readProjectFilm(root);
+function cutRange(value, clipId) {
   const clips = (value?.tracks ?? []).flatMap((track) => track.clips ?? []).filter((clip) => clip.id === clipId || clip.attrs?.[OWNER] === clipId);
   if (!clips.length) return null;
   const spans = clips.map((clip) => {
@@ -557,27 +555,26 @@ async function cutRange(root, film, clipId) {
 }
 
 /**
- * The edit's own sound effects, after the cut is written: placed when the person turned Sound effects on (off by
- * default: nothing is added unasked), placed again when the cut changed, taken off when they turn it off. Those placed
- * by hand are never touched. A failure says so and leaves the cut as it is.
+ * The edit's own sound effects, put on the film value before it is balanced and written (one write, one undo step):
+ * placed when the person turned Sound effects on (off by default: nothing is added unasked), placed again when the cut
+ * changed, taken off when they turn it off. Only this cut's own, over the stretch it covers: another cut's, sound-auto's
+ * and those placed by hand are never touched. A failure says so and leaves the film as it was. Returns the film value.
  */
-export async function effectsStage(root, film, previous, modules, { progress = () => {}, signal, onHistory, recut = false, clipId } = {}) {
+export async function effectsStage(root, film, previous, modules, value, { progress = () => {}, signal, recut = false, clipId } = {}) {
   const on = modules.sfx?.on === true, was = previous.sfx?.on === true;
-  if (!on && !was) return null;
-  if (on && was && !recut) { progress({ step: 'sfx', status: 'skipped', reason: 'unchanged' }); return null; }
+  if (!on && !was) return value;
+  if (on && was && !recut) { progress({ step: 'sfx', status: 'skipped', reason: 'unchanged' }); return value; }
   progress({ step: 'sfx', status: 'running' });
   try {
-    /* only this cut's own effects, over the stretch of the film the cut covers: another cut's, sound-auto's and those
-       placed by hand are never touched */
-    const range = await cutRange(root, film, clipId);
-    const scope = { owner: clipId, ...(range ? { start: range[0], end: range[1] } : {}) };
-    const done = await film.autoSfx(root, on ? scope : { ...scope, remove: true }, signal, onHistory);
+    const range = cutRange(value, clipId);
+    const scope = { owner: clipId, value, ...(range ? { start: range[0], end: range[1] } : {}) };
+    const done = await film.autoSfx(root, on ? scope : { ...scope, remove: true }, signal);
     progress({ step: 'sfx', status: 'done' });
-    return done;
+    return done?.value ?? value;
   } catch (error) {
     signal?.throwIfAborted();
     progress({ step: 'sfx', status: 'error', message: error.message });
-    return null;
+    return value;
   }
 }
 
@@ -668,9 +665,17 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const previous = { ...DEFAULT_MODULES, ...saved?.modules, sound: currentSound };
   const modules = mergeModules(previous, input.modules);
   const format = (text) => withSoundSetting(film, text, modules.sound);
-  if (saved && !input.replaceEdits && JSON.stringify(currentSound) !== JSON.stringify(modules.sound)
-      && Object.keys(modules).every((key) => key === 'sound' || JSON.stringify(previous[key]) === JSON.stringify(modules[key]))) {
-    const value = await balanceStage(root, current.value, modules.sound, progress, signal);
+  const same = (key) => JSON.stringify(previous[key]) === JSON.stringify(modules[key]);
+  /* the sound or the effects alone: on the film as it is, in one write */
+  if (saved && !input.replaceEdits && !(same('sound') && same('sfx')) && Object.keys(modules).every((key) => key === 'sound' || key === 'sfx' || same(key))) {
+    let value = await effectsStage(root, film, previous, modules, structuredClone(current.value), { progress, signal, clipId: anchor.id });
+    value = await balanceStage(root, value, modules.sound, progress, signal);
+    if (!same('sfx')) {
+      const state = JSON.stringify({ ...saved, modules });
+      const pointer = hash(state);
+      for (const track of value.tracks) track.clips = track.clips.map((clip) => (clip.id === anchor.id ? { ...clip, attrs: { ...clip.attrs, [STATE]: pointer } } : clip));
+      await writeProjectAsset(root, `${STORE}/${pointer}.json`, state, { exact: true });
+    }
     const change = await film.changeProjectFilm(root, (_, latest) => {
       signal?.throwIfAborted();
       if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed during Sound. Try again.');
@@ -682,7 +687,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   }
   /* the look, the mirror or the captions alone: put on the film as it is, at once, whether the person changed the cut
      by hand or not; never the cut heard, planned or built again, never the sound touched */
-  const dressing = ['look', 'mirror', 'captions', 'sfx'];
+  const dressing = ['look', 'mirror', 'captions'];
   let clean = false;
   if (saved) try { clean = observedFingerprint(film, current.value, anchor.id) === saved.fingerprint; }
   catch (error) { if (!(error instanceof HttpError)) throw error; }
@@ -690,10 +695,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const unchanged = Object.keys(modules).every((key) => JSON.stringify(previous[key]) === JSON.stringify(modules[key]));
   if (saved && !input.replaceEdits && !unchanged && Object.keys(modules).every((key) => dressing.includes(key) || JSON.stringify(previous[key]) === JSON.stringify(modules[key]))) {
     const done = await restyle(root, selection, previous, modules, { progress, signal, onHistory, format, clean });
-    if (done) {
-      await effectsStage(root, film, previous, modules, { progress, signal, onHistory, clipId: anchor.id });
-      return done;
-    }
+    if (done) return done;
   }
   /* clips of the cut changed by hand: replaced only when the person says so (`replaceEdits`) */
   if (saved && !input.replaceEdits && !clean) {
@@ -808,8 +810,9 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
       return film.withAudioLanes({ ...clip, volume: before.volume, attrs: { ...clip.attrs, 'data-sound-mix': marker } }, lanes);
     });
   }
-  /* the sound balanced again only when what is heard changed (a new cut, the Sound setting): a caption style, the
-     mirror or the look leaves the mix as it is, at once */
+  value = await effectsStage(root, film, previous, modules, value, { progress, signal, recut: true, clipId: anchor.id });
+  /* the sound balanced again only when what is heard changed (a new cut, the Sound setting, the effects): a caption
+     style, the mirror or the look leaves the mix as it is, at once */
   if (current.value && soundSignature(film, value, modules.sound) === soundSignature(film, current.value, currentSound)) {
     progress({ step: 'sound', status: 'skipped', reason: 'unchanged' });
   } else value = await balanceStage(root, value, modules.sound, progress, signal);
@@ -827,7 +830,6 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   if (change) onHistory?.({ before: drafted ? { text: current.text, rev: current.rev } : change.current, after: { text: change.text, rev: change.rev } });
   progress({ step: 'write', status: 'done' });
   if (modules.sound.on && (await film.readProjectSettings(root)).loudness == null) await film.patchProjectSettings(root, { loudness: -14 });
-  await effectsStage(root, film, previous, modules, { progress, signal, onHistory, recut: Boolean(change) || !saved, clipId: anchor.id });
   return { clipId: anchor.id, source: original.src, revision: change?.rev ?? current.rev, modules, captions, broll: broll.map((clip) => clip.id), ...report };
   }
 }
