@@ -55,7 +55,7 @@ test('a paused frame marked with a box goes to the chat as a picture of the fram
     /* a moment into the film: the playhead a second on (→ steps a frame) */
     await page.locator('[data-viewer-pane]').first().click({ position: { x: 5, y: 5 } }).catch(() => {});
     for (let i = 0; i < 25; i += 1) await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.querySelector('[data-viewer-timecode]')?.textContent?.startsWith('00:00:01:00'), null, { timeout: 10_000 });
+    await page.waitForFunction(() => document.querySelector('[data-viewer-timecode] [data-timecode="frames"]')?.textContent?.startsWith('00:00:01:00'), null, { timeout: 10_000 });
     await shot('1-paused-pen');
 
     /* Esc leaves Mark, and so does playing */
@@ -73,9 +73,9 @@ test('a paused frame marked with a box goes to the chat as a picture of the fram
     await start.waitFor({ state: 'visible' });
     /* back on the second the test marks */
     await page.keyboard.press('Home').catch(() => {});
-    await page.waitForFunction(() => document.querySelector('[data-viewer-timecode]')?.textContent?.startsWith('00:00:00:00'), null, { timeout: 10_000 });
+    await page.waitForFunction(() => document.querySelector('[data-viewer-timecode] [data-timecode="frames"]')?.textContent?.startsWith('00:00:00:00'), null, { timeout: 10_000 });
     for (let i = 0; i < 25; i += 1) await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.querySelector('[data-viewer-timecode]')?.textContent?.startsWith('00:00:01:00'), null, { timeout: 10_000 });
+    await page.waitForFunction(() => document.querySelector('[data-viewer-timecode] [data-timecode="frames"]')?.textContent?.startsWith('00:00:01:00'), null, { timeout: 10_000 });
 
     await start.click();
     await layer.waitFor({ state: 'visible' });
@@ -188,7 +188,7 @@ test('a paused frame marked with a box goes to the chat as a picture of the fram
     await page.waitForTimeout(800);
     assert.deepEqual(await counts(), { attached: 0, captured: 0 }, 'no capture of a frame the marks are not of');
     await page.keyboard.press('ArrowLeft');
-    await page.waitForFunction(() => document.querySelector('[data-viewer-timecode]')?.textContent?.startsWith('00:00:01:00'), null, { timeout: 10_000 });
+    await page.waitForFunction(() => document.querySelector('[data-viewer-timecode] [data-timecode="frames"]')?.textContent?.startsWith('00:00:01:00'), null, { timeout: 10_000 });
 
     /* both fail and nothing moved: the screen is taken (the last way), the marks scaled to its size */
     await page.unroute(PEEK);

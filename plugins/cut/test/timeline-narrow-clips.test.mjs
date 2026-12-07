@@ -26,7 +26,9 @@ test('a film of hundreds of clips zoomed to fit draws each narrow clip as one el
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.PROMPTCUT_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
-    const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
+    /* 1514 wide: the lanes as wide as they were at 1600 before the track heads went from 198 to 112 px, so the
+       clips of this film are the widths the counts below were written for */
+    const page = await browser.newPage({ viewport: { width: 1514, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(10_000);

@@ -90,7 +90,8 @@ function lensHelpers(page) {
     return { ms, frame: Math.round((ms * FPS) / 1000), time: await lens.locator('[data-lens-time]').textContent() };
   };
   const knob = async () => {
-    const k = await page.locator('span:has(> svg[viewBox="0 0 12 17"])').first().boundingBox();
+    /* the playhead's own grab area, centred on its line (its time flag beside it scrubs too) */
+    const k = await page.locator('[data-playhead-grab]').first().boundingBox();
     return { x: k.x + k.width / 2, y: k.y + k.height / 2 };
   };
   const seekValue = () => page.locator('[role="slider"][aria-label="Drag the playhead"]').getAttribute('aria-valuenow');

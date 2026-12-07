@@ -5433,6 +5433,7 @@ export const Timeline = React.memo(function Timeline({
               role="presentation"
               onPointerDown={playable ? startScrub : undefined}
               data-zoom-keep=""
+              data-playhead-grab=""
               className={`absolute top-0 left-0 h-[20px] w-[24px] -translate-x-1/2 ${playable ? 'pointer-events-auto cursor-col-resize' : ''}`}
             />
             {/* its tab on the ruler says the time (`2:22`): a flag from the line to its right, so it is whole at the
