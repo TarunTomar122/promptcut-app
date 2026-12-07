@@ -564,18 +564,22 @@ export function ImageThumb({ asset }: { asset: AgentActAsset }) {
   );
 }
 
+/* a video opens in the app's own player: the system browser has no Studio session, and its request would be refused */
 function MediaLink({ asset }: { asset: AgentActAsset }) {
   const toUrl = React.useContext(ActAssetUrlContext)!;
+  const [open, setOpen] = React.useState(false);
   return (
-    <a
-      href={toUrl(asset.src)}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 text-[12px] text-[var(--text-muted)] hover:text-[var(--text)]"
-    >
-      <Video size={12} aria-hidden />
-      {asset.dur ? formatDur(asset.dur) : null}
-    </a>
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 text-[12px] text-[var(--text-muted)] hover:text-[var(--text)]"
+      >
+        <Video size={12} aria-hidden />
+        {asset.dur ? formatDur(asset.dur) : null}
+      </button>
+      {open ? <AttachmentPreview item={{ name: asset.src.split('/').pop() ?? asset.src, kind: 'document', url: toUrl(asset.src) }} onClose={() => setOpen(false)} /> : null}
+    </>
   );
 }
 

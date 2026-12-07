@@ -142,9 +142,18 @@ export const ProjectConversation = React.memo(function ProjectConversation({
     ...(BENCH_REBUILD_LIST ? [liveTranscript] : []),
   ]);
 
+  /* which turn last wrote each picture: it is shown there alone (TurnPictures) */
+  const lastPictures = React.useMemo(() => {
+    const last = new Map<string, string>();
+    for (const entry of turns) for (const c of entry.fileChanges ?? []) if (PICTURE.test(c.path)) last.set(c.path, entry.assetId);
+    return last;
+  }, [turns]);
+
   return (
     <LiveTranscriptContext.Provider value={store}>
-      <div className="flex flex-col gap-5">{list}</div>
+      <LastPictureTurns.Provider value={lastPictures}>
+        <div className="flex flex-col gap-5">{list}</div>
+      </LastPictureTurns.Provider>
     </LiveTranscriptContext.Provider>
   );
 });
@@ -401,7 +410,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
         completed={entry.status === 'ready' && !entry.outcome} changed={Boolean(entry.fileChanges?.length)} /> : null}
 
       {/* the pictures this turn made or changed, shown (and saved from their corner) rather than named */}
-      {settled ? <TurnPictures changes={entry.fileChanges} /> : null}
+      {settled ? <TurnPictures changes={entry.fileChanges} turnId={entry.assetId} /> : null}
 
       {/* What this turn changed in the project's files, as a coding agent's app lists them (Settings → Developer
           turns it off). No "version N · switch to it" link: going back belongs to the top bar's history. */}
@@ -888,9 +897,15 @@ function useStoredTranscript(assetId: string, enabled: boolean) {
 }
 
 const PICTURE = /\.(png|jpe?g|webp|gif|avif)$/i;
-/** The pictures a turn added or changed in the project, a few, each as a thumbnail (ImageThumb). */
-function TurnPictures({ changes }: { changes?: FileChange[] }) {
-  const pictures = (changes ?? []).filter((c) => c.change !== 'removed' && PICTURE.test(c.path)).slice(0, 4);
+/**
+ * Which turn last wrote each picture (by its path): a picture is shown under that turn alone, as the file is now (an
+ * earlier turn's version of the same file is not kept apart, so it is not shown as if it were).
+ */
+const LastPictureTurns = React.createContext<Map<string, string>>(new Map());
+/** The pictures a turn added or changed in the project and no later turn changed, a few, each as a thumbnail (ImageThumb). */
+function TurnPictures({ changes, turnId }: { changes?: FileChange[]; turnId: string }) {
+  const last = React.useContext(LastPictureTurns);
+  const pictures = (changes ?? []).filter((c) => c.change !== 'removed' && PICTURE.test(c.path) && last.get(c.path) === turnId).slice(0, 4);
   if (!pictures.length) return null;
   return (
     <div className="flex flex-wrap gap-2">

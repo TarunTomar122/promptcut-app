@@ -95,9 +95,8 @@ import { reveal } from './reveal.mjs';
 
 /* the session cookie's name carries the port: cookies are per host, not per port, so two Studios on 127.0.0.1 (an
    installed one and a checkout, say) would otherwise sign each other's pages out */
-/** The media the chat may show and save as they are (`what=file`), by extension. */
-const FILE_TYPES = /** @type {Record<string, string>} */ ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif',
-  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' });
+/** The media the chat may show and save as they are (`what=file`), by extension: pictures but SVG (it can carry a script), sounds, videos. */
+const FILE_TYPES = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.mp3', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.flac', '.mp4', '.m4v', '.mov', '.webm']);
 const cookieName = (/** @type {number} */ port) => `promptcut_studio_${port}`;
 /* and its twin for a page shown inside another site's frame (an agent's preview pane): a SameSite=Strict cookie is
    neither kept nor sent there, so Studio would say "open it from the address…" however it was opened. This one is
@@ -1666,12 +1665,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* the file itself, a picture, a sound or a video as it is: the chat shows the pictures a turn made, and saves
          them (`download`: the browser saves it under its own name). No SVG: it can carry a script */
       if (what === 'file') {
-        const abs = readable(project.path, at);
-        const type = FILE_TYPES[extname(abs).toLowerCase()];
-        if (!type) throw new HttpError(415, 'a picture, a sound or a video');
-        res.writeHead(200, { 'content-type': type, 'content-length': statSync(abs).size, 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff',
-          ...(url.searchParams.get('download') ? { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(basename(abs))}` } : {}) });
-        return void createReadStream(abs).pipe(res);
+        if (!FILE_TYPES.has(extname(at).toLowerCase())) throw new HttpError(415, 'a picture, a sound or a video');
+        if (url.searchParams.get('download')) res.setHeader('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(basename(at))}`);
+        res.setHeader('x-content-type-options', 'nosniff');
+        /* as every media file is sent (sendMedia): a missing one 404, ranges, a cancelled read closed */
+        let abs = null;
+        try { abs = readable(project.path, at); } catch { /* none: 404 */ }
+        return sendMedia(req, res, abs, { check: true });
       }
       /* what a plugin knows how to work out first (plugin-hooks.mjs `derive`: a web page's length, size and frames, drawn
          as an export draws them; a compound clip's film's sound). A page's picture changes with any file the page
