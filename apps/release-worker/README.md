@@ -9,7 +9,7 @@ A Cloudflare Worker (`src/index.mjs`). It gives a licensed Promptcut a link to t
 
 A bad key gets a 403. If Dodo can't be reached, the server answers 503 and the app tries again later.
 
-The worker reads `latest.json` from the bucket. `pnpm --filter @promptcut/desktop release:publish` writes that file after it has uploaded the release's files.
+The worker reads `latest.json` from the bucket. `pnpm --filter @promptcut/desktop release:publish` writes that file after it has uploaded the release's files. It then deletes every version older than the newest 10, all of `desktop/<version>/`, but never the version `latest.json` names. It prints what it removed. It refuses an upload that would take the bucket over 9 GB, which leaves headroom under R2's free 10 GB.
 
 ## Set up
 

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bumpVersion, publish, r2Bucket, releaseFiles } from './release-publish.mjs';
+import { KEEP_VERSIONS, MAX_BYTES, bumpVersion, prune, publish, r2Bucket, releaseFiles } from './release-publish.mjs';
 
 /** a build's output folder for arm64 at 0.6.0, as scripts/release.mjs leaves it */
 function built() {
@@ -16,15 +16,30 @@ function built() {
   return root;
 }
 
-/** the bucket in memory, each put in order */
-function memoryBucket(initial = {}) {
+/** the bucket in memory, each put and delete in order; `sizes` stands in for objects too big to make */
+function memoryBucket(initial = {}, sizes = {}) {
   const objects = new Map(Object.entries(initial));
   const puts = [];
+  const removed = [];
+  const size = (key) => sizes[key] ?? Buffer.byteLength(objects.get(key));
   return {
-    name: 'promptcut-releases', objects, puts,
-    head: async (key) => (objects.has(key) ? Buffer.byteLength(objects.get(key)) : null),
+    name: 'promptcut-releases', objects, puts, removed,
+    head: async (key) => (objects.has(key) ? size(key) : null),
     put: async (key, body, type) => { puts.push({ key, type }); objects.set(key, Buffer.from(body)); },
+    list: async (prefix = '') => [...objects.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key, size: size(key) })),
+    remove: async (key) => { removed.push(key); objects.delete(key); },
   };
+}
+
+/** a bucket with versions 0.4.0 … 0.5.<n-1> already released, each with its dmg, zip, blockmap and release.json */
+function releasedBucket(count) {
+  const initial = { 'latest.json': '{}', 'notes/readme.txt': 'kept' };
+  for (let i = 0; i < count; i++) {
+    for (const name of ['Promptcut-arm64.dmg', `Promptcut-0.5.${i}-arm64-mac.zip`, `Promptcut-0.5.${i}-arm64-mac.zip.blockmap`, 'release.json']) {
+      initial[`desktop/0.5.${i}/${name}`] = 'x';
+    }
+  }
+  return memoryBucket(initial);
 }
 
 test('versions go up a patch, a minor or a major', () => {
@@ -49,7 +64,7 @@ test('a dry run uploads nothing; a version already there is refused before lates
   const lines = [];
   await publish({ version: '0.6.0', files, bucket: dry, dryRun: true, log: (l) => lines.push(l) });
   assert.equal(dry.puts.length, 0);
-  assert.ok(lines.every((l) => l.includes('would put')));
+  assert.ok(lines.filter((l) => l.includes('put')).every((l) => l.includes('would put')));
   const there = memoryBucket({ 'desktop/0.6.0/Promptcut-0.6.0-arm64-mac.zip': 'old' });
   await assert.rejects(publish({ version: '0.6.0', files, bucket: there, log: () => {} }), /never rebuilt/);
   assert.equal(there.objects.has('latest.json'), false);
@@ -73,4 +88,63 @@ test('the bucket is reached with signed links that never carry the secret, and i
     ['PUT', 'acct.r2.cloudflarestorage.com', '/promptcut-releases/latest.json'],
   ]);
   assert.ok(asked.every((a) => !a.url.includes('shh-secret') && /X-Amz-Signature=[0-9a-f]{64}/.test(a.url)));
+});
+
+test('after a release, every version but the newest 10 goes, all its files, and what went is printed', async () => {
+  const bucket = releasedBucket(12);
+  const files = { arm64: releaseFiles('arm64', '0.6.0', built()) };
+  const lines = [];
+  await publish({ version: '0.6.0', files, bucket, log: (l) => lines.push(l) });
+  const versions = [...new Set([...bucket.objects.keys()].map((k) => /^desktop\/([^/]+)\//.exec(k)?.[1]).filter(Boolean))];
+  assert.equal(versions.length, KEEP_VERSIONS);
+  assert.ok(versions.includes('0.6.0'));
+  /* 0.6.0 and 0.5.11 … 0.5.3 stay; 0.5.0, 0.5.1, 0.5.2 go */
+  assert.deepEqual([...new Set(bucket.removed.map((k) => k.split('/')[1]))].sort(), ['0.5.0', '0.5.1', '0.5.2']);
+  assert.equal(bucket.removed.length, 12, 'dmg, zip, blockmap and release.json of each');
+  assert.ok(bucket.removed.every((k) => !bucket.puts.some((p) => p.key === k)));
+  assert.ok(bucket.objects.has('notes/readme.txt') && bucket.objects.has('latest.json'), 'what is not a version stays');
+  assert.equal(bucket.puts.at(-1).key, 'latest.json', 'deleted only after latest.json names the new version');
+  assert.deepEqual(lines.filter((l) => l.includes('removed')), [
+    '  removed  desktop/0.5.2/  (4 files, 0.00 GB)', '  removed  desktop/0.5.1/  (4 files, 0.00 GB)', '  removed  desktop/0.5.0/  (4 files, 0.00 GB)',
+  ]);
+});
+
+test('the version latest.json names is never deleted, even when it is not among the newest 10', async () => {
+  const bucket = releasedBucket(12);
+  const gone = await prune({ bucket, keep: '0.5.0', objects: await bucket.list(), log: () => {} });
+  assert.deepEqual(gone.sort(), ['0.5.1']);
+  assert.ok([...bucket.objects.keys()].some((k) => k.startsWith('desktop/0.5.0/')));
+});
+
+test('a dry run says what it would remove and removes nothing', async () => {
+  const bucket = releasedBucket(10);
+  const lines = [];
+  await publish({ version: '0.6.0', files: { arm64: releaseFiles('arm64', '0.6.0', built()) }, bucket, dryRun: true, log: (l) => lines.push(l) });
+  assert.equal(bucket.removed.length + bucket.puts.length, 0);
+  assert.deepEqual(lines.filter((l) => l.includes('remove')), ['  would remove  desktop/0.5.0/  (4 files, 0.00 GB)']);
+});
+
+test('an upload that would take the bucket over 9 GB is refused before anything is uploaded', async () => {
+  const bucket = memoryBucket({ 'desktop/0.5.0/Promptcut-arm64.dmg': 'x' }, { 'desktop/0.5.0/Promptcut-arm64.dmg': MAX_BYTES - 10 });
+  await assert.rejects(publish({ version: '0.6.0', files: { arm64: releaseFiles('arm64', '0.6.0', built()) }, bucket, log: () => {} }), /over 9\.00 GB: nothing was uploaded/);
+  assert.equal(bucket.puts.length + bucket.removed.length, 0);
+});
+
+test('the bucket is listed page by page and objects deleted with signed links', async () => {
+  const asked = [];
+  const pages = [
+    '<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>t&amp;2</NextContinuationToken><Contents><Key>desktop/0.5.0/a.dmg</Key><Size>5</Size></Contents></ListBucketResult>',
+    '<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>latest.json</Key><Size>7</Size></Contents></ListBucketResult>',
+  ];
+  const bucket = r2Bucket({ R2_ACCOUNT_ID: 'acct', R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'shh-secret' }, async (url, init = {}) => {
+    asked.push({ url: new URL(url), method: init.method ?? 'GET' });
+    return init.method === 'DELETE' ? new Response(null, { status: 204 }) : new Response(pages.shift());
+  });
+  assert.deepEqual(await bucket.list(), [{ key: 'desktop/0.5.0/a.dmg', size: 5 }, { key: 'latest.json', size: 7 }]);
+  assert.equal(asked[0].url.pathname, '/promptcut-releases');
+  assert.equal(asked[0].url.searchParams.get('list-type'), '2');
+  assert.equal(asked[1].url.searchParams.get('continuation-token'), 't&2');
+  await bucket.remove('desktop/0.5.0/a.dmg');
+  assert.deepEqual([asked[2].method, asked[2].url.pathname], ['DELETE', '/promptcut-releases/desktop/0.5.0/a.dmg']);
+  assert.ok(asked.every((a) => !a.url.href.includes('shh-secret')));
 });

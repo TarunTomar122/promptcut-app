@@ -72,14 +72,14 @@ async function hmac(key, text) {
   return crypto.subtle.sign('HMAC', k, encoder.encode(text));
 }
 
-export async function presign({ method = 'GET', host, path, region, id, secret, expires, now }) {
+export async function presign({ method = 'GET', host, path, query: extra = {}, region, id, secret, expires, now }) {
   const amzDate = new Date(now).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const day = amzDate.slice(0, 8);
   const scope = `${day}/${region}/s3/aws4_request`;
   const uri = path.split('/').map(rfc3986).join('/');
   const query = [
     ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'], ['X-Amz-Credential', `${id}/${scope}`], ['X-Amz-Date', amzDate],
-    ['X-Amz-Expires', String(expires)], ['X-Amz-SignedHeaders', 'host'],
+    ['X-Amz-Expires', String(expires)], ['X-Amz-SignedHeaders', 'host'], ...Object.entries(extra),
   ].map(([k, v]) => `${rfc3986(k)}=${rfc3986(v)}`).sort().join('&');
   const request = [method, uri, query, `host:${host}`, '', 'host', 'UNSIGNED-PAYLOAD'].join('\n');
   const toSign = ['AWS4-HMAC-SHA256', amzDate, scope, hex(await crypto.subtle.digest('SHA-256', encoder.encode(request)))].join('\n');
