@@ -12,7 +12,6 @@
 import { appEnv, readEnv } from 'promptcut/kernel/brand-compat';
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,7 +28,7 @@ import { createPagePresentation, paintPage, preparePage, revealPage, syncPagePoi
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
 import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
-import { QUIT_BUSY_WORDS, QUIT_UNSURE_WORDS } from './i18n/quit-busy.mjs';
+import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
@@ -47,7 +46,6 @@ import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installPromptcutCommand } from './promptcut-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { startUpdates } from './updates.mjs';
-import { startLicensing } from './licensing.mjs';
 import { stepAside } from './update-launch.mjs';
 import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath } from './ffmpeg-runtime.mjs';
 import { PATH_SEP } from './environment.mjs';
@@ -83,11 +81,6 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 /* Some Windows networks/drivers fail Chromium's HTTP/3 requests in the main process. Use TCP for downloads
    and update checks as well as the window's requests, before any network session is created. */
 app.commandLine.appendSwitch('disable-quic');
-/* The Mac's Keychain lets only the same signed app read what it keeps. Promptcut isn't signed with a Developer ID, so
-   every update is a different app to it: the first read after an update stopped the app on a password prompt, and
-   "Deny" lost the license and the cookies. Until the app is signed, what it seals (license.bin, studio-secrets,
-   cookies) is sealed with Chromium's fixed key, in files only this user can read. */
-if (mac) app.commandLine.appendSwitch('use-mock-keychain');
 
 /* each flavour its own name, data folder and single-instance lock (flavor.mjs) */
 app.setName(PRODUCT_NAME);
@@ -98,13 +91,6 @@ const DATA = app.getPath('userData');
 const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? appEnv.PROMPTCUT_HOME ?? join(app.getPath('home'), '.promptcut');
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
-/** product.json's `desktop` (the `promptcut` package's, the build's in a release): `dodo` { mode, productId, businessId, buyUrl } for the
-    license, `supportUrl` (a page or mailto:), `updatesUrl` for the release server (empty: the app never looks) */
-const PRODUCT = (() => {
-  try { return JSON.parse(readFileSync(join(dirname(createRequire(import.meta.url).resolve('promptcut/package.json')), 'product.json'), 'utf8')).desktop ?? {}; } catch { return {}; }
-})();
-/** the app people buy: packaged, not dev or preview */
-const SOLD = app.isPackaged && FLAVOR === 'release';
 mkdirSync(LOGS, { recursive: true });
 const log = (line) => { try { appendFileSync(join(LOGS, 'studio.log'), line); } catch { /* no log */ } };
 const studioProblem = (step, what, code) => {
@@ -159,10 +145,6 @@ let ffmpegFetching = false;
 const tellFfmpeg = (state) => { ffmpegFound = state; broadcast('desktop:ffmpeg', state); };
 /** @type {ReturnType<typeof startUpdates> | null} */
 let updates = null;
-/** @type {ReturnType<typeof startLicensing> | null} */
-let licensing = null;
-/** the license stopped being good while the app was open: Studio is stopped and not started again (licensing.mjs) */
-let licenseLocked = false;
 let quitting = false;
 let studioRestartsOnExit;
 function markQuitting() {
@@ -198,7 +180,7 @@ function placeBrowser(raise = false) {
 const BACKGROUND = { light: '#ededed', dark: '#141414' };
 
 function focusWindow() {
-  if (!win || licenseLocked) return;
+  if (!win) return;
   cancelWindowClose();
   if (win.isMinimized()) win.restore();
   win.show();
@@ -618,8 +600,6 @@ const unseal = (data) => {
   const kind = data.subarray(0, 4).toString();
   return kind === 'enc:' ? safeStorage.decryptString(data.subarray(4)) : data.subarray(4).toString();
 };
-/** A message box over the window when there is one. */
-const showMessage = (options) => (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
 
 /** The page's theme (Studio's), for the window behind it and the system's menus and dialogs. */
 function setTheme(next) {
@@ -705,7 +685,7 @@ let secrets;
 let studioEnv = null;
 
 async function runStudio(env) {
-  if (quitting || licenseLocked) return;
+  if (quitting) return;
   if (secrets === undefined) secrets = studioSecrets({ dataDir: DATA, available: safeStorage.isEncryptionAvailable(), seal, unseal, log });
   let startedAt;
   const next = await startWindowStudio({
@@ -729,15 +709,14 @@ async function runStudio(env) {
       else broadcast('desktop:studio-browser', message);
     },
     onExit: (code) => {
-      if (quitting || licenseLocked) return;
+      if (quitting) return;
       const what = `Studio process exited (${code})`;
       log(`${new Date().toISOString()} ${what}\n`);
       studioProblem('utility process', what, String(code));
       studioRestartsOnExit.afterExit(startedAt ? Date.now() - startedAt : 0);
     },
   });
-  /* quit, or the license locked, while it started: stopped again, and no tabs open on it */
-  if (quitting || licenseLocked) { await next.quit(); return; }
+  if (quitting) { await next.quit(); return; }
   startedAt = Date.now();
   studio = next;
   if (studioEnv) next.child.postMessage({ type: 'env', env: studioEnv });
@@ -754,61 +733,26 @@ async function runStudio(env) {
   }
 }
 
-/**
- * The desktop owns Studio. Its quit-when-idle endpoint reports work without shutting it down: 409 busy, 423 idle (kept
- * by the app). Any other answer, or none, throws: unknown, which never counts as idle where work could be lost.
- */
+/** The desktop owns Studio. Its quit-when-idle endpoint reports work without shutting it down. */
 async function studioBusy() {
   if (!studio) return false;
   const res = await fetch(`${studio.origin}/api/quit`, {
     method: 'POST', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' },
     body: JSON.stringify({ whenIdle: true }), signal: AbortSignal.timeout(3000),
   });
-  if (res.status === 409) return true;
-  if (res.status === 423) return false;
-  throw new Error(`Studio's busy check answered ${res.status}`);
+  return res.status === 409;
 }
 
 async function start() {
-  const updatesUrl = SOLD && typeof PRODUCT.updatesUrl === 'string' ? PRODUCT.updatesUrl.trim() : '';
-  /* the license (licensing.mjs): no good key, the license screen instead of the app, and no Studio behind it */
-  licensing = startLicensing({
-    /* every packaged release: product.json unreadable or without its ids is a license screen no key opens, never no gate */
-    required: SOLD, dataDir: DATA, productName: PRODUCT_NAME, dodo: PRODUCT.dodo ?? null,
-    supportUrl: typeof PRODUCT.supportUrl === 'string' ? PRODUCT.supportUrl.trim() : '', updatesUrl, seal, unseal, getWindow: () => win, showMessage,
-    onLock: async (stillLocked) => {
-      licenseLocked = true;
-      /* an export under way is the person's work: it finishes first. Studio that can't say is waited for the same way;
-         a key entered meanwhile ends the wait, and Studio keeps running */
-      while (studio && stillLocked() && await studioBusy().catch(() => true)) await new Promise((resolve) => setTimeout(resolve, 30_000));
-      if (!stillLocked()) return;
-      const running = studio;
-      studio = null;
-      await running?.quit();
-    },
-    onUnlock: async () => {
-      licenseLocked = false;
-      if (studio) return;
-      try { await runStudio(env); } catch (error) { log(`Studio did not start again: ${error.stack ?? error}\n`); }
-    },
-  });
-  const licensed = await licensing.ensure();
-  if (!licensed.ok) { app.quit(); return; }
-  /* updates: Restart (Update, from the release server) waits while an agent's turn runs or Studio exports, either would be
-     lost; a busy check that does not answer is no go-ahead */
+  /* updates (updates.mjs): Restart waits while an agent's turn runs or Studio exports, either would be lost */
   updates = startUpdates({
-    updatesUrl,
-    bundleId: IDENTITY.bundleId,
-    credentials: licensing.credentials,
     dataDir: DATA,
     productName: PRODUCT_NAME,
     getWindow: () => win,
-    showMessage,
     onState: (next) => broadcast('desktop:update', next),
     prepareRestart: async () => {
       if (localAgents?.isBusy()) return { ok: false, error: 'agent-busy' };
-      const busy = await studioBusy().catch(() => null);
-      return busy === null ? { ok: false, error: 'unsure' } : busy ? { ok: false, error: 'exporting' } : { ok: true };
+      return await studioBusy().catch(() => false) ? { ok: false, error: 'exporting' } : { ok: true };
     },
     /* what before-quit would do, done first (`quitting`), so the quit Squirrel starts is not held up or cancelled */
     beforeInstall: async () => {
@@ -819,7 +763,6 @@ async function start() {
       for (const v of views.values()) v.webContents.on('will-prevent-unload', (event) => event.preventDefault());
       await studio?.quit();
       updates?.close();
-      licensing?.close();
     },
   });
   /* an update quitting did not install is installed now, before anything else opens (update-launch.mjs) */
@@ -912,7 +855,6 @@ async function start() {
   });
   if (state.maximized) win.maximize();
   launch.dismiss();
-  licensed.dismiss();
 
   win.on('resize', layout);
   /* the taskbar button a turn's notification set flashing (noticeTurn) stops once the window is in front */
@@ -923,7 +865,7 @@ async function start() {
   win.on('leave-full-screen', () => broadcast('desktop:full-screen', false));
   cancelWindowClose = keepWindowOnClose(win, {
     mac, isQuitting: () => quitting, save: saveState,
-    ...(windows ? { shouldMinimize: async () => Boolean(localAgents?.isBusy()) || await studioBusy().catch(() => true) } : {}),
+    ...(windows ? { shouldMinimize: async () => Boolean(localAgents?.isBusy()) || await studioBusy() } : {}),
   });
   win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
 
@@ -1480,15 +1422,13 @@ async function start() {
       updates: updates.packaged ? {
         check: () => updates.manualCheck(menuLanguage),
         beta: updates.channel() === 'beta',
-        setBeta: updates.setChannel ? (on) => updates.setChannel(on ? 'beta' : 'stable') : null,
+        setBeta: (on) => updates.setChannel(on ? 'beta' : 'stable'),
       } : null,
-      openLicense: licensing?.show ?? null,
     })));
   }
   showMenu();
 
-  /* a license check that failed while the app was opening has the license screen up instead */
-  if (!licenseLocked) win.show();
+  win.show();
   if (needFfmpeg) void downloadFfmpeg();
   studioRestartsOnExit = studioRestarts({
     start: () => runStudio(env),
@@ -1527,14 +1467,12 @@ let quitAsked = false;
 app.on('before-quit', (event) => {
   if (!quitting && !quitAsked && studio) {
     event.preventDefault();
-    /* busy, or Studio couldn't say (null): asked; only a Studio that says it is idle quits at once */
-    void studioBusy().catch(() => null).then(async (busy) => {
-      if (busy !== false) {
+    void studioBusy().catch(() => false).then(async (busy) => {
+      if (busy) {
         const language = appLanguage(state.language, app.getPreferredSystemLanguages());
-        const words = busy ? QUIT_BUSY_WORDS : QUIT_UNSURE_WORDS;
-        const [message, detail, quitAnyway, keepWorking] = words[language] ?? words.en;
+        const [message, detail, quitAnyway, keepWorking] = QUIT_BUSY_WORDS[language] ?? QUIT_BUSY_WORDS.en;
         const options = { type: /** @type {const} */ ('warning'), title: PRODUCT_NAME, message, detail, buttons: [quitAnyway, keepWorking], defaultId: 1, cancelId: 1 };
-        const { response } = await showMessage(options);
+        const { response } = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
         if (response !== 0) return;
       }
       quitAsked = true;

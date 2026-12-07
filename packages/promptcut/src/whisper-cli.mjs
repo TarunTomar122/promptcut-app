@@ -7,10 +7,7 @@ import { appEnv } from './brand-compat.mjs';
 import { sharedHome, studioHomeDir } from './locations.mjs';
 
 const exec = promisify(execFile);
-/* turbo at 8 bits: half the download, the same words, fillers and timing as the full model on the person's own
-   recordings; the full one (what older installs downloaded) is still used where it is */
-const MODEL = 'ggml-large-v3-turbo-q8_0.bin';
-const FULL = 'ggml-large-v3-turbo.bin';
+const MODEL = 'ggml-large-v3-turbo.bin';
 export const sharedWhisperModel = () => join(sharedHome(), 'models', MODEL);
 
 export function whisperModel() {
@@ -19,9 +16,6 @@ export function whisperModel() {
     sharedWhisperModel(),
     join(studioHomeDir(), 'models', MODEL),
     join(homedir(), '.cache', 'whisper-cpp', MODEL),
-    join(sharedHome(), 'models', FULL),
-    join(studioHomeDir(), 'models', FULL),
-    join(homedir(), '.cache', 'whisper-cpp', FULL),
   ].find((file) => {
     if (!file) return false;
     try {

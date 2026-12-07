@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname, posix } from 'node:path';
 import { chainOf, compile, cubeText, isImportedLut, parseCube, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, inside, readable, writeAtomic } from 'promptcut/plugin-server';
@@ -44,14 +44,26 @@ function checkCube(text) {
   catch (error) { throw new HttpError(400, error.message); }
 }
 
+/** @type {Map<string, { text: string, ops: object[], key: string }>} each look file read, by its path and version */
+const looksRead = new Map();
 export async function readLook(root, { on, path, strength }) {
   if (!on || (!path && strength === 0)) return null;
   if (!path || !/\.cube$/i.test(path)) throw new HttpError(400, 'Choose a project-relative .cube look.');
-  const text = await readFile(readable(root, path), 'utf8').catch((error) => {
+  return readLookFile(readable(root, path), path);
+}
+/** A look's file read (its text, its operations and its contents' `key`), once a version of it. */
+export async function readLookFile(file, path = file) {
+  const info = await stat(file).catch((error) => {
     if (error.code === 'ENOENT') throw new HttpError(404, `The look ${path} is missing from this project.`);
     throw error;
   });
-  return { text, ops: checkCube(text) };
+  const id = `${file}\0${info.size}\0${info.mtimeMs}`;
+  if (!looksRead.has(id)) {
+    const text = await readFile(file, 'utf8');
+    looksRead.set(id, { text, ops: checkCube(text), key: hash(text) });
+    if (looksRead.size > 64) looksRead.delete(looksRead.keys().next().value);
+  }
+  return looksRead.get(id);
 }
 
 /** Sample the transform on the same RGB coordinates as the identity, including both sides of custom domain edges. */
@@ -75,24 +87,39 @@ export function mixCube(ops, fraction) {
   return domain + cubeText({ size, lut, shaper: null }, 'Promptcut Look');
 }
 
+/** @type {Map<string, { fit: object | null, lut: string }>} each look fitted to a take at a strength: one fit, however often it is put on */
+const fitted = new Map();
+/** The look (readLook's) fitted to `take` (takeLook's, keyed by its `key`) at `strength`, and its LUT's text. */
+export function fittedLook(look, strength, take) {
+  const id = `${look.key}\0${strength}\0${take?.key ?? ''}`;
+  if (!fitted.has(id)) {
+    const fit = take ? fitLook(look.ops, strength / 100, take) : null;
+    fitted.set(id, { fit, lut: fittedCube(fit) || (strength < 100 ? mixCube(look.ops, strength / 100) : look.text) });
+    if (fitted.size > 256) fitted.delete(fitted.keys().next().value);
+  }
+  return fitted.get(id);
+}
+
 /**
  * `style` with the look (`look`, readLook's, at `strength`) in its grade: fitted to its take when `take` says how the
- * take looks (grade-fit.mjs; a screen recording's is not fitted). A room the person's balance can't put right gets its
- * own (backgroundMixer) where `take.matte()` (takeMatte's) says the person is not, in the clip's graded copy; told by
- * `take.say` when the clip can't have it (another LUT on it, or an alpha).
+ * take looks (grade-fit.mjs; a screen recording's is not fitted). Only with `faceColor` (the person's own switch, never
+ * by itself): a room the person's balance can't put right gets its own (backgroundMixer) where `take.matte()`
+ * (takeMatte's) says the person is not; `say` tells why when it can't (no face, nothing to fix, another LUT on the clip).
  */
-export async function lookStyle(root, style, { path, strength }, look, take = null) {
+export async function lookStyle(root, style, { path, strength, faceColor = false }, look, take = null, say = () => {}) {
   if (!look || strength === 0) return style;
-  const fit = take && fitLook(look.ops, strength / 100, take);
-  let lut = fittedCube(fit) || (strength < 100 ? mixCube(look.ops, strength / 100) : look.text);
+  const { fit, lut: plain } = fittedLook(look, strength, take);
+  let lut = plain;
   const screen = isImportedLut(path), folder = `looks/${screen ? 'luts/' : ''}`;
-  /* the person and the background graded apart where the take's matte says (a graded copy reads this line; elsewhere
-     it is a comment, and the look is the person's everywhere) */
-  const mixer = backgroundMixer(fit, take);
-  if (mixer && (take.alpha || chainOf(style).length)) take.say?.('The person and the background get one look here: the clip has another LUT or transparency.');
+  /* the person and the background graded apart where the take's matte says (the preview and the graded copy read this
+     line; elsewhere it is a comment, and the look is the person's everywhere) */
+  const mixer = faceColor ? backgroundMixer(fit, take) : null;
+  if (faceColor && !take?.skin) say('No face was found to fix here.');
+  else if (faceColor && !mixer) say('Your skin and the room already match here.');
+  else if (mixer && (take.alpha || chainOf(style).length)) say('Face color can\u2019t be fixed here: the clip has another LUT or transparency.');
   else if (mixer) {
     const matte = await take.matte?.();
-    if (!matte) take.say?.('The person and the background are graded as one here: no person was found to grade apart.');
+    if (!matte) say('No person was found to grade apart here.');
     else lut = `# promptcut-mix matte="${posix.relative(folder, matte.path)}" source="${matte.source}" mixer="${mixer.join(' ')}"\n${lut}`;
   }
   const layer = await writeProjectAsset(root, `${folder}autocut-${hash(lut)}.cube`, lut);
