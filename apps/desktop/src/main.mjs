@@ -1049,7 +1049,7 @@ async function start() {
   });
   tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [] }));
   tabHandle('desktop:tabs:new', (_self, { projectId }) => { newTab(projectId); return { ok: true }; });
-  tabHandle('desktop:tabs:show', (_self, { id }) => { showTab(String(id)); return { ok: true }; });
+  tabHandle('desktop:tabs:show', (_self, { id }) => { if (id === HOME) void showPage(HOME); else showTab(String(id)); return { ok: true }; });
   tabHandle('desktop:tabs:close', (self, { id }) => { void closeTab(typeof id === 'string' ? id : self); return { ok: true }; });
   tabHandle('desktop:tabs:move', (_self, { id, index }) => { if (tabs?.move(String(id), Number(index))) tellTabs(); return { ok: true }; });
   /* what a page shows now: its project's title, an export's progress; or its project gone */

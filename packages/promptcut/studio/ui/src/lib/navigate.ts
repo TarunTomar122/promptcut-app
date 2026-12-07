@@ -34,3 +34,9 @@ export function leaveProject(): void {
   const tabs = studioHost?.tabs ?? null;
   if (tabs) tabs.report({ gone: true }); else go('/', true);
 }
+
+/** The home (every video): with tabs, the app's home page in front, the project's tab left open; else `/`. */
+export function goHome(): void {
+  const tabs = studioHost?.tabs ?? null;
+  if (tabs) tabs.show('home'); else go('/');
+}

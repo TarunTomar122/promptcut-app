@@ -21,7 +21,7 @@ import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
 import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
 import { HOME_CHAT, HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
-import { leaveProject, openProject } from '@/lib/navigate';
+import { goHome, leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
 import { sideHistory, useSideHistory } from '@/lib/side-history';
 import { closePlugins, openPlugins, usePluginsWindow } from '@/lib/plugins-window';
@@ -462,7 +462,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     <div aria-hidden className={tabStyles.windowInset} />
     <Tooltip label={t('switcher.home')} side="bottom">
       <button ref={sidebar.trigger} type="button" data-home-button aria-label={t('switcher.home')} disabled={frame.layoutEditing}
-        className={tabStyles.homeButton} onClick={leaveProject}>
+        className={tabStyles.homeButton} onClick={goHome}>
         <img src={mark} alt="" width={22} height={22} draggable={false} />
       </button>
     </Tooltip>

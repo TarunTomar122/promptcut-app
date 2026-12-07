@@ -337,6 +337,7 @@ export interface StudioHost {
   tabs?: {
     list: () => Promise<{ self: string | null; tabs: HostTab[] }>;
     onChange: (listener: (tabs: HostTab[]) => void) => () => void;
+    /** a tab to the front, or `'home'`: the app's home page, the tabs left open */
     show: (id: string) => void;
     close: (id?: string) => void;
     /** a project's tab: shown, opened when it is not */
