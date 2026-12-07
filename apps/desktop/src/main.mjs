@@ -128,10 +128,9 @@ const broadcast = (channel, value) => { for (const v of views.values()) if (!v.w
 const tabOf = (contents) => { for (const [id, v] of views) if (v.webContents === contents) return id; return null; };
 /** a tab behind for this long lets its page go (it comes back when shown, loaded again), unless an agent works in it,
     it exports, or it is one of the KEEP_PAGES shown most lately behind the one in front: going back to a project is
-    the page as it was left, at once. One kept, not three: each holds an editor, its film and its video decoders
-    (several hundred MB), and on a Mac of 8 or 16 GB the pages kept were what made it swap */
-const IDLE_PAGE_MS = 10 * 60_000;
-const KEEP_PAGES = 1;
+    the page as it was left, at once */
+const IDLE_PAGE_MS = 30 * 60_000;
+const KEEP_PAGES = 3;
 /** How long the tabs of projects gone are gathered before they close together (several pages told at once). */
 const GONE_TOGETHER_MS = 150;
 /** @type {Awaited<ReturnType<typeof startWindowStudio>> | null} */
