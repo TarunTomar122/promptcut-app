@@ -9,11 +9,9 @@ import { clampTrackHeight } from '../lib/track-heights';
 import { Tooltip } from 'promptcut/studio/ui';
 
 /** The divider reveals the panel toggle beside the pointer, without re-rendering the tracks as it moves. */
-export function TrackHeadDividerToggle({ x, top = 0, bottom, collapsed, disabled, onToggle }: {
+export function TrackHeadDividerToggle({ x, bottom, collapsed, disabled, onToggle }: {
   x: number;
   bottom: number;
-  /** where it starts: below the ruler, whose playhead flag and scrub stay the ruler's own */
-  top?: number;
   collapsed: boolean;
   disabled: boolean;
   onToggle: () => void;
@@ -32,8 +30,8 @@ export function TrackHeadDividerToggle({ x, top = 0, bottom, collapsed, disabled
       aria-expanded={!collapsed}
       disabled={disabled}
       data-track-head-divider=""
-      className="group absolute z-[55] w-1.5 -translate-x-1/2 cursor-pointer outline-none disabled:pointer-events-none"
-      style={{ left: x, top, bottom }}
+      className="group absolute top-0 z-[55] w-1.5 -translate-x-1/2 cursor-pointer outline-none disabled:pointer-events-none"
+      style={{ left: x, bottom }}
       onPointerEnter={follow}
       onPointerMove={follow}
       onPointerLeave={(e) => e.currentTarget.style.removeProperty('--track-toggle-y')}

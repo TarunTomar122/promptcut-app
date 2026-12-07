@@ -32,6 +32,8 @@
 .header[data-nav-first]:not([data-sidebar-docked]) { padding-left: var(--corner-width); }
 /* a project's bar with the sidebar put away: the corner is the beaver alone (it goes home) */
 .header[data-home-mark] { --corner-width: calc(var(--corner-inset) + 34px); }
+/* on the home, with somewhere to step back or on to: the two steps after the beaver */
+.header[data-home-mark][data-steps] { --corner-width: calc(var(--corner-inset) + 34px + 58px); }
 .homeButton { position: relative; z-index: 2; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-md, 8px); }
 .homeButton img { display: block; width: 22px; height: 22px; border-radius: 6px; pointer-events: none; }
 .homeButton:hover { background: var(--bg-hover); }

@@ -23,7 +23,7 @@ import { DESKTOP_TITLEBAR_HEIGHT } from '@/lib/workspaces';
 import { HOME_CHAT, HOST_PANEL_WIDTH, studioHost, type StudioHost } from '@/lib/host';
 import { leaveProject, openProject } from '@/lib/navigate';
 import { setSidePageHost, useSidePageHost } from '@/lib/side-page';
-import { sideHistory } from '@/lib/side-history';
+import { sideHistory, useSideHistory } from '@/lib/side-history';
 import { closePlugins, openPlugins, usePluginsWindow } from '@/lib/plugins-window';
 import { AppMenu } from '@/components/AppMenu';
 import mark from '@/components/promptcut-mark.png';
@@ -452,6 +452,12 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
      sidebar is shown from the project's card or with ⌘\ . Docked, and over a page of the sidebar's or the home, the
      corner is the sidebar's own button and its steps, as the sidebar is what is in front there */
   const plain = !home && !docked && page === null;
+  /* the window's home, the sidebar put away: the beaver is in the same place, and as there is no home to go to from
+     here it shows the sidebar (every video's chats, the library, the plugins, Settings: all of them are reached there
+     from the home; ⌘\ too). The steps back and on are beside it only once there is somewhere to step to */
+  const homeMark = home && !docked;
+  const steps = useSideHistory();
+  const hasSteps = Boolean(steps.back || steps.forward);
   const corner = plain ? <div ref={sidebar.corner} className={tabStyles.sidebarCorner}>
     <div aria-hidden className={tabStyles.windowInset} />
     <Tooltip label={t('switcher.home')} side="bottom">
@@ -460,6 +466,23 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
         <img src={mark} alt="" width={22} height={22} draggable={false} />
       </button>
     </Tooltip>
+  </div> : homeMark ? <div ref={sidebar.corner} className={tabStyles.sidebarCorner}>
+    <div aria-hidden className={tabStyles.windowInset} />
+    <Tooltip label={t('switcher.sidebar')} shortcut={shortcutHint('\\', { mod: true })} side="bottom">
+      <button ref={sidebar.trigger} type="button" data-home-button data-project-sidebar-trigger aria-controls={open ? id : undefined}
+        aria-label={t('switcher.sidebar')} aria-keyshortcuts="Meta+Backslash" aria-expanded={open}
+        className={tabStyles.homeButton}
+        onClick={event => { sidebar.toggle(); if (event.detail === 0) sidebar.focusFirst(); }}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowDown') return;
+          event.preventDefault();
+          sidebar.showPreview();
+          sidebar.focusFirst();
+        }}>
+        <img src={mark} alt="" width={22} height={22} draggable={false} />
+      </button>
+    </Tooltip>
+    {hasSteps ? <SideSteps className={tabStyles.steps} style={{ left: 'calc(var(--corner-inset) + 34px)' }} /> : null}
   </div> : <div ref={sidebar.corner} className={tabStyles.sidebarCorner} data-docked={docked || undefined}>
     <div aria-hidden className={tabStyles.windowInset} />
     <Tooltip label={t(docked ? 'desktopNavigation.sidebarHide' : 'desktopNavigation.sidebarShow')} shortcut={shortcutHint('\\', { mod: true })} side="bottom">
@@ -479,7 +502,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
     <SideSteps disabled={frame.layoutEditing} className={tabStyles.steps} style={stepsPlace} />
   </div>;
   const header = <header data-titlebar data-project-navigation-ready={frame.projectId} data-chat-right={rightChat || undefined} data-editor-hidden={frame.editorHidden || undefined}
-    data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined} data-home-mark={plain || undefined}
+    data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined} data-home-mark={plain || homeMark || undefined} data-steps={(homeMark && hasSteps) || undefined}
     className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
     onContextMenu={event => event.preventDefault()}>
     {corner}
@@ -515,7 +538,7 @@ export function DesktopHeader({ frame, navigation, menu, home = false, children 
   /* where the page is drawn (lib/side-page): from the window's top, right of the docked sidebar, over the chat and the
      editor (the home's chat too: a page never has the chat beside it. River: "switched to a project, the Community or the library, the chat is surely not shown");
      Esc not taken in the page closes it */
-  const pageHost = <div ref={setSidePageHost} data-side-page-host={page ?? undefined} data-docked={docked || undefined} aria-hidden={!page || undefined}
+  const pageHost = <div ref={setSidePageHost} data-side-page-host={page ?? undefined} data-docked={docked || undefined} data-home-mark={homeMark || undefined} data-steps={(homeMark && hasSteps) || undefined} aria-hidden={!page || undefined}
     className="fixed bottom-0 right-0 z-50 flex min-h-0 min-w-0 flex-col bg-[var(--dialog-main)]"
     style={{ left: workspaceLeft, right: 0, top: 0, display: page ? undefined : 'none' }}
     onKeyDown={event => {

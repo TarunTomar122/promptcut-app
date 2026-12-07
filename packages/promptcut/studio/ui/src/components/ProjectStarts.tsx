@@ -26,6 +26,7 @@ export function NewProjectButton({ busy, onNew, onFolder, onGitHub }: ProjectSta
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   const icon = { size: 16, strokeWidth: 1.6 } as const;
   const items: ContextMenuEntry[] = [
+    { id: 'new', label: t('projects.emptyProject'), icon: <SquarePlus {...icon} />, onSelect: onNew },
     { id: 'folder', label: t('projects.openFolderShort'), icon: <FolderOpen {...icon} />, onSelect: onFolder },
     { id: 'github', label: t('projects.githubShort'), icon: <Github {...icon} />, onSelect: onGitHub },
   ];
