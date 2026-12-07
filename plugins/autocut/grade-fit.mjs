@@ -14,7 +14,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { compile, cubeText } from 'promptcut/color';
 import { hasAlpha } from 'promptcut/kernel/seekable';
 import { looksLikeInterface } from './edit-vision.mjs';
@@ -127,7 +127,7 @@ export async function measureTake(file, { signal, span = null, faces = async () 
     if (!whole.length) return null;
     if (whole.filter((f) => looksLikeInterface(gray(f.rgb))).length >= whole.length * 0.4) return { interface: true };
     /* the face in each frame, the largest; none found (or the finder failing) leaves the background alone to go by */
-    const found = await faces(dir, whole.map((f) => f.name)).catch(() => []);
+    const found = await faces(dir, whole.map((f) => f.name)).catch((error) => { if (signal?.aborted) throw error; return []; });
     const size = ([x1, y1, x2, y2]) => (x2 - x1) * (y2 - y1);
     return { ...takeColours(whole.map((f, i) => frameColours(f.rgb, (found?.[i] ?? []).filter((b) => b[3] - b[1] >= 0.12)
       .reduce((a, b) => (!a || size(b) > size(a) ? b : a), null)))), duration, alpha: hasAlpha(video) };
@@ -144,7 +144,8 @@ const measured = new Map();
 export async function takeLook(film, root, file, signal, span = null) {
   let info;
   try { info = await stat(file); } catch { return null; }
-  const key = createHash('sha256').update(JSON.stringify([VERSION, file, info.size, info.mtimeMs, span])).digest('hex').slice(0, 24);
+  /* by where the file is in the project (a project moved, or opened from a copy, keeps what it measured) */
+  const key = createHash('sha256').update(JSON.stringify([VERSION, relative(root, file), info.size, info.mtimeMs, span])).digest('hex').slice(0, 24);
   const kept = join(root, '.promptcut', 'cache', 'grade-fit', `${key}.json`);
   if (!measured.has(key)) {
     measured.set(key, (async () => {
@@ -152,10 +153,12 @@ export async function takeLook(film, root, file, signal, span = null) {
       if (there !== undefined) return there && { ...there, key };
       const { withFaceTracking } = await film.drawing();
       const result = await measureTake(file, { signal, span, faces: (dir, names) => withFaceTracking(dir, (detect) => detect(names), signal) });
+      /* stopped: never kept as what the take is (a face not found because it was stopped) */
+      signal?.throwIfAborted();
       await mkdir(join(root, '.promptcut', 'cache', 'grade-fit'), { recursive: true });
       await writeFile(kept, JSON.stringify(result));
       return result && { ...result, key };
-    })().catch(() => { measured.delete(key); return null; }));
+    })().catch((error) => { measured.delete(key); if (signal?.aborted) throw error; return null; }));
   }
   return measured.get(key);
 }
@@ -177,7 +180,7 @@ const matted = new Map();
 export async function takeMatte(film, root, file, { signal, duration = 0, build = true, onProgress = () => {} } = {}) {
   let info;
   try { info = await stat(file); } catch { return null; }
-  const key = createHash('sha256').update(JSON.stringify([MATTE_VERSION, file, info.size, info.mtimeMs])).digest('hex').slice(0, 24);
+  const key = createHash('sha256').update(JSON.stringify([MATTE_VERSION, relative(root, file), info.size, info.mtimeMs])).digest('hex').slice(0, 24);
   const path = `.promptcut/cache/matte/${key}.mp4`, out = join(root, path), found = { path, source: `${info.size}:${info.mtimeMs}` };
   if (await stat(out).then((s) => s.isFile(), () => false)) return found;
   if (!build) return null;

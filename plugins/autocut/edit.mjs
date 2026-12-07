@@ -1,6 +1,7 @@
 import { appEnv } from 'promptcut/kernel/brand-compat';
-import { readFile, realpath, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { constants as fsConstants } from 'node:fs';
+import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises';
+import { dirname, join, relative, resolve } from 'node:path';
 import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withoutLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
 import { fittedLook, hash, lookStyle, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
@@ -42,16 +43,26 @@ const takeOf = async (root, film, clip, signal, build = false, onProgress) => {
 const keptMatte = async (root, film, clip, chain, signal, progress) => {
   for (const name of chain) {
     const mix = /^# promptcut-mix matte="([^"\n]+)" source="([^"\n]+)"/.exec(await readFile(join(root, name), 'utf8').catch(() => ''));
-    if (!mix || await stat(join(root, name, '..', mix[1])).then(() => true, () => false)) continue;
+    /* the matte the LUT names (from its folder), in the project */
+    const target = mix && resolve(root, name, '..', mix[1]);
+    if (!target || relative(root, target).startsWith('..') || await stat(target).then(() => true, () => false)) continue;
     const file = readable(root, clip.src);
     if (!await stat(file).then((s) => `${s.size}:${s.mtimeMs}` === mix[2], () => false)) continue;
     /* not made: graded as one */
-    await takeMatte(film, root, file, { signal, onProgress: (fraction) => matteProgress(progress, fraction) }).catch(() => { signal?.throwIfAborted(); });
-    progress({ step: 'matte', status: 'done' });
+    const made = await takeMatte(film, root, file, { signal, onProgress: (fraction) => matteProgress(progress, fraction) }).catch(() => { signal?.throwIfAborted(); return null; });
+    signal?.throwIfAborted();
+    /* made where the LUT looks for it (a matte kept under another name, by an older version of its key, is copied there) */
+    const at = made && resolve(root, made.path);
+    if (at && at !== target) {
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(at, target, fsConstants.COPYFILE_FICLONE).catch(() => {});
+    }
+    if (await stat(target).then((s) => s.isFile(), () => false)) progress({ step: 'matte', status: 'done' });
+    else progress({ step: 'matte', status: 'error', message: 'The face color matte was not made: the look is shown as one.' });
   }
 };
 /** An Auto Cut look's own layer in a clip's grade (lookStyle's: the fitted LUT, with its mix line when face color is fixed). */
-const OWN_LAYER = /(^|\/)autocut-[0-9a-f]{24}\.cube$/;
+const OWN_LAYER = /(^|\/)autocut-[0-9a-f]{24}(?:-\d+)?\.cube$/;
 /** Whether the clip's grade fixes face color now: its Auto Cut layer grades the person and the room apart. */
 const faceColored = async (root, style) => {
   const layer = chainOf(style ?? '').findLast((name) => OWN_LAYER.test(name));
@@ -185,7 +196,7 @@ function gradeChanges(before, shown) {
 function priorPreview(film, base, style) {
   const before = chainOf(base), live = chainOf(style);
   const layer = chainDifference(live, before).map(([, path]) => path)
-    .findLast((path) => /^looks\/(?:luts\/)?autocut-[a-f0-9]{24}\.cube$/.test(path));
+    .findLast((path) => /^looks\/(?:luts\/)?autocut-[a-f0-9]{24}(?:-\d+)?\.cube$/.test(path));
   const shown = !layer ? before : isImportedLut(layer) ? withScreen(before, layer, () => false) : withLayer(before, layer);
   return { flip: film.declarations(base).findLast(([key]) => key === FLIP)?.[1] ?? null, grade: gradeChanges(before, shown) };
 }
@@ -271,8 +282,11 @@ export async function previewLayers(root, input = {}, { onHistory } = {}) {
 
 export async function getModules(root, input = {}) {
   const { anchor, original, saved, current } = await sourceOf(root, input);
-  return { clipId: anchor.id, source: original.src, applied: Boolean(saved),
-    modules: { ...(saved?.modules ?? DEFAULT_MODULES), sound: soundSetting(current) ?? DEFAULT_SOUND }, report: saved?.report ?? null };
+  const modules = { ...(saved?.modules ?? DEFAULT_MODULES), sound: soundSetting(current) ?? DEFAULT_SOUND };
+  /* the switch as the film's grade is (an Undo, the inspector, an older cut), never only as last saved */
+  modules.look = { ...DEFAULT_MODULES.look, ...modules.look };
+  modules.look.faceColor = Boolean(modules.look.on) && await faceColored(root, anchor.style);
+  return { clipId: anchor.id, source: original.src, applied: Boolean(saved), modules, report: saved?.report ?? null };
 }
 
 function mergeModules(current, patch) {
@@ -812,6 +826,8 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
       if (modules.look.faceColor && take?.matte && backgroundMixer(fittedLook(look, modules.look.strength, take).fit, take)) void take.matte();
       return take;
     }) : null;
+  /* stopped before the look is reached: its measuring stopped too, never an unhandled rejection */
+  taking?.catch(() => {});
   /* the cut so far on the timeline while the rest of the take is heard (a draft: never in the history, put back if the
      run does not finish); the last draft's revision is the one the finished cut replaces */
   let drafted = null;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -186,4 +186,60 @@ test('Fix face color stopped while its picture is made: answered as stopped, the
   assert.equal(done.modules.look.faceColor, true);
   const mixed = await lutOf(root);
   assert.ok('key' in (await gradeSoon(join(root, 'assets/source.mp4'), [join(root, mixed)], root, [0, 4]) ?? {}));
+});
+
+test('a take measured while stopped is never kept as one with no face; a project moved keeps what it measured', async (t) => {
+  const root = await project(t);
+  const file = readable(root, 'assets/source.mp4');
+  /* another span: measured afresh, stopped as its faces are looked for */
+  const controller = new AbortController();
+  const stopping = { drawing: async () => ({ withFaceTracking: async () => { controller.abort(new Error('Stopped.')); throw new Error('the finder ended'); } }) };
+  await assert.rejects(takeLook(stopping, root, file, controller.signal, [1, 3]), /Stopped|ended/);
+  const kept = await readdir(join(root, '.promptcut/cache/grade-fit'));
+  assert.equal((await Promise.all(kept.map((name) => readFile(join(root, '.promptcut/cache/grade-fit', name), 'utf8')))).filter((text) => /"skin":null/.test(text)).length, 0, 'no face-less take kept');
+  assert.ok((await takeLook(finder, root, file, undefined, [1, 3]))?.skin, 'measured again: its face');
+  /* the project somewhere else: its take and its matte found there, nothing measured or made again */
+  const moved = await mkdtemp(join(tmpdir(), 'promptcut-face-color-moved-'));
+  t.after(() => rm(moved, { recursive: true, force: true }));
+  /* (copied as Finder copies: its times to the sub-millisecond, which node's own copy rounds) */
+  execFileSync('cp', ['-pR', `${root}/.`, moved]);
+  const never = { drawing: async () => { throw new Error('measured again'); } };
+  assert.ok((await takeLook(never, moved, readable(moved, 'assets/source.mp4'), undefined, [0, 4]))?.skin);
+  assert.ok(await takeMatte(never, moved, readable(moved, 'assets/source.mp4'), { build: false }), 'its matte found');
+});
+
+test('a recut whose face color matte is gone makes it again where its LUT looks for it; an Auto Cut layer named -2 is still its own', async (t) => {
+  const root = await project(t);
+  await applyModules(root, { clipId: 'host', modules: { look } });
+  await applyModules(root, { clipId: 'host', modules: { look: { faceColor: true } } });
+  const mixed = await lutOf(root);
+  /* its LUT naming a matte that is not there (made under an older name of the cache's): the matte there is copied where
+     the LUT looks for it, never made under the cache's name alone */
+  const text = await readFile(join(root, mixed), 'utf8');
+  const [, matte] = /^# promptcut-mix matte="([^"]+)"/.exec(text);
+  const older = matte.replace(/[0-9a-f]{24}\.mp4$/, 'f'.repeat(24) + '.mp4');
+  await writeFile(join(root, mixed), text.replace(matte, older));
+  const target = join(root, mixed, '..', older);
+  const steps = [];
+  await applyModules(root, { clipId: 'host', modules: {} }, { progress: (e) => steps.push([e.step, e.status]) });
+  assert.ok((await stat(target)).isFile(), 'made where the LUT names it');
+  assert.ok(steps.some(([step, status]) => step === 'matte' && status === 'done') && !steps.some(([step, status]) => step === 'matte' && status === 'error'), JSON.stringify(steps));
+  assert.equal((await applyModules(root, { clipId: 'host', modules: {} })).modules.look.faceColor, true);
+  /* the LUT kept under a numbered name (a copy's): its switch still read from it */
+  const numbered = mixed.replace(/\.cube$/, '-2.cube');
+  await cp(join(root, mixed), join(root, numbered));
+  await film.changeProjectFilm(root, (value) => {
+    const clip = value.tracks[0].clips[0];
+    clip.style = clip.style.replace(mixed, numbered);
+    return { value };
+  });
+  const { getModules } = await import('../edit.mjs');
+  assert.equal((await getModules(root, { clipId: 'host' })).modules.look.faceColor, true, 'read from the grade');
+  /* the grade made plain by hand (the inspector): the switch follows the film, not what was saved */
+  await film.changeProjectFilm(root, (value) => {
+    const clip = value.tracks[0].clips[0];
+    clip.style = clip.style.replace(numbered, 'looks/luts/plain.cube');
+    return { value };
+  });
+  assert.equal((await getModules(root, { clipId: 'host' })).modules.look.faceColor, false);
 });
