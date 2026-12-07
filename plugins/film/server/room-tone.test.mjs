@@ -78,3 +78,26 @@ test('room tone fills the gap between two cut clips, under the talking, and come
     .filter((clip) => clip.attrs?.['data-room-tone'] === 'true').length, 1);
   assert.equal((await roomTone(root, { remove: true })).removed, 1);
 });
+
+test('a take with no quiet passage gives no room tone: foreground sound is never looped', () => {
+  /* a 180 Hz tone at about -11 dBFS all through, its level stepping a little */
+  const pcm = Float32Array.from({ length: RATE * 6 }, (_, i) => (0.35 + 0.05 * Math.floor(i / RATE) % 2) * Math.sin(2 * Math.PI * 180 * i / RATE));
+  assert.equal(quietestStretch(pcm, RATE), null);
+});
+
+test('room tone works on a long take (over four and a half minutes), and refuses one with no quiet', { skip: !hasFfmpeg, timeout: 120_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'promptcut-room-long-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  /* 280 s: the room all through, talking eight seconds in every ten */
+  ffmpeg('-f', 'lavfi', '-i', 'anoisesrc=a=0.004:c=pink:d=280:r=16000:s=2', '-f', 'lavfi', '-i',
+    'aevalsrc=0.2*sin(2*PI*180*t)*lt(mod(t\\,10)\\,8)*lt(t\\,270):s=16000:d=280', '-filter_complex', 'amix=inputs=2:normalize=0',
+    '-ac', '1', '-c:a', 'pcm_s16le', join(root, 'long.wav'));
+  ffmpeg('-f', 'lavfi', '-i', 'aevalsrc=0.35*sin(2*PI*180*t):s=16000:d=6', '-c:a', 'pcm_s16le', join(root, 'loud.wav'));
+  writeFileSync(join(root, 'film.html'), filmHtml({ tracks: [{ clips: [{ id: 'a', src: 'long.wav', at: 0, time: [0, 280] }] }] }));
+  const { roomTone } = await import('./sound-actions.mjs');
+  const made = await roomTone(root, {});
+  assert.ok(made.at >= 0 && made.at < 280 && made.level < -45, JSON.stringify(made));
+  assert.ok(Math.abs(made.range[1] - 280) < 0.01, JSON.stringify(made));
+  writeFileSync(join(root, 'film.html'), filmHtml({ tracks: [{ clips: [{ id: 'b', src: 'loud.wav', at: 0, time: [0, 6] }] }] }));
+  await assert.rejects(roomTone(root, {}), /no quiet stretch/);
+});

@@ -86,7 +86,7 @@ async function load(root, input) {
   if (!seconds(from) || !seconds(to) || to <= from || to > duration + 0.001) {
     throw new Error('Use an increasing start/end range in film seconds, inside the film.');
   }
-  return { root, rev: film.rev, heard: heardKey(film.value), rows, from, to, duration };
+  return { root, rev: film.rev, heard: heardKey(film.value), doc: film.doc, rows, from, to, duration };
 }
 
 async function audioIdentity(root, src) {
@@ -158,11 +158,15 @@ async function inScratch(state, use) {
 
 /** What is heard in a film, as a key: each sounding clip and its track's mute (a title, a picture, a look left out). */
 
-async function commit(state, change) {
+/** The film changed while effects were planned from it: planned again (autoSfx), never placed on the old plan. */
+class StaleFilm extends Error {}
+
+async function commit(state, change, { exact = false } = {}) {
   return changeProjectFilm(state.root, (value, current) => {
     /* changed meanwhile: fine when what is heard is as it was (a title moved, a picture swapped); only a change of the
-       sound itself asks for the work to be done again */
+       sound itself asks for the work to be done again. Effects planned from the pictures (`exact`) need the film as it was. */
     if (state.rev !== current.rev) {
+      if (exact) throw new StaleFilm('The film changed while the effects were planned.');
       if (heardKey(value) !== state.heard) throw new Error('The sound changed while this was prepared. Try it again on the timeline as it is now.');
     }
     change(value.tracks);
@@ -463,16 +467,16 @@ async function floorOf(file, stream, a, b) {
   return noiseFloor(await takePcm(file, stream, a, Math.min(b, a + 60)), 16000);
 }
 
-/** A recording's sound between two of its seconds, mono at 16 kHz. */
+/** A recording's sound between two of its seconds, mono at 16 kHz (read as 16-bit: five minutes is under 10 MB). */
 async function takePcm(file, stream, a, b) {
   const { input, map } = audioInput(file, stream, a, b);
   const { execFile } = await import('node:child_process');
   const { promisify } = await import('node:util');
-  const { stdout } = await promisify(execFile)('ffmpeg', ['-nostdin', '-v', 'error', ...input, ...map, '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'],
-    { windowsHide: true, encoding: 'buffer', maxBuffer: 16 << 20, timeout: 120_000 });
-  const bytes = new Uint8Array(stdout.byteLength - (stdout.byteLength % 4));
-  bytes.set(stdout.subarray(0, bytes.length));
-  return new Float32Array(bytes.buffer);
+  const { stdout } = await promisify(execFile)('ffmpeg', ['-nostdin', '-v', 'error', ...input, ...map, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'],
+    { windowsHide: true, encoding: 'buffer', maxBuffer: 32 << 20, timeout: 120_000 });
+  const samples = new Float32Array(stdout.length >> 1);
+  for (let i = 0; i < samples.length; i++) samples[i] = stdout.readInt16LE(i * 2) / 32768;
+  return samples;
 }
 
 async function filtersText(signal) {
@@ -522,6 +526,11 @@ const hitOf = (row) => {
   return Number.isFinite(at) ? at : row.at;
 };
 const isAuto = (clip) => clip.attrs?.['data-sfx-auto'] === 'true' && clip.attrs?.['data-sound-manual'] !== 'true';
+/** An effect the edit placed for `owner` (an Auto Cut cut's clip ID; none: sound-auto run on its own), on a track it may change. */
+const ownAuto = (row, owner) => isAuto(row.clip) && (row.clip.attrs?.['data-sfx-owner'] ?? null) === (owner ?? null)
+  && !row.track.locked && row.clip.attrs?.['data-locked'] !== 'true';
+/** A licence that asks for credit: anything but CC0 or the public domain. */
+const asksCredit = (source) => Boolean(source?.license) && !/^(cc0|cc-?0|public ?domain|pdm)\b/i.test(String(source.license).trim());
 const isRoom = (clip) => clip.attrs?.['data-room-tone'] === 'true';
 
 /** A library entry heard (sfx-listen): its kind, whether it is fit to use, the point that lands on the cue. */
@@ -559,7 +568,8 @@ export async function sfx(root, input, signal, onHistory) {
     cues.push({ at, id: item.id, item, peak, pan, manual: cue.peak != null });
   }
   const [autoFrom, autoTo] = input.autoRange ?? [0, Infinity];
-  const replaced = new Set(input.auto ? rows.filter((row) => isAuto(row.clip) && hitOf(row) >= autoFrom && hitOf(row) < autoTo).map((row) => row.clip.id) : []);
+  const replaced = new Set(input.auto ? rows.filter((row) => ownAuto(row, input.owner) && hitOf(row) >= autoFrom && hitOf(row) < autoTo).map((row) => row.clip.id) : []);
+  if (input.rev && state.rev !== input.rev) throw new StaleFilm('The film changed while the effects were planned.');
   const existing = rows.filter((row) => row.role === 'sfx' && row.volume > 0 && !replaced.has(row.clip.id) && !isRoom(row.clip))
     .map((row) => ({ at: hitOf(row), id: row.clip.attrs?.['data-sfx-id'] ?? row.clip.src }));
   const warning = validateCues([...existing, ...cues]);
@@ -581,7 +591,9 @@ export async function sfx(root, input, signal, onHistory) {
       let start = item.from ?? 0;
       let lead = sound.sync;
       const heardEnd = features.end > 0 ? features.end + 0.08 : 2;
-      let span = Math.min(item.length ?? Math.min(heardEnd, 3), (facts?.duration ?? 0) - start);
+      /* all of it up to the point on the cue (a riser's long swell), then at most 3 s of what follows; 10 s in all at most */
+      const through = Math.min(heardEnd, lead + 3, 10);
+      let span = Math.min(item.length ?? through, (facts?.duration ?? 0) - start);
       let clipAt = ms(at - lead / rate);
       if (clipAt < 0) {
         const cut = -clipAt * rate;
@@ -609,6 +621,8 @@ export async function sfx(root, input, signal, onHistory) {
       }
       additions.push({ id: name, src: path, at: clipAt, time: [0, length], attrs: { title: item.title, 'data-sfx-id': id,
         'data-sfx-at': String(at), 'data-sfx-kind': kind, ...(input.auto ? { 'data-sfx-auto': 'true' } : {}),
+        ...(input.auto && input.owner ? { 'data-sfx-owner': String(input.owner) } : {}),
+        ...(asksCredit(item.source) ? { 'data-credit-required': 'true' } : {}),
         ...(manual ? { 'data-sound-manual': 'true' } : {}) } });
     }
     signal?.throwIfAborted();
@@ -616,7 +630,7 @@ export async function sfx(root, input, signal, onHistory) {
       if (replaced.size) dropClips(tracks, replaced);
       const occupied = rows.filter((row) => !replaced.has(row.clip.id));
       for (const clip of additions) put(tracks, 'sfx', clip, occupied, clip.time[1]);
-    });
+    }, { exact: Boolean(input.rev) });
     onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
     return { clips: additions.map((clip) => ({ id: clip.id, at: Number(clip.attrs['data-sfx-at']), start: clip.at, sound: clip.attrs['data-sfx-id'],
       kind: clip.attrs['data-sfx-kind'] })), ...(replaced.size ? { replaced: replaced.size } : {}), warning };
@@ -627,7 +641,7 @@ export async function sfx(root, input, signal, onHistory) {
 function dropClips(tracks, ids) {
   for (let i = tracks.length - 1; i >= 0; i--) {
     const track = tracks[i];
-    if (!track.clips?.some((clip) => ids.has(clip.id))) continue;
+    if (track.locked || !track.clips?.some((clip) => ids.has(clip.id))) continue;
     track.clips = track.clips.filter((clip) => !ids.has(clip.id));
     if (!track.clips.length && track.attrs?.['data-sound-role'] === 'sfx') tracks.splice(i, 1);
   }
@@ -640,20 +654,33 @@ function dropClips(tracks, ids) {
  * leaves those placed by hand. `remove`: only takes its own effects off. `dry`: says the cue sheet, places nothing.
  */
 export async function autoSfx(root, input = {}, signal, onHistory) {
-  const film = await readProjectFilm(root);
-  if (!film.doc) throw new Error(film.problems.join('\n'));
+  /* planned from one reading of the film and placed only on that same film: changed meanwhile, planned again */
+  for (let tries = 0; ; tries++) {
+    try { return await autoSfxOnce(root, input, signal, onHistory); }
+    catch (error) {
+      if (!(error instanceof StaleFilm) || tries >= 2) throw error;
+    }
+  }
+}
+
+/**
+ * `owner`: the effects are an Auto Cut cut's (its clip ID): only those it placed for that cut are replaced or taken
+ * off, never another cut's, never sound-auto's own, never any on a locked track. Without it, only sound-auto's own.
+ */
+async function autoSfxOnce(root, input, signal, onHistory) {
   const state = await load(root, {});
-  const from = input.start ?? 0, to = input.end ?? state.duration;
-  const own = state.rows.filter((row) => isAuto(row.clip) && hitOf(row) >= from && hitOf(row) < to);
+  const from = input.start ?? 0, to = Math.min(input.end ?? state.duration, state.duration);
+  const owner = input.owner ?? null;
+  const own = state.rows.filter((row) => ownAuto(row, owner) && hitOf(row) >= from && hitOf(row) < to);
   if (input.remove) {
     if (!own.length) return { cues: [], removed: 0 };
     const ids = new Set(own.map((row) => row.clip.id));
-    const saved = await commit(state, (tracks) => dropClips(tracks, ids));
+    const saved = await commit(state, (tracks) => dropClips(tracks, ids), { exact: true });
     onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
     return { cues: [], removed: ids.size };
   }
   const others = state.rows.filter((row) => row.role === 'sfx' && row.volume > 0 && !own.includes(row) && !isRoom(row.clip));
-  const moments = findMoments(film.doc.tracks, film.doc).filter((m) => m.at >= from && m.at < to);
+  const moments = findMoments(state.doc.tracks, state.doc).filter((m) => m.at >= from && m.at < to);
   const kept = sparseMoments(moments, { duration: state.duration, taken: others.map(hitOf) });
   const sounds = [];
   for (const item of await sfxLibrary(root)) {
@@ -663,10 +690,14 @@ export async function autoSfx(root, input = {}, signal, onHistory) {
   const sheet = cues.map((cue) => ({ at: cue.at, id: cue.id, for: cue.for }));
   if (input.dry) return { moments: moments.length, cues: sheet, skipped };
   if (!cues.length) {
-    if (own.length) await autoSfx(root, { remove: true, start: from, end: to }, signal, onHistory);
-    return { moments: moments.length, cues: [], skipped, removed: own.length };
+    if (!own.length) return { moments: moments.length, cues: [], skipped, removed: 0 };
+    const ids = new Set(own.map((row) => row.clip.id));
+    const saved = await commit(state, (tracks) => dropClips(tracks, ids), { exact: true });
+    onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
+    return { moments: moments.length, cues: [], skipped, removed: ids.size };
   }
-  const placed = await sfx(root, { auto: true, autoRange: [from, to], start: 0, end: state.duration, cues: cues.map(({ id, at, pan }) => ({ id, at, ...(pan ? { pan } : {}) })) }, signal, onHistory);
+  const placed = await sfx(root, { auto: true, owner, rev: state.rev, autoRange: [from, to], start: 0, end: state.duration,
+    cues: cues.map(({ id, at, pan }) => ({ id, at, ...(pan ? { pan } : {}) })) }, signal, onHistory);
   return { moments: moments.length, cues: sheet, skipped, clips: placed.clips, ...(placed.replaced ? { replaced: placed.replaced } : {}), warning: placed.warning };
 }
 

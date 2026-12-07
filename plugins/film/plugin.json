@@ -172,7 +172,7 @@
         },
         "sound-room": {
           "title": {"en": "Room tone under the dialogue"},
-          "description": "Only when the person asks, or when cuts drop to dead silence. Loops the take's own quietest half-second under all the talking, 3 dB down, so cuts never fall to digital silence. Run again, it replaces its own; remove takes it off.",
+          "description": "Only when the person asks for it. Loops the take's own quietest half-second under all the talking, 3 dB down, so cuts never fall to digital silence. Refuses when the take has no quiet stretch. Run again, it replaces its own; remove takes it off.",
           "effects": "write",
           "command": "sound-room",
           "input": {
