@@ -373,7 +373,7 @@ export interface HostAsk { id: string; title: string; body: string | null; allow
  * Where the app's update is: `off` (this build never updates) · idle · checking · current · available · downloading
  * (`progress` 0–100) · staging (macOS unpacks it) · ready · installing · error. `availableVersion`: the newer version
  * found; `checkedAt`: when a check last answered (ms); `error`: offline · unavailable · failed (a check or download),
- * agent-busy · exporting · install-failed (a Restart not done); paused: the app's release server paused updates for now.
+ * agent-busy · exporting · install-failed · unsure (a Restart not done; unsure: whether Studio was busy did not answer); paused: the app's release server paused updates for now.
  */
 export interface HostUpdateState {
   status: 'off' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'staging' | 'ready' | 'installing' | 'error';
@@ -397,7 +397,7 @@ export type HostUpdate = {
   status: 'available' | 'downloading' | 'ready' | 'installing';
   version: string;
   progress?: number;
-  waiting?: 'agent-busy' | 'exporting' | 'install-failed' | 'failed' | 'paused' | null;
+  waiting?: 'agent-busy' | 'exporting' | 'install-failed' | 'unsure' | 'failed' | 'paused' | null;
 };
 
 export type HostAgentId = 'promptcut' | 'codex' | 'claude' | 'antigravity' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek'

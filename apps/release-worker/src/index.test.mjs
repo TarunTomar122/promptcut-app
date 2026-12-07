@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, presign } from './index.mjs';
+import { FREE, guardUsage, handle, overLimits, presign, readUsage } from './index.mjs';
 
 const NOW = Date.UTC(2026, 11, 7, 12, 0, 0);
+const GB = 1e9;
 const RELEASE = {
   version: '0.6.0', notes: 'Faster export.',
   files: {
@@ -11,34 +12,79 @@ const RELEASE = {
   },
 };
 
-/** env with a fake R2 binding (latest.json or none) and test secrets */
-const envWith = (release = RELEASE, { paused = false, killed = false, reads = [], puts = [] } = {}) => ({
-  KILL_SECRET: 'kill-secret-123',
-  DODO_MODE: 'test', R2_ACCOUNT_ID: 'acct', R2_BUCKET: 'promptcut-releases', R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'shh-secret',
-  RELEASES: {
-    get: async (key) => { reads.push(key); return key === 'latest.json' && release ? { json: async () => structuredClone(release) } : null; },
-    head: async (key) => { reads.push(key); return (key === 'paused.json' && paused) || (key === 'killed.json' && killed) ? { key } : null; },
-    put: async (key, body) => { reads.push(`put ${key}`); if (key === 'killed.json') { killed = true; puts.push(JSON.parse(body)); } },
-  },
+/** a fake R2 binding: latest.json (or none), paused.json (`paused`: its body), and each read and write */
+function fakeBucket({ release = RELEASE, paused = null } = {}) {
+  const log = [];
+  const objects = new Map([...(release ? [['latest.json', JSON.stringify(release)]] : []), ...(paused ? [['paused.json', JSON.stringify(paused)]] : [])]);
+  const body = (key) => ({ json: async () => JSON.parse(objects.get(key)) });
+  return {
+    log, objects,
+    get: async (key) => { log.push(`get ${key}`); return objects.has(key) ? body(key) : null; },
+    head: async (key) => { log.push(`head ${key}`); return objects.has(key) ? { key } : null; },
+    put: async (key, value) => { log.push(`put ${key}`); objects.set(key, value); },
+    delete: async (key) => { log.push(`delete ${key}`); objects.delete(key); },
+  };
+}
+
+const envWith = (bucket = fakeBucket()) => ({
+  LICENSE_SECRET: 'license-secret-123', PRODUCT_ID: 'pdt_promptcut', BUSINESS_ID: 'bus_1',
+  DODO_MODE: 'test', ACCOUNT_ID: 'acct', R2_BUCKET: 'promptcut-releases', R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'shh-secret',
+  CF_ANALYTICS_TOKEN: 'tok-secret', RELEASES: bucket,
 });
 
-/** Dodo's validate: good for GOOD (any instance but lki_gone), else valid: false; 'down' answers 500 */
-function fakeDodo({ down = false } = {}) {
+/**
+ * Dodo: validate is good for GOOD (any instance but lki_gone); activate answers `activate` ([status, body]); 'down'
+ * answers 500 to all.
+ */
+function fakeDodo({ down = false, activate = [201, { id: 'lki_1', business_id: 'bus_1', product: { product_id: 'pdt_promptcut' } }] } = {}) {
   const calls = [];
   const fetch = async (url, init) => {
     const body = JSON.parse(init.body);
-    calls.push({ url, body });
+    calls.push({ path: new URL(url).pathname, host: new URL(url).host, body });
     if (down) return new Response('', { status: 500 });
+    if (url.endsWith('/activate')) return Response.json(activate[1], { status: activate[0] });
+    if (url.endsWith('/deactivate')) return new Response(null, { status: 200 });
     return Response.json({ valid: body.license_key === 'GOOD' && body.license_key_instance_id !== 'lki_gone' });
   };
   return { fetch, calls };
 }
 
-const latest = (env, dodo, body) => handle(new Request('https://releases.example/latest', { method: 'POST', body: JSON.stringify(body) }), env, { fetch: dodo.fetch, now: () => NOW });
+const post = (path, env, dodo, body, cache = {}, now = NOW) =>
+  handle(new Request(`https://releases.example${path}`, { method: 'POST', body: JSON.stringify(body) }), env, { fetch: dodo.fetch, now: () => now, cache });
+/** activate through the worker, and the token it gives */
+const tokenFor = async (env, dodo = fakeDodo()) => (await (await post('/activate', env, dodo, { license_key: 'GOOD', name: 'Mac' })).json()).token;
 
-test('POST /latest: a good key and instance get the release and a 10-minute link to its zip', async () => {
+test('POST /activate: a Promptcut key is activated and its instance signed; another product’s is refused and given back', async () => {
+  const env = envWith();
   const dodo = fakeDodo();
-  const res = await latest(envWith(), dodo, { key: 'GOOD', instance: 'lki_1', arch: 'arm64' });
+  const res = await post('/activate', env, dodo, { license_key: ' GOOD ', name: 'Studio MacBook' });
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.deepEqual({ ...body, token: typeof body.token }, { id: 'lki_1', business_id: 'bus_1', product: { product_id: 'pdt_promptcut' }, token: 'string' });
+  assert.deepEqual(dodo.calls, [{ path: '/licenses/activate', host: 'test.dodopayments.com', body: { license_key: 'GOOD', name: 'Studio MacBook' } }]);
+
+  for (const answer of [{ id: 'lki_x', business_id: 'bus_1', product: { product_id: 'pdt_other' } }, { id: 'lki_y', business_id: 'bus_2', product: { product_id: 'pdt_promptcut' } }]) {
+    const other = fakeDodo({ activate: [201, answer] });
+    const refused = await post('/activate', env, other, { license_key: 'GOOD', name: 'Mac' });
+    assert.equal(refused.status, 403);
+    assert.deepEqual(await refused.json(), { error: 'product' });
+    assert.deepEqual(other.calls.at(-1), { path: '/licenses/deactivate', host: 'test.dodopayments.com', body: { license_key: 'GOOD', license_key_instance_id: answer.id } });
+  }
+});
+
+test('POST /activate: Dodo’s refusals pass through (one Mac a key: 422); Dodo busy or down is 503', async () => {
+  for (const [status, want] of [[404, 404], [403, 403], [422, 422], [429, 503], [500, 503]]) {
+    const res = await post('/activate', envWith(), fakeDodo({ activate: [status, {}] }), { license_key: 'GOOD', name: 'Mac' });
+    assert.equal(res.status, want, `Dodo ${status}`);
+  }
+  assert.equal((await post('/activate', { ...envWith(), PRODUCT_ID: '' }, fakeDodo(), { license_key: 'GOOD', name: 'Mac' })).status, 503, 'no product set: nothing is activated');
+});
+
+test('POST /latest: a good key with its signed instance gets the release and a 10-minute link to its zip', async () => {
+  const env = envWith();
+  const token = await tokenFor(env);
+  const dodo = fakeDodo();
+  const res = await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token, arch: 'arm64' });
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.deepEqual({ ...body, url: undefined }, { version: '0.6.0', notes: 'Faster export.', url: undefined, sha512: 'zipsha', size: 100 });
@@ -48,34 +94,32 @@ test('POST /latest: a good key and instance get the release and a 10-minute link
   assert.equal(link.searchParams.get('X-Amz-Expires'), '600');
   assert.match(link.searchParams.get('X-Amz-Signature'), /^[0-9a-f]{64}$/);
   assert.ok(!body.url.includes('shh-secret'), 'the secret never leaves');
-  assert.deepEqual(dodo.calls, [{ url: 'https://test.dodopayments.com/licenses/validate', body: { license_key: 'GOOD', license_key_instance_id: 'lki_1' } }]);
-  const intel = await (await latest(envWith(), dodo, { key: 'GOOD', instance: 'lki_1', arch: 'x64' })).json();
+  assert.deepEqual(dodo.calls, [{ path: '/licenses/validate', host: 'test.dodopayments.com', body: { license_key: 'GOOD', license_key_instance_id: 'lki_1' } }]);
+  const intel = await (await post('/latest', env, fakeDodo(), { key: 'GOOD', instance: 'lki_1', token, arch: 'x64' })).json();
   assert.equal(intel.sha512, 'zipx');
 });
 
-test('POST /latest: a bad key, a deactivated Mac or no key at all is refused without a link', async () => {
-  for (const body of [{ key: 'BAD', instance: 'lki_1' }, { key: 'GOOD', instance: 'lki_gone' }, {}]) {
-    const res = await latest(envWith(), fakeDodo(), body);
-    assert.equal(res.status, 403);
+test('POST /latest: no token, a token for another instance, a bad key or a deactivated Mac is refused without a link', async () => {
+  const env = envWith();
+  const token = await tokenFor(env);
+  const gone = await tokenFor(env, fakeDodo({ activate: [201, { id: 'lki_gone', business_id: 'bus_1', product: { product_id: 'pdt_promptcut' } }] }));
+  for (const body of [{ key: 'GOOD', instance: 'lki_1' }, { key: 'GOOD', instance: 'lki_2', token }, { key: 'GOOD', instance: 'lki_1', token: `${token}x` },
+    { key: 'BAD', instance: 'lki_1', token }, { key: 'GOOD', instance: 'lki_gone', token: gone }, {}]) {
+    const res = await post('/latest', env, fakeDodo(), body);
+    assert.equal(res.status, 403, JSON.stringify(body));
     assert.deepEqual(await res.json(), { error: 'license' });
   }
+  assert.equal((await post('/latest', { ...env, LICENSE_SECRET: 'another' }, fakeDodo(), { key: 'GOOD', instance: 'lki_1', token })).status, 403, 'signed with another secret');
 });
 
-test('Dodo down is 503 (the app tries again later), not a refusal; no release is 404', async () => {
-  assert.equal((await latest(envWith(), fakeDodo({ down: true }), { key: 'GOOD', instance: 'lki_1' })).status, 503);
-  assert.equal((await latest(envWith(null), fakeDodo(), { key: 'GOOD', instance: 'lki_1' })).status, 404);
-});
-
-test('GET /download: a good key is sent on to the dmg; a bad one is not', async () => {
-  const dodo = fakeDodo();
-  const ok = await handle(new Request('https://releases.example/download?key=GOOD'), envWith(), { fetch: dodo.fetch, now: () => NOW });
-  assert.equal(ok.status, 302);
-  assert.match(ok.headers.get('location'), /^https:\/\/acct\.r2\.cloudflarestorage\.com\/promptcut-releases\/desktop\/0\.6\.0\/Promptcut-arm64\.dmg\?X-Amz-Algorithm=/);
-  assert.deepEqual(dodo.calls[0].body, { license_key: 'GOOD' });
-  const bad = await handle(new Request('https://releases.example/download?key=BAD'), envWith(), { fetch: dodo.fetch, now: () => NOW });
-  assert.equal(bad.status, 403);
-  assert.equal(bad.headers.get('location'), null);
-  assert.equal((await handle(new Request('https://releases.example/other'), envWith(), { fetch: dodo.fetch })).status, 404);
+test('Dodo down or busy is 503 (the app tries again later), not a refusal; no release is 404; nothing else is served', async () => {
+  const env = envWith();
+  const token = await tokenFor(env);
+  assert.equal((await post('/latest', env, fakeDodo({ down: true }), { key: 'GOOD', instance: 'lki_1', token })).status, 503);
+  assert.equal((await post('/latest', envWith(fakeBucket({ release: null })), fakeDodo(), { key: 'GOOD', instance: 'lki_1', token })).status, 404);
+  for (const [method, path] of [['GET', '/download?key=GOOD'], ['GET', '/latest'], ['POST', '/kill']]) {
+    assert.equal((await handle(new Request(`https://releases.example${path}`, { method }), env, { fetch: fakeDodo().fetch, cache: {} })).status, 404, path);
+  }
 });
 
 test('presigned URLs match AWS’s own example (Signature Version 4, query string)', async () => {
@@ -87,63 +131,108 @@ test('presigned URLs match AWS’s own example (Signature Version 4, query strin
   assert.equal(new URL(url).searchParams.get('X-Amz-Signature'), 'aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404');
 });
 
-test('paused: both answer 503 { paused: true } without asking Dodo; the bucket is read at most every 10 minutes', async () => {
+test('paused (soft or hard): 503 { paused: true } without asking Dodo; one head() per 10 minutes, latest.json the same', async () => {
+  const bucket = fakeBucket({ paused: { hard: true } });
+  const env = envWith(bucket);
   const dodo = fakeDodo();
-  const reads = [];
-  const env = envWith(RELEASE, { paused: true, reads });
-  const res = await latest(env, dodo, { key: 'GOOD', instance: 'lki_1' });
+  const cache = {};
+  const res = await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token: 'x' }, cache);
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { paused: true });
-  const page = await handle(new Request('https://releases.example/download?key=GOOD'), env, { fetch: dodo.fetch, now: () => NOW + 60_000 });
-  assert.equal(page.status, 503);
+  await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token: 'x' }, cache, NOW + 60_000);
   assert.equal(dodo.calls.length, 0);
-  assert.deepEqual(reads, ['killed.json', 'paused.json'], 'read once for both, within 10 minutes');
-  await handle(new Request('https://releases.example/download?key=GOOD'), env, { fetch: dodo.fetch, now: () => NOW + 11 * 60_000 });
-  assert.deepEqual(reads, ['killed.json', 'paused.json', 'killed.json', 'paused.json']);
+  assert.deepEqual(bucket.log, ['head paused.json'], 'read once within 10 minutes');
+  await post('/latest', env, dodo, {}, cache, NOW + 11 * 60_000);
+  assert.deepEqual(bucket.log, ['head paused.json', 'head paused.json']);
+
+  const open = fakeBucket();
+  const openEnv = envWith(open);
+  const token = await tokenFor(openEnv);
+  const openCache = {};
+  for (let i = 0; i < 3; i++) assert.equal((await post('/latest', openEnv, fakeDodo(), { key: 'GOOD', instance: 'lki_1', token }, openCache)).status, 200);
+  assert.deepEqual(open.log, ['head paused.json', 'get latest.json']);
 });
 
-test('not paused: latest.json is read once per 10 minutes too', async () => {
-  const reads = [];
-  const env = envWith(RELEASE, { reads });
-  for (let i = 0; i < 3; i++) assert.equal((await latest(env, fakeDodo(), { key: 'GOOD', instance: 'lki_1' })).status, 200);
-  assert.deepEqual(reads, ['killed.json', 'paused.json', 'latest.json']);
+/* ── the spending guard ── */
+
+/** Cloudflare's GraphQL answer for this month: operations by action, storage by bucket and time */
+function analytics({ classA = 0, classB = 0, deletes = 0, storage = [[1 * GB, 0]] } = {}) {
+  return {
+    data: { viewer: { accounts: [{
+      r2OperationsAdaptiveGroups: [
+        { sum: { requests: classA }, dimensions: { actionType: 'PutObject' } },
+        { sum: { requests: classB }, dimensions: { actionType: 'GetObject' } },
+        { sum: { requests: deletes }, dimensions: { actionType: 'DeleteObject' } },
+      ],
+      r2StorageAdaptiveGroups: storage.flatMap(([a, b], i) => [
+        { max: { payloadSize: a, metadataSize: 1000 }, dimensions: { datetime: `2026-12-0${i + 1}T00:00:00Z`, bucketName: 'promptcut-releases' } },
+        { max: { payloadSize: b, metadataSize: 0 }, dimensions: { datetime: `2026-12-0${i + 1}T00:00:00Z`, bucketName: 'other' } },
+      ]),
+    }] } },
+    errors: null,
+  };
+}
+
+function guard(answer, { paused = null } = {}) {
+  const calls = [];
+  const bucket = fakeBucket({ paused });
+  const env = envWith(bucket);
+  const fetch = async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return Response.json(answer); };
+  const writes = () => bucket.log.filter((line) => !line.startsWith('get '));
+  return { env, calls, bucket, writes, fetch, run: () => guardUsage(env, { fetch, now: () => NOW }) };
+}
+
+test('one GraphQL call for this month, with the token as a bearer; Class A, B and storage added up', async () => {
+  const g = guard(analytics({ classA: 1200, classB: 34000, deletes: 9_999_999, storage: [[2 * GB, 1 * GB], [3 * GB, 0]] }));
+  const usage = await readUsage(g.env, { fetch: g.fetch, now: () => NOW });
+  assert.deepEqual(usage, { storageBytes: 3 * GB + 1000 + 1 * GB, classA: 1200, classB: 34000 }, 'deletes are free; each bucket at its largest');
+  assert.equal(g.calls.length, 1);
+  assert.equal(g.calls[0].url, 'https://api.cloudflare.com/client/v4/graphql');
+  assert.equal(g.calls[0].init.headers.authorization, 'Bearer tok-secret');
+  assert.deepEqual(g.calls[0].body.variables, { accountTag: 'acct', startDate: '2026-12-01T00:00:00.000Z', endDate: '2026-12-07T12:00:00.000Z' });
 });
 
-const kill = (env, headers = {}, body = { name: 'R2 Class B 95%', text: 'Usage alert' }) =>
-  handle(new Request('https://releases.example/kill', { method: 'POST', headers, body: JSON.stringify(body) }), env, { fetch: fakeDodo().fetch, now: () => NOW });
-
-test('POST /kill with the webhook secret writes killed.json, and updates stop at once on that instance', async () => {
-  const puts = [];
-  const env = envWith(RELEASE, { puts });
-  assert.equal((await latest(env, fakeDodo(), { key: 'GOOD', instance: 'lki_1' })).status, 200);
-  const res = await kill(env, { 'cf-webhook-auth': 'kill-secret-123' });
-  assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { killed: true });
-  assert.deepEqual(puts, [{ since: new Date(NOW).toISOString(), by: 'alert', alert: 'R2 Class B 95%' }]);
-  const after = await latest(env, fakeDodo(), { key: 'GOOD', instance: 'lki_1' });
-  assert.equal(after.status, 503);
-  assert.deepEqual(await after.json(), { paused: true });
+test('75% of the free allowance on any of the three pauses: storage 7.5 GB, Class A 750k, Class B 7.5M; 95% is hard', () => {
+  const under = { storageBytes: 7.5 * GB - 1, classA: 749_999, classB: 7_499_999 };
+  assert.deepEqual(overLimits(under), []);
+  assert.deepEqual(overLimits({ ...under, storageBytes: 7.5 * GB }), ['storageBytes']);
+  assert.deepEqual(overLimits({ ...under, classA: 750_000 }), ['classA']);
+  assert.deepEqual(overLimits({ ...under, classB: 7_500_000 }), ['classB']);
+  assert.deepEqual(overLimits({ ...under, classB: 9_499_999 }, 0.95), []);
+  assert.deepEqual(overLimits({ ...under, classB: 9_500_000 }, 0.95), ['classB']);
+  assert.deepEqual(FREE, { storageBytes: 10e9, classA: 1_000_000, classB: 10_000_000 });
 });
 
-test('POST /kill without the secret, with a wrong one, or with none configured stops nothing', async () => {
-  for (const [env, headers] of [[envWith(), {}], [envWith(), { 'cf-webhook-auth': 'nope' }], [{ ...envWith(), KILL_SECRET: '' }, { 'cf-webhook-auth': '' }]]) {
-    const puts = [];
-    const res = await kill({ ...env, RELEASES: { ...env.RELEASES, put: async () => puts.push(1) } }, headers);
-    assert.equal(res.status, 403);
-    assert.equal(puts.length, 0);
-  }
+test('over 75%: a soft paused.json, written once; back under (a new month), it is removed; under, nothing is written', async () => {
+  const g = guard(analytics({ classB: 8_000_000 }));
+  assert.deepEqual((await g.run()).over, ['classB']);
+  assert.deepEqual(g.writes(), ['put paused.json']);
+  assert.deepEqual({ ...JSON.parse(g.bucket.objects.get('paused.json')), usage: undefined }, { since: new Date(NOW).toISOString(), hard: false, over: ['classB'], usage: undefined });
+  await g.run();
+  assert.deepEqual(g.writes(), ['put paused.json']);
+
+  const back = guard(analytics({ classB: 10 }), { paused: { hard: false } });
+  assert.equal((await back.run()).paused, false);
+  assert.deepEqual(back.writes(), ['delete paused.json']);
+  const quiet = guard(analytics({ classB: 10 }));
+  await quiet.run();
+  assert.deepEqual(quiet.writes(), []);
 });
 
-test('Cloudflare’s test message on saving the webhook is answered and stops nothing', async () => {
-  const puts = [];
-  const res = await kill(envWith(RELEASE, { puts }), { 'cf-webhook-auth': 'kill-secret-123' },
-    { text: 'Hello World! This is a test message sent from https://cloudflare.com. If you can see this, your webhook is configured properly.' });
-  assert.deepEqual(await res.json(), { ok: true, test: true });
-  assert.equal(puts.length, 0);
+test('at 95% the pause is hard; a hard pause stays, back under too, without even asking for usage', async () => {
+  const g = guard(analytics({ classA: 950_000 }), { paused: { hard: false } });
+  assert.equal((await g.run()).hard, true);
+  assert.equal(JSON.parse(g.bucket.objects.get('paused.json')).hard, true);
+  const after = guard(analytics({ classB: 10 }), { paused: { hard: true } });
+  assert.equal((await after.run()).hard, true);
+  assert.deepEqual(after.writes(), []);
+  assert.equal(after.calls.length, 0);
+  const almost = guard(analytics({ storage: [[0.949 * 10e9, 0]] }));
+  assert.equal((await almost.run()).hard, false, '94.9% is a soft pause');
 });
 
-test('killed: 503 paused, whatever paused.json says', async () => {
-  const res = await latest(envWith(RELEASE, { killed: true }), fakeDodo(), { key: 'GOOD', instance: 'lki_1' });
-  assert.equal(res.status, 503);
-  assert.deepEqual(await res.json(), { paused: true });
+test('an answer that is not usage (a bad token) changes nothing and fails the run', async () => {
+  const g = guard({ data: null, errors: [{ message: 'not authorized' }] }, { paused: { hard: false } });
+  await assert.rejects(g.run(), /analytics/);
+  assert.deepEqual(g.writes(), []);
 });

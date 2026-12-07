@@ -4,7 +4,7 @@
  * `--preview` for "Promptcut Preview", an app of its own to try a build in).
  *
  * Promptcut builds use product.json. It ships without an update feed. Its `desktop.dodo` and `desktop.updatesUrl` (the
- * license and the release server, src/licensing.mjs and src/licensed-updates.mjs) go in with it; release-publish.mjs
+ * license and the release server, src/licensing.mjs and src/updates.mjs) go in with it; release-publish.mjs
  * builds with this and uploads the result.
  *
  *   1. the window's page (shell/: Studio's editor with the chat beside it) and Studio's editor on its own (the

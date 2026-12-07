@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CHECK_EVERY_MS, GRACE_MS, LICENSE_WORDS, createDodo, createLicense, licenseFile, maskKey } from './license.mjs';
@@ -8,7 +8,10 @@ import { CHECK_EVERY_MS, GRACE_MS, LICENSE_WORDS, createDodo, createLicense, lic
 const DAY = 24 * 60 * 60_000;
 const KEY = 'PC-1234-5678-ABCD';
 
-/** Dodo's license endpoints as a fetch: `answers[path]` is `[status, body]`, or 'offline' to throw like no network. */
+/**
+ * Dodo's license endpoints as a fetch: `answers[path]` is `[status, body, date?]` (`date`: the answer's Date header,
+ * ms), or 'offline' to throw like no network.
+ */
 function fakeDodo(answers) {
   const calls = [];
   const fetch = async (url, init) => {
@@ -16,19 +19,23 @@ function fakeDodo(answers) {
     calls.push({ url, path, body: JSON.parse(init.body) });
     const answer = answers[path];
     if (answer === 'offline' || !answer) throw new TypeError('fetch failed');
-    const [status, body] = answer;
-    return new Response(body == null ? null : JSON.stringify(body), { status });
+    const [status, body, date] = answer;
+    return new Response(body == null ? null : JSON.stringify(body), { status, headers: date ? { date: new Date(date).toUTCString() } : {} });
   };
   return { fetch, calls };
 }
 
+const seal = (t) => Buffer.from(`sealed:${t}`);
+const unseal = (b) => b.toString().replace(/^sealed:/, '');
+
 function fixture(answers, { at = 1_000_000 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'license-'));
-  const store = licenseFile({ file: join(dir, 'license.bin'), seal: (t) => Buffer.from(`sealed:${t}`), unseal: (b) => b.toString().replace(/^sealed:/, '') });
+  const file = join(dir, 'license.bin');
+  const store = licenseFile({ file, seal, unseal, machineId: 'MAC-UUID-1' });
   const dodo = fakeDodo(answers);
   const clock = { now: at };
-  const make = () => createLicense({ store, dodo: createDodo({ mode: 'test', fetch: dodo.fetch }), now: () => clock.now });
-  return { dir, store, dodo, clock, make };
+  const make = (options = {}) => createLicense({ store, dodo: createDodo({ mode: 'test', fetch: dodo.fetch, ...options }), now: () => clock.now });
+  return { dir, file, store, dodo, clock, make };
 }
 
 test('activate: Dodo’s test host, the Mac’s name, the key and instance kept sealed', async () => {
@@ -39,14 +46,14 @@ test('activate: Dodo’s test host, the Mac’s name, the key and instance kept 
   assert.equal(f.dodo.calls[0].url, 'https://test.dodopayments.com/licenses/activate');
   assert.deepEqual(f.dodo.calls[0].body, { license_key: KEY, name: 'Studio MacBook' });
   assert.deepEqual(license.state(), { locked: null, key: maskKey(KEY) });
-  assert.deepEqual(license.credentials(), { key: KEY, instance: 'lki_abc' });
-  assert.match(readFileSync(join(f.dir, 'license.bin'), 'utf8'), /^sealed:/);
+  assert.deepEqual(license.credentials(), { key: KEY, instance: 'lki_abc', token: null });
+  assert.match(readFileSync(f.file, 'utf8'), /^sealed:/);
   /* the next launch reads it back */
-  assert.deepEqual(f.make().credentials(), { key: KEY, instance: 'lki_abc' });
+  assert.deepEqual(f.make().credentials(), { key: KEY, instance: 'lki_abc', token: null });
 });
 
 test('activate refused: unknown, inactive, at its limit, offline; nothing kept', async () => {
-  for (const [answer, reason] of [[[404, null], 'unknown'], [[403, null], 'inactive'], [[422, null], 'limit'], ['offline', 'offline'], [[500, null], 'offline']]) {
+  for (const [answer, reason] of [[[404, null], 'unknown'], [[403, null], 'inactive'], [[422, null], 'limit'], ['offline', 'offline'], [[500, null], 'offline'], [[429, null], 'offline']]) {
     const f = fixture({ '/licenses/activate': answer });
     const license = f.make();
     assert.deepEqual(await license.activate(KEY, 'Mac'), { ok: false, reason });
@@ -137,4 +144,91 @@ test('a key for another product of the business is refused, and its activation g
 test('a key is never shown whole', () => {
   assert.equal(maskKey(KEY), 'PC-1••••ABCD');
   assert.equal(maskKey('short'), '••••');
+});
+
+test('a kept license edited, or copied from another Mac, is no license', async () => {
+  const f = fixture({ '/licenses/activate': [201, { id: 'lki_abc' }] });
+  await f.make().activate(KEY, 'Mac');
+  const kept = JSON.parse(unseal(readFileSync(f.file)));
+  assert.equal(kept.value.key, KEY);
+  /* another Mac reads the same file */
+  assert.equal(licenseFile({ file: f.file, seal, unseal, machineId: 'MAC-UUID-2' }).read(), null);
+  assert.equal(createLicense({ store: licenseFile({ file: f.file, seal, unseal, machineId: 'MAC-UUID-2' }), dodo: createDodo({ fetch: f.dodo.fetch }) }).state().locked, 'none');
+  /* another key's instance, or the last good check moved on */
+  for (const patch of [{ instance: 'lki_other' }, { okAt: 9e15 }]) {
+    writeFileSync(f.file, seal(JSON.stringify({ ...kept, value: { ...kept.value, ...patch } })));
+    assert.equal(f.store.read(), null, JSON.stringify(patch));
+  }
+  writeFileSync(f.file, seal(JSON.stringify({ value: kept.value })));
+  assert.equal(f.store.read(), null, 'no signature');
+});
+
+test('the clock set back: a check is due, and the 14 days are not stretched', async () => {
+  const answers = { '/licenses/activate': [201, { id: 'lki_abc' }], '/licenses/validate': 'offline' };
+  const f = fixture(answers);
+  const license = f.make();
+  await license.activate(KEY, 'Mac');
+  f.clock.now += 13 * DAY;
+  license.tick();
+  assert.equal(license.due(), true, 'every 3 days');
+  f.clock.now -= 12 * DAY;
+  assert.equal(license.due(), true, 'and whenever the clock went back');
+  /* the latest time seen (day 13) counts, whatever the clock says: still within the 14 days */
+  assert.deepEqual(await f.make().check(), { ok: true, offline: true });
+  /* day 15 is past them, the clock set back or not */
+  f.clock.now = 1_000_000 + 15 * DAY;
+  assert.deepEqual(await f.make().check(), { ok: false, reason: 'grace' });
+});
+
+test('Dodo’s time counts, not this Mac’s: a clock set ahead for a check gains nothing later', async () => {
+  const real = 1_000_000;
+  const answers = { '/licenses/activate': [201, { id: 'lki_abc' }, real], '/licenses/validate': [200, { valid: true }, real] };
+  const f = fixture(answers, { at: real });
+  await f.make().activate(KEY, 'Mac');
+  f.clock.now = real + 365 * DAY;
+  const license = f.make();
+  assert.deepEqual(await license.check(), { ok: true });
+  /* the Mac's clock a year ahead, Dodo's says otherwise: the good check is at Dodo's time */
+  answers['/licenses/validate'] = 'offline';
+  f.clock.now = real + 365 * DAY + DAY;
+  assert.deepEqual(await f.make().check(), { ok: false, reason: 'grace' });
+});
+
+test('a key Dodo turned down stays locked while Dodo cannot be reached', async () => {
+  const answers = { '/licenses/activate': [201, { id: 'lki_abc' }], '/licenses/validate': [200, { valid: false }] };
+  const f = fixture(answers);
+  const license = f.make();
+  await license.activate(KEY, 'Mac');
+  assert.deepEqual(await license.check(), { ok: false, reason: 'revoked' });
+  answers['/licenses/validate'] = 'offline';
+  assert.deepEqual(await f.make().check(), { ok: false, reason: 'revoked' });
+  answers['/licenses/validate'] = [429, null];
+  assert.deepEqual(await license.check(), { ok: false, reason: 'revoked' });
+});
+
+test('Dodo busy (429) is offline, not a lock', async () => {
+  const f = fixture({ '/licenses/activate': [201, { id: 'lki_abc' }], '/licenses/validate': [429, null] });
+  const license = f.make();
+  await license.activate(KEY, 'Mac');
+  assert.deepEqual(await license.check(), { ok: true, offline: true });
+});
+
+test('through the release server: its activation, its token kept and sent; its product refusal is said as such', async () => {
+  const answers = { '/activate': [201, { id: 'lki_abc', business_id: 'bus_1', product: { product_id: 'pdt_promptcut' }, token: 'signed' }] };
+  const f = fixture(answers);
+  const license = f.make({ activateUrl: 'https://releases.example/activate', productId: 'pdt_promptcut', businessId: 'bus_1' });
+  assert.deepEqual(await license.activate(KEY, 'Mac'), { ok: true });
+  assert.deepEqual(f.dodo.calls[0], { url: 'https://releases.example/activate', path: '/activate', body: { license_key: KEY, name: 'Mac' } });
+  assert.deepEqual(license.credentials(), { key: KEY, instance: 'lki_abc', token: 'signed' });
+  answers['/activate'] = [403, { error: 'product' }];
+  assert.deepEqual(await fixture(answers).make({ activateUrl: 'https://releases.example/activate' }).activate(KEY, 'Mac'), { ok: false, reason: 'product' });
+});
+
+test('activated but not kept (the disk refused it): the activation is given back, and nothing is open', async () => {
+  const f = fixture({ '/licenses/activate': [201, { id: 'lki_abc' }], '/licenses/deactivate': [200, null] });
+  const store = { read: () => null, write: () => { throw new Error('disk full'); }, clear: () => {} };
+  const license = createLicense({ store, dodo: createDodo({ mode: 'test', fetch: f.dodo.fetch }) });
+  assert.deepEqual(await license.activate(KEY, 'Mac'), { ok: false, reason: 'failed' });
+  assert.deepEqual(f.dodo.calls.at(-1).body, { license_key: KEY, license_key_instance_id: 'lki_abc' });
+  assert.equal(license.state().locked, 'none');
 });

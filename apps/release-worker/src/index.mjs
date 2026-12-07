@@ -1,110 +1,181 @@
 /**
- * Promptcut's release server, a Cloudflare Worker. Releases sit in a private R2 bucket; only a good license key gets a
- * link to one, and the link lasts 10 minutes.
+ * Promptcut's release server, a Cloudflare Worker. Releases sit in a private R2 bucket; only a Promptcut license key
+ * gets a link to one, and the link lasts 10 minutes.
  *
- *   POST /latest   { key, instance, arch }  → { version, notes, url, sha512, size }   the update .zip (the app)
- *   GET  /download?key=…&arch=arm64         → 302 to the .dmg                         (the website's download page)
- *   POST /kill     (header cf-webhook-auth: KILL_SECRET)  → writes killed.json        (Cloudflare's 95% usage alerts)
+ *   POST /activate { license_key, name }              → Dodo's activation, plus `token`   (the app's license screen)
+ *   POST /latest   { key, instance, token, arch }     → { version, notes, url, sha512, size }   the update .zip
  *
- * The key is checked with Dodo Payments' public validate endpoint (with this Mac's instance, from the app). What is
- * released is the bucket's latest.json (apps/desktop/scripts/release-publish.mjs writes it):
+ * Dodo Payments' public license endpoints need no API key, but only activate says which product a key is for. So the
+ * app activates through here: a key of any other product (PRODUCT_ID, BUSINESS_ID) is refused and its activation given
+ * back, and the instance of one that is ours is signed (`token`, HMAC with LICENSE_SECRET). /latest takes only a
+ * signed instance, and asks Dodo's validate that the key is still good on it. What is released is the bucket's
+ * latest.json (apps/desktop/scripts/release-publish.mjs writes it):
  *   { version, notes, files: { arm64: { zip: { key, sha512, size }, dmg: {…} }, x64: {…} } }
- * Secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) are env bindings; nothing here logs a request, a key or a secret.
+ * Secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, CF_ANALYTICS_TOKEN, LICENSE_SECRET) are env bindings; nothing here
+ * logs a request, a key or a secret.
  *
- * While the bucket has paused.json (usage.mjs, the daily cron: 75% of R2's free allowance reached) or killed.json (95%:
- * the cron, or an alert's webhook to /kill; only `release:publish --unkill` lifts it), /latest and /download answer
- * 503 { paused: true } and the app says updates are paused. Those two files and latest.json are read at most every 10
- * minutes per Worker instance.
+ * The spending guard (`guardUsage`, the hourly cron): this month's R2 use on the account, from Cloudflare's GraphQL
+ * Analytics API in one call. At 75% of R2's free allowance on any of storage, Class A or Class B operations it writes
+ * paused.json; back under (operations start over on the 1st), it deletes it. At 95% it writes paused.json with
+ * `hard: true`, which stays until it is deleted by hand (README). While paused.json is there /latest answers 503
+ * { paused: true } and the app says updates are paused. It and latest.json are read at most every 10 minutes per
+ * Worker instance.
  */
-import { KILLED, PAUSED, guardUsage } from './usage.mjs';
+import { Buffer } from 'node:buffer';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const DODO = { live: 'https://live.dodopayments.com', test: 'https://test.dodopayments.com' };
 const EXPIRES_S = 600;
 const CACHE_MS = 10 * 60_000;
+export const PAUSED = 'paused.json';
+export const FREE = Object.freeze({ storageBytes: 10e9, classA: 1_000_000, classB: 10_000_000 });
+export const SHARE = 0.75;
+export const HARD_SHARE = 0.95;
 
 export default {
   fetch: (request, env) => handle(request, env),
   scheduled: (_event, env, ctx) => ctx.waitUntil(guardUsage(env)),
 };
 
-/** what was read from the bucket lately, per bucket binding: { [key]: { at, value } } */
-const cache = new WeakMap();
-async function cached(env, key, now, read, fresh = false) {
-  const kept = cache.get(env.RELEASES) ?? {};
-  cache.set(env.RELEASES, kept);
-  if (!fresh && kept[key] && now - kept[key].at < CACHE_MS) return kept[key].value;
+/** what was read from the bucket lately, per Worker instance: { [key]: { at, value } } */
+const memory = {};
+async function cached(cache, key, now, read) {
+  if (cache[key] && now - cache[key].at < CACHE_MS) return cache[key].value;
   const value = await read();
-  kept[key] = { at: now, value };
+  cache[key] = { at: now, value };
   return value;
 }
 
-/** @param {Request} request @param {Record<string, any>} env */
-export async function handle(request, env, { fetch: get = fetch, now = Date.now } = {}) {
+/**
+ * @param {Request} request @param {Record<string, any>} env
+ * @param {{ fetch?: typeof fetch, now?: () => number, cache?: Record<string, { at: number, value: any }> }} [options]
+ */
+export async function handle(request, env, { fetch: get = fetch, now = Date.now, cache = memory } = {}) {
   const url = new URL(request.url);
+  if (request.method !== 'POST' || !['/activate', '/latest'].includes(url.pathname)) return new Response('Not found', { status: 404 });
   try {
-    if (request.method === 'POST' && url.pathname === '/kill') {
-      if (!(await sameSecret(request.headers.get('cf-webhook-auth'), env.KILL_SECRET))) return json({ error: 'forbidden' }, 403);
-      const body = await request.json().catch(() => ({}));
-      /* Cloudflare sends a test message when a webhook is saved: answered, nothing stopped */
-      if (/test message/i.test(String(body?.text ?? ''))) return json({ ok: true, test: true });
-      await env.RELEASES.put(KILLED, JSON.stringify({ since: new Date(now()).toISOString(), by: 'alert', alert: String(body?.name ?? '').slice(0, 200) }));
-      await cached(env, 'stopped', now(), async () => true, true);
-      return json({ killed: true });
-    }
-    const stopped = async () => Boolean(await env.RELEASES.head(KILLED)) || Boolean(await env.RELEASES.head(PAUSED));
-    if (['/latest', '/download'].includes(url.pathname) && await cached(env, 'stopped', now(), stopped)) return json({ paused: true }, 503);
-    if (request.method === 'POST' && url.pathname === '/latest') {
-      const body = await request.json().catch(() => ({}));
-      if (!(await licensed(env, get, body?.key, body?.instance))) return json({ error: 'license' }, 403);
-      const { release, file } = await latest(env, body?.arch, 'zip', now);
-      if (!file) return json({ error: 'no release' }, 404);
-      return json({ version: release.version, notes: release.notes ?? '', url: await link(env, file.key, now), sha512: file.sha512, size: file.size });
-    }
-    if (request.method === 'GET' && url.pathname === '/download') {
-      if (!(await licensed(env, get, url.searchParams.get('key'), null))) return new Response('That license key isn’t valid.', { status: 403 });
-      const { file } = await latest(env, url.searchParams.get('arch'), 'dmg', now);
-      if (!file) return new Response('No release yet.', { status: 404 });
-      return new Response(null, { status: 302, headers: { location: await link(env, file.key, now), 'cache-control': 'no-store' } });
-    }
-    return new Response('Not found', { status: 404 });
+    const body = await request.json().catch(() => ({}));
+    if (url.pathname === '/activate') return await activate(env, get, body);
+    if (await cached(cache, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) return json({ paused: true }, 503);
+    if (!signed(env, body?.instance, body?.token) || !(await licensed(env, get, body?.key, body.instance))) return json({ error: 'license' }, 403);
+    const release = await cached(cache, 'latest.json', now(), async () => (await env.RELEASES.get('latest.json'))?.json() ?? null);
+    const file = release?.files?.[body?.arch === 'x64' ? 'x64' : 'arm64']?.zip;
+    if (!file) return json({ error: 'no release' }, 404);
+    return json({ version: release.version, notes: release.notes ?? '', url: await link(env, file.key, now), sha512: file.sha512, size: file.size });
   } catch {
     return json({ error: 'unavailable' }, 503);
   }
 }
 
-/** the header's secret is KILL_SECRET (none set: nothing is), compared in constant time */
-async function sameSecret(given, expected) {
-  if (!given || !expected) return false;
-  const digest = async (text) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-  const [a, b] = await Promise.all([digest(given), digest(expected)]);
-  return a.reduce((diff, byte, i) => diff | (byte ^ b[i]), 0) === 0;
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const dodo = (env, get, path, body) => get(`${DODO[env.DODO_MODE] ?? DODO.live}/licenses/${path}`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
+const goodKey = (key) => typeof key === 'string' && Boolean(key.trim()) && key.length <= 200;
+const sign = (env, instance) => createHmac('sha256', env.LICENSE_SECRET).update(`${env.PRODUCT_ID}\0${instance}`).digest('base64url');
+
+/** the token is this worker's signature of the instance (no LICENSE_SECRET or PRODUCT_ID set: nothing is) */
+function signed(env, instance, token) {
+  if (!env.LICENSE_SECRET || !env.PRODUCT_ID || typeof instance !== 'string' || !instance || typeof token !== 'string') return false;
+  const want = Buffer.from(sign(env, instance));
+  const given = Buffer.from(token);
+  return given.length === want.length && timingSafeEqual(given, want);
 }
 
-const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+/** Dodo's activation, kept only for a key of PRODUCT_ID (of BUSINESS_ID); Dodo's refusals passed on as they are. */
+async function activate(env, get, body) {
+  if (!env.LICENSE_SECRET || !env.PRODUCT_ID || !env.BUSINESS_ID) return json({ error: 'unavailable' }, 503);
+  const key = body?.license_key;
+  if (!goodKey(key) || typeof body?.name !== 'string') return json({ error: 'license' }, 404);
+  const res = await dodo(env, get, 'activate', { license_key: key.trim(), name: body.name.slice(0, 100) });
+  if (res.status === 429 || res.status >= 500) return json({ error: 'unavailable' }, 503);
+  const got = await res.json().catch(() => null);
+  if ((res.status !== 200 && res.status !== 201) || typeof got?.id !== 'string') return json({ error: 'license' }, res.ok ? 502 : res.status);
+  if (got.product?.product_id !== env.PRODUCT_ID || got.business_id !== env.BUSINESS_ID) {
+    await dodo(env, get, 'deactivate', { license_key: key.trim(), license_key_instance_id: got.id }).catch(() => {});
+    return json({ error: 'product' }, 403);
+  }
+  return json({ id: got.id, business_id: got.business_id, product: { product_id: got.product.product_id }, token: sign(env, got.id) }, 201);
+}
 
-/** Dodo says the key is good (and, from the app, still activated on this Mac). Dodo down is an error, not a no. */
+/** Dodo says the key is good and still activated on this Mac. Dodo down or busy is an error, not a no. */
 async function licensed(env, get, key, instance) {
-  if (typeof key !== 'string' || !key.trim() || key.length > 200) return false;
-  const res = await get(`${DODO[env.DODO_MODE] ?? DODO.live}/licenses/validate`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ license_key: key.trim(), ...(typeof instance === 'string' && instance ? { license_key_instance_id: instance } : {}) }),
-  });
-  if (res.status >= 500) throw new Error('dodo');
+  if (!goodKey(key)) return false;
+  const res = await dodo(env, get, 'validate', { license_key: key.trim(), license_key_instance_id: instance });
+  if (res.status >= 500 || res.status === 429) throw new Error('dodo');
   return res.status === 200 && (await res.json().catch(() => null))?.valid === true;
 }
 
-async function latest(env, arch, kind, now) {
-  const release = await cached(env, 'latest.json', now(), async () => {
-    const object = await env.RELEASES.get('latest.json');
-    return object ? object.json() : null;
-  });
-  return { release, file: release?.files?.[arch === 'x64' ? 'x64' : 'arm64']?.[kind] ?? null };
-}
-
 const link = (env, key, now) => presign({
-  host: `${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`, path: `/${env.R2_BUCKET}/${key}`, region: 'auto',
+  host: `${env.ACCOUNT_ID}.r2.cloudflarestorage.com`, path: `/${env.R2_BUCKET}/${key}`, region: 'auto',
   id: env.R2_ACCESS_KEY_ID, secret: env.R2_SECRET_ACCESS_KEY, expires: EXPIRES_S, now: now(),
 });
+
+/* ── the spending guard ── */
+
+/* developers.cloudflare.com/r2/pricing: what each operation is billed as (deletes are free) */
+const CLASS_A = new Set(['ListBuckets', 'PutBucket', 'ListObjects', 'PutObject', 'CopyObject', 'CompleteMultipartUpload', 'CreateMultipartUpload',
+  'LifecycleStorageTierTransition', 'ListMultipartUploads', 'UploadPart', 'UploadPartCopy', 'ListParts', 'PutBucketEncryption', 'PutBucketCors',
+  'PutBucketLifecycleConfiguration']);
+const CLASS_B = new Set(['HeadBucket', 'HeadObject', 'GetObject', 'UsageSummary', 'GetBucketEncryption', 'GetBucketLocation', 'GetBucketCors',
+  'GetBucketLifecycleConfiguration']);
+
+const QUERY = `query R2Usage($accountTag: string!, $startDate: Time, $endDate: Time) {
+  viewer { accounts(filter: { accountTag: $accountTag }) {
+    r2OperationsAdaptiveGroups(limit: 10000, filter: { datetime_geq: $startDate, datetime_leq: $endDate }) { sum { requests } dimensions { actionType } }
+    r2StorageAdaptiveGroups(limit: 10000, filter: { datetime_geq: $startDate, datetime_leq: $endDate }, orderBy: [datetime_DESC]) {
+      max { payloadSize metadataSize } dimensions { datetime bucketName }
+    }
+  } }
+}`;
+
+/** This month's use: Class A and B operations so far, and storage (each bucket's largest this month, added up). */
+export async function readUsage(env, { fetch: get = fetch, now = Date.now } = {}) {
+  const at = new Date(now());
+  const res = await get('https://api.cloudflare.com/client/v4/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` },
+    body: JSON.stringify({ query: QUERY, variables: {
+      accountTag: env.ACCOUNT_ID, startDate: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString(), endDate: at.toISOString(),
+    } }),
+  });
+  const body = await res.json().catch(() => null);
+  const account = body?.data?.viewer?.accounts?.[0];
+  if (!res.ok || body?.errors?.length || !account) throw new Error(`analytics ${res.status}`);
+  const usage = { storageBytes: 0, classA: 0, classB: 0 };
+  for (const group of account.r2OperationsAdaptiveGroups ?? []) {
+    const type = group.dimensions?.actionType;
+    if (CLASS_A.has(type)) usage.classA += group.sum?.requests ?? 0;
+    else if (CLASS_B.has(type)) usage.classB += group.sum?.requests ?? 0;
+  }
+  const buckets = new Map();
+  for (const group of account.r2StorageAdaptiveGroups ?? []) {
+    const name = group.dimensions?.bucketName ?? '';
+    buckets.set(name, Math.max(buckets.get(name) ?? 0, (group.max?.payloadSize ?? 0) + (group.max?.metadataSize ?? 0)));
+  }
+  for (const bytes of buckets.values()) usage.storageBytes += bytes;
+  return usage;
+}
+
+/** Which of storage, classA, classB are at `share` of the free allowance or past it. */
+export const overLimits = (usage, share = SHARE) => Object.keys(FREE).filter((what) => usage[what] >= FREE[what] * share);
+
+/** The hourly check: a hard pause at 95% stays; else pause at 75% or lift it below. One write at most, only on a change. */
+export async function guardUsage(env, options = {}) {
+  const now = options.now ?? Date.now;
+  const marker = await env.RELEASES.get(PAUSED);
+  /* unreadable counts as hard: a pause nobody can read is lifted by hand */
+  const held = marker ? await marker.json().catch(() => ({ hard: true })) : null;
+  if (held?.hard) return { hard: true, paused: true };
+  const usage = await readUsage(env, options);
+  const write = (value) => env.RELEASES.put(PAUSED, JSON.stringify({ since: new Date(now()).toISOString(), ...value, usage }));
+  const hard = overLimits(usage, HARD_SHARE);
+  if (hard.length) { await write({ hard: true, over: hard }); return { usage, over: hard, hard: true, paused: true }; }
+  const over = overLimits(usage);
+  if (over.length && !held) await write({ hard: false, over });
+  else if (!over.length && held) await env.RELEASES.delete(PAUSED);
+  return { usage, over, hard: false, paused: over.length > 0 };
+}
 
 /* ── an S3 presigned URL (AWS Signature Version 4, query string), which R2's S3 API takes; the release command
       (apps/desktop/scripts/release-publish.mjs) uploads with it too ── */

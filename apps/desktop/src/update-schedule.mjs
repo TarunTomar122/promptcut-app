@@ -4,7 +4,7 @@
  * 5-minute tick, so a dropped connection does not cost 6 hours; a feed that is not there (a channel nothing was
  * published to yet) is tried hourly.
  *
- * `quiet` (the release server's, licensed-updates.mjs): at most one check every 6 hours, across launches too (`last`,
+ * `quiet` (the release server's, updates.mjs): at most one check every 6 hours, across launches too (`last`,
  * when the last one was; `onCheck` keeps it). No retry after a failure, and a launch or a wake looks only when 6 hours
  * have passed. A click (the menu, Update) still checks at once.
  */

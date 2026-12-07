@@ -47,7 +47,6 @@ import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installPromptcutCommand } from './promptcut-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { startUpdates } from './updates.mjs';
-import { startLicensedUpdates } from './licensed-updates.mjs';
 import { startLicensing } from './licensing.mjs';
 import { stepAside } from './update-launch.mjs';
 import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath } from './ffmpeg-runtime.mjs';
@@ -153,10 +152,12 @@ let ffmpegFound = null;
 /** ffmpeg is being downloaded (ffmpeg-runtime.mjs): Studio's "not found" at its start is not the last word */
 let ffmpegFetching = false;
 const tellFfmpeg = (state) => { ffmpegFound = state; broadcast('desktop:ffmpeg', state); };
-/** @type {ReturnType<typeof startUpdates> | ReturnType<typeof startLicensedUpdates> | null} */
+/** @type {ReturnType<typeof startUpdates> | null} */
 let updates = null;
 /** @type {ReturnType<typeof startLicensing> | null} */
 let licensing = null;
+/** the license stopped being good while the app was open: Studio is stopped and not started again (licensing.mjs) */
+let licenseLocked = false;
 let quitting = false;
 let studioRestartsOnExit;
 function markQuitting() {
@@ -192,7 +193,7 @@ function placeBrowser(raise = false) {
 const BACKGROUND = { light: '#ededed', dark: '#141414' };
 
 function focusWindow() {
-  if (!win) return;
+  if (!win || licenseLocked) return;
   cancelWindowClose();
   if (win.isMinimized()) win.restore();
   win.show();
@@ -612,6 +613,8 @@ const unseal = (data) => {
   const kind = data.subarray(0, 4).toString();
   return kind === 'enc:' ? safeStorage.decryptString(data.subarray(4)) : data.subarray(4).toString();
 };
+/** A message box over the window when there is one. */
+const showMessage = (options) => (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
 
 /** The page's theme (Studio's), for the window behind it and the system's menus and dialogs. */
 function setTheme(next) {
@@ -697,7 +700,7 @@ let secrets;
 let studioEnv = null;
 
 async function runStudio(env) {
-  if (quitting) return;
+  if (quitting || licenseLocked) return;
   if (secrets === undefined) secrets = studioSecrets({ dataDir: DATA, available: safeStorage.isEncryptionAvailable(), seal, unseal, log });
   let startedAt;
   const next = await startWindowStudio({
@@ -721,7 +724,7 @@ async function runStudio(env) {
       else broadcast('desktop:studio-browser', message);
     },
     onExit: (code) => {
-      if (quitting) return;
+      if (quitting || licenseLocked) return;
       const what = `Studio process exited (${code})`;
       log(`${new Date().toISOString()} ${what}\n`);
       studioProblem('utility process', what, String(code));
@@ -756,26 +759,41 @@ async function studioBusy() {
 }
 
 async function start() {
-  /* the license (licensing.mjs): no good key, the license screen instead of the app */
+  const updatesUrl = SOLD && typeof PRODUCT.updatesUrl === 'string' ? PRODUCT.updatesUrl.trim() : '';
+  /* the license (licensing.mjs): no good key, the license screen instead of the app, and no Studio behind it */
   licensing = startLicensing({
     required: SOLD && Boolean(PRODUCT.dodo?.mode), dataDir: DATA, productName: PRODUCT_NAME, dodo: PRODUCT.dodo ?? null,
-    supportUrl: typeof PRODUCT.supportUrl === 'string' ? PRODUCT.supportUrl.trim() : '', seal, unseal, getWindow: () => win,
+    supportUrl: typeof PRODUCT.supportUrl === 'string' ? PRODUCT.supportUrl.trim() : '', updatesUrl, seal, unseal, getWindow: () => win, showMessage,
+    onLock: async () => {
+      licenseLocked = true;
+      /* an export under way is the person's work: it finishes first */
+      while (studio && await studioBusy().catch(() => false)) await new Promise((resolve) => setTimeout(resolve, 30_000));
+      const running = studio;
+      studio = null;
+      await running?.quit();
+    },
+    onUnlock: async () => {
+      licenseLocked = false;
+      try { await runStudio(env); } catch (error) { log(`Studio did not start again: ${error.stack ?? error}\n`); }
+    },
   });
   const licensed = await licensing.ensure();
   if (!licensed.ok) { app.quit(); return; }
-  /* updates: Restart (Update, from the release server) waits while an agent's turn runs or Studio exports, either would be lost */
-  const updatesUrl = SOLD && typeof PRODUCT.updatesUrl === 'string' ? PRODUCT.updatesUrl.trim() : '';
-  updates = (updatesUrl ? startLicensedUpdates : startUpdates)({
+  /* updates: Restart (Update, from the release server) waits while an agent's turn runs or Studio exports, either would be
+     lost; a busy check that does not answer is no go-ahead */
+  updates = startUpdates({
     updatesUrl,
     bundleId: IDENTITY.bundleId,
     credentials: licensing.credentials,
     dataDir: DATA,
     productName: PRODUCT_NAME,
     getWindow: () => win,
+    showMessage,
     onState: (next) => broadcast('desktop:update', next),
     prepareRestart: async () => {
       if (localAgents?.isBusy()) return { ok: false, error: 'agent-busy' };
-      return await studioBusy().catch(() => false) ? { ok: false, error: 'exporting' } : { ok: true };
+      const busy = await studioBusy().catch(() => null);
+      return busy === null ? { ok: false, error: 'unsure' } : busy ? { ok: false, error: 'exporting' } : { ok: true };
     },
     /* what before-quit would do, done first (`quitting`), so the quit Squirrel starts is not held up or cancelled */
     beforeInstall: async () => {
@@ -1454,7 +1472,8 @@ async function start() {
   }
   showMenu();
 
-  win.show();
+  /* a license check that failed while the app was opening has the license screen up instead */
+  if (!licenseLocked) win.show();
   if (needFfmpeg) void downloadFfmpeg();
   studioRestartsOnExit = studioRestarts({
     start: () => runStudio(env),
@@ -1498,7 +1517,7 @@ app.on('before-quit', (event) => {
         const language = appLanguage(state.language, app.getPreferredSystemLanguages());
         const [message, detail, quitAnyway, keepWorking] = QUIT_BUSY_WORDS[language] ?? QUIT_BUSY_WORDS.en;
         const options = { type: /** @type {const} */ ('warning'), title: PRODUCT_NAME, message, detail, buttons: [quitAnyway, keepWorking], defaultId: 1, cancelId: 1 };
-        const { response } = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+        const { response } = await showMessage(options);
         if (response !== 0) return;
       }
       quitAsked = true;

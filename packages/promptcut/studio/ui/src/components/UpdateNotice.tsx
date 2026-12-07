@@ -10,7 +10,7 @@ import { useT } from '@/i18n';
 import { useHostUpdate } from '@/lib/host';
 import styles from './UpdateNotice.module.css';
 
-const WAITING = { 'agent-busy': 'update.agentBusy', exporting: 'update.exporting', 'install-failed': 'update.installFailed', failed: 'update.failed', paused: 'update.paused' } as const;
+const WAITING = { 'agent-busy': 'update.agentBusy', exporting: 'update.exporting', 'install-failed': 'update.installFailed', unsure: 'update.unsure', failed: 'update.failed', paused: 'update.paused' } as const;
 const INSTALL_WAITING = { 'agent-busy': 'update.waitAgent', exporting: 'update.waitExport' } as const;
 const LATER_KEY = 'promptcut.update.later';
 

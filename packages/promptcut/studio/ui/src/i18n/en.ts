@@ -168,6 +168,7 @@ export const en = {
     waitExport: 'Updating when the export finishes.',
     failed: 'The update didn’t work. Promptcut is unchanged.',
     paused: 'Updates are paused for a bit. Your app keeps working.',
+    unsure: 'Couldn’t tell if Promptcut is busy. Finish or save your work, then try again.',
     webUpdate: 'Update',
     webAvailable: 'Promptcut {version} is out. Promptcut restarts on it, and the pages open on it come back.',
     webUpdating: 'Updating…',

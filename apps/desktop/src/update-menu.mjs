@@ -10,7 +10,7 @@ import { UPDATE_DIALOG_WORDS } from './i18n/update-dialogs.mjs';
  * @param {{ controller: { check: () => Promise<any>, restart: () => Promise<{ ok: boolean, error?: string }> },
  *           showMessage: (options: Electron.MessageBoxOptions) => Promise<{ response: number }>, focusWindow: () => void,
  *           productName?: string, offer?: { notes: () => string } | null }} options
- * `offer`: updates that download only when the person says (licensed-updates.mjs): one found is offered with Update,
+ * `offer`: updates that download only when the person says (updates.mjs `updatesUrl`): one found is offered with Update,
  * which downloads and installs it (`restart`), its progress in the top bar.
  */
 export function createManualUpdateCheck({ controller, showMessage, focusWindow, productName = 'Promptcut', offer = null }) {
