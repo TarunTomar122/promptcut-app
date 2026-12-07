@@ -15,8 +15,13 @@ export { ADJUST_KEYS, ADJUST_RANGE, isNeutral, type Adjust, type AdjustKey } fro
 export type ColorClip = { id: string; style: string | undefined };
 /** A file's text as read: null when it is not there; undefined while it is being read. */
 export type ColorText = (path: string) => string | null | undefined;
-/** What a change writes: each clip's style (null: none left), and the files, whole. */
-export type ColorWrite = { styles: { id: string; style: string | null; expect?: string | null; expectSrc?: string }[]; files: { path: string; text: string }[] };
+/**
+ * A file a change writes, whole (null: only checked, nothing written); `base`, the text it was made from (null: none
+ * there), so it is not written over one changed meanwhile, and nothing is written when it changed (lib/color-files).
+ */
+export type ColorFileWrite = { path: string; text: string | null; base?: string | null };
+/** What a change writes: each clip's style (null: none left; `expect`, the style it was made from), and the files. */
+export type ColorWrite = { styles: { id: string; style: string | null; expect?: string | null; expectSrc?: string }[]; files: ColorFileWrite[] };
 /** The library's filter as the inspector puts it on: its id, its name, its grade. */
 export type ColorFilter = { id: string; title: string; grade: FilterGrade };
 
@@ -78,9 +83,9 @@ export function lutWrite(clips: readonly ColorClip[], lut: { path: string; text:
 /** Whether a filter (by its slug) is the library item `id`. */
 export const isFilter = (slug: string, id: string): boolean => filterSlug(id) === slug;
 
-/** Files Promptcut brings for ordinary video: written into the project when a chain names one it does not have. */
-function needed(chain: readonly string[], text: ColorText, standard: Readonly<Record<string, string>>): { path: string; text: string }[] {
-  return chain.flatMap((p) => (standard[p] != null && text(p) == null ? [{ path: p, text: standard[p] }] : []));
+/** Files Promptcut brings for ordinary video: written into the project when a chain names one it does not have (only then: one there is never written over). */
+function needed(chain: readonly string[], text: ColorText, standard: Readonly<Record<string, string>>): ColorFileWrite[] {
+  return chain.flatMap((p) => (standard[p] != null && text(p) === null ? [{ path: p, text: standard[p], base: null }] : []));
 }
 
 /**
@@ -91,7 +96,7 @@ function needed(chain: readonly string[], text: ColorText, standard: Readonly<Re
 export function layerWrite(clips: readonly ColorClip[], text: ColorText, layer: 'own' | string, edit: (old: string | null, clip: ColorClip) => string, standard: Readonly<Record<string, string>>): ColorWrite {
   const out: ColorWrite = { styles: [], files: [] };
   const seen = new Set<string>();
-  const put = (path: string, t: string) => { if (!seen.has(path)) { seen.add(path); out.files.push({ path, text: t }); } };
+  const put = (f: ColorFileWrite) => { if (!seen.has(f.path)) { seen.add(f.path); out.files.push(f); } };
   let shared: string | null = null;
   for (const clip of clips) {
     const path = layer === 'own' ? ownPath(clip) : layer;
@@ -101,9 +106,9 @@ export function layerWrite(clips: readonly ColorClip[], text: ColorText, layer: 
     const empty = elementsOf(next).length === 0;
     const chain = chainOf(clip.style);
     const after = empty && layer === 'own' ? withoutLayer(chain, path) : withLayer(chain, path);
-    if (next !== had && !(empty && had == null)) put(path, next);
-    for (const f of needed(after, text, standard)) put(f.path, f.text);
-    out.styles.push({ id: clip.id, style: withChain(clip.style, after) });
+    if (next !== had && !(empty && had == null)) put({ path, text: next, base: had });
+    for (const f of needed(after, text, standard)) put(f);
+    out.styles.push({ id: clip.id, style: withChain(clip.style, after), expect: clip.style || null });
   }
   return out;
 }
@@ -172,7 +177,8 @@ export function detachWrite(clip: ColorClip, text: ColorText, layer: string, sta
 export function copyWrite(from: ColorClip, to: readonly ColorClip[], text: ColorText, standard: Readonly<Record<string, string>>): ColorWrite {
   const src = partsOf(chainOf(from.style));
   const mine = text(ownPath(from)) ?? null;
-  const out: ColorWrite = { styles: [], files: [] };
+  /* its own as it was copied (or none): only checked, the copy refused when it changed before it is written */
+  const out: ColorWrite = { styles: [], files: [{ path: ownPath(from), text: null, base: mine }] };
   for (const clip of to) {
     if (clip.id === from.id) continue;
     const p = partsOf(chainOf(clip.style));
@@ -180,9 +186,9 @@ export function copyWrite(from: ColorClip, to: readonly ColorClip[], text: Color
     const shared = src.layers.filter((l) => l !== ownPath(from));
     const layers = [...shared, ...(mine ? [own] : [])];
     const chain = layers.length || src.after.length ? (layers.length ? [p.input ?? src.input ?? SDR_INPUT, ...layers, p.output ?? src.output ?? OUTPUT, ...src.after] : [...src.after]) : [];
-    if (mine) out.files.push({ path: own, text: mine.replace(/<ProcessList([^>]*)id="[^"]*"/, `<ProcessList$1id="${own.split('/').pop()!.replace(/\.ctf$/, '')}"`) });
+    if (mine) out.files.push({ path: own, text: mine.replace(/<ProcessList([^>]*)id="[^"]*"/, `<ProcessList$1id="${own.split('/').pop()!.replace(/\.ctf$/, '')}"`), base: text(own) ?? null });
     for (const f of needed(chain, text, standard)) if (!out.files.some((x) => x.path === f.path)) out.files.push(f);
-    out.styles.push({ id: clip.id, style: withChain(clip.style, chain) });
+    out.styles.push({ id: clip.id, style: withChain(clip.style, chain), expect: clip.style || null });
   }
   return out;
 }
@@ -203,7 +209,7 @@ export function filterWrite(clips: readonly ColorClip[], text: ColorText, filter
     for (const f of needed(chain, text, standard)) if (!seen.has(f.path)) { seen.add(f.path); out.files.push(f); }
     const css = declared(clip.style ?? '', 'filter');
     const style = css != null ? withDeclarations(clip.style ?? '', { filter: withGrade(css, null) }) : clip.style;
-    out.styles.push({ id: clip.id, style: withChain(style, chain) });
+    out.styles.push({ id: clip.id, style: withChain(style, chain), expect: clip.style || null });
   }
   return out;
 }
@@ -213,7 +219,7 @@ export function draftOf(write: ColorWrite, id: string): { files: string[]; texts
   const style = write.styles.find((s) => s.id === id)?.style;
   if (style === undefined) return null;
   const files = chainOf(style);
-  return { files, texts: Object.fromEntries(write.files.filter((f) => files.includes(f.path)).map((f) => [f.path, f.text])) };
+  return { files, texts: Object.fromEntries(write.files.flatMap((f) => (f.text != null && files.includes(f.path) ? [[f.path, f.text]] : []))) };
 }
 
 export { OUTPUT, SDR_INPUT };

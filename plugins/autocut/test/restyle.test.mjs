@@ -79,3 +79,63 @@ test('a cut made again with the same look keeps the grade on its clips: never fi
   await applyModules(root, { clipId: 'host', modules: { ...off, look: { ...look, strength: 60 }, cuts: { on: false, pace: 'tight' } } });
   assert.notEqual(await lutOf(), applied);
 });
+
+test('a look changed on clips graded by hand changes only the look in their chain: their own color stays in it', async (t) => {
+  const root = await project(t);
+  /* a 2-point LUT that swaps red and blue, the look picked */
+  const swap = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${b} ${g} ${r}`))).join('\n')}\n`;
+  await mkdir(join(root, 'looks/luts'), { recursive: true });
+  await writeFile(join(root, 'looks/luts/mine.cube'), swap);
+  const look = (strength) => ({ on: true, path: 'looks/luts/mine.cube', strength });
+  await applyModules(root, { clipId: 'host', modules: { ...off, look: look(100) } });
+  /* graded in the inspector: the clip's own layer in its chain, before the look */
+  const own = 'looks/shot-host.ctf';
+  await writeFile(join(root, own), '<?xml version="1.0" encoding="UTF-8"?>\n<ProcessList version="2.5" id="shot-host">\n</ProcessList>\n');
+  await film.changeProjectFilm(root, (value) => {
+    const clip = value.tracks[0].clips[0];
+    clip.style = clip.style.replace(/--pc-lut: (url\([^)]*\))/, `--pc-lut: url(looks/in-rec709.ctf) url(${own}) url(looks/out-rec709.ctf) $1`);
+    return { value };
+  });
+  const chain = async () => (await film.readProjectFilm(root)).value.tracks[0].clips[0].style?.match(/--pc-lut:([^;]*)/)?.[1].match(/url\(([^)]*)\)/g).map((u) => u.slice(4, -1));
+  const was = await chain();
+  assert.equal(was.length, 4);
+
+  /* the look's strength changed: its new file in place of the old, the clip's own color where it was */
+  const result = await applyModules(root, { clipId: 'host', modules: { ...off, look: look(60) } });
+  assert.equal(result.kept, 'edits');
+  const now = await chain();
+  assert.deepEqual(now.slice(0, 3), ['looks/in-rec709.ctf', own, 'looks/out-rec709.ctf']);
+  assert.match(now[3], /^looks\/luts\/autocut-[a-f0-9]{24}\.cube$/);
+  assert.notEqual(now[3], was[3]);
+
+  /* and the look off: the clip's own color alone */
+  await applyModules(root, { clipId: 'host', modules: { ...off, look: { ...look(60), on: false } } });
+  assert.deepEqual(await chain(), ['looks/in-rec709.ctf', own, 'looks/out-rec709.ctf']);
+});
+
+test('a look strength changed keeps its place in a hand-graded chain: the person\'s correction after it stays after it', async (t) => {
+  const root = await project(t);
+  const swap = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${b} ${g} ${r}`))).join('\n')}\n`;
+  await mkdir(join(root, 'looks'), { recursive: true });
+  /* a look that is a layer of the grade (not one for the screen) */
+  await writeFile(join(root, 'looks/mine.cube'), swap);
+  const look = (strength) => ({ on: true, path: 'looks/mine.cube', strength });
+  await applyModules(root, { clipId: 'host', modules: { ...off, look: look(100) } });
+  const chain = async () => (await film.readProjectFilm(root)).value.tracks[0].clips[0].style?.match(/--pc-lut:([^;]*)/)?.[1].match(/url\(([^)]*)\)/g).map((u) => u.slice(4, -1));
+  const [input, was, output] = await chain();
+  assert.match(was, /^looks\/autocut-[a-f0-9]{24}\.cube$/);
+  /* the person's own correction after the look, as the inspector puts it */
+  const own = 'looks/shot-host.ctf';
+  await writeFile(join(root, own), '<?xml version="1.0" encoding="UTF-8"?>\n<ProcessList version="2.5" id="shot-host">\n</ProcessList>\n');
+  await film.changeProjectFilm(root, (value) => {
+    const clip = value.tracks[0].clips[0];
+    clip.style = clip.style.replace(/--pc-lut:[^;]*/, `--pc-lut: url(${input}) url(${was}) url(${own}) url(${output})`);
+    return { value };
+  });
+  await applyModules(root, { clipId: 'host', modules: { ...off, look: look(60) } });
+  const now = await chain();
+  assert.equal(now.length, 4);
+  assert.notEqual(now[1], was);
+  assert.match(now[1], /^looks\/autocut-[a-f0-9]{24}\.cube$/);
+  assert.deepEqual([now[0], now[2], now[3]], [input, own, output], 'the new look where the old one was, the correction still after it');
+});

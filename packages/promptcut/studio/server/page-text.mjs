@@ -65,8 +65,20 @@ export async function readPage(root, rel) {
  * @param {string} root @param {unknown} rel @param {string | null} text @param {string | null} expect
  * @param {{ undo?: boolean }} [how]
  */
-export async function writePage(root, rel, text, expect, { undo = false } = {}) {
+export async function writePage(root, rel, text, expect, how) {
+  /* one write of a page at a time, each after the one before it (two made from the same rev: the second refused) */
   const abs = pagePath(root, rel);
+  const run = (writing.get(abs) ?? Promise.resolve()).then(() => writeNow(abs, root, rel, text, expect, how));
+  const tail = run.catch(() => {});
+  writing.set(abs, tail);
+  void tail.then(() => { if (writing.get(abs) === tail) writing.delete(abs); });
+  return run;
+}
+/** @type {Map<string, Promise<void>>} */
+const writing = new Map();
+
+/** @param {string} abs @param {string} root @param {unknown} rel @param {string | null} text @param {string | null} expect @param {{ undo?: boolean }} [how] */
+async function writeNow(abs, root, rel, text, expect, { undo = false } = {}) {
   const bytes = existsSync(abs) ? await readFile(abs) : null;
   const now = bytes ? revOf(bytes) : null;
   if (now !== expect) {
