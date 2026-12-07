@@ -58,6 +58,7 @@ import {
   Blend,
   Plus,
   Scissors,
+  Images, Mic, Music, LayoutGrid, Type, AudioLines, Captions as CaptionsGlyph,
 } from 'lucide-react';
 import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'promptcut/studio/react';
 import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, newTrackSpot, parseFilmDocLoc, pasteLane, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@promptcut/film/page';
@@ -112,7 +113,9 @@ import {
 } from '../lib/timeline-look';
 
 /** Track head column: the track's name + lock + hide + original sound (each switch a 28 px target). */
-const HEAD_W = 168;
+/* a head is its track's tile and name; its switches take the name's place while the head is pointed at (or holds the
+   keyboard), and one that is on keeps its place */
+const HEAD_W = 112;
 const COLLAPSED_HEAD_W = 28;
 const EMPTY_HEAD_W = 12;
 /** Side length of the square cover tile, in pixels. */
@@ -121,10 +124,6 @@ const COVER_LEFT_GAP = 5;
 const COVER_RIGHT_GAP = 8;
 const COVER_COL_W = COVER_LEFT_GAP + COVER_TILE + COVER_RIGHT_GAP;
 /** A row at least this tall shows its track's name under the badge (a lower one says it on hover). */
-/** The room solo's S takes in a head. */
-const HEAD_SOLO_W = 30;
-/** A head switch's column: its whole 28 px target. */
-const HEAD_SWITCH_W = 28;
 /* the head toggles' icons: at 10 px lock and eye are indistinguishable dots on Retina */
 const HEAD_ICON_H = 13;
 /** Toolbar height. The playhead layer starts below it, so it is a constant. */
@@ -255,16 +254,32 @@ const TL = {
  * V1, V2… for picture or A1, A2… for sound as editors number tracks (timeline-layout badgeRows), in its hover title,
  * and its name where nothing names it.
  */
+/** A track's tile on its head: its clips' colour and what it holds, by its name (lib/timeline-look trackKindName). */
+function laneTile(track: TimelineTrack, name: string): { color: string; Icon: typeof Film } {
+  if (/^Captions/.test(name)) return { color: 'var(--clip-text)', Icon: CaptionsGlyph };
+  if (/^Text/.test(name)) return { color: 'var(--clip-text)', Icon: Type };
+  if (/^Music/.test(name)) return { color: 'var(--clip-music)', Icon: Music };
+  if (/^Sound FX/.test(name)) return { color: 'var(--clip-sfx)', Icon: AudioLines };
+  if (track.kind === 'audio' || track.role === 'audio') return { color: 'var(--clip-audio)', Icon: Mic };
+  if (/^Graphics/.test(name) || track.role === 'mg') return { color: 'var(--clip-page)', Icon: LayoutGrid };
+  if (/^B-roll|^Overlay/.test(name)) return { color: 'var(--clip-video)', Icon: Images };
+  return { color: 'var(--clip-video)', Icon: Film };
+}
+
 function LaneMark({ track, name }: { track: TimelineTrack; name: string }) {
   const badge = track.badge ?? '';
+  const { color, Icon } = laneTile(track, name);
   return (
-    <span
-      data-lane-name={name}
-      title={badge && badge !== name ? `${name} (${badge})` : name}
-      className="block min-w-0 truncate text-[12px] font-medium leading-[16px]"
-      style={{ color: HEAD_LABEL_COLOR, opacity: track.hidden ? 0.5 : 1 }}
-    >
-      {name}
+    <span className="flex min-w-0 items-center gap-1.5" style={{ opacity: track.hidden ? 0.5 : 1 }}>
+      <span aria-hidden data-lane-tile="" className="grid size-5 shrink-0 place-items-center rounded-[5px] text-white" style={{ background: color }}><Icon size={12} strokeWidth={2} /></span>
+      <span
+        data-lane-name={name}
+        title={badge && badge !== name ? `${name} (${badge})` : name}
+        className="block min-w-0 truncate text-[12px] font-medium leading-[16px]"
+        style={{ color: HEAD_LABEL_COLOR }}
+      >
+        {name}
+      </span>
     </span>
   );
 }
@@ -1017,9 +1032,11 @@ function TimelineRangeBar({
       className="tl-range relative min-w-0 shrink-0 touch-none"
       style={{ height, cursor: thumb.canDrag ? 'pointer' : 'default' }}
     >
+      {/* nothing to scroll to while the whole film fits: no bar is drawn (its room stays, so nothing moves) */}
       <div
         className="tl-range-thumb absolute inset-y-0"
-        style={{ left: thumb.left, width: thumb.width }}
+        data-range-fits={thumb.canDrag ? undefined : ''}
+        style={{ left: thumb.left, width: thumb.width, visibility: thumb.canDrag ? undefined : 'hidden' }}
       />
     </div>
   );
@@ -2270,7 +2287,7 @@ export const Timeline = React.memo(function Timeline({
     if (targetLane && !tracks.some((tr) => tr.lane === targetLane)) setTargetLane(null);
   }, [tracks, targetLane]);
   const [headsCollapsed, setHeadsCollapsed] = React.useState(false);
-  const editHeadW = emptyEdit ? EMPTY_HEAD_W : headsCollapsed ? COLLAPSED_HEAD_W : HEAD_W + (solo ? HEAD_SOLO_W : 0);
+  const editHeadW = emptyEdit ? EMPTY_HEAD_W : headsCollapsed ? COLLAPSED_HEAD_W : HEAD_W;
   const headW = layers?.headWidth ?? editHeadW;
   /* picking clips lets the gap go; so does an edit that fills or moves it */
   React.useEffect(() => { if (selected.length) setGap(null); }, [selected.length]);
@@ -3333,7 +3350,7 @@ export const Timeline = React.memo(function Timeline({
       /* each head is its own block with gaps between, matching its row one to one */
       <div
         key={track.lane}
-        className={`group/head relative grid w-full items-center ${headsCollapsed ? 'justify-items-center px-0.5' : 'pl-2 pr-1'}`}
+        className={`group/head relative grid w-full items-center ${headsCollapsed ? 'justify-items-center px-0.5' : 'pl-1.5 pr-0.5'}`}
         data-lane-reorder={canReorder ? '1' : '0'}
         data-lane-target={targeted ? '1' : '0'}
         data-lane-type={track.kind}
@@ -3350,7 +3367,7 @@ export const Timeline = React.memo(function Timeline({
           marginTop: GAP,
           height: h,
           /* what the row holds on the left, its name; its switches after it, each in its own 28 px column */
-          gridTemplateColumns: headsCollapsed ? 'minmax(0, 1fr)' : `minmax(0, 1fr) repeat(${solo ? 4 : 3}, ${HEAD_SWITCH_W}px)`,
+          gridTemplateColumns: headsCollapsed ? 'minmax(0, 1fr)' : `minmax(0, 1fr) repeat(${solo ? 4 : 3}, auto)`,
           background: TL.trackHead,
           boxShadow: chatLit ? CHAT_RING : undefined,
           opacity: liftingHead ? 0.45 : 1,
@@ -3802,12 +3819,18 @@ export const Timeline = React.memo(function Timeline({
             /* its name repeats every other clip's on the track: not drawn (its hover title keeps it) */
             const nameless = repeatedNames.has(track.lane) && !textRow && !sticker && !laid && !compound;
             const visual = block.kind === 'mg' || block.kind === 'video';
-            const soundBand = compound ? Boolean(block.ownAudio) : block.kind === 'video' && !(block.src && filmSrcIsStill(block.src));
             /* Turned down is still a sound: keep its band and volume handle so silence can be turned up again. */
             const bandAudio = visual && !!block.ownAudio;
+            /* a video's own sound has a band under its picture; one whose sound plays elsewhere (Auto Cut's, on its
+               voice track: muted here on purpose, or with no sound of its own) has none, so its picture is as tall as
+               the clip */
+            const soundBand = (compound ? Boolean(block.ownAudio) : block.kind === 'video' && !(block.src && filmSrcIsStill(block.src))) && bandAudio
+              && !(block.silent && soundSplit.has(block.id));
+            /* a video's pictures run from the clip's top: what its info strip says is over them */
+            const stripTop = block.kind === 'video' ? 0 : INFO_H;
             /* The sound grows with its track, but a small track keeps the band it had before. */
             const audioBandH = Math.max(AUDIO_BAND_H, Math.round((clipHeight - INFO_H) * 0.3));
-            const previewH = Math.max(6, clipHeight - INFO_H - (soundBand ? audioBandH : 0));
+            const previewH = Math.max(6, clipHeight - stripTop - (soundBand ? audioBandH : 0));
             /* where its sound starts: the top of a video's audio band, or of a sound's waveform (a page's or a still's
                picture, which has none). The volume line is across it */
             const soundTop = soundBand ? clipHeight - audioBandH : INFO_H;
@@ -3960,7 +3983,7 @@ export const Timeline = React.memo(function Timeline({
                     a clip too narrow to show any of it (NAMELESS_W) */}
                 {width > NAMELESS_W ? (
                 <div
-                  className="pointer-events-none absolute inset-x-0 top-0 flex items-center overflow-hidden px-1.5"
+                  className={`pointer-events-none absolute inset-x-0 top-0 z-[1] flex items-center overflow-hidden px-1.5 ${block.kind === 'video' ? '[text-shadow:0_1px_2px_rgba(0,0,0,.75)]' : ''}`}
                   style={{ height: textRow || sticker || laid ? '100%' : INFO_H }}
                 >
                   {/* pinned to the left of the view so a clip wider than the screen still says what it is (pinLabels,
@@ -4004,9 +4027,9 @@ export const Timeline = React.memo(function Timeline({
                         {textRow ? block.words ?? block.title : libraryTitle(block) ?? block.title}
                       </span>
                     )}
-                    {width > 64 && !textRow ? (
-                      /* its length: 12 px, 85% white (≥ 4.5:1 on every clip color, lib/timeline-look) */
-                      <span data-clip-length="" className="shrink-0 text-[12px] leading-none tabular-nums" style={{ color: CLIP_DETAIL_COLOR }}>
+                    {/* its length is not said on every clip: on the one picked, and where it has none to say */}
+                    {width > 64 && !textRow && (block.noLength || picked) ? (
+                      <span data-clip-length="" className={`shrink-0 text-[12px] leading-none tabular-nums ${picked && !block.noLength ? 'rounded-[3px] bg-black/45 px-1 py-[2px] font-medium' : ''}`} style={{ color: picked && !block.noLength ? '#fff' : CLIP_DETAIL_COLOR }}>
                         {block.noLength ? t('plugin.cut.timeline.noLength') : `${(lengthMs / 1000).toFixed(lengthMs < 1000 ? 2 : 1)}s`}
                       </span>
                     ) : null}
@@ -4033,7 +4056,7 @@ export const Timeline = React.memo(function Timeline({
                     startMs={intoOrigin}
                     endMs={intoOrigin + (endMs - startMs) * thumbSpeed}
                     pxPerMs={pxPerMs / thumbSpeed}
-                    topOffset={INFO_H}
+                    topOffset={stripTop}
                     height={previewH}
                     thumbWidthPx={THUMB_CELL_PX}
                     visiblePx={{ from: overHeads ? 0 : thumbWindow.from - left, to: thumbWindow.to - left }}
@@ -4046,7 +4069,7 @@ export const Timeline = React.memo(function Timeline({
                     data-zoom-keep=""
                     className="pointer-events-none absolute left-0 origin-top-left opacity-90"
                     style={{
-                      top: INFO_H,
+                      top: stripTop,
                       height: previewH,
                       width: THUMB_CELL_PX,
                       backgroundImage: `url(${JSON.stringify(poster)})`,
@@ -4282,7 +4305,7 @@ export const Timeline = React.memo(function Timeline({
                 onPointerDown={(e) => { e.stopPropagation(); }}
                 onClick={(e) => { e.stopPropagation(); commitPlayhead(j.ms); }}
               >
-                <span aria-hidden className="pointer-events-none absolute left-1/2 top-0 w-[2px] -translate-x-1/2 rounded-b-[1px] group-hover/join:w-[3px]"
+                <span aria-hidden className="pointer-events-none absolute left-1/2 top-0 w-[2px] -translate-x-1/2 rounded-b-[1px] opacity-0 group-hover/join:w-[3px] group-hover/join:opacity-100"
                   style={{ height: Math.min(INFO_H, h), background: AUTO_CUT_JOIN_COLOR, boxShadow: '0 0 0 0.5px rgba(0,0,0,0.35)' }} />
                 <span aria-hidden data-autocut-join-scissor=""
                   className="pointer-events-none invisible absolute left-1/2 top-[1px] grid size-[16px] -translate-x-1/2 place-items-center rounded-full text-white shadow-[0_1px_3px_rgba(0,0,0,.45)] group-hover/join:visible"
@@ -5674,7 +5697,7 @@ function TrackHeadButton({
         /* a 28 px target with a fill on hover; on (locked, hidden, muted) is told by its glyph (closed, struck through)
            and a filled chip, not by its color alone. Off, it is shown only while its track's head is pointed at or
            holds the keyboard (HEAD_QUIET): at rest a head says its name and what is on, nothing else */
-        className={`${active ? '' : HEAD_QUIET} flex size-7 items-center justify-center rounded-[5px] outline-none ring-0 transition-[color,background-color,opacity] focus:outline-none focus:ring-0 focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)] disabled:bg-transparent disabled:text-[var(--editor-control-disabled)] disabled:opacity-100 disabled:hover:bg-transparent ${
+        className={`${active ? 'w-7' : HEAD_QUIET} flex h-7 items-center justify-center overflow-hidden rounded-[5px] outline-none ring-0 transition-[color,background-color,opacity] focus:outline-none focus:ring-0 focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)] disabled:bg-transparent disabled:text-[var(--editor-control-disabled)] disabled:opacity-100 disabled:hover:bg-transparent ${
           active && !disabled
             ? 'bg-[var(--accent-soft)] text-[var(--accent)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_45%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_24%,transparent)]'
             : 'text-[var(--editor-control)] hover:bg-[var(--bg-hover)]'

@@ -48,6 +48,8 @@ test('default video audio stays at 0 dB; a muted video keeps its waveform and ca
     assert.ok(!(await film()).tracks[0].muted, 'the default track is audible');
 
     // Track mute is independent of the volume stored on each clip.
+    /* a head's switches show while the head is pointed at */
+    await page.locator('[data-lane-type="video"]').first().hover();
     await page.locator('button[data-head-switch][aria-label="Mute"]').click();
     await until(async () => (await film()).tracks[0].muted === true, 'track muted');
     assert.ok((await film()).tracks[0].clips.every((c) => c.volume == null));
@@ -235,6 +237,7 @@ for (const factorySettings of [false, true]) test(`video volume remains original
     await until(async () => (await clips()).length > count, 'redo paste');
     await original('redo');
 
+    await page.locator('[data-lane-type="video"]').first().hover();
     await page.locator('button[data-head-switch][aria-label="Mute"]').first().click();
     await until(async () => (await film()).tracks.some(t => t.muted), 'track mute writes');
     assert.ok((await clips()).every(c => (c.volume ?? 1) === 1), 'track mute does not zero clip levels');

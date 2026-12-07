@@ -55,10 +55,10 @@ export function TrackHeadDividerToggle({ x, bottom, collapsed, disabled, onToggl
 
 /** Solo: an S, on a filled accent chip when on (not told by color alone); ⌥-click soloes it alone. A 28 px target. */
 /**
- * A track head's switch that is off: not drawn at rest, shown while its head (`group/head`, components/Timeline) is
- * pointed at or holds the keyboard. One that is on (locked, turned off, muted, soloed) is always drawn.
+ * A track head's switch that is off: not drawn at rest and taking no room (the head is its track's name), shown while
+ * its head (`group/head`, components/Timeline) is pointed at or holds the keyboard. One that is on (locked, turned off, muted, soloed) is always drawn.
  */
-export const HEAD_QUIET = 'opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100 focus-visible:opacity-100';
+export const HEAD_QUIET = 'w-0 opacity-0 group-hover/head:w-7 group-hover/head:opacity-100 group-focus-within/head:w-7 group-focus-within/head:opacity-100 focus-visible:w-7 focus-visible:opacity-100';
 
 export function SoloButton({ on, onToggle }: { on: boolean; onToggle: (only: boolean) => void }) {
   const t = useT();
@@ -82,7 +82,7 @@ export function SoloButton({ on, onToggle }: { on: boolean; onToggle: (only: boo
         }}
         onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') e.stopPropagation(); }}
         onKeyUp={(e) => { if (e.key === ' ') e.stopPropagation(); }}
-        className={`${on ? '' : HEAD_QUIET} flex size-7 items-center justify-center rounded-[5px] text-[12px] font-semibold leading-none outline-none transition-[color,background-color,opacity] focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)] ${
+        className={`${on ? 'w-7' : HEAD_QUIET} flex h-7 items-center justify-center overflow-hidden rounded-[5px] text-[12px] font-semibold leading-none outline-none transition-[color,background-color,opacity] focus-visible:shadow-[var(--focus-ring),0_0_0_1px_var(--accent)] ${
           on ? 'bg-[var(--accent)] font-bold text-[var(--on-accent)] hover:bg-[color-mix(in_srgb,var(--accent)_85%,var(--text))]' : 'text-[var(--editor-control)] hover:bg-[var(--bg-hover)]'
         }`}
       >
