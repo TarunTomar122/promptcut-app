@@ -70,7 +70,7 @@ import { defaultPlace, ensureShelf, readHidden, shelfMoved, shelfRemoved, writeS
 import { clipKind, isPage, soundOnly } from '../../src/media-kind.mjs';
 import { isProjectFolder, namesPath, outerProject, projectParts } from '../../src/project-folder.mjs';
 import { listenLocal } from '../../src/listen-local.mjs';
-import { binDelete, binList, binProject, binRestore, recycle } from './recycle-bin.mjs';
+import { binDelete, binExpire, binList, binProject, binRestore, recycle } from './recycle-bin.mjs';
 import { allowProjectSkill, appIconIn, revocationOf, revokedNow, trustedNow, pluginTrusted, skillFiles, commandsIn, coreSkills, elementIn, keeps, listSkills, offeredSkills, ownSkills, pluginRuns, projectSkillAllowed, pluginWrites, removeSkill, setPluginRuns, setPluginWrites, setSkillCover, setSkillOn, skillOrigins, skillsOff, thisPlatform } from '../../src/skills.mjs';
 import { startPluginPages } from './plugin-pages.mjs';
 import { startPluginPrograms } from './plugin-programs.mjs';
@@ -221,11 +221,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   sweepMedia?.unref();
   /* the copies of footage no one used for a month, and those of footage changed since (storage.mjs
      sweepProjectCopies): every listed project's, a few minutes after Studio is up and a few times a day after that,
-     each folder swept once a day; the Studio the person runs only, as the media index */
+     each folder swept once a day; the Studio the person runs only, as the media index. Projects in the recycle bin
+     for over 30 days are deleted for good on the same round (recycle-bin.mjs binExpire) */
   /** @type {NodeJS.Timeout | null} */
   let sweepCopies = null;
   const sweepCopiesIn = (/** @type {number} */ ms) => {
-    sweepCopies = setTimeout(() => { void sweepProjectCopies().catch(() => {}).finally(() => { if (sweepCopies) sweepCopiesIn(6 * 3600_000); }); }, ms);
+    sweepCopies = setTimeout(() => { void Promise.all([sweepProjectCopies().catch(() => {}), binExpire().catch(() => {})]).finally(() => { if (sweepCopies) sweepCopiesIn(6 * 3600_000); }); }, ms);
     sweepCopies.unref();
   };
   if (indexMedia) sweepCopiesIn(5 * 60_000);

@@ -130,6 +130,18 @@ export async function binDelete(ids) {
   for (const id of which) if (await binProject(id)) await rm(join(binDir(), id), { recursive: true, force: true });
 }
 
+/** How long a deleted project stays in the bin before it is deleted for good. */
+export const KEEP_DAYS = 30;
+
+/** Projects deleted more than `days` ago, deleted for good (one with no readable date is kept). @param {number} [now] */
+export async function binExpire(now = Date.now(), days = KEEP_DAYS) {
+  const ids = (await readdir(binDir()).catch(() => /** @type {string[]} */ ([]))).filter((id) => ID.test(id));
+  for (const id of ids) {
+    const at = Date.parse((await binProject(id))?.at ?? '');
+    if (at && now - at > days * 86_400_000) await rm(join(binDir(), id), { recursive: true, force: true });
+  }
+}
+
 function asIds(/** @type {unknown} */ ids) {
   if (!Array.isArray(ids) || !ids.length || ids.length > 5000 || ids.some((id) => typeof id !== 'string' || !ID.test(id))) throw new HttpError(400, 'Things of the recycle bin, by their ids.');
   return /** @type {string[]} */ (ids);
