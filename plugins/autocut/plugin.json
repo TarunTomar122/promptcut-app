@@ -159,6 +159,10 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 100
+                      },
+                      "faceColor": {
+                        "type": "boolean",
+                        "description": "Grade the person's skin apart from the room (builds a person matte of the take; only when the person asks)."
                       }
                     },
                     "additionalProperties": false
@@ -405,6 +409,10 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 100
+                      },
+                      "faceColor": {
+                        "type": "boolean",
+                        "description": "Grade the person's skin apart from the room (builds a person matte of the take; only when the person asks)."
                       }
                     },
                     "additionalProperties": false

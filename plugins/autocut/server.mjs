@@ -12,7 +12,7 @@ import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
 import { probeVideo } from './speech.mjs';
 import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
-import { applyModules, getModules, inspectPlan, lookDraft, placeSource, previewLayers } from './edit.mjs';
+import { applyModules, getModules, inspectPlan, placeSource, previewLayers, warmLooks } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
 import { customPrompt, customSpec, isBrollStyle, readBrollStyle, readCustomStyle, refreshKits, styledClip, stylesOf, withBrollStyle, withBrollStyleMeta, writeCustomStyle } from './broll-style.mjs';
 import { getReference } from './reel/reference.mjs';
@@ -309,8 +309,11 @@ export default function routes(studio) {
     const stopped = running.get(root)?.requestId === requestId && running.get(root).stopped;
     if (running.get(root)?.requestId === requestId) running.delete(root);
     const status = stopped ? 'stopped' : error ? 'failed' : 'done';
-    /* a run that went on by itself says what it did (`said` on its result: B-roll placed) */
-    const said = status === 'failed' ? { error: String(error.message ?? error) } : typeof result?.said === 'string' ? { said: result.said } : {};
+    /* a run that went on by itself says what it did (`said` on its result: B-roll placed; face color fixed, its `title`
+       and the step its Undo takes back); one that only restyled the film says so (nothing to wait for on the timeline) */
+    const said = status === 'failed' ? { error: String(error.message ?? error) } : {
+      ...(typeof result?.said === 'string' ? { said: result.said } : {}), ...(typeof result?.title === 'string' ? { title: result.title } : {}),
+      ...(typeof result?.undo === 'string' ? { undo: result.undo } : {}), ...(result?.restyled ? { restyled: true } : {}) };
     lastRun.set(root, { requestId, operation, status, ...said, at: Date.now() });
     studio.emit(root, { type: 'run', requestId, operation, status, ...said });
   };
@@ -478,7 +481,7 @@ export default function routes(studio) {
       validate(input, schema);
       /* a film whose voice was cleaned keeps it clean: the cut's new clips are cleaned again */
       const cleaned = name === 'apply' || name === 'modules' ? await voiceCleaned(project.path) : false;
-      const result = await run(project.path, input, { progress, signal: controller.signal, onHistory: (step) => record(project.path, step) });
+      const result = await run(project.path, input, { progress, signal: controller.signal, onHistory: (step) => record(project.path, step, step.label) });
       /* the look, the mirror or the captions put on the film as it is: nothing else runs after (no voice cleaned again,
          no B-roll placed again) */
       if (result?.restyled) return { requestId, ...result };
@@ -568,14 +571,14 @@ export default function routes(studio) {
       }).catch(placed.reject);
       return placed.promise;
     },
-    /* a look or mirror shown on a clip not cut yet (the cut keeps the clip as it was underneath) */
-    /* a look just picked on a cut: the grade its clips will have (lookDraft), for the picture to show at once */
-    'POST /projects/:id/look-draft': async ({ req, params }) => {
+    /* the Look opened on a cut: every look fitted to its take ahead (read only: nothing of the film written) */
+    'POST /projects/:id/look-warm': async ({ req, params }) => {
       const project = await studio.project(params.id);
       const body = await readJson(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
-      return lookDraft(project.path, { look: body.look, ...(typeof body.clipId === 'string' ? { clipId: body.clipId } : {}) });
+      return warmLooks(project.path, { ...(typeof body.clipId === 'string' ? { clipId: body.clipId } : {}), strengths: body.strengths && typeof body.strengths === 'object' ? body.strengths : {} });
     },
+    /* a look or mirror shown on a clip not cut yet (the cut keeps the clip as it was underneath) */
     'POST /projects/:id/preview': async ({ req, params }) => {
       const project = await studio.project(params.id);
       const body = await readJson(req);

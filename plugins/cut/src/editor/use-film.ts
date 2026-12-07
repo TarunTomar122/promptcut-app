@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyOps, DEFAULT_STAGE, EditError, FILM, filmApi, filmHead } from '@promptcut/film/page';
 import { type Film, type Op, type ProjectFilm } from '@promptcut/film/page';
 import { inverse } from './undo';
+import { styleOnly } from './style-only';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
 import { ApiError, pluginApi, projectEvents } from 'promptcut/studio';
 import { startWork } from '../lib/auto-run';
@@ -121,7 +122,9 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     /* a timeline with nothing on it has no picture to keep in step with: the new film shows on it at once (a first
        edit of a dozen new videos is long to draw), the preview drawing it after */
     const shownEmpty = Boolean(ref.current) && ref.current!.value.tracks.every((track) => !track.clips.length);
-    if (presentOnDraw && !recover && !shownEmpty) {
+    /* nor has one whose clips only changed their style (a look put on): changed in place in the picture, at once */
+    const restyled = Boolean(ref.current) && !candidateRef.current && styleOnly(ref.current!.value, next.value);
+    if (presentOnDraw && !recover && !shownEmpty && !restyled) {
       prepare({ ...next, head: filmHead(latest.text), before: ref.current });
       return 'current';
     }

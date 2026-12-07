@@ -7,7 +7,6 @@
  *
  * `error` is a code, never the updater's own message (it carries feed URLs, response bodies, local paths):
  *   offline | unavailable | failed            a check or download did not work
- *   paused                                    the release server paused updates for now (licensed-updates.mjs)
  *   agent-busy | exporting | install-failed   Restart was refused or did not work (the update stays ready)
  */
 
@@ -15,7 +14,6 @@ const NETWORK_CODES = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', '
 
 /** Which kind of failure an updater error is: the feed missing or the host busy, the network, or anything else. */
 export function classifyUpdateError(error) {
-  if (error?.code === 'ERR_UPDATES_PAUSED') return 'paused';
   if (error?.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' || [404, 429, 502, 503, 504].includes(error?.statusCode)) return 'unavailable';
   if (NETWORK_CODES.includes(error?.code)) return 'offline';
   if (/net::ERR_(INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|CONNECTION_[A-Z_]+|TIMED_OUT|NETWORK_CHANGED|QUIC_PROTOCOL_ERROR)/.test(error?.message ?? '')) return 'offline';

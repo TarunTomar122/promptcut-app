@@ -49,18 +49,3 @@ test('Restart from the dialog installs, and a refusal says why', async () => {
   assert.equal(messages.length, 2);
   assert.match(messages[1].detail, /export is running/);
 });
-
-test('with an offer (updates that wait for a click), an available update asks, and Update starts it', async () => {
-  for (const [response, started] of [[0, 1], [1, 0]]) {
-    const messages = [];
-    let restarts = 0;
-    await createManualUpdateCheck({
-      controller: { check: async () => ({ status: 'available', availableVersion: '0.6.0' }), restart: async () => { restarts++; return { ok: true }; } },
-      showMessage: async (m) => { messages.push(m); return { response }; }, focusWindow() {},
-      offer: { notes: () => '' },
-    })();
-    assert.equal(messages[0].message, 'Promptcut 0.6.0 is available');
-    assert.deepEqual(messages[0].buttons, ['Update', 'Later']);
-    assert.equal(restarts, started);
-  }
-});

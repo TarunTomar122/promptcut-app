@@ -9,11 +9,9 @@ import { UPDATE_DIALOG_WORDS } from './i18n/update-dialogs.mjs';
  * The check takes the menu's language (one of Studio's, i18n/language.mjs `appLanguage`).
  * @param {{ controller: { check: () => Promise<any>, restart: () => Promise<{ ok: boolean, error?: string }> },
  *           showMessage: (options: Electron.MessageBoxOptions) => Promise<{ response: number }>, focusWindow: () => void,
- *           productName?: string, offer?: { notes: () => string } | null }} options
- * `offer`: updates that download only when the person says (licensed-updates.mjs): one found is offered with Update,
- * which downloads and installs it (`restart`), its progress in the top bar.
+ *           productName?: string }} options
  */
-export function createManualUpdateCheck({ controller, showMessage, focusWindow, productName = 'Promptcut', offer = null }) {
+export function createManualUpdateCheck({ controller, showMessage, focusWindow, productName = 'Promptcut' }) {
   /** one check, one dialog: the menu clicked again while it is open waits on the same one */
   let pending = null;
 
@@ -39,15 +37,6 @@ export function createManualUpdateCheck({ controller, showMessage, focusWindow, 
         if (response !== 0) return;
         const result = await controller.restart();
         if (!result.ok && words.errors[result.error]) await say({ type: 'warning', message: words.notRestarting, detail: error(result.error) });
-      } else if (offer && state.status === 'available') {
-        focusWindow();
-        const { response } = await say({
-          type: 'info', message: fill(words.available, { version }), detail: offer.notes() || fill(words.availableDetail),
-          buttons: [words.update, words.later], defaultId: 0, cancelId: 1,
-        });
-        if (response === 0) void controller.restart();
-      } else if (offer && state.status === 'downloading') {
-        await say({ type: 'info', message: `${fill(words.downloading, { version })} (${Math.round(state.progress)}%)`, detail: fill(words.updatingDetail) });
       } else if (['checking', 'available', 'downloading', 'staging'].includes(state.status)) {
         const progress = state.status === 'downloading' && state.progress ? ` (${Math.round(state.progress)}%)` : '';
         await say({ type: 'info', message: `${fill(words.downloading, { version })}${progress}`, detail: words.downloadingDetail });
