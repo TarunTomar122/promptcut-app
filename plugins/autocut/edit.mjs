@@ -1,13 +1,14 @@
 import { appEnv } from 'promptcut/kernel/brand-compat';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withoutLayer, withScreen } from 'promptcut/color';
+import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
 import { hash, lookStyle, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
 import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
 import { verifyPlan } from './verify.mjs';
 import { withLookFile } from './looks.mjs';
+import { backgroundMixer, fitLook, takeLook, takeMatte } from './grade-fit.mjs';
 import { findRetakes, restartRanges } from './retakes.mjs';
 import { carryFraming, framing, framingModes, withoutFraming } from './framing.mjs';
 import { carryLoading, loadingBase, loadingForRecut, restyleLoading } from './speed-loading.mjs';
@@ -26,6 +27,15 @@ import { publishBrollAssets } from './broll-assets.mjs';
 import { balanceStage, DEFAULT_SOUND, soundSetting, soundSignature, withSoundSetting } from './sound.mjs';
 export { STORE } from './state.mjs';
 const sessionCache = new Map();
+/** The take a clip plays, measured for its look to be fitted to it (grade-fit.mjs); null when it can't be. */
+/* measured within the part of it the clip plays; with a face, `matte()` finds where its person is (takeMatte, asked
+   once), made when `build` (else only one made before), and `say` tells why the person and the background can't be apart */
+const takeOf = async (root, film, clip, signal, build = false, say) => {
+  const file = readable(root, clip.src), take = await takeLook(film, root, file, signal, clip.time ?? null);
+  if (!take?.skin) return take;
+  let matte;
+  return { ...take, say, matte: () => (matte ??= takeMatte(film, root, file, { signal, duration: take.duration, build })) };
+};
 
 function rememberAnalysis(signature, analysis) {
   sessionCache.delete(signature);
@@ -110,7 +120,6 @@ const PREVIEW_BASE = 'data-promptcut-preview-base';
 const DRAFT = 'data-autocut-draft';
 const PREVIEW_OWNED = 'data-promptcut-preview-owned';
 const FLIP = '--pc-flip-x';
-const LUT = '--pc-lut';
 const styleText = (declarations) => declarations.map(([key, value]) => value ? `${key}: ${value}` : key).join('; ');
 const mirrored = (film, style) => styleText([...film.declarations(style ?? '').filter(([key]) => key !== FLIP), [FLIP, '-1']]);
 
@@ -123,26 +132,6 @@ function chainDifference(from, other) {
     remaining.splice(match, 1);
     return [];
   });
-}
-
-/**
- * A clip's chain with the look of `before` (the chain the old look gave) changed for that of `after` (the new one's):
- * only the look's own files swapped, the rest of the clip's grade (its own layer the inspector writes, a filter) kept.
- */
-function swapLook(chain, before, after) {
-  const look = (path) => !['input', 'output'].includes(roleOf(path));
-  const gone = chainDifference(before, after).map(([, path]) => path).filter(look);
-  const added = chainDifference(after, before).map(([, path]) => path).filter(look);
-  let next = [...chain];
-  for (let i = 0; i < Math.max(gone.length, added.length); i++) {
-    const old = gone[i], now = added[i];
-    /* the new look where the old one was (one of the same kind), so what the person put after it stays after it */
-    const at = old === undefined || now === undefined || isImportedLut(old) !== isImportedLut(now) ? -1 : next.lastIndexOf(old);
-    if (at !== -1) { next[at] = now; continue; }
-    if (old !== undefined) next = withoutLayer(next, old);
-    if (now !== undefined) next = isImportedLut(now) ? withScreen(next, now, () => false) : withLayer(next, now);
-  }
-  return next;
 }
 
 function gradeChanges(before, shown) {
@@ -208,7 +197,7 @@ export async function lookDraft(root, input = {}) {
   if (!saved) throw new HttpError(409, 'This clip is not cut yet: its preview shows the look.');
   const { look } = await withLookFile(root, { look: input.look && typeof input.look === 'object' ? input.look : { on: false } });
   let style = original.style;
-  if (look.on && look.path) style = await lookStyle(root, style, look, await readLook(root, look));
+  if (look.on && look.path) style = await lookStyle(root, style, look, await readLook(root, look), await takeOf(root, film, original));
   const clips = (current.value?.tracks ?? []).flatMap((track) => track.clips)
     .filter((clip) => film.kindOf(clip) === 'video' && (clip.id === anchor.id || clip.attrs?.[OWNER] === anchor.id)).map((clip) => clip.id);
   return { files: chainOf(style), clips };
@@ -232,7 +221,7 @@ export async function previewLayers(root, input = {}, { onHistory } = {}) {
     }
   }
   if (look.on) {
-    const shown = await lookStyle(root, style, look, read);
+    const shown = await lookStyle(root, style, look, read, await takeOf(root, film, original));
     const grade = gradeChanges(chainOf(style), chainOf(shown));
     if (grade.added.length || grade.removed.length) {
       owned.grade = grade;
@@ -606,12 +595,15 @@ export async function effectsStage(root, film, previous, modules, value, { progr
  * theirs. Null when the old look cannot be read again (then it is asked for as a new cut).
  */
 async function restyle(root, { film, current, anchor, original, saved }, previous, modules, { progress, signal, onHistory, format, clean = false }) {
-  const styled = async (set) => {
+  /* the grade worked out only when the look changed (the mirror alone leaves the clips' grade as it is), and a matte
+     made only for the new one */
+  const gradeChanged = JSON.stringify(previous.look) !== JSON.stringify(modules.look);
+  const styled = async (set, build) => {
     let style = set.mirror.on ? mirrored(film, original.style) : original.style;
-    if (set.look.on) style = await lookStyle(root, style, set.look, await readLook(root, set.look));
+    if (gradeChanged && set.look.on) style = await lookStyle(root, style, set.look, await readLook(root, set.look), await takeOf(root, film, original, signal, build));
     return Object.fromEntries(film.declarations(style ?? ''));
   };
-  const lookChanged = JSON.stringify(previous.look) !== JSON.stringify(modules.look) || JSON.stringify(previous.mirror) !== JSON.stringify(modules.mirror);
+  const lookChanged = gradeChanged || JSON.stringify(previous.mirror) !== JSON.stringify(modules.mirror);
   const captionsChanged = JSON.stringify(previous.captions) !== JSON.stringify(modules.captions);
   /* captions turned on (or theirs unreadable): made from the words and the cut Auto Cut kept */
   let captions = null;
@@ -638,7 +630,7 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   if (lookChanged) progress({ step: 'look', status: 'running', message: 'Putting the look on your clips as they are' });
   let was = {}, now = {};
   if (lookChanged) {
-    try { [was, now] = [await styled(previous), await styled(modules)]; } catch { return null; }
+    try { [was, now] = [await styled(previous, false), await styled(modules, true)]; } catch { return null; }
   }
   signal?.throwIfAborted();
   const keys = new Set([...Object.keys(was), ...Object.keys(now)].filter((key) => was[key] !== now[key]));
@@ -655,9 +647,7 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   const styleClip = (clip) => {
     if (!lookChanged || film.kindOf(clip) !== 'video' || (clip.id !== anchor.id && clip.attrs?.[OWNER] !== anchor.id)) return clip;
     const own = film.declarations(clip.style ?? '').filter(([key]) => !keys.has(key));
-    let style = styleText([...own, ...[...keys].filter((key) => key !== LUT && now[key] != null).map((key) => [key, now[key]])]);
-    /* the grade: the look's files changed in the clip's own chain, never the person's own color in it put out */
-    if (keys.has(LUT)) style = withChain(style, swapLook(chainOf(clip.style), chainOf(`${LUT}: ${was[LUT] ?? ''}`), chainOf(`${LUT}: ${now[LUT] ?? ''}`)));
+    const style = styleText([...own, ...[...keys].filter((key) => now[key] != null).map((key) => [key, now[key]])]);
     const next = { ...clip, style };
     if (!style) delete next.style;
     return next;
@@ -734,6 +724,15 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const hadFraming = beforeClips.some((clip) => framingModes.some((mode) => framing(clip, mode)));
   const build = { ...selection, original: buildOriginal, current: base };
   const look = await readLook(root, modules.look);
+  /* a cut made again with the same look keeps the grade on its clips as it is (never fitted again, nor changed by a
+     newer fit); else the take is measured for the look while it is heard (a few seconds, once a take), and its matte
+     begun when the look will need one */
+  const kept = saved && modules.look.on && JSON.stringify(previous.look) === JSON.stringify(modules.look) ? chainOf(beforeClips[0]?.style ?? '') : [];
+  const taking = modules.look.on && look && !kept.length
+    ? takeOf(root, film, original, signal, true, (message) => progress({ step: 'look', status: 'running', message })).then((take) => {
+      if (take?.matte && backgroundMixer(fitLook(look.ops, modules.look.strength / 100, take), take)) void take.matte();
+      return take;
+    }) : null;
   /* the cut so far on the timeline while the rest of the take is heard (a draft: never in the history, put back if the
      run does not finish); the last draft's revision is the one the finished cut replaces */
   let drafted = null;
@@ -776,7 +775,10 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const prepared = withKept(analyzed, keep);
   if (keep) modules.cuts.keep = keepIntervals(keep, prepared.report.restored_cuts ?? []);
   let style = modules.mirror.on ? mirrored(film, original.style) : original.style;
-  if (modules.look.on) style = await stage(progress, 'look', () => lookStyle(root, style, modules.look, look), { look: lookId(modules.look) });
+  if (modules.look.on && kept.length) {
+    style = withChain(style, kept);
+    progress({ step: 'look', status: 'skipped', reason: 'unchanged' });
+  } else if (modules.look.on) style = await stage(progress, 'look', async () => lookStyle(root, style, modules.look, look, await taking), { look: lookId(modules.look) });
   else progress({ step: 'look', status: 'skipped', reason: 'disabled' });
   let captions = null;
   /* the same cut and the same caption settings: the captions there now are kept as they are (a word the person fixed

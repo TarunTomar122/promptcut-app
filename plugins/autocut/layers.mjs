@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, posix } from 'node:path';
 import { chainOf, compile, cubeText, isImportedLut, parseCube, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, inside, readable, writeAtomic } from 'promptcut/plugin-server';
 import { segmentLine, SUBTITLE_SEGMENT_RULES } from 'promptcut/kernel/server/subtitle-segments';
 import { cueEscape, cuePlain, readVtt, writeVtt } from 'promptcut/kernel/webvtt';
 import { isFiller, keptWords } from './planner.mjs';
+import { backgroundMixer, fitLook, fittedCube } from './grade-fit.mjs';
 
 export const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 24);
 
@@ -74,11 +75,26 @@ export function mixCube(ops, fraction) {
   return domain + cubeText({ size, lut, shaper: null }, 'Promptcut Look');
 }
 
-export async function lookStyle(root, style, { path, strength }, look) {
+/**
+ * `style` with the look (`look`, readLook's, at `strength`) in its grade: fitted to its take when `take` says how the
+ * take looks (grade-fit.mjs; a screen recording's is not fitted). A room the person's balance can't put right gets its
+ * own (backgroundMixer) where `take.matte()` (takeMatte's) says the person is not, in the clip's graded copy; told by
+ * `take.say` when the clip can't have it (another LUT on it, or an alpha).
+ */
+export async function lookStyle(root, style, { path, strength }, look, take = null) {
   if (!look || strength === 0) return style;
-  const lut = strength < 100 ? mixCube(look.ops, strength / 100) : look.text;
-  const screen = isImportedLut(path);
-  const layer = await writeProjectAsset(root, `looks/${screen ? 'luts/' : ''}autocut-${hash(lut)}.cube`, lut);
+  const fit = take && fitLook(look.ops, strength / 100, take);
+  let lut = fittedCube(fit) || (strength < 100 ? mixCube(look.ops, strength / 100) : look.text);
+  const screen = isImportedLut(path), folder = `looks/${screen ? 'luts/' : ''}`;
+  /* the person and the background graded apart where the take's matte says (a graded copy reads this line; elsewhere
+     it is a comment, and the look is the person's everywhere) */
+  const mixer = backgroundMixer(fit, take);
+  if (mixer && (take.alpha || chainOf(style).length)) take.say?.('The person and the background get one look here: the clip has another LUT or transparency.');
+  else if (mixer) {
+    const matte = await take.matte?.();
+    if (matte) lut = `# promptcut-mix matte="${posix.relative(folder, matte.path)}" source="${matte.source}" mixer="${mixer.join(' ')}"\n${lut}`;
+  }
+  const layer = await writeProjectAsset(root, `${folder}autocut-${hash(lut)}.cube`, lut);
   const original = chainOf(style);
   const chain = screen ? withScreen(original, layer, () => false) : withLayer(original, layer);
   for (const transform of chain.filter((name) => ['looks/in-rec709.ctf', 'looks/out-rec709.ctf'].includes(name))) {

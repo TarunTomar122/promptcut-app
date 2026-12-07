@@ -672,6 +672,92 @@ test('a graded copy is named by its LUTs\' contents: a LUT changed in place make
   }
 });
 
+/**
+ * A project in `dir` for a look that grades a person and the background apart: `src` (grey, at 30.3 frames a second,
+ * `size` as stored; `turn`: shown turned a quarter, as a phone's), the person's matte (`w`×`h`, two pictures a second:
+ * on the left for two seconds, then on the right) where Auto Cut keeps it, and the look naming it: no change for the
+ * person, the background turned blue before the LUT. Its LUT's path; `line(matte)`: the look naming another matte.
+ */
+function mixProject(dir, { src = 'grey.mp4', size = '320x180', turn = false, w = 64, h = 36 } = {}) {
+  const file = join(dir, src), coded = join(dir, `coded-${src}`);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x808080:size=${size}:rate=30.3:d=5`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', turn ? coded : file]);
+  if (turn) execFileSync('ffmpeg', ['-v', 'error', '-y', '-display_rotation', '90', '-i', coded, '-c', 'copy', file]);
+  const mattes = join(dir, '.promptcut/cache/matte'), name = `${'ab'.repeat(12)}.mp4`;
+  mkdirSync(mattes, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=black:size=${w}x${h}:rate=2:d=5`,
+    '-vf', `geq=lum='if(lt(T,2),if(lt(X,${w / 2}),255,0),if(lt(X,${w / 2}),0,255))'`, '-c:v', 'libx264', '-g', '1', '-pix_fmt', 'yuvj420p', join(mattes, name)]);
+  mkdirSync(join(dir, 'looks/luts'), { recursive: true });
+  const person = readFileSync(cube(join(dir, 'person.cube'), 2, (r, g, b) => [r, g, b]), 'utf8'), lut = join(dir, 'looks/luts', `look-${src}.cube`);
+  const line = (matte = `../../.promptcut/cache/matte/${name}`) => {
+    const { size: bytes, mtimeMs } = statSync(file);
+    writeFileSync(lut, `# promptcut-mix matte="${matte}" source="${bytes}:${mtimeMs}" mixer="0 0 0 0 0 0 0 0 1"\n${person}`);
+    return lut;
+  };
+  return { file, lut: line(), line, matte: join(mattes, name) };
+}
+const grey = (/** @type {number[]} */ c) => c[0] > 90 && c[2] > 90, blue = (/** @type {number[]} */ c) => c[2] > 90 && c[0] < 40;
+/** The copy of `file` graded by `lut` (all of it, or `range`), made in `dir`. */
+const mixCopy = async (dir, file, lut, range = null) => /** @type {string} */ ((await gradedCopies([{ file, luts: [lut], range }], dir)).get(/** @type {string} */ (gradeKey(file, [lut], false, range))));
+
+test('a look that grades a person and the background apart: the background changed before the one LUT where the matte says, at each second, in a copy of all of it or of a part, of a phone\'s turned video too', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-mix-'));
+  try {
+    const { file, lut } = mixProject(dir);
+    const copy = await mixCopy(dir, file, lut);
+    assert.deepEqual(times(copy), times(file), 'the same frames at the same times');
+    for (const [t, left, right] of /** @type {const} */ ([[1, grey, blue], [3, blue, grey]])) {
+      const at = rgbAt(copy, t, 320, 180);
+      assert.ok(left(at(40, 90)) && right(at(280, 90)), `at ${t} s: ${at(40, 90)} | ${at(280, 90)}`);
+    }
+    /* a part: the matte from that part's first second */
+    const range = /** @type {{ from: number, to: number }} */ (gradeRange([2.6, 3.4]));
+    const at = rgbAt(await mixCopy(dir, file, lut, range), 3 - range.from, 320, 180);
+    assert.ok(blue(at(40, 90)) && grey(at(280, 90)), `at 3 s, in a copy from ${range.from} s: ${at(40, 90)} | ${at(280, 90)}`);
+    /* stored 320×180, shown 180×320: the matte (made from what is shown) laid on it as it is shown */
+    const turned = mixProject(dir, { src: 'turned.mp4', turn: true, w: 36, h: 64 });
+    const up = rgbAt(await mixCopy(dir, turned.file, turned.lut), 1, 180, 320);
+    assert.ok(grey(up(40, 160)) && blue(up(140, 160)), `turned: ${up(40, 160)} | ${up(140, 160)}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a look\'s matte is only one of its project\'s, of the footage as it is: elsewhere, not an MP4, gone, or of footage replaced since, the copy is graded by the LUT alone, and made again when it changes', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-mix-only-'));
+  try {
+    mkdirSync(join(dir, 'project'));
+    const { file, lut, line, matte } = mixProject(join(dir, 'project'));
+    const seek = join(dir, 'project/.promptcut/cache/seek');
+    /** whether the copy of `file` by the look's LUT, as it is now, is graded by the LUT alone */
+    const single = async () => { const at = rgbAt(await mixCopy(join(dir, 'project'), file, lut), 1, 320, 180); return grey(at(40, 90)) && grey(at(280, 90)); };
+    const mixed = gradeKey(file, [lut]);
+    /* outside the project, inside it but not where its mattes are, or not an MP4: never read into the cache */
+    writeFileSync(join(dir, 'outside.mp4'), readFileSync(matte));
+    writeFileSync(join(dir, 'project/inside.mp4'), readFileSync(matte));
+    writeFileSync(join(dir, 'project/.promptcut/cache/matte', `${'cd'.repeat(12)}.mp4`), 'not a video\n');
+    for (const path of ['../../../outside.mp4', '../../inside.mp4', `../../.promptcut/cache/matte/${'cd'.repeat(12)}.mp4`, join(dir, 'outside.mp4')]) {
+      line(path);
+      assert.ok(await single(), path);
+    }
+    assert.deepEqual(readdirSync(seek).filter((f) => f.startsWith('matte-')), []);
+    /* the matte gone, then back (the LUT untouched): a copy of each */
+    line();
+    assert.equal(gradeKey(file, [lut]), mixed);
+    assert.equal(await single(), false);
+    const body = readFileSync(matte);
+    rmSync(matte);
+    assert.notEqual(gradeKey(file, [lut]), mixed);
+    assert.ok(await single(), 'the matte gone');
+    writeFileSync(matte, body);
+    assert.equal(await single(), false, 'the matte back');
+    /* the footage replaced at the same path: the matte is of the old */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x808080:size=320x180:rate=30:d=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
+    assert.ok(await single(), 'other footage');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a video clip without --pc-lut gets the same copy as ever, named as ever, and no graded one', ffmpeg, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-ungraded-'));
   try {
