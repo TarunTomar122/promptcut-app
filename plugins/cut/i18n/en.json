@@ -932,7 +932,7 @@
     "lutMixed": "Mixed LUTs",
     "lutInvalid": "Choose a valid .cube LUT file.",
     "lutTooLarge": "The .cube file must be 96 MB or smaller.",
-    "lutClipChanged": "A selected clip changed while the LUT was being applied. Try again.",
+    "lutClipChanged": "A selected clip changed while its color was being applied. Try again.",
     "fit": "How the picture fills its box",
     "fitContain": "Fit",
     "fitCover": "Fill",

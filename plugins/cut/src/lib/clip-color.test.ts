@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustWrite, clipAdjust, clipFilter, clipLut, draftOf, filterWrite, isFilter, lutName, lutWrite, readLut, type ColorText } from './clip-color.ts';
+import { adjustWrite, copyWrite, clipAdjust, clipFilter, clipLut, draftOf, filterWrite, isFilter, lutName, lutWrite, readLut, type ColorText } from './clip-color.ts';
 import { chainOf, isImportedLut } from 'promptcut/color';
 import { gradeFilter } from '@promptcut/film/page';
 
@@ -38,8 +38,9 @@ test('a slider on a clip of ordinary video: its own layer, the parts around it, 
   const text: ColorText = (p) => files.get(p) ?? null;
   const clip = { id: 's7', style: 'opacity: 0.9' };
   const w = adjustWrite([clip], text, () => ({ exposure: 0.5 }), STANDARD);
-  assert.deepEqual(w.styles, [{ id: 's7', style: 'opacity: 0.9; --pc-lut: url(looks/in-rec709.ctf) url(looks/shot-s7.ctf) url(looks/out-rec709.ctf)' }]);
-  assert.deepEqual(w.files.map((f) => f.path), ['looks/shot-s7.ctf', 'looks/in-rec709.ctf', 'looks/out-rec709.ctf']);
+  /* the style written only over the one it was made from; the standard files only where there are none */
+  assert.deepEqual(w.styles, [{ id: 's7', style: 'opacity: 0.9; --pc-lut: url(looks/in-rec709.ctf) url(looks/shot-s7.ctf) url(looks/out-rec709.ctf)', expect: 'opacity: 0.9' }]);
+  assert.deepEqual(w.files.map((f) => [f.path, f.base]), [['looks/shot-s7.ctf', null], ['looks/in-rec709.ctf', null], ['looks/out-rec709.ctf', null]]);
   for (const f of w.files) files.set(f.path, f.text);
   const graded = { id: 's7', style: w.styles[0]!.style! };
   assert.equal(clipAdjust(graded, text).exposure, 0.5);
@@ -50,7 +51,7 @@ test('a slider on a clip of ordinary video: its own layer, the parts around it, 
   assert.equal(clipAdjust(graded, text).exposure, 0.75);
   /* back to 0: no grade at all, so the clip plays exactly as its file */
   const none = adjustWrite([graded], text, () => ({ exposure: 0 }), STANDARD);
-  assert.deepEqual(none.styles, [{ id: 's7', style: 'opacity: 0.9' }]);
+  assert.deepEqual(none.styles, [{ id: 's7', style: 'opacity: 0.9', expect: graded.style }]);
   /* the draft the picture shows meanwhile: its chain, with the layer as changed */
   const d = draftOf(more, 's7');
   assert.deepEqual(d?.files, ['looks/in-rec709.ctf', 'looks/shot-s7.ctf', 'looks/out-rec709.ctf']);
@@ -68,8 +69,8 @@ test('a library filter: one file a filter and strength, shared, at the end; the 
   const w = filterWrite([a, b], text, filter, 0.8, STANDARD);
   assert.deepEqual(w.files.map((f) => f.path), ['looks/filter-warm-film-80.ctf']);
   assert.deepEqual(w.styles, [
-    { id: 'a', style: 'filter: brightness(1.1); --pc-lut: url(looks/filter-warm-film-80.ctf)' },
-    { id: 'b', style: '--pc-lut: url(looks/in-sony-slog3.ctf) url(looks/shot-b.ctf) url(looks/out-rec709.ctf) url(looks/filter-warm-film-80.ctf)' },
+    { id: 'a', style: 'filter: brightness(1.1); --pc-lut: url(looks/filter-warm-film-80.ctf)', expect: a.style },
+    { id: 'b', style: '--pc-lut: url(looks/in-sony-slog3.ctf) url(looks/shot-b.ctf) url(looks/out-rec709.ctf) url(looks/filter-warm-film-80.ctf)', expect: b.style },
   ]);
   const f = clipFilter({ id: 'a', style: w.styles[0]!.style! });
   assert.equal(f?.amount, 0.8);
@@ -79,5 +80,16 @@ test('a library filter: one file a filter and strength, shared, at the end; the 
   const adj = adjustWrite([{ id: 'a', style: w.styles[0]!.style! }], text, () => ({ saturation: 20 }), STANDARD);
   assert.match(adj.styles[0]!.style!, /url\(looks\/in-rec709\.ctf\) url\(looks\/shot-a\.ctf\) url\(looks\/out-rec709\.ctf\) url\(looks\/filter-warm-film-80\.ctf\)/);
   /* taken off */
-  assert.deepEqual(filterWrite([{ id: 'a', style: w.styles[0]!.style! }], text, null, 1, STANDARD).styles, [{ id: 'a', style: 'filter: brightness(1.1)' }]);
+  assert.deepEqual(filterWrite([{ id: 'a', style: w.styles[0]!.style! }], text, null, 1, STANDARD).styles, [{ id: 'a', style: 'filter: brightness(1.1)', expect: w.styles[0]!.style }]);
+});
+
+test('a grade copied to other clips: each of theirs written only over what it was, the source refused when it changed, each style over the one it was made from', () => {
+  const files = new Map<string, string>([['looks/shot-a.ctf', '<ProcessList id="shot-a"><x/></ProcessList>'], ['looks/shot-c.ctf', '<ProcessList id="shot-c"/>']]);
+  const text: ColorText = (p) => files.get(p) ?? null;
+  const from = { id: 'a', style: '--pc-lut: url(looks/in-rec709.ctf) url(looks/shot-a.ctf) url(looks/out-rec709.ctf)' };
+  const w = copyWrite(from, [{ id: 'b', style: undefined }, { id: 'c', style: 'opacity: 0.5' }], text, STANDARD);
+  const base = Object.fromEntries(w.files.map((f) => [f.path, f.base]));
+  assert.deepEqual(base, { 'looks/shot-a.ctf': files.get('looks/shot-a.ctf'), 'looks/shot-b.ctf': null, 'looks/shot-c.ctf': '<ProcessList id="shot-c"/>', 'looks/in-rec709.ctf': null, 'looks/out-rec709.ctf': null });
+  assert.equal(w.files[0]!.text, files.get('looks/shot-a.ctf'), 'the source: written as it is (nothing), only checked');
+  assert.deepEqual(w.styles.map((x) => x.expect), [null, 'opacity: 0.5']);
 });

@@ -203,7 +203,7 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
         if (!worn) return w;
         /* and the filter off: the styles as the sliders' change leaves them, then without it */
         const off = filterWrite(clips.map((c) => ({ id: c.id, style: w.styles.find((s) => s.id === c.id)?.style ?? undefined })), text, null, 1, STANDARD);
-        return { files: [...w.files, ...off.files.filter((f) => !w.files.some((x) => x.path === f.path))], styles: off.styles };
+        return { files: [...w.files, ...off.files.filter((f) => !w.files.some((x) => x.path === f.path))], styles: off.styles.map((s, i) => ({ ...s, expect: w.styles[i]!.expect })) };
       })() : null)
     : page === 'hsl' ? (bands === null || bands === MIXED || !same(bands, hslPlain) ? onOwn((old, clip) => without(old, 'hsl', clip)) : null)
     : page === 'curves' ? (clips.some((c) => RGB_CURVES.some((k) => !same(curvesOf(own(c))[k], PLAIN_CURVE[k]))) ? onOwn((old, clip) => withCurves(old, Object.fromEntries(RGB_CURVES.map((k) => [k, PLAIN_CURVE[k]])), idOf(clip))) : null)
@@ -214,7 +214,8 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
   const others = (host.clips?.() ?? []).filter((c) => !ids.includes(c.id));
   const applyAll = async () => {
     /* all but Auto adjust: that is what was measured of this clip's own picture, and says nothing of another's */
-    const copy = copyWrite(first, others, text, STANDARD);
+    /* made from the files as they are (the others' own read first: one there is written over only as it was read) */
+    const copy = copyWrite(first, others, await readColorTexts(host.projectId, [ownPath(first), ...others.map(ownPath), ...Object.keys(STANDARD)]), STANDARD);
     const ok = await write({ ...copy, files: copy.files.map((f) => (others.some((c) => ownPath(c) === f.path) && hasOp(f.text, AUTO_OP) ? { ...f, text: setOp(f.text, AUTO_OP, null) } : f)) });
     if (ok) setSaid(t('plugin.cut.inspector.colorApplied').replace('{n}', String(others.length)));
   };
@@ -335,8 +336,8 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
 
       <div className="mt-1 flex flex-col gap-1.5 border-t border-[var(--border)] pt-2">
         {clips.length === 1 && others.length ? (
-          <button type="button" onClick={() => { void applyAll(); }} title={t('plugin.cut.inspector.colorApplyAllTip')}
-            className="flex h-[28px] w-full items-center justify-center gap-1.5 rounded-[5px] bg-[var(--bg-field)] text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]">
+          <button type="button" onClick={() => { void applyAll(); }} title={t('plugin.cut.inspector.colorApplyAllTip')} disabled={!ready}
+            className="flex h-[28px] w-full items-center justify-center gap-1.5 rounded-[5px] bg-[var(--bg-field)] text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">
             <CopyCheck size={12} />{t('plugin.cut.inspector.colorApplyAll')}
           </button>
         ) : null}

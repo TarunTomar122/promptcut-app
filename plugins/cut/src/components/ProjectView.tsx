@@ -3712,9 +3712,9 @@ export function ProjectView({ projectId, onProject }: {
       /* files written that could not all be taken back: a step of the history, so Undo takes back what is still changed */
       if ('why' in step) { filmRecord(label ?? 'plugin.cut.history.stepEdit', step.left); return step.why; }
       const takeBack = async (why: string) => {
-        const left = await step.undo();
-        if (left) filmRecord(label ?? 'plugin.cut.history.stepEdit', step);
-        return left ? `${why} ${left}` : why;
+        const left = await step.back();
+        if (left) filmRecord(label ?? 'plugin.cut.history.stepEdit', left.left);
+        return left ? `${why} ${left.why}` : why;
       };
       const clips = check();
       if (typeof clips === 'string') return takeBack(clips);

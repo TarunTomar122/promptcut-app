@@ -14,6 +14,7 @@ const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: '
 const film = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
   { id: 'a', src: 'take.mp4', at: 0, time: [0, 1] },
   { id: 'b', src: 'take.mp4', at: 1, time: [1, 2] },
+  { id: 'c', src: 'take.mp4', at: 2, time: [0, 1] },
 ] }] });
 const PAGE = /\/api\/projects\/[^/]+\/page/;
 
@@ -45,9 +46,10 @@ test('color files written safely: a change that fails is taken back or left to u
   await page.routeWebSocket(/\/api\/projects\/[^/]+\/events/, (ws) => { ws.connectToServer(); events = ws; });
   await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
   const blocks = page.locator('[data-block-kind="video"]');
-  await blocks.nth(1).waitFor();
+  await blocks.nth(2).waitFor();
   await blocks.nth(0).click();
   await blocks.nth(1).click({ modifiers: ['Shift'] });
+  await blocks.nth(2).click({ modifiers: ['Shift'] });
   await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Color', exact: true }).click();
   const slider = (name) => page.locator('[data-inspector-workspace]').getByRole('slider', { name, exact: true });
   await page.waitForFunction(() => !document.querySelector('[data-inspector-workspace] input[type="range"][aria-label="Temp"]')?.disabled);
@@ -60,18 +62,19 @@ test('color files written safely: a change that fails is taken back or left to u
   };
   const applying = page.locator('[data-inspector-workspace] [data-color-applying]');
   const settled = async () => { await page.waitForTimeout(100); while (await applying.count()) await page.waitForTimeout(50); };
-  const A = ownLayer('a'), B = ownLayer('b');
+  const A = ownLayer('a'), B = ownLayer('b'), C = ownLayer('c');
   const disk = (path) => readFile(join(root, path), 'utf8').catch(() => null);
   const until = async (ok, what) => {
     const end = Date.now() + 30_000;
     for (;;) {
-      const got = { a: await disk(A), b: await disk(B) };
+      const got = { a: await disk(A), b: await disk(B), c: await disk(C) };
       if (ok(got)) return got;
-      if (Date.now() > end) assert.fail(`${what}: ${JSON.stringify({ a: adjustOf(got.a), b: adjustOf(got.b), aThere: got.a != null, bThere: got.b != null })}`);
+      if (Date.now() > end) assert.fail(`${what}: ${JSON.stringify({ a: adjustOf(got.a), b: adjustOf(got.b), there: [got.a, got.b, got.c].map((x) => x != null) })}`);
       await page.waitForTimeout(200);
     }
   };
   const undo = async () => { await blocks.nth(0).focus(); await page.keyboard.press('ControlOrMeta+z'); };
+  const redo = async () => { await blocks.nth(0).focus(); await page.keyboard.press('ControlOrMeta+Shift+z'); };
   const warn = page.locator('[data-inspector-workspace] p.text-\\[var\\(--warn\\)\\]');
   const put = (path, undoing) => (route) => {
     const body = route.request().method() === 'PUT' ? route.request().postDataJSON() : null;
@@ -79,8 +82,8 @@ test('color files written safely: a change that fails is taken back or left to u
       ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The disk is full."}' }) : route.fallback();
   };
 
-  /* 1. a change written to one clip and refused for the other, and that one not taken back either: said, and left as a
-     step to undo, so nothing changed on disk is past undoing */
+  /* 1. a change written to two clips and refused for the third, and one of the two not taken back either: said, and
+     left as a step to undo that one alone, so nothing changed on disk is past undoing */
   const failB = put(B, false), keepA = put(A, true);
   await page.route(PAGE, failB);
   await page.route(PAGE, keepA);
@@ -89,10 +92,28 @@ test('color files written safely: a change that fails is taken back or left to u
   await warn.filter({ hasText: 'The disk is full.' }).first().waitFor();
   assert.ok(adjustOf(await disk(A)).temperature > 0, 'a: written, and not taken back');
   assert.equal(await disk(B), null, 'b: refused');
+  assert.equal(await disk(C), null, 'c: written and taken back');
   await page.unroute(PAGE, failB);
   await page.unroute(PAGE, keepA);
+  /* the undo, when the file cannot be read: not taken for one not there; the step kept, and taken again */
+  const failRead = (route) => (route.request().method() === 'GET' && new URL(route.request().url()).searchParams.get('path') === A
+    ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The disk is busy."}' }) : route.fallback());
+  await page.route(PAGE, failRead);
+  const refusedRead = page.waitForResponse((r) => r.status() === 500 && new URL(r.url()).searchParams.get('path') === A);
   await undo();
-  await until((f) => f.a == null && f.b == null, 'Undo takes back the clip left changed');
+  await refusedRead;
+  await page.waitForTimeout(500);
+  await page.unroute(PAGE, failRead);
+  assert.ok(adjustOf(await disk(A)).temperature > 0, 'a: still there');
+  await undo();
+  await until((f) => f.a == null && f.b == null && f.c == null, 'Undo takes back the clip left changed');
+  /* and its redo puts back that one alone, not the one that was taken back at once */
+  await redo();
+  await until((f) => adjustOf(f.a).temperature > 0, 'redo');
+  await page.waitForTimeout(500);
+  assert.equal(await disk(C), null, 'c: not written by the redo');
+  await undo();
+  await until((f) => f.a == null, 'undone again');
 
   /* 2. an undo refused for one file of the two: the next undo finishes it, the other not written over again */
   await drag('Temp', 10);
