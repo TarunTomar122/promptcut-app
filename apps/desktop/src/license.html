@@ -18,6 +18,7 @@
   button { height: 32px; padding: 0 14px; border: 0; border-radius: 7px; background: var(--accent); color: #fff; font: 600 13px -apple-system, system-ui, sans-serif; }
   button:disabled { opacity: .5; }
   #error { min-height: 20px; margin: 10px 0 0; color: #c2410c; opacity: 1; }
+  #recheck { margin: 12px 0 0; background: transparent; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
   #buy, #support { display: inline-block; margin: 8px 14px 0 0; color: var(--accent); text-decoration: none; }
   #buy:hover, #support:hover { text-decoration: underline; }
 </style>
@@ -31,6 +32,7 @@
     <input id="key" autocomplete="off" spellcheck="false" placeholder="License key" aria-label="License key" autofocus>
     <button id="go" type="submit">Activate</button>
   </form>
+  <button id="recheck" type="button" hidden>Check again</button>
   <p id="error" role="alert"></p>
   <a id="buy" href="#" hidden>Buy a license</a>
   <a id="support" href="#" hidden>Contact support</a>
@@ -46,6 +48,19 @@
   support.addEventListener('click', (event) => { event.preventDefault(); window.license.support(); });
   const go = document.getElementById('go');
   const error = document.getElementById('error');
+  /* the key this Mac has, checked again (once back online, say): no new activation */
+  const recheck = document.getElementById('recheck');
+  recheck.hidden = !query.get('recheck');
+  recheck.addEventListener('click', async () => {
+    recheck.disabled = true;
+    recheck.textContent = 'Checking…';
+    error.textContent = '';
+    const result = await window.license.recheck().catch(() => ({ ok: false }));
+    if (result.ok) return;
+    error.textContent = result.message || 'Something went wrong. Try again.';
+    recheck.disabled = false;
+    recheck.textContent = 'Check again';
+  });
   document.getElementById('form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const key = document.getElementById('key').value.trim();

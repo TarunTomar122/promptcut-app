@@ -80,7 +80,7 @@ test('POST /activate: Dodo’s refusals pass through (one Mac a key: 422); Dodo 
   assert.equal((await post('/activate', { ...envWith(), PRODUCT_ID: '' }, fakeDodo(), { license_key: 'GOOD', name: 'Mac' })).status, 503, 'no product set: nothing is activated');
 });
 
-test('POST /latest: a good key with its signed instance gets the release and a 10-minute link to its zip', async () => {
+test('POST /latest: a good key with its signed instance gets the release and a 15-minute link to its zip', async () => {
   const env = envWith();
   const token = await tokenFor(env);
   const dodo = fakeDodo();
@@ -91,7 +91,7 @@ test('POST /latest: a good key with its signed instance gets the release and a 1
   const link = new URL(body.url);
   assert.equal(link.host, 'acct.r2.cloudflarestorage.com');
   assert.equal(link.pathname, '/promptcut-releases/desktop/0.6.0/Promptcut-0.6.0-arm64-mac.zip');
-  assert.equal(link.searchParams.get('X-Amz-Expires'), '600');
+  assert.equal(link.searchParams.get('X-Amz-Expires'), '900');
   assert.match(link.searchParams.get('X-Amz-Signature'), /^[0-9a-f]{64}$/);
   assert.ok(!body.url.includes('shh-secret'), 'the secret never leaves');
   assert.deepEqual(dodo.calls, [{ path: '/licenses/validate', host: 'test.dodopayments.com', body: { license_key: 'GOOD', license_key_instance_id: 'lki_1' } }]);
@@ -131,25 +131,34 @@ test('presigned URLs match AWS’s own example (Signature Version 4, query strin
   assert.equal(new URL(url).searchParams.get('X-Amz-Signature'), 'aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404');
 });
 
+test('no signed instance: refused before the bucket is read at all', async () => {
+  const bucket = fakeBucket({ paused: { hard: true } });
+  for (const body of [{ key: 'GOOD', instance: 'lki_1', token: 'x' }, {}]) {
+    assert.equal((await post('/latest', envWith(bucket), fakeDodo(), body)).status, 403);
+  }
+  assert.deepEqual(bucket.log, []);
+});
+
 test('paused (soft or hard): 503 { paused: true } without asking Dodo; one head() per 10 minutes, latest.json the same', async () => {
   const bucket = fakeBucket({ paused: { hard: true } });
   const env = envWith(bucket);
+  const token = await tokenFor(env);
   const dodo = fakeDodo();
   const cache = {};
-  const res = await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token: 'x' }, cache);
+  const res = await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token }, cache);
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { paused: true });
-  await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token: 'x' }, cache, NOW + 60_000);
+  await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token }, cache, NOW + 60_000);
   assert.equal(dodo.calls.length, 0);
   assert.deepEqual(bucket.log, ['head paused.json'], 'read once within 10 minutes');
-  await post('/latest', env, dodo, {}, cache, NOW + 11 * 60_000);
+  await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token }, cache, NOW + 11 * 60_000);
   assert.deepEqual(bucket.log, ['head paused.json', 'head paused.json']);
 
   const open = fakeBucket();
   const openEnv = envWith(open);
-  const token = await tokenFor(openEnv);
+  const openToken = await tokenFor(openEnv);
   const openCache = {};
-  for (let i = 0; i < 3; i++) assert.equal((await post('/latest', openEnv, fakeDodo(), { key: 'GOOD', instance: 'lki_1', token }, openCache)).status, 200);
+  for (let i = 0; i < 3; i++) assert.equal((await post('/latest', openEnv, fakeDodo(), { key: 'GOOD', instance: 'lki_1', token: openToken }, openCache)).status, 200);
   assert.deepEqual(open.log, ['head paused.json', 'get latest.json']);
 });
 
@@ -178,8 +187,8 @@ function guard(answer, { paused = null } = {}) {
   const bucket = fakeBucket({ paused });
   const env = envWith(bucket);
   const fetch = async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return Response.json(answer); };
-  const writes = () => bucket.log.filter((line) => !line.startsWith('get '));
-  return { env, calls, bucket, writes, fetch, run: () => guardUsage(env, { fetch, now: () => NOW }) };
+  const writes = () => bucket.log.filter((line) => /^(put|delete) /.test(line));
+  return { env, calls, bucket, writes, fetch, run: (at = NOW) => guardUsage(env, { fetch, now: () => at }) };
 }
 
 test('one GraphQL call for this month, with the token as a bearer; Class A, B and storage added up', async () => {
@@ -231,8 +240,34 @@ test('at 95% the pause is hard; a hard pause stays, back under too, without even
   assert.equal((await almost.run()).hard, false, '94.9% is a soft pause');
 });
 
-test('an answer that is not usage (a bad token) changes nothing and fails the run', async () => {
+test('an answer that is not usage (a bad token) fails the run and leaves the pause as it was; it only notes since when', async () => {
   const g = guard({ data: null, errors: [{ message: 'not authorized' }] }, { paused: { hard: false } });
   await assert.rejects(g.run(), /analytics/);
-  assert.deepEqual(g.writes(), []);
+  assert.deepEqual(g.writes(), ['put usage-failing.json']);
+  assert.ok(g.bucket.objects.has('paused.json'));
+});
+
+test('a usage check failing for 24 hours in a row pauses (soft); the next one that works lifts it', async () => {
+  const g = guard({ data: null, errors: [{ message: 'not authorized' }] });
+  const HOUR = 60 * 60_000;
+  await assert.rejects(g.run(NOW), /analytics/);
+  assert.deepEqual(g.writes(), ['put usage-failing.json'], 'when it started failing, noted once');
+  await assert.rejects(g.run(NOW + 23 * HOUR), /analytics/);
+  assert.deepEqual(g.writes(), ['put usage-failing.json']);
+  const logged = [];
+  const error = console.error;
+  console.error = (line) => logged.push(line);
+  try { await assert.rejects(g.run(NOW + 24 * HOUR), /analytics/); } finally { console.error = error; }
+  assert.deepEqual(g.writes(), ['put usage-failing.json', 'put paused.json']);
+  assert.deepEqual(JSON.parse(g.bucket.objects.get('paused.json')).over, ['unchecked']);
+  assert.equal(JSON.parse(g.bucket.objects.get('paused.json')).hard, false);
+  assert.equal(logged.length, 1);
+  await assert.rejects(g.run(NOW + 25 * HOUR), /analytics/);
+  assert.equal(g.writes().length, 2, 'paused once');
+  /* it works again, under the limits */
+  const fixed = guard(analytics({ classB: 10 }));
+  fixed.env.RELEASES = g.bucket;
+  await guardUsage(fixed.env, { fetch: fixed.fetch, now: () => NOW + 26 * HOUR });
+  assert.equal(g.bucket.objects.has('paused.json'), false);
+  assert.equal(g.bucket.objects.has('usage-failing.json'), false);
 });

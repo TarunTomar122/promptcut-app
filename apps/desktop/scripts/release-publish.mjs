@@ -8,13 +8,15 @@
  *   2. `release --unsigned` builds each chip's .dmg and .zip (scripts/release.mjs; default this Mac's chip);
  *   3. each file's SHA-512 (base64, as electron-builder's feeds have it) and size;
  *   4. they go to desktop/<version>/ in the R2 bucket through its S3 API, streamed from disk, then latest.json, which is
- *      what the release server offers: nobody gets a release before all its files are there. A version already there
- *      is refused (a version is never rebuilt: release a higher one).
+ *      what the release server offers: nobody gets a release before all its files are there. A published version is
+ *      refused (it never changes: release a higher one); one an upload cut off is resumed, its files already there
+ *      kept when they have this build's SHA-512.
+ *   5. only then is the bucket kept small (`plan`): the newest KEEP_VERSIONS versions stay (this one counted), only
+ *      this one with its .dmg, the others with their .zip alone. What goes is printed.
  *
- * Before any upload the bucket is kept small (`plan`): the newest KEEP_VERSIONS versions stay (this one counted), only
- * this one with its .dmg, the others with their .zip alone; if that is still over MAX_BYTES (7.5 GB: 75% of R2's free
- * 10 GB), the oldest go until it fits, and the release is refused only when it does not fit by itself. What goes is
- * printed. When latest.json cannot be read, nothing is deleted.
+ * Refused before anything changes: a paid build without its release server and Dodo product in product.json, a
+ * latest.json unreadable or without a version (or missing from a bucket with releases), and a release that would take
+ * the bucket over MAX_BYTES (7.5 GB: 75% of R2's free 10 GB) while it goes up beside the old ones.
  *
  * --dry-run does all but the upload and the deletions (it says what they would be, when the bucket's keys are set) and
  * puts the version back. --no-build takes the last build as it is (a retry).
@@ -24,6 +26,8 @@
  * `node --use-env-proxy --env-file=<path> scripts/release-publish.mjs`. Nothing printed has them, nor a signed link.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -98,6 +102,14 @@ export function r2Bucket(env = process.env, get = fetch) {
       } while (token);
       return objects;
     },
+    /** an object's SHA-512 (base64), read through */
+    async sha512(key) {
+      const res = await get(await url('GET', key));
+      if (!res.ok || !res.body) throw new Error(`could not read ${key} in ${name} (${res.status})`);
+      const hash = createHash('sha512');
+      for await (const chunk of res.body) hash.update(chunk);
+      return hash.digest('base64');
+    },
     /** an object's text, or null when it is not there */
     async text(key) {
       const res = await get(await url('GET', key));
@@ -113,10 +125,10 @@ export function r2Bucket(env = process.env, get = fetch) {
 }
 
 /**
- * What goes before `version` is uploaded, and what the bucket then holds. `objects`: the bucket's, as listed;
- * `uploads`: the release's files; `named`: the version latest.json names (null: none), undefined when it could not be
- * read, and then nothing goes. Of the other versions the newest KEEP_VERSIONS - 1 stay with their .zip alone (the
- * one latest.json names stays whatever its age); then, while the bucket would be over MAX_BYTES, the oldest go whole.
+ * What goes once `version` is out, and what the bucket then holds. `objects`: the bucket's, as listed; `uploads`: the
+ * release's files; `named`: the version latest.json named before (null: none). Of the other versions the newest
+ * KEEP_VERSIONS - 1 stay with their .zip alone (the one latest.json named stays whatever its age). (Over MAX_BYTES
+ * never: publish refuses before, while the old ones are all still there.)
  * @returns {{ remove: { key: string, size: number }[], total: number }}
  */
 export function plan({ objects, version, uploads, named }) {
@@ -124,25 +136,22 @@ export function plan({ objects, version, uploads, named }) {
   const held = objects.filter((o) => of(o) !== version);
   const remove = new Set();
   const total = () => [...held, ...uploads].reduce((n, o) => n + (remove.has(o) ? 0 : o.size), 0);
-  if (named !== undefined) {
-    const versions = [...new Set(held.map(of).filter(Boolean))].sort(byVersion);
-    versions.forEach((v, i) => {
-      for (const o of held) if (of(o) === v && ((i >= KEEP_VERSIONS - 1 && v !== named) || !o.key.endsWith('.zip'))) remove.add(o);
-    });
-    for (const v of versions.reverse()) {
-      if (total() <= MAX_BYTES) break;
-      for (const o of held) if (of(o) === v) remove.add(o);
-    }
-  }
+  const versions = [...new Set(held.map(of).filter(Boolean))].sort(byVersion);
+  versions.forEach((v, i) => {
+    for (const o of held) if (of(o) === v && ((i >= KEEP_VERSIONS - 1 && v !== named) || !o.key.endsWith('.zip'))) remove.add(o);
+  });
   return { remove: [...remove], total: total() };
 }
 
 /**
- * Make room (plan), refusing a release that does not fit, then upload each chip's files and latest.json last.
- * Returns latest.json.
+ * Upload each chip's files (or keep those an upload cut off left, when they are this build), check them, then write
+ * latest.json, and only then delete what `plan` says: nothing latest.json points to goes before the new one is in
+ * place. Refused, with nothing changed, when latest.json is unreadable or has no version, when the version is already
+ * out (published versions never change), or when the bucket would go over MAX_BYTES while the new files are in it
+ * beside the old ones. Returns latest.json.
  * @param {{ version: string, notes?: string, files: Record<string, { zip: string, dmg: string }>,
- *           bucket: Pick<ReturnType<typeof r2Bucket>, 'name' | 'head' | 'put' | 'putFile' | 'list' | 'remove' | 'text'> | null, dryRun?: boolean,
- *           log?: (line: string) => void }} options
+ *           bucket: Pick<ReturnType<typeof r2Bucket>, 'name' | 'head' | 'put' | 'putFile' | 'list' | 'remove' | 'text' | 'sha512'> | null,
+ *           dryRun?: boolean, log?: (line: string) => void }} options
  */
 export async function publish({ version, notes = '', files, bucket, dryRun = false, log = console.log }) {
   const latest = { version, notes, publishedAt: new Date().toISOString(), files: {} };
@@ -151,29 +160,40 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
     latest.files[arch] = {};
     for (const [kind, path] of Object.entries(kinds)) {
       const key = `desktop/${version}/${basename(path)}`;
-      const size = statSync(path).size;
-      latest.files[arch][kind] = { key, sha512: await sha512Of(path), size };
-      uploads.push({ key, path, size, type: TYPES[kind] });
+      const file = { key, sha512: await sha512Of(path), size: statSync(path).size };
+      latest.files[arch][kind] = file;
+      uploads.push({ ...file, path, type: TYPES[kind] });
     }
   }
+  const of = (object) => VERSION.exec(object.key)?.[1];
+  let held = [];
+  let live = null;
+  /** uploads already in the bucket, this build's (a publish cut off before latest.json) */
+  const kept = new Set();
   /* what the bucket holds (read when it can be: a dry run without the bucket's keys skips it) */
   if (bucket) {
-    const held = await bucket.list();
-    if (held.some((o) => VERSION.exec(o.key)?.[1] === version)) throw new Error(`desktop/${version}/ is already in ${bucket.name}: a version is never rebuilt, release a higher one`);
-    /** latest.json's version; none on a bucket with no release yet; undefined when it cannot be read */
-    const named = await bucket.text('latest.json').then((text) => {
-      const value = text === null && !held.some((o) => VERSION.test(o.key)) ? null : JSON.parse(text).version;
-      return value === null || /^\d+\.\d+\.\d+$/.test(value) ? value : undefined;
-    }).catch(() => undefined);
-    const { remove, total } = plan({ objects: held, version, uploads, named });
-    if (total > MAX_BYTES) {
-      throw new Error(`${bucket.name} would hold ${gb(total)} with ${version}, over ${gb(MAX_BYTES)} (75% of R2's free 10 GB)${named === undefined ? ', and latest.json couldn’t be read, so no old version was removed' : ''}: nothing was uploaded or removed.`);
+    held = await bucket.list();
+    const text = await bucket.text('latest.json');
+    if (text === null) {
+      /* no latest.json: only a bucket with no release in it (this version's files, a first publish cut off, aside) */
+      if (held.some((o) => of(o) && of(o) !== version)) throw new Error(`${bucket.name} has releases but no latest.json: nothing was changed. Put latest.json back first.`);
+    } else {
+      try { live = JSON.parse(text); } catch { /* checked next */ }
+      if (!/^\d+\.\d+\.\d+$/.test(live?.version ?? '')) throw new Error(`latest.json in ${bucket.name} has no valid version: nothing was changed. Fix it first.`);
     }
-    if (named === undefined) log('  latest.json couldn’t be read: nothing removed');
-    for (const o of remove) if (!dryRun) await bucket.remove(o.key);
-    report({ remove, held, dryRun, log });
+    if (live?.version === version) throw new Error(`${version} is already out in ${bucket.name}: a published version never changes, release a higher one`);
+    for (const o of held.filter((h) => of(h) === version)) {
+      const upload = uploads.find((u) => u.key === o.key);
+      if (upload && o.size === upload.size && (await bucket.sha512(o.key)) === upload.sha512) kept.add(o.key);
+    }
+    /* while the new files go up, everything already there stays */
+    const during = [...held.filter((o) => of(o) !== version), ...uploads].reduce((n, o) => n + o.size, 0);
+    if (during > MAX_BYTES) {
+      throw new Error(`${bucket.name} would hold ${gb(during)} while ${version} goes up (old versions go only after latest.json moves), over ${gb(MAX_BYTES)} (75% of R2's free 10 GB): nothing was uploaded or removed.`);
+    }
   }
   for (const file of uploads) {
+    if (kept.has(file.key)) { log(`  kept  ${file.key}  (already there, the same SHA-512)`); continue; }
     log(`  ${dryRun ? 'would put' : 'put'}  ${file.key}  ${(file.size / 1e6).toFixed(1)} MB`);
     if (dryRun || !bucket) continue;
     await bucket.putFile(file.key, file.path, file.type);
@@ -181,7 +201,27 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
   }
   log(`  ${dryRun ? 'would put' : 'put'}  latest.json  (${version})`);
   if (!dryRun && bucket) await bucket.put('latest.json', `${JSON.stringify(latest, null, 2)}\n`, 'application/json');
+  if (bucket) {
+    const { remove } = plan({ objects: held, version, uploads, named: live?.version ?? null });
+    for (const o of remove) if (!dryRun) await bucket.remove(o.key);
+    report({ remove, held, dryRun, log });
+  }
   return latest;
+}
+
+/**
+ * The bucket's settings for a paid build (product.json `desktop`): the release server's HTTPS address and the Dodo
+ * product it sells. Throws what is missing: a build without them would sell an app that can't be activated or updated.
+ * @param {{ updatesUrl?: string, dodo?: { productId?: string, businessId?: string } }} desktop
+ */
+export function checkPaidConfig(desktop) {
+  const missing = [];
+  let url = null;
+  try { url = new URL(String(desktop?.updatesUrl ?? '')); } catch { /* missing */ }
+  if (url?.protocol !== 'https:') missing.push('desktop.updatesUrl (the release server, https://…)');
+  if (!/^pdt_\w+$/.test(desktop?.dodo?.productId ?? '')) missing.push('desktop.dodo.productId');
+  if (!/^bus_\w+$/.test(desktop?.dodo?.businessId ?? '')) missing.push('desktop.dodo.businessId');
+  if (missing.length) throw new Error(`packages/promptcut/product.json needs ${missing.join(', ')} for a paid build: nothing was built or uploaded.`);
 }
 
 /** What went, newest version first: a whole version as its folder, else each file. */
@@ -207,6 +247,13 @@ async function main() {
   } });
   const env = process.env;
   const dryRun = Boolean(values['dry-run']);
+  /* a paid build only with its release server and product (fails closed); a dry run says so and goes on */
+  try {
+    checkPaidConfig(JSON.parse(readFileSync(join(dirname(createRequire(import.meta.url).resolve('promptcut/package.json')), 'product.json'), 'utf8')).desktop);
+  } catch (error) {
+    if (!dryRun) throw error;
+    console.warn(`(dry run) ${error.message}`);
+  }
   const arches = (values.arch ?? (process.arch === 'arm64' ? 'arm64' : 'x64')).split(',').map((a) => a.trim());
   if (!arches.every((a) => a === 'arm64' || a === 'x64')) throw new Error('--arch takes arm64, x64 or both');
   /* the bucket first: a missing token stops before a build of many minutes (a dry run uses it to say what it would

@@ -93,8 +93,10 @@ export function startUpdates({ updatesUrl = '', bundleId = '', credentials = () 
     prepareRestart,
     install: server ? async () => {
       const bundle = appBundle(process.execPath);
-      /* the swap first: should it fail, nothing was stopped and the app goes on as it was */
-      await swapApp({ current: bundle, next: /** @type {string} */ (feed.staged()), trash: (path) => shell.trashItem(path) });
+      /* the swap first: should it fail, nothing was stopped and the app goes on as it was, and the next Update
+         downloads again (the swap undone has used the download up) */
+      await swapApp({ current: bundle, next: /** @type {string} */ (feed.staged()), trash: (path) => shell.trashItem(path) })
+        .catch((error) => { feed.unstage(); throw error; });
       await beforeInstall();
       /* opened again by the system once this process is gone (update-launch.mjs), from the new bundle */
       spawn('/bin/sh', ['-c', HAND_OFF_SCRIPT, 'promptcut-update', String(process.pid), bundle], { detached: true, stdio: 'ignore' }).unref();
@@ -123,7 +125,9 @@ export function startUpdates({ updatesUrl = '', bundleId = '', credentials = () 
         return { ok: false, error: 'move' };
       }
       const { status, availableVersion } = controller.snapshot();
-      if (status === 'available' || (status === 'error' && availableVersion)) {
+      if (availableVersion && !feed.staged()) {
+        /* after a swap that failed it says 'ready': back to available, so the download shows its progress */
+        if (status === 'ready') feed.emit('update-available', { version: availableVersion });
         try { await feed.downloadUpdate(); } catch (error) { failed = true; feed.emit('error', error); return { ok: false, error: 'failed' }; }
       }
       for (;;) {

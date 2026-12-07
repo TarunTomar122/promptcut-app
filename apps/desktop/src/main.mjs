@@ -731,7 +731,8 @@ async function runStudio(env) {
       studioRestartsOnExit.afterExit(startedAt ? Date.now() - startedAt : 0);
     },
   });
-  if (quitting) { await next.quit(); return; }
+  /* quit, or the license locked, while it started: stopped again, and no tabs open on it */
+  if (quitting || licenseLocked) { await next.quit(); return; }
   startedAt = Date.now();
   studio = next;
   if (studioEnv) next.child.postMessage({ type: 'env', env: studioEnv });
@@ -748,21 +749,27 @@ async function runStudio(env) {
   }
 }
 
-/** The desktop owns Studio. Its quit-when-idle endpoint reports work without shutting it down. */
+/**
+ * The desktop owns Studio. Its quit-when-idle endpoint reports work without shutting it down: 409 busy, 423 idle (kept
+ * by the app). Any other answer, or none, throws: unknown, which never counts as idle where work could be lost.
+ */
 async function studioBusy() {
   if (!studio) return false;
   const res = await fetch(`${studio.origin}/api/quit`, {
     method: 'POST', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' },
     body: JSON.stringify({ whenIdle: true }), signal: AbortSignal.timeout(3000),
   });
-  return res.status === 409;
+  if (res.status === 409) return true;
+  if (res.status === 423) return false;
+  throw new Error(`Studio's busy check answered ${res.status}`);
 }
 
 async function start() {
   const updatesUrl = SOLD && typeof PRODUCT.updatesUrl === 'string' ? PRODUCT.updatesUrl.trim() : '';
   /* the license (licensing.mjs): no good key, the license screen instead of the app, and no Studio behind it */
   licensing = startLicensing({
-    required: SOLD && Boolean(PRODUCT.dodo?.mode), dataDir: DATA, productName: PRODUCT_NAME, dodo: PRODUCT.dodo ?? null,
+    /* every packaged release: product.json unreadable or without its ids is a license screen no key opens, never no gate */
+    required: SOLD, dataDir: DATA, productName: PRODUCT_NAME, dodo: PRODUCT.dodo ?? null,
     supportUrl: typeof PRODUCT.supportUrl === 'string' ? PRODUCT.supportUrl.trim() : '', updatesUrl, seal, unseal, getWindow: () => win, showMessage,
     onLock: async () => {
       licenseLocked = true;
@@ -908,7 +915,7 @@ async function start() {
   win.on('leave-full-screen', () => broadcast('desktop:full-screen', false));
   cancelWindowClose = keepWindowOnClose(win, {
     mac, isQuitting: () => quitting, save: saveState,
-    ...(windows ? { shouldMinimize: async () => Boolean(localAgents?.isBusy()) || await studioBusy() } : {}),
+    ...(windows ? { shouldMinimize: async () => Boolean(localAgents?.isBusy()) || await studioBusy().catch(() => true) } : {}),
   });
   win.on('closed', () => { win = null; views.clear(); browserBounds.clear(); pagePresentation = null; app.quit(); });
 

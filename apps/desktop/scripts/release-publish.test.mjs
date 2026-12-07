@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { KEEP_VERSIONS, MAX_BYTES, bumpVersion, publish, r2Bucket, releaseFiles } from './release-publish.mjs';
+import { KEEP_VERSIONS, MAX_BYTES, bumpVersion, checkPaidConfig, publish, r2Bucket, releaseFiles } from './release-publish.mjs';
 
 /** a build's output folder for arm64 at 0.6.0, as scripts/release.mjs leaves it */
 function built() {
@@ -32,6 +32,7 @@ function memoryBucket(initial = {}, sizes = {}) {
     putFile: async (key, path, type) => keep(key, type, readFileSync(path)),
     list: async () => [...objects.keys()].map((key) => ({ key, size: size(key) })),
     text: async (key) => (objects.has(key) ? objects.get(key).toString() : null),
+    sha512: async (key) => { ops.push(`read ${key}`); return createHash('sha512').update(objects.get(key)).digest('base64'); },
     remove: async (key) => { removed.push(key); ops.push(`remove ${key}`); objects.delete(key); },
   };
 }
@@ -66,17 +67,44 @@ test('the files go up first, latest.json last, with each one’s SHA-512 and siz
   assert.deepEqual({ ...JSON.parse(bucket.objects.get('latest.json').toString()), publishedAt: null }, { ...latest, publishedAt: null });
 });
 
-test('a dry run uploads nothing; a version already there is refused before anything changes', async () => {
+test('a dry run uploads nothing; a published version is refused before anything changes', async () => {
   const files = release060();
   const dry = memoryBucket();
   const lines = [];
   await publish({ version: '0.6.0', files, bucket: dry, dryRun: true, log: (l) => lines.push(l) });
   assert.equal(dry.puts.length, 0);
   assert.ok(lines.filter((l) => l.includes('put')).every((l) => l.includes('would put')));
-  const there = releasedBucket(12);
-  there.objects.set('desktop/0.6.0/Promptcut-0.6.0-arm64-mac.zip', 'old');
-  await assert.rejects(publish({ version: '0.6.0', files, bucket: there, log: () => {} }), /never rebuilt/);
-  assert.equal(there.puts.length + there.removed.length, 0);
+  const out = releasedBucket(12, { named: '0.6.0' });
+  await assert.rejects(publish({ version: '0.6.0', files, bucket: out, log: () => {} }), /already out .*never changes/);
+  assert.equal(out.puts.length + out.removed.length, 0);
+});
+
+test('an upload cut off before latest.json resumes: files already there with this build’s SHA-512 are kept, others put again', async () => {
+  const files = release060();
+  const bucket = releasedBucket(3);
+  bucket.objects.set('desktop/0.6.0/Promptcut-0.6.0-arm64-mac.zip', readFileSync(files.arm64.zip));
+  bucket.objects.set('desktop/0.6.0/Promptcut-arm64.dmg', Buffer.from('other bytes'));
+  const lines = [];
+  await publish({ version: '0.6.0', files, bucket, log: (l) => lines.push(l) });
+  assert.deepEqual(bucket.puts.map((p) => p.key), ['desktop/0.6.0/Promptcut-arm64.dmg', 'latest.json']);
+  assert.ok(lines.includes('  kept  desktop/0.6.0/Promptcut-0.6.0-arm64-mac.zip  (already there, the same SHA-512)'));
+  assert.equal(bucket.objects.get('desktop/0.6.0/Promptcut-arm64.dmg').toString(), 'dmg bytes!');
+});
+
+test('latest.json without a valid version, or missing from a bucket with releases: refused, nothing changed', async () => {
+  for (const latest of ['{ not json', '{"version":"latest"}', '{}']) {
+    const bucket = releasedBucket(12, { latest });
+    await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket, log: () => {} }), /no valid version: nothing was changed/);
+    assert.equal(bucket.puts.length + bucket.removed.length, 0);
+  }
+  const missing = releasedBucket(3);
+  missing.objects.delete('latest.json');
+  await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket: missing, log: () => {} }), /releases but no latest\.json/);
+  assert.equal(missing.puts.length + missing.removed.length, 0);
+  /* a bucket with no release yet has no latest.json: the first one goes up */
+  const empty = memoryBucket({ 'notes/readme.txt': 'kept' });
+  await publish({ version: '0.6.0', files: release060(), bucket: empty, log: () => {} });
+  assert.equal(empty.puts.at(-1).key, 'latest.json');
 });
 
 test('no build there, no publish', () => {
@@ -123,7 +151,7 @@ test('after a release the newest 10 versions stay, only the new one with its dmg
   assert.deepEqual(keys.filter((k) => k.endsWith('.dmg')), ['desktop/0.6.0/Promptcut-arm64.dmg']);
   assert.ok(keys.filter((k) => k.startsWith('desktop/0.5.')).every((k) => k.endsWith('.zip')));
   assert.ok(bucket.objects.has('notes/readme.txt') && bucket.objects.has('latest.json'), 'what is not a version stays');
-  assert.ok(bucket.ops.findLastIndex((o) => o.startsWith('remove')) < bucket.ops.findIndex((o) => o.startsWith('put')), 'deletions come before the upload');
+  assert.ok(bucket.ops.findIndex((o) => o.startsWith('remove')) > bucket.ops.indexOf('put latest.json'), 'deletions only once the new latest.json is in');
   assert.equal(bucket.puts.at(-1).key, 'latest.json');
   const removed = lines.filter((l) => l.includes('removed'));
   assert.deepEqual(removed.slice(0, 2), ['  removed  desktop/0.5.11/Promptcut-arm64.dmg  (0.00 GB)', '  removed  desktop/0.5.11/Promptcut-0.5.11-arm64-mac.zip.blockmap  (0.00 GB)']);
@@ -137,17 +165,6 @@ test('the version latest.json names is never deleted for age, even when it is no
   assert.ok(bucket.objects.has('desktop/0.5.0/Promptcut-0.5.0-arm64-mac.zip'));
 });
 
-test('latest.json that cannot be read: nothing is deleted, and a release that would not fit is refused', async () => {
-  const bucket = releasedBucket(12, { latest: '{ not json' });
-  const lines = [];
-  await publish({ version: '0.6.0', files: release060(), bucket, log: (l) => lines.push(l) });
-  assert.equal(bucket.removed.length, 0);
-  assert.ok(lines.includes('  latest.json couldn’t be read: nothing removed'));
-  const full = releasedBucket(9, { each: 0.45e9, latest: '{ not json' });
-  await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket: full, log: () => {} }), /8\.10 GB .*latest\.json couldn’t be read.*nothing was uploaded or removed/);
-  assert.equal(full.removed.length + full.puts.length, 0);
-});
-
 test('a dry run says what it would remove and removes nothing', async () => {
   const bucket = releasedBucket(10);
   const lines = [];
@@ -157,21 +174,25 @@ test('a dry run says what it would remove and removes nothing', async () => {
   assert.ok(lines.includes('  would remove  desktop/0.5.9/Promptcut-arm64.dmg  (0.00 GB)'));
 });
 
-test('over 7.5 GB (75% of the free 10 GB) with the dmgs gone, the oldest versions go whole until it fits', async () => {
+test('a release that would take the bucket over 7.5 GB while it goes up beside the old ones is refused, nothing changed', async () => {
   assert.equal(MAX_BYTES, 7.5e9);
-  /* 9 versions with a 0.9 GB zip: 8.1 GB; without 0.5.0, 7.2 GB */
-  const bucket = releasedBucket(9, { each: 0.9e9 });
-  const lines = [];
-  await publish({ version: '0.6.0', files: release060(), bucket, log: (l) => lines.push(l) });
-  assert.deepEqual(versionsIn(bucket.removed.filter((k) => k.endsWith('.zip'))), ['0.5.0']);
-  assert.ok(lines.includes('  removed  desktop/0.5.0/  (3 files, 1.80 GB)'));
-  assert.equal(bucket.puts.at(-1).key, 'latest.json');
+  /* 4 versions of 0.9 GB zip and dmg: 7.2 GB, and the new files on top */
+  const bucket = releasedBucket(4, { each: 0.9e9 });
+  await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket: { ...bucket, list: async () => [...await bucket.list(), { key: 'notes/big.bin', size: 0.3e9 }] }, log: () => {} }),
+    /7\.50 GB while 0\.6\.0 goes up .*over 7\.50 GB .*nothing was uploaded or removed/);
+  assert.equal(bucket.puts.length + bucket.removed.length, 0);
+  const fits = releasedBucket(4, { each: 0.9e9 });
+  await publish({ version: '0.6.0', files: release060(), bucket: fits, log: () => {} });
+  assert.equal(fits.puts.at(-1).key, 'latest.json');
 });
 
-test('a release that does not fit by itself is refused, and nothing is removed or uploaded', async () => {
-  const bucket = memoryBucket({ 'desktop/0.5.0/Promptcut-0.5.0-arm64-mac.zip': 'x', 'notes/big.bin': 'x', 'latest.json': '{"version":"0.5.0"}' }, { 'notes/big.bin': MAX_BYTES });
-  await assert.rejects(publish({ version: '0.6.0', files: release060(), bucket, log: () => {} }), /over 7\.50 GB .*: nothing was uploaded or removed/);
-  assert.equal(bucket.puts.length + bucket.removed.length, 0);
+test('a paid build needs its release server (https) and its Dodo product', () => {
+  const good = { updatesUrl: 'https://promptcut-releases.example.workers.dev', dodo: { productId: 'pdt_0NtaQrQ6hMmIxfRL4e2HL', businessId: 'bus_iyVDYhEmczkV1RYhCTsJK' } };
+  assert.doesNotThrow(() => checkPaidConfig(good));
+  assert.throws(() => checkPaidConfig({ ...good, updatesUrl: '' }), /desktop\.updatesUrl/);
+  assert.throws(() => checkPaidConfig({ ...good, updatesUrl: 'http://promptcut-releases.example.workers.dev' }), /desktop\.updatesUrl/);
+  assert.throws(() => checkPaidConfig({ ...good, dodo: { productId: '' } }), /productId, desktop\.dodo\.businessId/);
+  assert.throws(() => checkPaidConfig(undefined), /nothing was built or uploaded/);
 });
 
 test('the bucket is listed page by page and objects deleted with signed links', async () => {
