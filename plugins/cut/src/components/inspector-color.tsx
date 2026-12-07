@@ -106,7 +106,8 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
   const own = (c: ColorClip) => text(ownPath(c)) ?? null;
   const show = (w: ColorWrite) => host.preview(w, ids);
   const revert = () => host.preview(null, ids);
-  const write = async (w: ColorWrite) => {
+  /** `w`, or what makes it (made again from the files as they are, when one was changed meanwhile) */
+  const write = async (w: ColorWrite | (() => ColorWrite)) => {
     setWhy(null); setSaid(null);
     /* after any change still being written, so none is written over by one made before it landed */
     const failed = await queueColorWrite(host.projectId, w, (next) => host.commit(next, 'plugin.cut.history.stepColor'));
@@ -125,7 +126,7 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
     return (
       <SliderField key={key} label={t(`plugin.cut.inspector.colorKeys.${key}`)} value={ready ? v : undefined} min={r.min} max={r.max} step={r.step} neutral={0}
         unit={UNIT[key] ?? ''} disabled={!ready}
-        onPreview={(_, apply) => show(at(apply))} onCommit={(_, apply) => { void write(at(apply)); }} onRevert={revert} />
+        onPreview={(_, apply) => show(at(apply))} onCommit={(_, apply) => { void write(() => at(apply)); }} onRevert={revert} />
     );
   };
 
@@ -293,7 +294,7 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
             {HSL_KEYS.map((k) => (
               <SliderField key={`${color}-${k}`} label={t(`plugin.cut.inspector.hslKeys.${k}`)} value={!ready ? undefined : bands === MIXED ? common((c) => hslOf(own(c))?.[color][k] ?? 0) : bands[color][k]}
                 min={-100} max={100} neutral={0} disabled={!ready}
-                onPreview={(_, apply) => show(hslAt(k, apply))} onCommit={(_, apply) => { void write(hslAt(k, apply)); }} onRevert={revert} />
+                onPreview={(_, apply) => show(hslAt(k, apply))} onCommit={(_, apply) => { void write(() => hslAt(k, apply)); }} onRevert={revert} />
             ))}
           </>
         )
@@ -304,7 +305,7 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
           <Segmented label={t('plugin.cut.inspector.colorPages.curves')} value={channel} small onChange={setChannel}
             options={RGB_CURVES.map((k) => ({ value: k, label: <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full" style={{ background: CHANNEL[k] }} />{t(`plugin.cut.inspector.curveKeys.${k}`)}</span> }))} />
           <CurveEditor key={`${first.id}-${channel}`} kind={channel} points={curves[channel]} histogram={null}
-            onPreview={(p) => show(curveAt(channel, p))} onCommit={(p) => { void write(curveAt(channel, p)); }} />
+            onPreview={(p) => show(curveAt(channel, p))} onCommit={(p) => { void write(() => curveAt(channel, p)); }} />
           <p className="text-[12px] leading-[15px] text-[var(--text-muted)]">{t('plugin.cut.inspector.curveHint')}</p>
         </>
       ) : null}
@@ -317,12 +318,12 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
               <div className="grid grid-cols-2 justify-items-center gap-x-5 gap-y-4 py-1">
                 {ZONES.map((z) => (
                   <ColorWheel key={`${first.id}-${z}`} wheel={wheels[z]} label={t(`plugin.cut.inspector.wheelKeys.${z}`)} size={size} limit={ZONE_LIMIT[z]}
-                    onPreview={(wh) => show(wheelAt(z, wh))} onCommit={(wh) => { void write(wheelAt(z, wh)); }} onReset={() => { void write(wheelAt(z, PLAIN_WHEEL)); }} />
+                    onPreview={(wh) => show(wheelAt(z, wh))} onCommit={(wh) => { void write(() => wheelAt(z, wh)); }} onReset={() => { void write(() => wheelAt(z, PLAIN_WHEEL)); }} />
                 ))}
                 <ColorWheel key={`${first.id}-overall`} wheel={overall} label={t('plugin.cut.inspector.wheelKeys.overall')} size={size}
                   readout={(wh) => { const e = overallOf(wh).exposure; return `${e > 0 ? '+' : ''}${e.toFixed(2)} EV`; }}
-                  onPreview={(wh) => show(overallAt(wh))} onCommit={(wh) => { void write(overallAt(wh)); }}
-                  onReset={() => { void write(adjustWrite(clips, text, () => ({ temperature: 0, tint: 0, exposure: 0 }), STANDARD)); }} />
+                  onPreview={(wh) => show(overallAt(wh))} onCommit={(wh) => { void write(() => overallAt(wh)); }}
+                  onReset={() => { void write(() => adjustWrite(clips, text, () => ({ temperature: 0, tint: 0, exposure: 0 }), STANDARD)); }} />
               </div>
             );
           }}

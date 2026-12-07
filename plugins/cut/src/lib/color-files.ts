@@ -93,16 +93,32 @@ export const queuedStyle = (projectId: string, id: string): string | null | unde
 export const colorWriting = (projectId: string): boolean => queued.has(projectId);
 
 /**
- * `write` written by `commit` once the changes before it are: why not, or null. One that comes after a change that was
- * not written is not written either (it was made from it), and says the same.
+ * `make`'s change written by `commit` once the changes before it are: why not, or null. One that comes after a change
+ * that was not written is not written either (it was made from it), and says the same. A file changed meanwhile by
+ * someone else (CHANGED): the change made again from the files as they are now, once, and written.
  */
-export function queueColorWrite(projectId: string, write: ColorWrite, commit: (write: ColorWrite) => Promise<string | null>): Promise<string | null> {
+export function queueColorWrite(projectId: string, make: ColorWrite | (() => ColorWrite), commit: (write: ColorWrite) => Promise<string | null>): Promise<string | null> {
   const q: Queue = queued.get(projectId) ?? { writes: [], last: Promise.resolve(null), texts: new Map(), styles: new Map() };
   queued.set(projectId, q);
+  let write = typeof make === 'function' ? make() : make;
   q.writes.push(write);
   left(q);
   tell();
-  const done = q.last.then((before) => before ?? commit(write)).catch((e: unknown) => (e instanceof Error ? e.message : String(e))).then((failed) => {
+  const again = async () => {
+    if (typeof make !== 'function') return CHANGED;
+    /* first in line now: made from the files alone, read anew (the changes after it were made from it) */
+    await Promise.all(write.files.map((f) => read(projectId, f.path)));
+    const at = q.writes.indexOf(write);
+    q.texts = new Map();
+    q.styles = new Map();
+    try { write = make(); } finally { q.writes[at] = write; left(q); tell(); }
+    return commit(write);
+  };
+  const done = q.last.then(async (before) => {
+    if (before) return before;
+    const failed = await commit(write);
+    return failed === CHANGED ? again() : failed;
+  }).catch((e: unknown) => (e instanceof Error ? e.message : String(e))).then((failed) => {
     q.writes.splice(q.writes.indexOf(write), 1);
     left(q);
     if (!q.writes.length && queued.get(projectId) === q) queued.delete(projectId);
@@ -133,55 +149,61 @@ export function useColorFiles(projectId: string, paths: readonly string[]): { te
   }, [projectId, paths.join('\n'), v]);
 }
 
+/** Why a change was not written: a file it was made from was changed meanwhile, by an agent or another window. */
+export const CHANGED = 'A color file was changed meanwhile (by an agent or another window), so nothing was written. Try again.';
+
+/** A file to write whole: `base`, the text the change was made from (null: none there), when it was made from one. */
+export type ColorFileWrite = { path: string; text: string; base?: string | null };
+
 /**
- * Files written whole, each when it is still as read: the step that takes them back (and puts them again), or why
- * they were not written (one changed since it was read: it is read again, for the next try). A file there was none of
- * is taken away by the undo. The files are written all at once, not one after another: a change of many clips is a
- * file each, and each is its own.
+ * Files written whole, each when it is still as its change was made from (`base`, else as read): the step that takes
+ * them back (and puts them again), or why they were not written: CHANGED (nothing written), or another reason. When
+ * some were written and could not all be taken back, `left`: the step that takes back what is still changed, to be
+ * kept in the history. A file there was none of is taken away by the undo. The files are written all at once, not one
+ * after another: a change of many clips is a file each, and each is its own.
  */
-export async function writeColorFiles(projectId: string, writes: readonly { path: string; text: string }[]): Promise<OutsideStep | string> {
-  const done: { path: string; was: Read; text: string; rev: string | null }[] = [];
+export async function writeColorFiles(projectId: string, writes: readonly ColorFileWrite[]): Promise<OutsideStep | string | { why: string; left: OutsideStep }> {
   const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  const back = () => Promise.all(done.map((d) => {
-    known.set(key(projectId, d.path), d.was?.text ?? null);
-    return filmApi.writePage(projectId, d.path, d.was?.text ?? null, d.rev, true).catch(() => null);
-  }));
-  const got = await Promise.allSettled(writes.map(async (w) => {
-    const was = await read(projectId, w.path);
+  /* each as it is now (read anew when the folder told of a change): one changed since its change was made from it is
+     not written over */
+  const now = await Promise.all(writes.map((w) => read(projectId, w.path)));
+  if (writes.some((w, i) => w.base !== undefined && (now[i]?.text ?? null) !== w.base)) return CHANGED;
+  const done: { path: string; was: string | null; text: string }[] = [];
+  const set = (path: string, text: string | null, rev: string | null) => {
+    const k = key(projectId, path);
+    files.set(k, rev && text != null ? { text, rev } : null);
+    known.set(k, rev && text != null ? text : null);
+    written.set(k, text);
+  };
+  const got = await Promise.allSettled(writes.map(async (w, i) => {
+    const was = now[i] ?? null;
     if (was?.text === w.text) return;
-    const rev = await filmApi.writePage(projectId, w.path, w.text, was?.rev ?? null);
-    files.set(key(projectId, w.path), rev ? { text: w.text, rev } : null);
-    known.set(key(projectId, w.path), rev ? w.text : null);
-    written.set(key(projectId, w.path), w.text);
-    done.push({ path: w.path, was, text: w.text, rev });
+    set(w.path, w.text, await filmApi.writePage(projectId, w.path, w.text, was?.rev ?? null));
+    done.push({ path: w.path, was: was?.text ?? null, text: w.text });
   }));
-  const failed = got.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-  if (failed) {
-    await back();
-    colorFilesChanged(projectId, writes.map((w) => w.path));
-    return why(failed.reason);
-  }
-  tell();
-  /* each undo and redo writes over what the last wrote, refused when someone changed the file meanwhile */
+  /* each undo and redo puts each file as it was (or as written), file by file: one that is so already is left as it
+     is (so one taken half-way, refused for some, is finished by taking it again), one that someone else changed is not
+     written over */
   const put = async (to: 'was' | 'text') => {
     const all = await Promise.allSettled(done.map(async (d) => {
-      const from = to === 'was' ? d.rev : d.was?.rev ?? null;
-      const text = to === 'was' ? d.was?.text ?? null : d.text;
-      try {
-        const rev = await filmApi.writePage(projectId, d.path, text, from, to === 'was');
-        files.set(key(projectId, d.path), rev && text != null ? { text, rev } : null);
-        known.set(key(projectId, d.path), rev && text != null ? text : null);
-        written.set(key(projectId, d.path), text);
-      } catch (e) {
-        colorFilesChanged(projectId, [d.path]);
-        throw e;
-      }
+      const [from, text] = to === 'was' ? [d.text, d.was] : [d.was, d.text];
+      const there = await read(projectId, d.path);
+      if ((there?.text ?? null) === text) return;
+      if ((there?.text ?? null) !== from) throw new Error(CHANGED);
+      try { set(d.path, text, await filmApi.writePage(projectId, d.path, text, there?.rev ?? null, to === 'was')); }
+      catch (e) { colorFilesChanged(projectId, [d.path]); throw e; }
     }));
     tell();
-    const refused = all.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-    return refused ? why(refused.reason) : null;
+    const refused = all.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    return refused.length ? `${refused.length} of ${done.length} color files were not changed: ${why(refused[0]!.reason)}` : null;
   };
-  return { undo: () => put('was'), redo: () => put('text') };
+  const step: OutsideStep = { undo: () => put('was'), redo: () => put('text') };
+  const failed = got.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (!failed) { tell(); return step; }
+  /* not all written: those that were taken back; any that cannot be is said, and kept as a step to undo */
+  const back = await put('was');
+  colorFilesChanged(projectId, writes.map((w) => w.path));
+  return back ? { why: `${why(failed.reason)} ${back}`, left: step } : why(failed.reason);
 }
 
 /** What the inspector's color controls are given by the project view: a change shown on the picture, and written. */
