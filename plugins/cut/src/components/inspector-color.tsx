@@ -16,14 +16,14 @@
  */
 import { readKeptValue } from 'promptcut/kernel/brand-compat';
 import * as React from 'react';
-import { CopyCheck, Minus, RotateCcw, Upload } from 'lucide-react';
+import { CopyCheck, Loader2, Minus, RotateCcw, Upload } from 'lucide-react';
 import { useLanguage, useLibraryIndex, type useT } from 'promptcut/studio/react';
 import { nameOf } from 'promptcut/studio';
 import {
   ADJUST_KEYS, ADJUST_RANGE, adjustWrite, clipAdjust, clipFilter, clipLut, colorPaths, copyWrite, filterWrite, isFilter, layerWrite, lutName, lutWrite, ownPath, readLut,
   type Adjust, type AdjustKey, type ColorClip, type ColorWrite,
 } from '../lib/clip-color';
-import { STANDARD, queueColorWrite, queuedStyle, readColorTexts, useColorFiles, type ColorHost } from '../lib/color-files';
+import { STANDARD, colorWriting, queueColorWrite, queuedStyle, readColorTexts, useColorFiles, type ColorHost } from '../lib/color-files';
 import { filmApi } from '@promptcut/film/page';
 import { MIXED } from '../lib/mixed';
 import { HSL_COLORS, PLAIN_CURVE, RGB_CURVES, ZONES, ZONE_LIMIT, curvesOf, hslOf, wheelsOf, withAdjust, withCurves, withHsl, withWheels, type HslBand, type HslColor, type Points, type RgbCurve, type Wheel, type Zone, elementsOf, newCtf, setOp } from 'promptcut/color';
@@ -224,6 +224,12 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
         <div className="min-w-0 flex-1">
           <Segmented label={t('plugin.cut.inspector.adjust')} value={page} onChange={setPage} options={PAGES.map((p) => ({ value: p, label: t(`plugin.cut.inspector.colorPages.${p}`) }))} />
         </div>
+        {/* a change still being written (many clips take a moment): said quietly, the values already where they were put */}
+        {colorWriting(host.projectId) ? (
+          <span role="status" aria-label={t('plugin.cut.inspector.colorApplying')} title={t('plugin.cut.inspector.colorApplying')} data-color-applying="" className="flex h-6 w-4 shrink-0 items-center justify-center text-[var(--text-faint)]">
+            <Loader2 size={11} className="animate-spin" aria-hidden />
+          </span>
+        ) : null}
         <SectionAction label={t('plugin.cut.inspector.colorResetPage')} disabled={!reset} onClick={() => { if (reset) void write(reset); }}><RotateCcw size={11} /></SectionAction>
       </div>
 

@@ -20,6 +20,12 @@ const COLOR = /\.(ctf|clf|cube)$/i;
 const key = (projectId: string, path: string) => `${projectId}\0${path}`;
 /** each file as read (null: not there), or being read */
 const files = new Map<string, Read | Promise<Read>>();
+/**
+ * Each file's text as last known (read, or written here): shown while it is read again. The folder tells of a change
+ * a moment after it is made (each file this page writes, too), and a file being read again is not one gone back to
+ * nothing: the sliders stay where they are, and change only if the file did.
+ */
+const known = new Map<string, string | null>();
 const heard = new Set<() => void>();
 let version = 0;
 const tell = () => { version++; for (const fn of heard) fn(); };
@@ -41,7 +47,7 @@ function read(projectId: string, path: string): Read | Promise<Read> {
   const p = filmApi.readPage(projectId, path).then(
     (r): Read => r,
     (e: unknown): Read => { if (e instanceof ApiError && e.status === 404) return null; throw e; },
-  ).then((r) => { if (files.get(k) === p) { files.set(k, r); tell(); } return r; }, () => { if (files.get(k) === p) files.delete(k); return null; });
+  ).then((r) => { if (files.get(k) === p) { files.set(k, r); known.set(k, r?.text ?? null); tell(); } return r; }, () => { if (files.get(k) === p) files.delete(k); return null; });
   files.set(k, p);
   return p;
 }
@@ -59,7 +65,7 @@ export function colorFilesChanged(projectId: string, paths: readonly string[] | 
 /** A file as read now: its text, null when it is not there, undefined while it is being read. */
 function now(projectId: string, path: string): string | null | undefined {
   const r = read(projectId, path);
-  return r instanceof Promise ? undefined : (r?.text ?? null);
+  return r instanceof Promise ? known.get(key(projectId, path)) : (r?.text ?? null);
 }
 
 /**
@@ -82,6 +88,9 @@ const queuedText = (projectId: string, path: string): string | undefined => queu
 
 /** Clip `id`'s style as the changes being written leave it (undefined: none of them sets it; null: none left). */
 export const queuedStyle = (projectId: string, id: string): string | null | undefined => queued.get(projectId)?.styles.get(id);
+
+/** Whether a change of the project's color is being written now (or waits to be). */
+export const colorWriting = (projectId: string): boolean => queued.has(projectId);
 
 /**
  * `write` written by `commit` once the changes before it are: why not, or null. One that comes after a change that was
@@ -127,45 +136,50 @@ export function useColorFiles(projectId: string, paths: readonly string[]): { te
 /**
  * Files written whole, each when it is still as read: the step that takes them back (and puts them again), or why
  * they were not written (one changed since it was read: it is read again, for the next try). A file there was none of
- * is taken away by the undo.
+ * is taken away by the undo. The files are written all at once, not one after another: a change of many clips is a
+ * file each, and each is its own.
  */
 export async function writeColorFiles(projectId: string, writes: readonly { path: string; text: string }[]): Promise<OutsideStep | string> {
   const done: { path: string; was: Read; text: string; rev: string | null }[] = [];
-  const back = async () => {
-    for (const d of [...done].reverse()) await filmApi.writePage(projectId, d.path, d.was?.text ?? null, d.rev, true).catch(() => null);
-  };
-  try {
-    for (const w of writes) {
-      const was = await read(projectId, w.path);
-      if (was?.text === w.text) continue;
-      const rev = await filmApi.writePage(projectId, w.path, w.text, was?.rev ?? null);
-      files.set(key(projectId, w.path), rev ? { text: w.text, rev } : null);
-      written.set(key(projectId, w.path), w.text);
-      done.push({ path: w.path, was, text: w.text, rev });
-    }
-  } catch (e) {
+  const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const back = () => Promise.all(done.map((d) => {
+    known.set(key(projectId, d.path), d.was?.text ?? null);
+    return filmApi.writePage(projectId, d.path, d.was?.text ?? null, d.rev, true).catch(() => null);
+  }));
+  const got = await Promise.allSettled(writes.map(async (w) => {
+    const was = await read(projectId, w.path);
+    if (was?.text === w.text) return;
+    const rev = await filmApi.writePage(projectId, w.path, w.text, was?.rev ?? null);
+    files.set(key(projectId, w.path), rev ? { text: w.text, rev } : null);
+    known.set(key(projectId, w.path), rev ? w.text : null);
+    written.set(key(projectId, w.path), w.text);
+    done.push({ path: w.path, was, text: w.text, rev });
+  }));
+  const failed = got.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) {
     await back();
     colorFilesChanged(projectId, writes.map((w) => w.path));
-    return e instanceof Error ? e.message : String(e);
+    return why(failed.reason);
   }
   tell();
   /* each undo and redo writes over what the last wrote, refused when someone changed the file meanwhile */
   const put = async (to: 'was' | 'text') => {
-    const order = to === 'was' ? [...done].reverse() : done;
-    for (const d of order) {
+    const all = await Promise.allSettled(done.map(async (d) => {
       const from = to === 'was' ? d.rev : d.was?.rev ?? null;
       const text = to === 'was' ? d.was?.text ?? null : d.text;
       try {
         const rev = await filmApi.writePage(projectId, d.path, text, from, to === 'was');
         files.set(key(projectId, d.path), rev && text != null ? { text, rev } : null);
+        known.set(key(projectId, d.path), rev && text != null ? text : null);
         written.set(key(projectId, d.path), text);
       } catch (e) {
         colorFilesChanged(projectId, [d.path]);
-        return e instanceof Error ? e.message : String(e);
+        throw e;
       }
-    }
+    }));
     tell();
-    return null;
+    const refused = all.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    return refused ? why(refused.reason) : null;
   };
   return { undo: () => put('was'), redo: () => put('text') };
 }

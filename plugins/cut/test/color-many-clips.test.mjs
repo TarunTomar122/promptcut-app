@@ -46,18 +46,40 @@ test('the Color sliders moved one after another on many clips each keep their va
   await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Color', exact: true }).click();
   const slider = (name) => page.locator('[data-inspector-workspace]').getByRole('slider', { name, exact: true });
   await page.waitForFunction(() => !document.querySelector('[data-inspector-workspace] input[type="range"][aria-label="Temp"]')?.disabled);
-  const drag = async (name) => {
+  const drag = async (name, dx = 12) => {
     const box = await slider(name).boundingBox();
     assert.ok(box, name);
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    for (let k = 1; k <= 4; k++) await page.mouse.move(box.x + box.width / 2 + k * 12, box.y + box.height / 2);
+    for (let k = 1; k <= 4; k++) await page.mouse.move(box.x + box.width / 2 + k * dx, box.y + box.height / 2);
     await page.mouse.up();
     return Number(await slider(name).inputValue());
   };
-  /* one after another, the next before the last is written (each is a file per clip): none waits for the other */
+  /* a slow disk (as many clips on a busy machine are): each file takes a while to be written */
+  const slow = (route) => (route.request().method() === 'PUT' ? new Promise((r) => setTimeout(r, 400)).then(() => route.fallback()) : route.fallback());
+  await page.route(/\/api\/projects\/[^/]+\/page/, slow);
+  const applying = page.locator('[data-inspector-workspace] [data-color-applying]');
+  /* let go of: where it was put from that moment, the whole time it is written, with a quiet sign that it is */
   const temp = await drag('Temp');
   assert.ok(temp > 0, `Temp stays where it was let go of while it is written, not back at 0: ${temp}`);
+  assert.equal(await applying.count(), 1, 'a sign that it is being applied');
+  const held = [];
+  while (await applying.count()) { held.push(Number(await slider('Temp').inputValue())); await page.waitForTimeout(50); }
+  assert.ok(held.length > 3, `the write took a while (${held.length} looks)`);
+  assert.deepEqual([...new Set(held)], [temp], 'never back to where it was meanwhile');
+  assert.equal(adjustOf(await readFile(join(root, ownLayer(ids.at(-1))), 'utf8')).temperature, temp, 'written once the sign goes');
+  /* a number typed: the same */
+  const typed = page.locator('[data-inspector-workspace] input[aria-label="Vibrance"]:not([type="range"])');
+  await typed.fill('37');
+  await typed.press('Enter');
+  assert.equal(await applying.count(), 1);
+  const kept = [];
+  while (await applying.count()) { kept.push(`${await typed.inputValue()} ${await slider('Vibrance').inputValue()}`); await page.waitForTimeout(50); }
+  assert.ok(kept.length > 3);
+  assert.deepEqual([...new Set(kept)], ['37 37'], 'the number typed stays while it is written');
+  await page.unroute(/\/api\/projects\/[^/]+\/page/, slow);
+
+  /* one after another, the next before the last is written (each is a file per clip): none waits for the other */
   const tint = await drag('Tint');
   const saturation = await drag('Saturation');
   const exposure = await drag('Exposure');
@@ -79,8 +101,20 @@ test('the Color sliders moved one after another on many clips each keep their va
     if (Date.now() > end) assert.fail(`not every clip kept every slider (${JSON.stringify(want)}): ${JSON.stringify(last)}`);
     await new Promise((r) => setTimeout(r, 250));
   }
-  /* and it stays so */
-  await page.waitForTimeout(1500);
-  assert.equal(await slider('Temp').inputValue(), String(temp));
-  assert.equal(await slider('Saturation').inputValue(), String(saturation));
+  /* and it stays so, as the folder tells of each file written (a moment later) and they are read again */
+  const after = [];
+  for (const end2 = Date.now() + 12_000; Date.now() < end2;) {
+    after.push(`${await slider('Temp').inputValue()} ${await slider('Saturation').inputValue()}`);
+    await page.waitForTimeout(100);
+  }
+  assert.deepEqual([...new Set(after)], [`${temp} ${saturation}`], 'never back to 0 while the files are read again');
+
+  /* a write that fails: the slider goes back to what the clips have, and says why */
+  await page.route(/\/api\/projects\/[^/]+\/page/, (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The disk is full."}' }) : route.fallback()));
+  const tried = await drag('Temp', -12);
+  assert.notEqual(tried, temp);
+  await page.locator('[data-inspector-workspace]').getByText('The disk is full.').waitFor();
+  await page.waitForFunction((v) => document.querySelector('[data-inspector-workspace] input[type="range"][aria-label="Temp"]')?.value === v, String(temp));
+  assert.equal(await applying.count(), 0);
+  assert.equal(adjustOf(await readFile(join(root, ownLayer(ids[0])), 'utf8')).temperature, temp, 'nothing written');
 });
