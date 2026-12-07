@@ -186,7 +186,13 @@ export async function takeMatte(film, root, file, { signal, duration = 0, build 
       duration ||= Number((await probeJson(file, signal)).format?.duration) || 0;
       const fps = Math.min(MATTE_FPS, Math.max(0.2, MATTE_FRAMES / Math.max(1, duration)));
       onProgress(0);
-      await ffmpegRun(['-threads', '4', '-hwaccel', 'auto', '-i', file, '-an', '-sn', '-vf', `fps=${fps},scale=256:-2:flags=area`, '-q:v', '3', join(dir, '%06d.jpg')], { signal });
+      /* the frames taken out, counted as they come: most of the time on a long take is decoding it */
+      let taking = true;
+      const expected = Math.max(1, Math.ceil(duration * fps));
+      const counting = setInterval(() => void readdir(dir).then((n) => { if (taking) onProgress(0.45 * Math.min(1, n.length / expected)); }, () => {}), 1000);
+      try {
+        await ffmpegRun(['-threads', '4', '-hwaccel', 'auto', '-i', file, '-an', '-sn', '-vf', `fps=${fps},scale=256:-2:flags=area`, '-q:v', '3', join(dir, '%06d.jpg')], { signal });
+      } finally { taking = false; clearInterval(counting); }
       const names = (await readdir(dir)).filter((n) => n.endsWith('.jpg')).sort();
       if (!names.length) return null;
       const { withFaceTracking } = await film.drawing();
@@ -195,7 +201,7 @@ export async function takeMatte(film, root, file, { signal, duration = 0, build 
         for (let i = 0; i < names.length; i += 48) {
           signal?.throwIfAborted();
           all.push(...await people(names.slice(i, i + 48)));
-          onProgress(0.1 + 0.85 * (all.length / names.length));
+          onProgress(0.45 + 0.5 * (all.length / names.length));
         }
         return all;
       }, signal);
