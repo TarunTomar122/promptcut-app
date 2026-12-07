@@ -179,7 +179,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
     facts={{ project: loaded.project, ...(bar ? { about: bar.about } : {}) }}
     actions={{ onRename: startRename, onReveal: () => reveal(''), onSidebar: layoutEditing ? undefined : sidebar.toggle, sidebarKeys: shortcutHint('\\', { mod: true }),
       /* the shown editor's own settings: in the card, the bar keeps no gear for them */
-      ...(shownPlugin && hasSettings && !picking ? { settings: { label: pluginSettingsLabel, onOpen: () => openPluginSettings(shownPlugin.id) } } : {}) }}
+      ...(shownPlugin && hasSettings && !picking ? { settings: { label: t('switcher.videoSettings'), onOpen: () => openPluginSettings(shownPlugin.id) } } : {}) }}
     onAll={() => setProjectsOpen(true)} />;
   const dialogs = <>
     {history.over}

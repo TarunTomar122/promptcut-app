@@ -271,7 +271,8 @@ function LaneMark({ track, name }: { track: TimelineTrack; name: string }) {
   const { color, Icon } = laneTile(track, name);
   return (
     <span className="flex min-w-0 items-center gap-1.5" style={{ opacity: track.hidden ? 0.5 : 1 }}>
-      <span aria-hidden data-lane-tile="" className="grid size-5 shrink-0 place-items-center rounded-[5px] text-white" style={{ background: color }}><Icon size={12} strokeWidth={2} /></span>
+      {/* its mark in white, or in the captions' own ink where their slab is light (the light theme) */}
+      <span aria-hidden data-lane-tile="" className="grid size-5 shrink-0 place-items-center rounded-[5px]" style={{ background: color, color: color === 'var(--clip-text)' ? 'var(--clip-text-ink, #fff)' : '#fff' }}><Icon size={12} strokeWidth={2} /></span>
       <span
         data-lane-name={name}
         title={badge && badge !== name ? `${name} (${badge})` : name}
@@ -884,7 +885,7 @@ const FADE_DOT_INSET = FADE_DOT / 2;
 const CHAT_RING = '0 0 0 2px var(--accent), 0 0 10px 1px color-mix(in srgb, var(--accent) 60%, transparent)';
 /* the sides (trim handles) are solid, top and bottom lighter; theme color (--tl-select) so it shows on light lanes */
 const SELECT_EDGE_X = 'var(--tl-select)';
-const SELECT_EDGE_Y = 'color-mix(in srgb, var(--tl-select) 70%, transparent)';
+const SELECT_EDGE_Y = 'var(--tl-select)';
 
 /* Speed on: the same frame in ink (--tl-speed), apart from a picked clip's blue; its edges change the speed instead of trimming */
 const SPEED_EDGE_X = 'var(--tl-speed, var(--accent))';
@@ -902,6 +903,9 @@ function SelectFrame({ width, speed = false }: { width: number; speed?: boolean 
         borderStyle: 'solid',
         borderColor: speed ? `${SPEED_EDGE_Y} ${SPEED_EDGE_X}` : `${SELECT_EDGE_Y} ${SELECT_EDGE_X}`,
         borderWidth: `${SELECT_Y}px ${side}px`,
+        /* a line inside the frame (light on paper, dark on night): the frame is the accent, which is near the video
+           clips' own blue */
+        ...(speed ? null : { boxShadow: 'inset 0 0 0 1px var(--tl-select-inner, transparent)' }),
       }}
     />
   );
@@ -4023,7 +4027,7 @@ export const Timeline = React.memo(function Timeline({
                     {/* a name every clip of its track repeats (one file cut in pieces) is left to the hover title */}
                     {/* too narrow for a word: no stray letter, the hover title says it */}
                     {nameless || width < 30 ? null : (
-                      <span className="min-w-0 truncate text-[12px] font-medium leading-none text-white/90">
+                      <span className="min-w-0 truncate text-[12px] font-medium leading-none text-white/90" style={textRow ? { color: 'var(--clip-text-ink, rgba(255,255,255,.9))' } : undefined}>
                         {textRow ? block.words ?? block.title : libraryTitle(block) ?? block.title}
                       </span>
                     )}

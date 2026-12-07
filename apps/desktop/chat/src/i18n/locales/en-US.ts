@@ -151,7 +151,7 @@ export const enUS = {
     contextFull: 'This chat is getting long. A new one will work better.',
     contextFullNew: 'New chat',
     agentLoading: 'Loading…',
-    agentNone: 'Pick an AI',
+    agentNone: 'Connect an AI',
     agentNoneShown: 'Connect an AI to start.',
     agentNotFound: 'Not found',
     agentOptionsFailed: 'Couldn\'t start it to read its settings.',
@@ -284,7 +284,7 @@ export const enUS = {
     fileNotOnDisk: "{name} isn’t a file on this computer. Drop it from Finder instead of pasting it.",
   },
   project: {
-    assets: "Assets",
+    assets: "Library",
     backToChat: 'Back to chat',
     addAttachment: 'Add files or photos',
     addMenu: 'Add',

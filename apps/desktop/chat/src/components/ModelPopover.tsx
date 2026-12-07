@@ -274,6 +274,9 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
     chatLayer(),
   ) : null;
 
+  /* no AI connected yet (the composer's own chip): the chip is the way to connect one, the one filled thing in the
+     composer, beside a send button that cannot send yet */
+  const connect = !triggerClassName && !((ready(agent) && triggerModel) || current);
   return (
     <>
     <Popover
@@ -287,15 +290,16 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
         <Tooltip label={t('composer.model')}>
           <button type="button" onMouseDown={keepFocus}
             data-model-chip=""
-            className={triggerClassName ? `group max-w-full ${triggerClassName}` : 'group inline-flex h-7 max-w-full items-center gap-1 rounded-full pl-2 pr-1.5 text-[12.5px] font-medium transition hover:bg-[var(--bg-hover)] aria-expanded:bg-[var(--bg-hover)]'}>
+            data-connect={connect ? '' : undefined}
+            className={triggerClassName ? `group max-w-full ${triggerClassName}` : connect ? 'group inline-flex h-7 max-w-full items-center rounded-full bg-[var(--accent)] px-3 text-[12.5px] font-semibold text-[var(--on-accent)] transition hover:bg-[var(--primary-hover)]' : 'group inline-flex h-7 max-w-full items-center gap-1 rounded-full pl-2 pr-1.5 text-[12.5px] font-medium transition hover:bg-[var(--bg-hover)] aria-expanded:bg-[var(--bg-hover)]'}>
             <span className="inline-flex min-w-0 max-w-[190px] items-center gap-1.5 truncate whitespace-nowrap">
-              <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>
-              <span className={triggerClassName ? 'truncate' : 'truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
+              {connect ? null : <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>}
+              <span className={triggerClassName || connect ? 'truncate' : 'truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
                 {(ready(agent) && triggerModel) || (current ? nameOf(current) : t('composer.agentNone'))}
               </span>
               {ready(agent) && triggerEffort ? <span className="text-[var(--text-muted)] transition group-hover:text-[var(--text-muted)]">{triggerEffort}</span> : null}
             </span>
-            <ChevronDown size={13} className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-faint)] transition group-hover:text-[var(--text-muted)]'} />
+            {connect ? null : <ChevronDown size={13} className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-faint)] transition group-hover:text-[var(--text-muted)]'} />}
           </button>
         </Tooltip>
       }

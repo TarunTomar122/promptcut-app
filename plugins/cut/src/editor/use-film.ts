@@ -44,7 +44,9 @@ export type OutsideStep = { undo: () => Promise<string | null>; redo: () => Prom
  * The film of a project, editable. With `presentOnDraw` the workbench calls `present` once the candidate has drawn.
  * `onChange` then receives `presented` along with the committed film.
  */
-export function useFilm(projectId: string, initial: FilmState | null, onChange: (value: Film, kind: 'edit' | 'server', head?: string, presented?: boolean) => void, onRead: (latest: ProjectFilm) => void, { presentOnDraw = false, editUnavailable = 'film.html cannot be read right now.', noFilmYet = () => false }: { presentOnDraw?: boolean; editUnavailable?: string; noFilmYet?: () => boolean } = {}) {
+export function useFilm(projectId: string, initial: FilmState | null, onChange: (value: Film, kind: 'edit' | 'server', head?: string, presented?: boolean) => void, onRead: (latest: ProjectFilm) => void, { presentOnDraw = false, editUnavailable = 'film.html cannot be read right now.', noFilmYet = () => false, saveFailed = 'That change could not be saved.' }: { presentOnDraw?: boolean; editUnavailable?: string; noFilmYet?: () => boolean;
+  /** said when a write did not reach Studio at all (the browser's own words for that, `TypeError: Failed to fetch`, are never shown) */
+  saveFailed?: string } = {}) {
   const noneYet = useRef(noFilmYet);
   noneYet.current = noFilmYet;
   const [state, setState] = useState<FilmState | null>(presentOnDraw ? null : initial);
@@ -261,7 +263,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       } catch (e) {
         pending.current -= 1;
         if (!pending.current) setWriting(false);
-        const why = e instanceof ApiError ? e.message : String(e);
+        const why = e instanceof ApiError ? e.message : saveFailed;
         /* what was not written is not a step to undo */
         if (record === 'do') setSteps((s) => ({ ...s, done: s.done.filter((x) => x !== step) }));
         const recovered = pending.current ? 'stale' : await fromServer({

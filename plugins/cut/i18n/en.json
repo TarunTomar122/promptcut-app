@@ -1265,7 +1265,8 @@
     "previewPreparingWhy": "This browser can’t decode {file}, so Promptcut makes a copy it can play. Exports use the original.",
     "previewPrevious": "Showing the last available version",
     "previewStageMount": "Drawing the first frame",
-    "ungraded": "Original (ungraded)"
+    "ungraded": "Original (ungraded)",
+    "saveFailed": "Couldn’t save that change. Check that Promptcut is still running, then try again."
   },
   "projectMenu": {
     "export": "Export"

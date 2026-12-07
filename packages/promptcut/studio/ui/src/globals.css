@@ -170,7 +170,9 @@
   --clip-video: #3a6893;
   --clip-image: #3c697d;
   --clip-page: #7a653a;
-  --clip-text: #56606d;
+  /* captions on paper: a light slate slab with ink words (there are hundreds of them; dark slabs read as a wall) */
+  --clip-text: #c9d2dc;
+  --clip-text-ink: #1f2420;
   --clip-sticker: #2f6b4e;
   --clip-filter: #76498f;
   --clip-effect: #76498f;
@@ -180,8 +182,8 @@
   --clip-sfx: #94506b;
 
   /* the timeline's own: a well (meters), the playhead and the frame of a picked clip, and waveforms drawn lighter
-     over a clip's own color (canvas reads these back from the element). In light the playhead and the frame are the
-     blue's darkest step: the accent itself is the video clips' own blue and would not show on them. */
+     over a clip's own color (canvas reads these back from the element). The playhead and the frame are the accent in
+     both themes; a picked clip's frame has a light line inside it, so it shows on the video clips' own blue. */
   --tl-lane: #e6ddcb;
   /* the track band, the panel between tracks, and the selected track body */
   --tl-row: #efe8da;
@@ -190,10 +192,11 @@
   --tl-row-on: #e5dccb;
   --tl-toolbar-divider: var(--border);
   --tl-empty-drop: #e9e1d1;
-  --tl-playhead: var(--blue-900);
+  --tl-playhead: var(--accent);
   /* the words on the playhead's time tab */
   --tl-playhead-ink: #ffffff;
-  --tl-select: var(--blue-900);
+  --tl-select: var(--accent);
+  --tl-select-inner: rgba(255, 255, 255, 0.92);
   /* a clip whose edges change its speed: the frame in white, apart from a picked clip's */
   --tl-speed: #ffffff;
   --tl-zoom-fill: var(--text-muted);
@@ -294,6 +297,7 @@
   --clip-image: #2c586c;
   --clip-page: #6b5a33;
   --clip-text: #333c48;
+  --clip-text-ink: rgba(255, 255, 255, 0.9);
   --clip-sticker: #256046;
   --clip-filter: #6d3f86;
   --clip-effect: #6d3f86;
@@ -313,6 +317,8 @@
   --tl-playhead: var(--accent);
   --tl-playhead-ink: var(--on-accent);
   --tl-select: var(--accent);
+  /* a dark line inside a picked clip's frame, so the frame holds on a busy filmstrip */
+  --tl-select-inner: rgba(10, 12, 15, 0.75);
   --tl-speed: var(--text);
   --tl-zoom-fill: var(--text);
   --tl-zoom-rail: #2c333d;

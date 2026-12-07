@@ -330,7 +330,7 @@ export function ProjectView({ projectId, onProject }: {
   }, []), (latest) => {
     adoptFilm(latest);
     setFilmMissing((was) => (!latest.filmMissing ? null : was === 'none' ? 'none' : 'gone'));
-  }, { presentOnDraw: true, editUnavailable: t('plugin.cut.project.filmBroken'), noFilmYet: () => filmNoneRef.current });
+  }, { presentOnDraw: true, editUnavailable: t('plugin.cut.project.filmBroken'), saveFailed: t('plugin.cut.project.saveFailed'), noFilmYet: () => filmNoneRef.current });
   personSteps.current = film.steps.done;
   filmRef.current = film.film;
   const { candidate, present } = film;
@@ -2762,9 +2762,11 @@ export function ProjectView({ projectId, onProject }: {
   const timelineRulerMenu = React.useCallback((atMs: number): ContextMenuEntry[] => (
     timelineFilmItem ? [...toolsRulerMenu(atMs), { id: 'film-sep', separator: true }, timelineFilmItem] : toolsRulerMenu(atMs)
   ), [toolsRulerMenu, timelineFilmItem]);
+  /* the sound's meters beside the time: there until hidden, in Studio; in Promptcut's app not there until asked for
+     (a right click on the time, or the timeline's own menu, shows them), so the bar is the time and the transport */
   const [showMeters, setShowMeters] = React.useState(() => {
-    try { return readKeptValue(localStorage, AUDIO_METERS_KEY) !== 'hidden'; }
-    catch { return true; }
+    try { const kept = readKeptValue(localStorage, AUDIO_METERS_KEY); return APP ? kept === 'shown' : kept !== 'hidden'; }
+    catch { return !APP; }
   });
   const [metersInTimeline, setMetersInTimeline] = React.useState(() => {
     try { return readKeptValue(localStorage, AUDIO_METERS_POSITION_KEY) === 'right'; }
@@ -2788,6 +2790,7 @@ export function ProjectView({ projectId, onProject }: {
       setShowMeters(!showMeters);
       try {
         if (showMeters) localStorage.setItem(AUDIO_METERS_KEY, 'hidden');
+        else if (APP) localStorage.setItem(AUDIO_METERS_KEY, 'shown');
         else localStorage.removeItem(AUDIO_METERS_KEY);
       } catch { /* still applied in this editor */ }
     },

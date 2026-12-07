@@ -678,6 +678,11 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
   background: var(--bg-pressed);
   color: var(--text);
 }
+/* the library's switch: the library is shown most of the time, so it is not lit for that (its pane says it) */
+.promptcut-composer-tool[data-quiet-pressed][aria-pressed='true']:not(:hover) {
+  background: transparent;
+  color: var(--text-muted);
+}
 
 .promptcut-composer-tool:disabled {
   cursor: not-allowed;

@@ -158,10 +158,7 @@ export function ViewerBar({
             </button>
           </Tooltip>
         ) : null}
-        {after ? <>
-          <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-[var(--border-strong)]" />
-          {after}
-        </> : null}
+        {after}
       </div>
     </div>
   );

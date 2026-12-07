@@ -1554,7 +1554,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
           {/* Assets: what this video is made with, at hand beside the chat (its media, and Promptcut's templates, text, music
               and effects); the sidebar's Library, where everything the person keeps is looked after, is another place */}
           <Tooltip label={t('project.assets')}>
-            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} className="promptcut-composer-tool" aria-label={t('project.assets')}>
+            <button type="button" onClick={() => app.setAssetsOpen(!assetsOpen)} aria-pressed={assetsOpen} data-quiet-pressed="" className="promptcut-composer-tool" aria-label={t('project.assets')}>
               <Inbox size={16} strokeWidth={1.75} aria-hidden />
             </button>
           </Tooltip>

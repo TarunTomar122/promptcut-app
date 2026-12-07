@@ -158,7 +158,6 @@ export function ProjectCard({ name, facts, actions = {}, onAll, trigger, disable
                 {about?.facts.length ? <div className={menu.metadata}>
                   {about.facts.map((fact, i) => <React.Fragment key={i}>{i ? <span aria-hidden className={menu.separator}>·</span> : null}<span>{fact}</span></React.Fragment>)}
                 </div> : null}
-                <div className={menu.path} title={facts.project.path}><bdi dir="ltr">{facts.project.path}</bdi></div>
               </div>
             </div>
             <div className={`${menu.actions} ${menu.projectActions}`}>
