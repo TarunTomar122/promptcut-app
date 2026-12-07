@@ -9,9 +9,13 @@
  *   3. each file's SHA-512 (base64, as electron-builder's feeds have it) and size;
  *   4. they go to desktop/<version>/ in the R2 bucket through its S3 API, then latest.json, which is what the release
  *      server offers: nobody gets a release before all its files are there. A file already there is refused (a
- *      version is never rebuilt: release a higher one).
+ *      version is never rebuilt: release a higher one), and so is an upload that would take the bucket over MAX_BYTES
+ *      (9 GB: R2's free 10 GB, with room to spare);
+ *   5. once latest.json names the new version, every version older than the newest KEEP_VERSIONS is deleted from the
+ *      bucket, all its files (never the one latest.json names), and what went is printed.
  *
- * --dry-run does all but the upload and puts the version back. --no-build takes the last build as it is (a retry).
+ * --dry-run does all but the upload and the deletions (it says what they would be, when the bucket's keys are set) and
+ * puts the version back. --no-build takes the last build as it is (a retry).
  * The bucket: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (a token that can write it), and
  * PROMPTCUT_RELEASES_BUCKET (promptcut-releases unless set). Nothing printed has them, nor a signed link.
  */
@@ -26,6 +30,11 @@ import { presign } from '../../release-worker/src/index.mjs';
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { dmg: 'application/x-apple-diskimage', zip: 'application/zip' };
+export const KEEP_VERSIONS = 10;
+export const MAX_BYTES = 9 * 1024 ** 3;
+const VERSION = /^desktop\/(\d+\.\d+\.\d+)\//;
+const byVersion = (a, b) => b.split('.').map(Number).reduce((r, n, i) => r || n - Number(a.split('.')[i]), 0);
+const gb = (bytes) => `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 
 /** x.y.z, one part up */
 export function bumpVersion(version, part = 'patch') {
@@ -50,7 +59,8 @@ export function r2Bucket(env = process.env, get = fetch) {
   const secret = env.R2_SECRET_ACCESS_KEY?.trim();
   if (!account || !id || !secret) throw new Error('R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are needed (a token that can write the releases bucket)');
   const name = env.PROMPTCUT_RELEASES_BUCKET?.trim() || 'promptcut-releases';
-  const url = (method, key) => presign({ method, host: `${account}.r2.cloudflarestorage.com`, path: `/${name}/${key}`, region: 'auto', id, secret, expires: 900, now: Date.now() });
+  const host = `${account}.r2.cloudflarestorage.com`;
+  const url = (method, key) => presign({ method, host, path: `/${name}/${key}`, region: 'auto', id, secret, expires: 900, now: Date.now() });
   return {
     name,
     /** an object's size, or null when it is not there */
@@ -64,13 +74,35 @@ export function r2Bucket(env = process.env, get = fetch) {
       const res = await get(await url('PUT', key), { method: 'PUT', body, headers: { 'content-type': type } });
       if (!res.ok) throw new Error(`could not upload ${key} to ${name} (${res.status})`);
     },
+    /** every object under `prefix`: { key, size } (ListObjectsV2, a page at a time) */
+    async list(prefix = '') {
+      const objects = [];
+      let token = null;
+      do {
+        const query = { 'list-type': '2', prefix, ...(token ? { 'continuation-token': token } : {}) };
+        const res = await get(await presign({ host, path: `/${name}`, query, region: 'auto', id, secret, expires: 900, now: Date.now() }));
+        if (!res.ok) throw new Error(`could not list ${name} (${res.status})`);
+        const xml = await res.text();
+        for (const [, entry] of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+          objects.push({ key: unxml(/<Key>([\s\S]*?)<\/Key>/.exec(entry)?.[1] ?? ''), size: Number(/<Size>(\d+)<\/Size>/.exec(entry)?.[1] ?? 0) });
+        }
+        token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? unxml(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml)?.[1] ?? '') : null;
+      } while (token);
+      return objects;
+    },
+    async remove(key) {
+      const res = await get(await url('DELETE', key), { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw new Error(`could not delete ${key} from ${name} (${res.status})`);
+    },
   };
 }
 
 /**
- * Upload each chip's files, then latest.json. Returns latest.json.
+ * Upload each chip's files, then latest.json, then delete the versions past the newest KEEP_VERSIONS (prune). Refused
+ * before anything is uploaded when the bucket would go over MAX_BYTES. Returns latest.json.
  * @param {{ version: string, notes?: string, files: Record<string, { zip: string, dmg: string }>,
- *           bucket: ReturnType<typeof r2Bucket> | null, dryRun?: boolean, log?: (line: string) => void }} options
+ *           bucket: Pick<ReturnType<typeof r2Bucket>, 'name' | 'head' | 'put' | 'list' | 'remove'> | null, dryRun?: boolean,
+ *           log?: (line: string) => void }} options
  */
 export async function publish({ version, notes = '', files, bucket, dryRun = false, log = console.log }) {
   const latest = { version, notes, publishedAt: new Date().toISOString(), files: {} };
@@ -84,6 +116,12 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
       uploads.push({ key, path, size, type: TYPES[kind] });
     }
   }
+  /* what the bucket holds now (read when it can be: a dry run without the bucket's keys skips it) */
+  const held = bucket ? await bucket.list() : null;
+  if (held) {
+    const after = held.reduce((n, o) => n + o.size, 0) + uploads.reduce((n, f) => n + f.size, 0);
+    if (after > MAX_BYTES) throw new Error(`${bucket.name} would hold ${gb(after)} with this release, over ${gb(MAX_BYTES)}: nothing was uploaded. Delete old versions from it, or keep fewer.`);
+  }
   for (const file of uploads) {
     log(`  ${dryRun ? 'would put' : 'put'}  ${file.key}  ${(file.size / 1e6).toFixed(1)} MB`);
     if (dryRun || !bucket) continue;
@@ -93,8 +131,29 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
   }
   log(`  ${dryRun ? 'would put' : 'put'}  latest.json  (${version})`);
   if (!dryRun && bucket) await bucket.put('latest.json', `${JSON.stringify(latest, null, 2)}\n`, 'application/json');
+  if (held) await prune({ bucket, keep: version, objects: dryRun ? [...held, ...uploads] : await bucket.list(), dryRun, log });
   return latest;
 }
+
+/**
+ * Delete every version older than the newest KEEP_VERSIONS (all of desktop/<v>/), never `keep` (the one latest.json
+ * names). `objects`: the bucket's, as listed. Returns the versions removed.
+ */
+export async function prune({ bucket, keep, objects, dryRun = false, log = console.log }) {
+  const versions = [...new Set(objects.map((o) => VERSION.exec(o.key)?.[1]).filter(Boolean))].sort(byVersion);
+  const old = versions.slice(KEEP_VERSIONS).filter((v) => v !== keep);
+  for (const version of old) {
+    const files = objects.filter((o) => VERSION.exec(o.key)?.[1] === version);
+    const bytes = files.reduce((n, o) => n + o.size, 0);
+    if (!dryRun) for (const file of files) await bucket.remove(file.key);
+    log(`  ${dryRun ? 'would remove' : 'removed'}  desktop/${version}/  (${files.length} files, ${gb(bytes)})`);
+  }
+  if (!old.length) log(`  nothing to remove: ${versions.length} version${versions.length === 1 ? '' : 's'} kept (at most ${KEEP_VERSIONS})`);
+  return old;
+}
+
+/** text from S3's XML (&amp; and the like) */
+const unxml = (text) => text.replace(/&(amp|lt|gt|quot|apos);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[e]);
 
 async function main() {
   const { values } = parseArgs({ options: {
@@ -104,8 +163,9 @@ async function main() {
   const dryRun = Boolean(values['dry-run']);
   const arches = (values.arch ?? (process.arch === 'arm64' ? 'arm64' : 'x64')).split(',').map((a) => a.trim());
   if (!arches.every((a) => a === 'arm64' || a === 'x64')) throw new Error('--arch takes arm64, x64 or both');
-  /* the bucket first: a missing token stops before a build of many minutes */
-  const bucket = dryRun ? null : r2Bucket();
+  /* the bucket first: a missing token stops before a build of many minutes (a dry run uses it to say what it would
+     remove, when its keys are set) */
+  const bucket = dryRun && !process.env.R2_SECRET_ACCESS_KEY ? null : r2Bucket();
 
   const pkgFile = join(desktop, 'package.json');
   const pkgText = readFileSync(pkgFile, 'utf8');
