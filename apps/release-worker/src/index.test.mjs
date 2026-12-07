@@ -12,11 +12,13 @@ const RELEASE = {
 };
 
 /** env with a fake R2 binding (latest.json or none) and test secrets */
-const envWith = (release = RELEASE, { paused = false, reads = [] } = {}) => ({
+const envWith = (release = RELEASE, { paused = false, killed = false, reads = [], puts = [] } = {}) => ({
+  KILL_SECRET: 'kill-secret-123',
   DODO_MODE: 'test', R2_ACCOUNT_ID: 'acct', R2_BUCKET: 'promptcut-releases', R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'shh-secret',
   RELEASES: {
     get: async (key) => { reads.push(key); return key === 'latest.json' && release ? { json: async () => structuredClone(release) } : null; },
-    head: async (key) => { reads.push(key); return key === 'paused.json' && paused ? { key } : null; },
+    head: async (key) => { reads.push(key); return (key === 'paused.json' && paused) || (key === 'killed.json' && killed) ? { key } : null; },
+    put: async (key, body) => { reads.push(`put ${key}`); if (key === 'killed.json') { killed = true; puts.push(JSON.parse(body)); } },
   },
 });
 
@@ -95,14 +97,53 @@ test('paused: both answer 503 { paused: true } without asking Dodo; the bucket i
   const page = await handle(new Request('https://releases.example/download?key=GOOD'), env, { fetch: dodo.fetch, now: () => NOW + 60_000 });
   assert.equal(page.status, 503);
   assert.equal(dodo.calls.length, 0);
-  assert.deepEqual(reads, ['paused.json'], 'one read for both, within 10 minutes');
+  assert.deepEqual(reads, ['killed.json', 'paused.json'], 'read once for both, within 10 minutes');
   await handle(new Request('https://releases.example/download?key=GOOD'), env, { fetch: dodo.fetch, now: () => NOW + 11 * 60_000 });
-  assert.deepEqual(reads, ['paused.json', 'paused.json']);
+  assert.deepEqual(reads, ['killed.json', 'paused.json', 'killed.json', 'paused.json']);
 });
 
 test('not paused: latest.json is read once per 10 minutes too', async () => {
   const reads = [];
   const env = envWith(RELEASE, { reads });
   for (let i = 0; i < 3; i++) assert.equal((await latest(env, fakeDodo(), { key: 'GOOD', instance: 'lki_1' })).status, 200);
-  assert.deepEqual(reads, ['paused.json', 'latest.json']);
+  assert.deepEqual(reads, ['killed.json', 'paused.json', 'latest.json']);
+});
+
+const kill = (env, headers = {}, body = { name: 'R2 Class B 95%', text: 'Usage alert' }) =>
+  handle(new Request('https://releases.example/kill', { method: 'POST', headers, body: JSON.stringify(body) }), env, { fetch: fakeDodo().fetch, now: () => NOW });
+
+test('POST /kill with the webhook secret writes killed.json, and updates stop at once on that instance', async () => {
+  const puts = [];
+  const env = envWith(RELEASE, { puts });
+  assert.equal((await latest(env, fakeDodo(), { key: 'GOOD', instance: 'lki_1' })).status, 200);
+  const res = await kill(env, { 'cf-webhook-auth': 'kill-secret-123' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { killed: true });
+  assert.deepEqual(puts, [{ since: new Date(NOW).toISOString(), by: 'alert', alert: 'R2 Class B 95%' }]);
+  const after = await latest(env, fakeDodo(), { key: 'GOOD', instance: 'lki_1' });
+  assert.equal(after.status, 503);
+  assert.deepEqual(await after.json(), { paused: true });
+});
+
+test('POST /kill without the secret, with a wrong one, or with none configured stops nothing', async () => {
+  for (const [env, headers] of [[envWith(), {}], [envWith(), { 'cf-webhook-auth': 'nope' }], [{ ...envWith(), KILL_SECRET: '' }, { 'cf-webhook-auth': '' }]]) {
+    const puts = [];
+    const res = await kill({ ...env, RELEASES: { ...env.RELEASES, put: async () => puts.push(1) } }, headers);
+    assert.equal(res.status, 403);
+    assert.equal(puts.length, 0);
+  }
+});
+
+test('Cloudflare’s test message on saving the webhook is answered and stops nothing', async () => {
+  const puts = [];
+  const res = await kill(envWith(RELEASE, { puts }), { 'cf-webhook-auth': 'kill-secret-123' },
+    { text: 'Hello World! This is a test message sent from https://cloudflare.com. If you can see this, your webhook is configured properly.' });
+  assert.deepEqual(await res.json(), { ok: true, test: true });
+  assert.equal(puts.length, 0);
+});
+
+test('killed: 503 paused, whatever paused.json says', async () => {
+  const res = await latest(envWith(RELEASE, { killed: true }), fakeDodo(), { key: 'GOOD', instance: 'lki_1' });
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { paused: true });
 });

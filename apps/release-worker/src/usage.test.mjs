@@ -24,20 +24,20 @@ function analytics({ classA = 0, classB = 0, deletes = 0, storage = [[1 * GB, 0]
 }
 
 /** the bucket's paused.json, and each write */
-function fakeBucket(paused = false) {
+function fakeBucket(paused = false, killed = false) {
   const writes = [];
-  let there = paused;
+  const there = new Set([...(paused ? ['paused.json'] : []), ...(killed ? ['killed.json'] : [])]);
   return {
-    writes, there: () => there,
-    head: async (key) => (key === 'paused.json' && there ? { key } : null),
-    put: async (key, body) => { writes.push(['put', key, JSON.parse(body)]); there = true; },
-    delete: async (key) => { writes.push(['delete', key]); there = false; },
+    writes, there,
+    head: async (key) => (there.has(key) ? { key } : null),
+    put: async (key, body) => { writes.push(['put', key, JSON.parse(body)]); there.add(key); },
+    delete: async (key) => { writes.push(['delete', key]); there.delete(key); },
   };
 }
 
-function run(answer, { paused = false } = {}) {
+function run(answer, { paused = false, killed = false } = {}) {
   const calls = [];
-  const RELEASES = fakeBucket(paused);
+  const RELEASES = fakeBucket(paused, killed);
   const env = { CF_ACCOUNT_ID: 'acct-1', CF_ANALYTICS_TOKEN: 'tok-secret', RELEASES };
   const fetch = async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return Response.json(answer); };
   return { env, calls, RELEASES, fetch, guard: () => guardUsage(env, { fetch, now: () => NOW }) };
@@ -85,4 +85,30 @@ test('an answer that is not usage (a bad token) changes nothing and fails the ru
   const r = run({ data: null, errors: [{ message: 'not authorized' }] }, { paused: true });
   await assert.rejects(r.guard(), /analytics/);
   assert.deepEqual(r.RELEASES.writes, []);
+});
+
+test('at 95% of any of the three, the cron writes killed.json (one write), and from then on writes nothing', async () => {
+  const r = run(analytics({ classA: 950_000 }), { paused: true });
+  const result = await r.guard();
+  assert.equal(result.killed, true);
+  assert.equal(r.RELEASES.writes.length, 1);
+  assert.deepEqual(r.RELEASES.writes[0].slice(0, 2), ['put', 'killed.json']);
+  assert.deepEqual(r.RELEASES.writes[0][2].over, ['classA']);
+  assert.equal(r.RELEASES.writes[0][2].by, 'cron');
+  await r.guard();
+  assert.equal(r.RELEASES.writes.length, 1);
+});
+
+test('killed stays killed: back under, the cron leaves killed.json (only --unkill lifts it)', async () => {
+  const r = run(analytics({ classB: 10 }), { paused: true, killed: true });
+  assert.equal((await r.guard()).killed, true);
+  assert.deepEqual(r.RELEASES.writes, []);
+  assert.ok(r.RELEASES.there.has('killed.json'));
+});
+
+test('94.9% pauses, it does not kill', async () => {
+  const r = run(analytics({ storage: [[0.949 * 10e9, 0]] }));
+  const result = await r.guard();
+  assert.deepEqual([result.paused, result.killed], [true, false]);
+  assert.deepEqual(r.RELEASES.writes.map((w) => w[1]), ['paused.json']);
 });

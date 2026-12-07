@@ -4,17 +4,19 @@
  *
  *   POST /latest   { key, instance, arch }  → { version, notes, url, sha512, size }   the update .zip (the app)
  *   GET  /download?key=…&arch=arm64         → 302 to the .dmg                         (the website's download page)
+ *   POST /kill     (header cf-webhook-auth: KILL_SECRET)  → writes killed.json        (Cloudflare's 95% usage alerts)
  *
  * The key is checked with Dodo Payments' public validate endpoint (with this Mac's instance, from the app). What is
  * released is the bucket's latest.json (apps/desktop/scripts/release-publish.mjs writes it):
  *   { version, notes, files: { arm64: { zip: { key, sha512, size }, dmg: {…} }, x64: {…} } }
  * Secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) are env bindings; nothing here logs a request, a key or a secret.
  *
- * While the bucket has paused.json (usage.mjs, the daily cron: 75% of R2's free allowance reached), both answer
- * 503 { paused: true } and the app says updates are paused. paused.json and latest.json are read at most every 10
+ * While the bucket has paused.json (usage.mjs, the daily cron: 75% of R2's free allowance reached) or killed.json (95%:
+ * the cron, or an alert's webhook to /kill; only `release:publish --unkill` lifts it), /latest and /download answer
+ * 503 { paused: true } and the app says updates are paused. Those two files and latest.json are read at most every 10
  * minutes per Worker instance.
  */
-import { PAUSED, guardUsage } from './usage.mjs';
+import { KILLED, PAUSED, guardUsage } from './usage.mjs';
 
 const DODO = { live: 'https://live.dodopayments.com', test: 'https://test.dodopayments.com' };
 const EXPIRES_S = 600;
@@ -27,10 +29,10 @@ export default {
 
 /** what was read from the bucket lately, per bucket binding: { [key]: { at, value } } */
 const cache = new WeakMap();
-async function cached(env, key, now, read) {
+async function cached(env, key, now, read, fresh = false) {
   const kept = cache.get(env.RELEASES) ?? {};
   cache.set(env.RELEASES, kept);
-  if (kept[key] && now - kept[key].at < CACHE_MS) return kept[key].value;
+  if (!fresh && kept[key] && now - kept[key].at < CACHE_MS) return kept[key].value;
   const value = await read();
   kept[key] = { at: now, value };
   return value;
@@ -40,9 +42,17 @@ async function cached(env, key, now, read) {
 export async function handle(request, env, { fetch: get = fetch, now = Date.now } = {}) {
   const url = new URL(request.url);
   try {
-    if (['/latest', '/download'].includes(url.pathname) && await cached(env, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) {
-      return json({ paused: true }, 503);
+    if (request.method === 'POST' && url.pathname === '/kill') {
+      if (!(await sameSecret(request.headers.get('cf-webhook-auth'), env.KILL_SECRET))) return json({ error: 'forbidden' }, 403);
+      const body = await request.json().catch(() => ({}));
+      /* Cloudflare sends a test message when a webhook is saved: answered, nothing stopped */
+      if (/test message/i.test(String(body?.text ?? ''))) return json({ ok: true, test: true });
+      await env.RELEASES.put(KILLED, JSON.stringify({ since: new Date(now()).toISOString(), by: 'alert', alert: String(body?.name ?? '').slice(0, 200) }));
+      await cached(env, 'stopped', now(), async () => true, true);
+      return json({ killed: true });
     }
+    const stopped = async () => Boolean(await env.RELEASES.head(KILLED)) || Boolean(await env.RELEASES.head(PAUSED));
+    if (['/latest', '/download'].includes(url.pathname) && await cached(env, 'stopped', now(), stopped)) return json({ paused: true }, 503);
     if (request.method === 'POST' && url.pathname === '/latest') {
       const body = await request.json().catch(() => ({}));
       if (!(await licensed(env, get, body?.key, body?.instance))) return json({ error: 'license' }, 403);
@@ -60,6 +70,14 @@ export async function handle(request, env, { fetch: get = fetch, now = Date.now 
   } catch {
     return json({ error: 'unavailable' }, 503);
   }
+}
+
+/** the header's secret is KILL_SECRET (none set: nothing is), compared in constant time */
+async function sameSecret(given, expected) {
+  if (!given || !expected) return false;
+  const digest = async (text) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  const [a, b] = await Promise.all([digest(given), digest(expected)]);
+  return a.reduce((diff, byte, i) => diff | (byte ^ b[i]), 0) === 0;
 }
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });

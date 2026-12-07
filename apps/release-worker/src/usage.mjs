@@ -2,13 +2,17 @@
  * The spending guard, run once a day (wrangler.toml's cron): this month's R2 use on the account, from Cloudflare's
  * GraphQL Analytics API in one call. At 75% of R2's free allowance on any of storage, Class A or Class B operations,
  * it writes paused.json to the bucket, and the release server answers 503 { paused: true } until it is gone. Below
- * again (operations start over on the 1st of each month), it deletes it. At most one write a day.
+ * again (operations start over on the 1st of each month), it deletes it. At 95% on any of them it writes killed.json
+ * instead, the hard stop: only `release:publish --unkill` (or deleting it by hand) lifts it, and while it is there the
+ * cron does nothing more. At most one write a day.
  *
- * Secrets: CF_ACCOUNT_ID, CF_ANALYTICS_TOKEN (a token with Account Analytics: Read). Never logged.
+ * CF_ACCOUNT_ID (wrangler.toml), and the secret CF_ANALYTICS_TOKEN (a token with Account Analytics: Read), never logged.
  */
 export const FREE = Object.freeze({ storageBytes: 10e9, classA: 1_000_000, classB: 10_000_000 });
 export const SHARE = 0.75;
+export const KILL_SHARE = 0.95;
 export const PAUSED = 'paused.json';
+export const KILLED = 'killed.json';
 
 /* developers.cloudflare.com/r2/pricing: what each operation is billed as (deletes are free) */
 const CLASS_A = new Set(['ListBuckets', 'PutBucket', 'ListObjects', 'PutObject', 'CopyObject', 'CompleteMultipartUpload', 'CreateMultipartUpload',
@@ -55,16 +59,22 @@ export async function readUsage(env, { fetch: get = fetch, now = Date.now } = {}
   return usage;
 }
 
-/** Which of storage, classA, classB are at SHARE of the free allowance or past it. */
-export const overLimits = (usage) => Object.keys(FREE).filter((what) => usage[what] >= FREE[what] * SHARE);
+/** Which of storage, classA, classB are at `share` of the free allowance or past it. */
+export const overLimits = (usage, share = SHARE) => Object.keys(FREE).filter((what) => usage[what] >= FREE[what] * share);
 
-/** The daily check: pause or unpause, one write at most. */
+/** The daily check: stop for good at 95%, else pause or unpause; one write at most. */
 export async function guardUsage(env, options = {}) {
   const now = options.now ?? Date.now;
   const usage = await readUsage(env, options);
+  if (await env.RELEASES.head(KILLED)) return { usage, over: overLimits(usage), paused: true, killed: true };
+  const kill = overLimits(usage, KILL_SHARE);
+  if (kill.length) {
+    await env.RELEASES.put(KILLED, JSON.stringify({ since: new Date(now()).toISOString(), by: 'cron', over: kill, usage }));
+    return { usage, over: overLimits(usage), paused: true, killed: true };
+  }
   const over = overLimits(usage);
   const paused = Boolean(await env.RELEASES.head(PAUSED));
   if (over.length && !paused) await env.RELEASES.put(PAUSED, JSON.stringify({ since: new Date(now()).toISOString(), over, usage }));
   else if (!over.length && paused) await env.RELEASES.delete(PAUSED);
-  return { usage, over, paused: over.length > 0 };
+  return { usage, over, paused: over.length > 0, killed: false };
 }
