@@ -259,7 +259,7 @@ test('Saved music needs readable provenance, with documented permission for ND o
   const doc = readFilmFile(readFileSync(join(root, 'film.html'), 'utf8')).doc;
   const installed = doc.tracks.flatMap((tr) => tr.clips).find((clip) => clip.id === added.clip);
   rmSync(join(root, installed.src + '.source.json'));
-  await assert.rejects(queueExport(root, { kind: 'audio', format: 'wav' }), /Credits are missing/);
+  await assert.rejects(queueExport(root, { kind: 'audio', format: 'wav' }), /Music credits are missing/);
 });
 
 test('default music uses visible duration and unscoped swap and remove preserve hand-placed music', { skip: !hasFfmpeg }, async (t) => {
