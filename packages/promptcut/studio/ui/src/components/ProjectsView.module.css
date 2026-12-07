@@ -712,3 +712,8 @@
   border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent); color: var(--text-faint); font-size: 12.5px;
 }
 .recentTitle + .grid { padding-top: 0; }
+/* the head of "Your videos": its name at the left; the search and the list's tools at the right, on its line */
+.listHead { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 12px var(--page-x, 24px) 12px; }
+.listHead .homeTitle { margin: 0; padding: 0; white-space: nowrap; }
+.listHead :global(.side-page-search) { flex: 0 1 240px; min-width: 120px; height: 30px; margin-right: 4px; }
+.listHead + .grid, .listHead + .list { padding-top: 0; }

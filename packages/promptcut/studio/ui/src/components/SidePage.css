@@ -54,6 +54,15 @@
    (the corner's three 26 px buttons, 2 px apart, end 88 px after the window's buttons, shell/top-bar), the bar starts
    8 px after them. */
 [data-side-page-host]:not([data-docked]) :is(.side-page-bar, [data-community-bar]) { --bar-start: calc(var(--titlebar-logo-x) + 96px); }
+/* the window's home: the corner is the beaver alone (28 px, 6 px after the window's buttons), the steps after it only
+   once there is somewhere to step to (shell/top-bar) */
+[data-side-page-host][data-home-mark]:not([data-docked]) :is(.side-page-bar, [data-community-bar]) { --bar-start: calc(var(--titlebar-logo-x) + 44px); }
+[data-side-page-host][data-home-mark][data-steps]:not([data-docked]) :is(.side-page-bar, [data-community-bar]) { --bar-start: calc(var(--titlebar-logo-x) + 102px); }
+/* the projects' page is the home: its bar is on the page's own ground with no line under it, as the editor's bar is
+   on the window's; what starts a project is at its right, 26 px high */
+[data-side-page-frame='projects'] > * > .side-page-bar, [data-side-page-frame='projects'] .side-page-bar { border-bottom-color: transparent; background: transparent; }
+.side-page-bar .side-page-split { height: 26px; border-radius: 7px; }
+.side-page-bar .side-page-split > button { font-size: 12px; }
 
 /* Back and Forward (SideSteps, in the window's corner): thin chevrons in the sidebar button's colour, the one with
    nowhere to go faint */
