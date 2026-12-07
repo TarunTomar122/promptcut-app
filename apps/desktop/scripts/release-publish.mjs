@@ -17,11 +17,20 @@
  *
  * --dry-run does all but the upload and the deletions (it says what they would be, when the bucket's keys are set) and
  * puts the version back. --no-build takes the last build as it is (a retry).
- * The bucket: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (a token that can write it), and
- * PROMPTCUT_RELEASES_BUCKET (promptcut-releases unless set). Nothing printed has them, nor a signed link.
+ * The bucket: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (a token that can write it), and R2_BUCKET
+ * (promptcut-releases unless set), read from ~/.config/promptcut-release/cloudflare.env (another: --env-file <path> when
+ * run with node, PROMPTCUT_RELEASE_ENV_FILE=<path> through pnpm; what the environment already has wins). Nothing printed
+ * has them, nor a signed link.
+ *
+ * --unkill removes the release server's killed.json (its hard stop at 95% of R2's free allowance) and does nothing else.
+ *
+ * The S3 calls go through Node's fetch (with --use-env-proxy, so a proxy in the environment is used as other tools
+ * use it). Should Node's TLS handshake with R2 fail, as it has on one Mac, they go through the system's curl instead
+ * (PROMPTCUT_R2_TRANSPORT=curl forces it): the same signed links, the link in a private config file, never in argv.
  */
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,6 +40,8 @@ import { presign } from '../../release-worker/src/index.mjs';
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { dmg: 'application/x-apple-diskimage', zip: 'application/zip' };
+export const ENV_FILE = join(homedir(), '.config', 'promptcut-release', 'cloudflare.env');
+export const KILLED = 'killed.json';
 export const KEEP_VERSIONS = 10;
 export const MAX_BYTES = 7.5e9;
 const VERSION = /^desktop\/(\d+\.\d+\.\d+)\//;
@@ -54,12 +65,69 @@ export function releaseFiles(arch, version, root = desktop) {
 }
 
 /** The bucket through R2's S3 API, with links signed here (the release server's own signing). */
-export function r2Bucket(env = process.env, get = fetch) {
+/** A request through the system's curl, answered as fetch would: the signed link in a private config file. */
+export function curlFetch(url, { method = 'GET', body, headers = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'promptcut-r2-'));
+  const config = join(dir, 'curl.conf');
+  writeFileSync(config, `url = "${url}"\n`, { mode: 0o600 });
+  try {
+    const args = ['-sS', '--include', '--config', config, ...(method === 'HEAD' ? ['--head'] : ['--request', method]),
+      ...Object.entries(headers).flatMap(([k, v]) => ['--header', `${k}: ${v}`]), ...(body == null ? [] : ['--data-binary', '@-'])];
+    const r = spawnSync('/usr/bin/curl', args, { input: body == null ? undefined : body, maxBuffer: 64 * 1024 * 1024 });
+    if (r.status !== 0) throw new Error(`curl could not reach R2 (${r.status}): ${String(r.stderr).trim().split('\n').pop()}`);
+    /* the last response's head (a 100 Continue may come first), then its body */
+    let out = r.stdout;
+    let at;
+    for (;;) {
+      at = out.indexOf('\r\n\r\n');
+      const head = out.subarray(0, at).toString();
+      if (!/^HTTP\/\S+ 1\d\d/.test(head)) break;
+      out = out.subarray(at + 4);
+    }
+    const lines = out.subarray(0, at).toString().split('\r\n');
+    const status = Number(lines[0].split(' ')[1]);
+    const head = new Headers(lines.slice(1).map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()]));
+    return Promise.resolve(new Response([101, 204, 205, 304].includes(status) || method === 'HEAD' ? null : out.subarray(at + 4), { status, headers: head }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Node's fetch, or curl from the first TLS handshake that fails (and from then on). */
+function fetchOrCurl(env) {
+  let useCurl = env.PROMPTCUT_R2_TRANSPORT === 'curl';
+  return async (url, init) => {
+    if (useCurl) return curlFetch(url, init);
+    try {
+      return await fetch(url, init);
+    } catch (error) {
+      const why = `${error?.cause?.code ?? ''} ${error?.cause?.message ?? ''}`;
+      if (!/EPROTO|ERR_SSL|handshake|ECONNRESET/i.test(why)) throw error;
+      console.warn('  Node could not reach R2 over TLS; using curl');
+      useCurl = true;
+      return curlFetch(url, init);
+    }
+  };
+}
+
+/** The bucket's keys: the environment's, then the env file's (not printed). */
+export function bucketEnv(file = ENV_FILE, env = process.env) {
+  const kept = {};
+  if (existsSync(file)) {
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      const m = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+      if (m) kept[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+    }
+  }
+  return { ...kept, ...Object.fromEntries(Object.entries(env).filter(([, v]) => v)) };
+}
+
+export function r2Bucket(env = process.env, get = fetchOrCurl(env)) {
   const account = env.R2_ACCOUNT_ID?.trim();
   const id = env.R2_ACCESS_KEY_ID?.trim();
   const secret = env.R2_SECRET_ACCESS_KEY?.trim();
   if (!account || !id || !secret) throw new Error('R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are needed (a token that can write the releases bucket)');
-  const name = env.PROMPTCUT_RELEASES_BUCKET?.trim() || 'promptcut-releases';
+  const name = env.R2_BUCKET?.trim() || env.PROMPTCUT_RELEASES_BUCKET?.trim() || 'promptcut-releases';
   const host = `${account}.r2.cloudflarestorage.com`;
   const url = (method, key) => presign({ method, host, path: `/${name}/${key}`, region: 'auto', id, secret, expires: 900, now: Date.now() });
   return {
@@ -168,14 +236,24 @@ const unxml = (text) => text.replace(/&(amp|lt|gt|quot|apos);/g, (_, e) => ({ am
 async function main() {
   const { values } = parseArgs({ options: {
     minor: { type: 'boolean' }, major: { type: 'boolean' }, arch: { type: 'string' }, notes: { type: 'string' },
-    'dry-run': { type: 'boolean' }, 'no-build': { type: 'boolean' },
+    'dry-run': { type: 'boolean' }, 'no-build': { type: 'boolean' }, 'env-file': { type: 'string' }, unkill: { type: 'boolean' },
   } });
+  /* --env-file works when run with node itself (Node reads that flag too); through pnpm, PROMPTCUT_RELEASE_ENV_FILE */
+  const envFile = values['env-file'] ?? process.env.PROMPTCUT_RELEASE_ENV_FILE;
+  const env = bucketEnv(envFile ? resolve(envFile) : ENV_FILE);
+  if (values.unkill) {
+    const bucket = r2Bucket(env);
+    const was = await bucket.head(KILLED);
+    await bucket.remove(KILLED);
+    console.log(was === null ? `${bucket.name} had no ${KILLED}: updates were not stopped.` : `Removed ${KILLED} from ${bucket.name}: updates are on again (within 10 minutes).`);
+    return;
+  }
   const dryRun = Boolean(values['dry-run']);
   const arches = (values.arch ?? (process.arch === 'arm64' ? 'arm64' : 'x64')).split(',').map((a) => a.trim());
   if (!arches.every((a) => a === 'arm64' || a === 'x64')) throw new Error('--arch takes arm64, x64 or both');
   /* the bucket first: a missing token stops before a build of many minutes (a dry run uses it to say what it would
      remove, when its keys are set) */
-  const bucket = dryRun && !process.env.R2_SECRET_ACCESS_KEY ? null : r2Bucket();
+  const bucket = dryRun && !env.R2_SECRET_ACCESS_KEY ? null : r2Bucket(env);
 
   const pkgFile = join(desktop, 'package.json');
   const pkgText = readFileSync(pkgFile, 'utf8');

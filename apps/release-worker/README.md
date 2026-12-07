@@ -6,12 +6,13 @@ A Cloudflare Worker (`src/index.mjs`). It gives a licensed Promptcut a link to t
 | --- | --- |
 | `POST /latest` `{ key, instance, arch }` | `{ version, notes, url, sha512, size }` for the update `.zip`. The app sends this. |
 | `GET /download?key=…&arch=arm64` | A 302 redirect to the `.dmg`. This is for the website's download page. |
+| `POST /kill` with header `cf-webhook-auth: <KILL_SECRET>` | Writes `killed.json`, the hard stop. Cloudflare's 95% usage alerts call this. |
 
 A bad key gets a 403. If Dodo can't be reached, the server answers 503 and the app tries again later.
 
 ## What it can cost: nothing
 
-The only thing here that could ever charge is R2. Workers on the free plan never bill. Past 100,000 requests a day they return errors until the next day. Dodo's license endpoints are free. R2 is kept below 75% of its free monthly allowance in three ways:
+The only thing here that could ever charge is R2. Workers on the free plan never bill. Past 100,000 requests a day they return errors until the next day. Dodo's license endpoints are free. R2 is kept below 75% of its free monthly allowance in these ways, with a hard stop at 95%:
 
 - **Storage.** `release:publish` keeps the newest 10 versions. It deletes older ones before uploading. It refuses an upload that would take the bucket over 7.5 GB (75% of the free 10 GB).
 - **Pause switch.** Once a day a cron trigger (`src/usage.mjs`) asks Cloudflare's GraphQL Analytics API for this month's R2 use on the account. That is one call. Limits:
@@ -23,7 +24,8 @@ The only thing here that could ever charge is R2. Workers on the free plan never
   | Class B operations | 7.5 million |
 
   When any of these is reached, the cron writes `paused.json` to the bucket. While that file is there, `/latest` and `/download` answer 503 `{ "paused": true }`, and the app says "Updates are paused for a bit. Your app keeps working." The cron removes the file once use is back under, which for operations means on the 1st of the month. It writes at most once a day.
-- **Few reads.** Each Worker instance reads `paused.json` and `latest.json` at most once every 10 minutes. So a new release can take up to 10 minutes to be offered. The app checks by itself at most once every 6 hours, including across restarts. It never retries sooner after a failure. A click on "Check for Updates…" or Update checks at once.
+- **Hard stop at 95%.** If storage or either operation class reaches 95% of the free allowance, `killed.json` is written to the bucket. Two things write it: the daily cron, and Cloudflare's own 95% usage alerts through a webhook to `/kill` (set up in step 3 below). While `killed.json` is there, `/latest` and `/download` answer 503 `{ "paused": true }`, the same as a pause. Nothing removes it automatically. Only `pnpm --filter @promptcut/desktop release:publish --unkill`, or deleting the object in the R2 dashboard, lifts it.
+- **Few reads.** Each Worker instance reads `killed.json`, `paused.json` and `latest.json` at most once every 10 minutes. So a new release can take up to 10 minutes to be offered. The app checks by itself at most once every 6 hours, including across restarts. It never retries sooner after a failure. A click on "Check for Updates…" or Update checks at once.
 
 The worker reads `latest.json` from the bucket. `pnpm --filter @promptcut/desktop release:publish` writes that file after it has uploaded the release's files. Before uploading, it deletes every version older than the newest 10, counting the new one. That removes all of `desktop/<version>/`, but never the version `latest.json` names. It prints what it removed. It then refuses the upload if the bucket would still go over 7.5 GB.
 
@@ -39,24 +41,42 @@ The license endpoints are public, so neither the app nor this worker needs a Dod
 
 ### 2. Cloudflare
 
-1. Create the bucket: R2 → **Create bucket** → `promptcut-releases`. Leave public access off.
-2. Create a token: R2 → **Manage R2 API Tokens** → **Create API token**. Use **Object Read & Write** and limit it to this bucket. Note its Access Key ID, its Secret Access Key, and your account ID. The publish command uses the same token to upload.
-3. Deploy the worker from this folder:
+The bucket `promptcut-releases` and its credentials already exist. They are in `~/.config/promptcut-release/cloudflare.env` (mode 600): `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `CF_ACCOUNT_ID` and `CF_ANALYTICS_TOKEN`. `release:publish` reads that file by default. To use another file, run `node apps/desktop/scripts/release-publish.mjs --env-file <path>`, or set `PROMPTCUT_RELEASE_ENV_FILE=<path>` when running through pnpm. pnpm handles a `--env-file` flag itself before the script sees it.
+
+1. Make the kill secret and keep it beside the other credentials:
 
    ```sh
+   openssl rand -hex 32 > ~/.config/promptcut-release/kill-secret && chmod 600 ~/.config/promptcut-release/kill-secret
+   ```
+
+2. Deploy the worker from this folder. Each secret is piped in from the file, so nothing is shown on screen:
+
+   ```sh
+   cd apps/release-worker
    npx wrangler login
-   npx wrangler secret put R2_ACCOUNT_ID
-   npx wrangler secret put R2_ACCESS_KEY_ID
-   npx wrangler secret put R2_SECRET_ACCESS_KEY
-   npx wrangler secret put CF_ACCOUNT_ID
-   npx wrangler secret put CF_ANALYTICS_TOKEN
+   ENV=~/.config/promptcut-release/cloudflare.env
+   for name in R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY CF_ANALYTICS_TOKEN; do
+     grep "^$name=" "$ENV" | cut -d= -f2- | tr -d '"' | npx wrangler secret put "$name"
+   done
+   npx wrangler secret put KILL_SECRET < ~/.config/promptcut-release/kill-secret
    npx wrangler deploy
    ```
 
-   For `CF_ANALYTICS_TOKEN`, create the token at My Profile → **API Tokens** → **Create Token** → **Custom token**. Give it one permission: Account → **Account Analytics** → **Read**, for this account.
-4. Put the worker's URL (for example `https://promptcut-releases.<you>.workers.dev`, or a custom domain) into `packages/promptcut/product.json` as `desktop.updatesUrl`.
+   The account ID and bucket name are in `wrangler.toml`. They aren't secret.
+3. Put the worker's URL (for example `https://promptcut-releases.<subdomain>.workers.dev`, as printed by `wrangler deploy`) into `packages/promptcut/product.json` as `desktop.updatesUrl`.
 
-`wrangler.toml` holds `DODO_MODE`, `R2_BUCKET` and the bucket binding. Secrets are kept only in Cloudflare.
+### 3. The 95% webhook (after the worker is deployed)
+
+1. Copy the kill secret to the clipboard without showing it: `pbcopy < ~/.config/promptcut-release/kill-secret`.
+2. In the Cloudflare dashboard, go to **Notifications** → **Destinations**. Under **Webhooks**, click **Create**. Then:
+   - **Name:** `Promptcut release kill`
+   - **URL:** `https://<your worker URL>/kill`
+   - **Secret:** paste the clipboard. Cloudflare sends it in the `cf-webhook-auth` header.
+
+   Click **Save and Test**. Cloudflare sends a test message. The worker answers it with `{"ok":true,"test":true}` and stops nothing.
+3. Go to **Notifications** → **All Notifications**. For each of the four existing 95% alerts: click **Edit**, add the `Promptcut release kill` webhook next to the email destination, and click **Save**. Leave the 50/75/80/85% alerts as email only.
+4. Check that a wrong secret is refused: `curl -s -X POST https://<your worker URL>/kill -H 'cf-webhook-auth: wrong'` should print `{"error":"forbidden"}`. Don't try it with the real secret, because that stops updates.
+5. If updates are ever stopped (by the alert or by the daily cron), check usage in the dashboard first. Then run `pnpm --filter @promptcut/desktop release:publish --unkill`. Updates come back within 10 minutes.
 
 ## Test
 

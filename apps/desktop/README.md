@@ -35,4 +35,5 @@ The app looks for a new version on start and every 6 hours, and downloads it onl
 (`--dry-run` to try it without uploading). Before uploading it deletes every version older than the newest 10 from the
 bucket, and it refuses to upload when the bucket would still go over 7.5 GB (75% of R2's free 10 GB). The app checks by
 itself at most once every 6 hours, across restarts, and never retries sooner; see `apps/release-worker` for the rest of
-the spending guard.
+the spending guard. The bucket's credentials are read from `~/.config/promptcut-release/cloudflare.env`.
+`--unkill` lifts the release server's hard stop (95% of R2's free allowance).
