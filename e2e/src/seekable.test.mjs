@@ -8,7 +8,7 @@ import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { launch, serve } from '../../plugins/film/lib/host.mjs';
 import { render } from '../../plugins/film/lib/render.mjs';
 import { signature } from '../../plugins/film/lib/render-resume.mjs';
-import { copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, hasAlpha, madeCopy, partsOf, seekableCopies, slowSeeking, sweepSeek } from '../../packages/promptcut/src/seekable.mjs';
+import { copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, gradeSoon, hasAlpha, madeCopy, matteFrames, partsOf, seekableCopies, slowSeeking, sweepSeek } from '../../packages/promptcut/src/seekable.mjs';
 import { hash } from '../../plugins/film/lib/shared.mjs';
 import { look } from '../../plugins/film/lib/look.mjs';
 
@@ -717,6 +717,50 @@ test('a look that grades a person and the background apart: the background chang
     const turned = mixProject(dir, { src: 'turned.mp4', turn: true, w: 36, h: 64 });
     const up = rgbAt(await mixCopy(dir, turned.file, turned.lut), 1, 180, 320);
     assert.ok(grey(up(40, 160)) && blue(up(140, 160)), `turned: ${up(40, 160)} | ${up(140, 160)}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('two looks over one take\'s matte: its pictures read once, each look drawn with its own background matrix', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-mattes-'));
+  try {
+    const { file, lut } = mixProject(dir);
+    const other = join(dir, 'looks/luts/other.cube');
+    writeFileSync(other, readFileSync(lut, 'utf8').replace('mixer="0 0 0 0 0 0 0 0 1"', 'mixer="1 0 0 0 1 0 0 0 0"'));
+    const a = await matteFrames(file, [lut]), b = await matteFrames(file, [other]);
+    assert.ok(a && b);
+    assert.deepEqual([a.mixer, b.mixer], [[0, 0, 0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 1, 0, 0, 0, 0]]);
+    assert.equal(a.id, b.id, 'one matte');
+    assert.equal(a.bytes, b.bytes, 'its pictures read once');
+    assert.equal(a.bytes.length, 64 * 36 * 10);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a preview\'s graded copy is made while a clip wants it: shared by two, stopped once the last one wants a grade drawn live or none', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-wanted-'));
+  try {
+    const file = join(dir, 'long.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:d=40', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', file]);
+    const lut = cube(join(dir, 'a.cube'), 2, (r, g, b) => [b, g, r]), other = cube(join(dir, 'b.cube'), 2, (r, g, b) => [g, r, b]);
+    const made = (luts) => existsSync(join(dir, '.promptcut/cache/seek', `${gradeKey(file, luts, false, null)}.mp4`));
+    /* `fx`: a copy wanted (as for a clip with effects); without it, one .cube on an 8-bit video is drawn live: none */
+    assert.deepEqual(await gradeSoon(file, [lut], dir, null, true, 'page:1'), { making: true });
+    assert.deepEqual(await gradeSoon(file, [lut], dir, null, true, 'page:2'), { making: true }, 'the same copy');
+    assert.equal(await gradeSoon(file, [other], dir, null, false, 'page:1'), null, 'the first one drawn live now');
+    /* the second still wants it: made */
+    const end = Date.now() + 180_000;
+    while (!made([lut]) && Date.now() < end) await new Promise((r) => setTimeout(r, 250));
+    assert.ok(made([lut]), 'made for the one that still wants it');
+    /* wanted by one alone, which takes its grade off: stopped, nothing left */
+    assert.deepEqual(await gradeSoon(file, [other], dir, null, true, 'page:3'), { making: true });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await gradeSoon(null, [], dir, null, false, 'page:3'), null);
+    await new Promise((r) => setTimeout(r, 3000));
+    assert.ok(!made([other]), 'not made');
+    assert.deepEqual(readdirSync(join(dir, '.promptcut/cache/seek')).filter((n) => n.includes('.part')), [], 'nothing half made left');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

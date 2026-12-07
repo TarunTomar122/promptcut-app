@@ -456,11 +456,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        while an export runs or media is made — it would be lost). `pages`: how many were open, to come back */
     if (parts[0] === 'quit' && parts.length === 1 && req.method === 'POST') {
       const { whenIdle = false } = /** @type {{ whenIdle?: boolean }} */ ((await readJson(req).catch(() => null)) ?? {});
-      /* known busy first (Studio's own work, or a plugin's); only then is a plugin that could not say 503: unknown,
-         which the app never takes for idle */
-      if (whenIdle && making) return json(res, 409, { error: 'media is being made' });
       const busy = whenIdle ? await busyInPlugins() : null;
-      if (busy) return json(res, busy.code === 'unknown' ? 503 : 409, { error: busy.error });
+      if (busy) return json(res, 409, { error: busy.error });
+      if (whenIdle && making) return json(res, 409, { error: 'media is being made' });
       /* not busy, but kept (423, not 409: the app asks its own Studio whether it is busy this way) */
       if (stays) return json(res, 423, { error: 'it is the Promptcut app\'s, which keeps it' });
       json(res, 200, { pages: editorPages.size });

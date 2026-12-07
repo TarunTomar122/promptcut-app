@@ -804,22 +804,115 @@ export async function gradedCopies(grades, root, { signal, fine = false, failed 
 
 /** @type {Set<string>} graded copies that could not be made, by their key and folder: not tried again this launch */
 const gradeFailed = new Set();
+/** @type {Map<string, Promise<boolean>>} whether each video (by its path and version) is 8-bit, without an alpha */
+const plainVideos = new Map();
+/** Whether `file` is 8-bit 4:2:x video without an alpha: what a browser decodes as it is. @param {string} file */
+function plainVideo(file) {
+  let stat;
+  try { stat = statSync(file); } catch { return Promise.resolve(false); }
+  const id = `${file}\0${stat.size}\0${stat.mtimeMs}`;
+  if (!plainVideos.has(id)) {
+    plainVideos.set(id, probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=${ALPHA_ENTRIES}`, '-of', 'json']).then((text) => {
+      const stream = JSON.parse(text).streams?.[0];
+      return Boolean(stream) && /^(yuvj?4[24][024]p|nv12|nv21)$/.test(String(stream.pix_fmt)) && !hasAlpha(stream);
+    }, () => false));
+    if (plainVideos.size > 256) plainVideos.delete(/** @type {string} */ (plainVideos.keys().next().value));
+  }
+  return /** @type {Promise<boolean>} */ (plainVideos.get(id));
+}
+
+/* a preview's copies: two made at a time (the picture is played meanwhile), each one once whoever asks for it, and
+   stopped once none of the clips that asked for it wants it any more (another look picked, one drawn in the page or
+   made already, the grade taken off, the clip gone) */
+const previewSlots = { free: 2, waiting: /** @type {(() => void)[]} */ ([]) };
+/** @type {Map<string, { controller: AbortController, wanted: Set<string> }>} the copies being made, by their folder and key */
+const previewJobs = new Map();
+/** @type {Map<string, string>} the copy each clip of a preview (a page's own name for it) waits for, by its folder and key */
+const wanting = new Map();
+/** Clip `as` waits for copy `id` now (null: none): the one it waited for before stopped when no one else does. @param {string | null} as @param {string | null} id */
+function want(as, id) {
+  if (as == null) return;
+  const was = wanting.get(as);
+  if (was === id) return;
+  wanting.delete(as);
+  if (id) {
+    wanting.set(as, id);
+    if (wanting.size > 4096) wanting.delete(/** @type {string} */ (wanting.keys().next().value));
+    previewJobs.get(id)?.wanted.add(as);
+  }
+  const job = was ? previewJobs.get(was) : undefined;
+  if (job && job.wanted.delete(as) && !job.wanted.size) job.controller.abort();
+}
+
 /**
  * For a preview: `file`'s copy graded by `luts` in `root`'s cache, of the part `time` plays ([in, out] source seconds;
  * none: all of it), its key and the source second it starts at (`from`) when it is made; else it is begun (once) and
- * `making` is said; null when it can't be made.
- * @param {string} file @param {string[]} luts @param {string} root @param {readonly number[] | null} [time]
- * @returns {{ key: string, from: number } | { making: true } | null}
+ * `making` is said; null when it can't be made, or needs none: an 8-bit video graded by one `.cube` (its person and
+ * background mixed by a matte or not) is drawn through it in the page as it plays (video-lut.mjs, as ffmpeg's lut3d
+ * reads it), so a look picked shows at once and nothing changes on screen later. `effects`: the copy is wanted all the
+ * same (the clip draws effects from its video, which show its copy only, or the page can't draw a grade). `as`: the
+ * clip asking (a page's own name for it), whose copy is stopped once no one wants it; with no `file`, it wants none.
+ * @param {string | null} file @param {string[]} luts @param {string} root @param {readonly number[] | null} [time] @param {boolean} [effects] @param {string | null} [as]
+ * @returns {Promise<{ key: string, from: number } | { making: true } | null>}
  */
-export function gradeSoon(file, luts, root, time = null) {
+export async function gradeSoon(file, luts, root, time = null, effects = false, as = null) {
+  if (!file || !luts.length || (!effects && luts.length === 1 && /\.cube$/i.test(luts[0]) && lutOf(luts[0])?.oneD === false && await plainVideo(file))) { want(as, null); return null; }
   const range = gradeRange(time);
   const key = gradeKey(file, luts, false, range);
-  if (!key) return null;
+  if (!key) { want(as, null); return null; }
   const made = gradedFile(root, key);
-  if (made) { markUsed(made, () => gradeNote({ file, luts })); return { key, from: range?.from ?? 0 }; }
-  if (gradeFailed.has(`${root}\0${key}`)) return null;
-  void gradedCopies([{ file, luts, range }], root, { failed: () => gradeFailed.add(`${root}\0${key}`) });
+  if (made) { want(as, null); markUsed(made, () => gradeNote({ file, luts })); return { key, from: range?.from ?? 0 }; }
+  if (gradeFailed.has(`${root}\0${key}`)) { want(as, null); return null; }
+  const id = `${root}\0${key}`;
+  if (!previewJobs.has(id)) {
+    const job = { controller: new AbortController(), wanted: new Set() };
+    previewJobs.set(id, job);
+    void (async () => {
+      if (previewSlots.free) previewSlots.free--;
+      else await new Promise((/** @type {(value?: unknown) => void} */ go) => previewSlots.waiting.push(go));
+      try {
+        if (!job.controller.signal.aborted) {
+          await gradedCopies([{ file, luts, range }], root, { signal: job.controller.signal, failed: () => gradeFailed.add(id) });
+        }
+      } catch { /* stopped: no one wants it */ } finally {
+        const next = previewSlots.waiting.shift();
+        if (next) next(); else previewSlots.free++;
+        if (previewJobs.get(id) === job) previewJobs.delete(id);
+      }
+    })();
+  }
+  want(as, id);
   return { making: true };
+}
+
+/** @type {Map<string, Promise<{ w: number, h: number, fps: number, bytes: Buffer } | null>>} each matte's pictures, by its identity */
+const matteMade = new Map();
+/**
+ * The matte a video graded by `luts` mixes its person and background by (mixOf: as its graded copy would), for the
+ * page to draw it as it plays: its pictures (`bytes`, `w`×`h` gray, one after another, `fps` a second from the file's
+ * start), feathered as the copy's are (gblur), the background's matrix of these LUTs (`mixer`: each look on a take has
+ * its own, over the take's one matte) and the matte's identity (`id`: one a matte, whatever look reads it); null when
+ * there is none.
+ * @param {string} file @param {string[]} luts
+ * @returns {Promise<{ w: number, h: number, fps: number, mixer: number[], id: string, bytes: Buffer } | null>}
+ */
+export async function matteFrames(file, luts) {
+  const mix = mixOf(file, luts);
+  if (!mix) return null;
+  if (!matteMade.has(mix.id)) {
+    const made = (async () => {
+      const info = JSON.parse(await probe(mix.matte, ['-select_streams', 'v:0', '-show_entries', 'stream=width,height,r_frame_rate', '-of', 'json'])).streams?.[0];
+      const [n, d] = String(info?.r_frame_rate).split('/').map(Number);
+      if (!(info?.width > 0 && info.height > 0 && n > 0 && d > 0)) return null;
+      const bytes = await new Promise((done, fail) => execFile('ffmpeg', ['-v', 'error', '-i', mix.matte, '-vf', 'format=gray,gblur=sigma=1', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'],
+        { encoding: 'buffer', maxBuffer: 512 << 20, windowsHide: true }, (error, stdout) => (error ? fail(error) : done(stdout))));
+      return { w: Number(info.width), h: Number(info.height), fps: n / d, bytes: /** @type {Buffer} */ (bytes) };
+    })().catch(() => null);
+    matteMade.set(mix.id, made);
+    if (matteMade.size > 4) matteMade.delete(/** @type {string} */ (matteMade.keys().next().value));
+  }
+  const frames = await matteMade.get(mix.id);
+  return frames && { ...frames, mixer: mix.mixer, id: createHash('sha256').update(mix.id).digest('hex').slice(0, 16) };
 }
 
 /* ── copies no longer used ────────────────────────────────────────────────── */

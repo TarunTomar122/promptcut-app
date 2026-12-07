@@ -12,7 +12,7 @@ import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
 import { probeVideo } from './speech.mjs';
 import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
-import { applyModules, getModules, inspectPlan, lookDraft, placeSource, previewLayers } from './edit.mjs';
+import { applyModules, getModules, inspectPlan, placeSource, previewLayers, warmLooks } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
 import { customPrompt, customSpec, isBrollStyle, readBrollStyle, readCustomStyle, refreshKits, styledClip, stylesOf, withBrollStyle, withBrollStyleMeta, writeCustomStyle } from './broll-style.mjs';
 import { getReference } from './reel/reference.mjs';
@@ -227,6 +227,8 @@ const previewInput = (url) => ({ clipId: url.searchParams.get('clipId') || undef
 
 export default function routes(studio) {
   const steps = new Map();
+  /** @type {Map<string, AbortController>} the looks being fitted ahead, by project */
+  const warming = new Map();
   /* the sound as last balanced, per project (a hash of what is heard): kept in the project too, so a change that leaves
      the sound as it is (a look, the mirror, a caption, a B-roll picture) never balances it again, nor does opening the
      app again */
@@ -309,8 +311,11 @@ export default function routes(studio) {
     const stopped = running.get(root)?.requestId === requestId && running.get(root).stopped;
     if (running.get(root)?.requestId === requestId) running.delete(root);
     const status = stopped ? 'stopped' : error ? 'failed' : 'done';
-    /* a run that went on by itself says what it did (`said` on its result: B-roll placed) */
-    const said = status === 'failed' ? { error: String(error.message ?? error) } : typeof result?.said === 'string' ? { said: result.said } : {};
+    /* a run that went on by itself says what it did (`said` on its result: B-roll placed; face color fixed, its `title`
+       and the step its Undo takes back); one that only restyled the film says so (nothing to wait for on the timeline) */
+    const said = status === 'failed' ? { error: String(error.message ?? error) } : {
+      ...(typeof result?.said === 'string' ? { said: result.said } : {}), ...(typeof result?.title === 'string' ? { title: result.title } : {}),
+      ...(typeof result?.undo === 'string' ? { undo: result.undo } : {}), ...(result?.restyled ? { restyled: true } : {}) };
     lastRun.set(root, { requestId, operation, status, ...said, at: Date.now() });
     studio.emit(root, { type: 'run', requestId, operation, status, ...said });
   };
@@ -319,7 +324,10 @@ export default function routes(studio) {
    * queue, written in it if the film is still as it was. `quiet`: said only if it sets a level (after an Auto run: a
    * look change never reads as sound work).
    */
-  const liveSound = (root, { quiet = false } = {}) => {
+  /* the sound as it was when the picture alone last changed, per project: not balanced for that change, nor later
+     while what is heard is still as it was then */
+  const pictureOnly = new Map();
+  const liveSound = (root, { quiet = false, picture = false } = {}) => {
     if (running.has(root)) return Promise.resolve({ changed: false });
     return balancing(root, async (signal) => {
       const film = await library('film');
@@ -332,8 +340,9 @@ export default function routes(studio) {
         rememberMix(root, signature);
         return { changed: false };
       }
+      if (picture) { pictureOnly.set(root, signature); return { changed: false }; }
       const known = await mixedAlready(root, signature);
-      if (known === 'same') return { changed: false };
+      if (known === 'same' || pictureOnly.get(root) === signature) return { changed: false };
       /* said on the timeline's toolbar as it goes (the timeline free) and what it set once done, never a level
          that changes by itself with nothing said */
       const requestId = `sound-${randomUUID()}`;
@@ -395,9 +404,11 @@ export default function routes(studio) {
   const runEdit = (root, requestId, operation, job, controller = new AbortController()) => {
     begin(root, requestId, operation, controller);
     return serialize(root, async () => {
+      let restyled = false;
       try {
         controller.signal.throwIfAborted();
         const result = await job(controller.signal);
+        restyled = Boolean(result?.restyled);
         end(root, requestId, operation, undefined, result);
         return result;
       } catch (error) {
@@ -405,9 +416,10 @@ export default function routes(studio) {
         throw error;
       } finally {
         /* the sound checked once it is over, done, stopped or failed (from what is measured already: quick), quietly: a
-           balance it stopped, or a sound dropped just before it, is not left undone, and a look change never reads as
-           sound work */
-        void liveSound(root, { quiet: true }).catch(() => {});
+           balance it stopped, or a sound dropped just before it, is not left undone. Never after a look, the mirror or
+           the captions alone: what is heard is as it was, and nothing is balanced behind a change of the picture (its
+           Undo the last step) */
+        void liveSound(root, { quiet: true, picture: restyled }).catch(() => {});
       }
     });
   };
@@ -478,7 +490,7 @@ export default function routes(studio) {
       validate(input, schema);
       /* a film whose voice was cleaned keeps it clean: the cut's new clips are cleaned again */
       const cleaned = name === 'apply' || name === 'modules' ? await voiceCleaned(project.path) : false;
-      const result = await run(project.path, input, { progress, signal: controller.signal, onHistory: (step) => record(project.path, step) });
+      const result = await run(project.path, input, { progress, signal: controller.signal, onHistory: (step) => record(project.path, step, step.label) });
       /* the look, the mirror or the captions put on the film as it is: nothing else runs after (no voice cleaned again,
          no B-roll placed again) */
       if (result?.restyled) return { requestId, ...result };
@@ -568,14 +580,27 @@ export default function routes(studio) {
       }).catch(placed.reject);
       return placed.promise;
     },
-    /* a look or mirror shown on a clip not cut yet (the cut keeps the clip as it was underneath) */
-    /* a look just picked on a cut: the grade its clips will have (lookDraft), for the picture to show at once */
-    'POST /projects/:id/look-draft': async ({ req, params }) => {
+    /* the Look opened on a cut: every look fitted to its take ahead (read only: nothing of the film written) */
+    /* the looks fitted ahead while the Look section is open (one at a time a project); `{ stop: true }`: it closed */
+    'POST /projects/:id/look-warm': async ({ req, params }) => {
       const project = await studio.project(params.id);
       const body = await readJson(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
-      return lookDraft(project.path, { look: body.look, ...(typeof body.clipId === 'string' ? { clipId: body.clipId } : {}) });
+      warming.get(project.path)?.abort();
+      warming.delete(project.path);
+      if (body.stop === true) return { stopped: true };
+      const controller = new AbortController();
+      warming.set(project.path, controller);
+      try {
+        return await warmLooks(project.path, { ...(typeof body.clipId === 'string' ? { clipId: body.clipId } : {}), strengths: body.strengths && typeof body.strengths === 'object' ? body.strengths : {} }, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) return { stopped: true };
+        throw error;
+      } finally {
+        if (warming.get(project.path) === controller) warming.delete(project.path);
+      }
     },
+    /* a look or mirror shown on a clip not cut yet (the cut keeps the clip as it was underneath) */
     'POST /projects/:id/preview': async ({ req, params }) => {
       const project = await studio.project(params.id);
       const body = await readJson(req);

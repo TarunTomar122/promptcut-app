@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -15,7 +15,8 @@ const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: '
 const SWAP = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${b} ${g} ${r}`))).join('\n')}\n`;
 const film = (style) => filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'flat.mp4', at: 0, time: [0, 2], ...(style ? { style } : {}) }] }] });
 
-test('a clip plays with its existing or imported LUT, and returns to the original picture when the LUT is removed', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+/** Studio open on a project of one flat blue clip graded by `style`: the page, the folder, and the clip's picture as shown. */
+async function opened(t, style, files = {}, { args = ['--use-angle=swiftshader'], text = film(style) } = {}) {
   const scratch = await mkdtemp(join(tmpdir(), 'pc-film-graded-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR', 'SKILLS_INDEX'];
   const saved = new Map(names.map((n) => [`PROMPTCUT_${n}`, process.env[`PROMPTCUT_${n}`]]));
@@ -26,10 +27,11 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
   await mkdir(root, { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x2060c0:size=320x180:rate=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'flat.mp4')]);
   await writeFile(join(root, 'swap.cube'), SWAP);
-  await writeFile(join(root, 'film.html'), film('--pc-lut: url(swap.cube)'));
+  for (const [name, text] of Object.entries(files)) await writeFile(join(root, name), text);
+  await writeFile(join(root, 'film.html'), text);
   const project = await openProject(root);
   const studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.PROMPTCUT_TEST_EDITOR_DIR });
-  const browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+  const browser = await chromium.launch({ headless: true, args });
   t.after(async () => {
     await browser.close();
     await studio.close();
@@ -39,17 +41,19 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'en-US', reducedMotion: 'reduce' });
   await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
   await page.locator('[data-viewer-picture] iframe').first().waitFor({ state: 'attached' });
-  /* the clip's video as the film's page shows it: where it plays from, and its middle pixel */
+  /* the clip's video as the film's page shows it: where it plays from, and its middle pixel (drawn through its grade
+     in the page, video-lut.mjs, when it is: an 8-bit video graded by one LUT has no copy made for the preview) */
+  const filmFrame = () => page.frames().find((f) => /\/film\.html/.test(f.url()) && !/film-host=0/.test(f.url()));
   const seen = async () => {
-    const frame = page.frames().find((f) => /\/film\.html/.test(f.url()) && !/film-host=0/.test(f.url()));
-    return frame?.evaluate(() => {
+    return filmFrame()?.evaluate(() => {
       const v = /** @type {HTMLVideoElement | null} */ (document.querySelector('video'));
       if (!v || v.readyState < 2) return null;
+      const live = v.hasAttribute('data-film-lut-source') ? /** @type {HTMLCanvasElement | null} */ (document.querySelector('canvas[data-film-lut]')) : null;
       const c = document.createElement('canvas');
       c.width = v.videoWidth; c.height = v.videoHeight;
       const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
-      g.drawImage(v, 0, 0);
-      return { src: v.currentSrc, rgb: [...g.getImageData(c.width >> 1, c.height >> 1, 1, 1).data.slice(0, 3)] };
+      g.drawImage(live ?? v, 0, 0, c.width, c.height);
+      return { src: v.currentSrc, live: Boolean(live), rgb: [...g.getImageData(c.width >> 1, c.height >> 1, 1, 1).data.slice(0, 3)] };
     }).catch(() => null);
   };
   const until = async (/** @type {(s: { src: string, rgb: number[] }) => boolean} */ ok, what) => {
@@ -62,12 +66,25 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
     }
     assert.fail(`${what}: ${JSON.stringify(last)}`);
   };
-  /* its graded copy, once made: red and blue swapped */
-  const graded = await until((s) => s.src.includes('pc-grade=') && s.rgb[0] > 150 && s.rgb[2] < 70, 'the graded copy');
-  assert.match(graded.src, /flat\.mp4\?pc-grade=[0-9a-f]{12}$/);
+  /* the preview as it stays: an editor that has just opened loads its page again once it knows its size */
+  const settled = async () => {
+    let shown = filmFrame()?.url(), since = Date.now();
+    while (Date.now() - since < 2500) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (filmFrame()?.url() !== shown) { shown = filmFrame()?.url(); since = Date.now(); }
+    }
+  };
+  return { root, page, filmFrame, until, settled };
+}
+
+test('a clip plays with its existing or imported LUT, and returns to the original picture when the LUT is removed', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+  const { root, page, until } = await opened(t, '--pc-lut: url(swap.cube)');
+  /* drawn through its LUT in the page: red and blue swapped, its own file playing (no copy made, none to swap to later) */
+  const graded = await until((s) => s.live && s.rgb[0] > 150 && s.rgb[2] < 70, 'the graded picture');
+  assert.doesNotMatch(graded.src, /pc-grade=/);
   /* the LUT taken off: the video as it is again */
   await writeFile(join(root, 'film.html'), film(''));
-  await until((s) => !s.src.includes('pc-grade') && s.rgb[2] > 150 && s.rgb[0] < 70, 'the video as it is');
+  await until((s) => !s.live && s.rgb[2] > 150 && s.rgb[0] < 70, 'the video as it is');
 
   const video = page.locator('[data-block-kind="video"]').first();
   await video.click({ position: { x: 20, y: 10 } });
@@ -82,16 +99,100 @@ test('a clip plays with its existing or imported LUT, and returns to the origina
   assert.equal(await readFile(join(root, 'film.html'), 'utf8'), film(''));
   await importLut('Swap Red Blue.cube', SWAP);
   await page.getByText('Swap Red Blue.cube', { exact: true }).waitFor();
-  await until((s) => s.src.includes('pc-grade=') && s.rgb[0] > 150 && s.rgb[2] < 70, 'the imported LUT is playing');
+  await until((s) => s.live && s.rgb[0] > 150 && s.rgb[2] < 70, 'the imported LUT is playing');
   const imported = /looks\/luts\/Swap Red Blue-[0-9a-f]+\.cube/.exec(await readFile(join(root, 'film.html'), 'utf8'))?.[0];
   assert.ok(imported);
   assert.equal(await readFile(join(root, imported), 'utf8'), SWAP);
 
   await page.getByRole('button', { name: 'Remove LUT', exact: true }).click();
-  await until((s) => !s.src.includes('pc-grade') && s.rgb[2] > 150 && s.rgb[0] < 70, 'removing the LUT restores the picture');
+  await until((s) => !s.live && s.rgb[2] > 150 && s.rgb[0] < 70, 'removing the LUT restores the picture');
   assert.doesNotMatch(await readFile(join(root, 'film.html'), 'utf8'), /--pc-lut/);
 
   await video.focus();
   await page.keyboard.press('ControlOrMeta+z');
-  await until((s) => s.src.includes('pc-grade=') && s.rgb[0] > 150 && s.rgb[2] < 70, 'undo restores the imported LUT');
+  await until((s) => s.live && s.rgb[0] > 150 && s.rgb[2] < 70, 'undo restores the imported LUT');
+});
+
+test('a film written with only its clips\' grade changed (a look put on) is drawn in place: the preview is not loaded again', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+  const { root, page, filmFrame, until, settled } = await opened(t, '');
+  await until((s) => !s.live && s.rgb[2] > 150 && s.rgb[0] < 70, 'the video as it is');
+  await settled();
+  await filmFrame()?.evaluate(() => { /** @type {any} */ (window).__sameDocument = true; });
+  await writeFile(join(root, 'film.html'), film('--pc-lut: url(swap.cube)'));
+  await until((s) => s.live && s.rgb[0] > 150 && s.rgb[2] < 70, 'the new grade');
+  const frames = page.frames().filter((f) => /\/film\.html/.test(f.url()) && !/film-host=0/.test(f.url()));
+  assert.deepEqual(await Promise.all(frames.map((f) => f.evaluate(() => /** @type {any} */ (window).__sameDocument === true))), [true], 'the same page, changed in place');
+});
+
+test('a grade undone before the one it replaced has come is never put on: the picture stays as it is', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+  /* B: everything green, its file held back 3 s, as a big LUT or a slow disk would be */
+  const GREEN = `LUT_3D_SIZE 2\n${Array(8).fill('0 1 0').join('\n')}\n`;
+  const { root, page, filmFrame, until, settled } = await opened(t, '--pc-lut: url(swap.cube)', { 'green.cube': GREEN });
+  let asked = 0;
+  await page.context().route(/\/green\.cube/, async (route) => { asked++; await new Promise((r) => setTimeout(r, 3000)); await route.fulfill({ status: 200, contentType: 'text/plain', body: GREEN }); });
+  await until((s) => s.live && s.rgb[0] > 150 && s.rgb[2] < 70, 'A, red and blue swapped');
+  await settled();
+  await filmFrame()?.evaluate(() => { /** @type {any} */ (window).__sameDocument = true; });
+  await writeFile(join(root, 'film.html'), film('--pc-lut: url(green.cube)'));
+  const end = Date.now() + 10_000;
+  while (!asked && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(asked, 'B asked for');
+  /* undone (A written back) while B is on its way: A all along, B never put on */
+  await writeFile(join(root, 'film.html'), film('--pc-lut: url(swap.cube)'));
+  const seen = [];
+  for (let i = 0; i < 25; i++) { seen.push((await until(() => true, 'the picture')).rgb.join(',')); await new Promise((r) => setTimeout(r, 200)); }
+  assert.deepEqual([...new Set(seen)], ['192,95,31'], 'A all along');
+  assert.equal(await filmFrame()?.evaluate(() => /** @type {any} */ (window).__sameDocument === true), true, 'changed in place');
+});
+
+test('a graded clip whose effects a style rule of the film sets plays a graded copy: the page draws no grade under effects', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+  /* the effect set by a rule of the film's, not in the clip's own style */
+  const ruled = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'flat.mp4', at: 0, time: [0, 2], attrs: { class: 'cut' }, style: '--pc-lut: url(swap.cube)' }] }] })
+    .replace('</head>', '<style>.cut { --pc-cutout: 1; --pc-cutout-mode: 0 }</style>\n</head>');
+  const { until } = await opened(t, '', {}, { text: ruled });
+  await until((s) => /pc-grade=/.test(s.src), 'its graded copy, for its effects');
+});
+
+test('where WebGL is off, a graded clip plays a graded copy: its grade shows all the same', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+  const { until } = await opened(t, '--pc-lut: url(swap.cube)', {}, { args: ['--disable-gpu', '--disable-webgl', '--disable-3d-apis'] });
+  const copy = await until((s) => /pc-grade=/.test(s.src) && s.rgb[0] > 150 && s.rgb[2] < 70, 'its graded copy, with no WebGL');
+  assert.equal(copy.live, false);
+});
+
+test('a look that grades the person apart is drawn live with its matte, each look over the same matte with its own background', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
+  /* grey; its matte white on the left (the person), as Auto Cut keeps one; two looks: the background blue, then red */
+  const IDENTITY = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))).join('\n')}\n`;
+  const name = `${'cd'.repeat(12)}.mp4`;
+  const { root, page, filmFrame, until, settled } = await opened(t, '');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x808080:size=320x180:rate=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'flat.mp4')]);
+  await mkdir(join(root, '.promptcut/cache/matte'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:size=64x36:rate=2:d=2', '-vf', "geq=lum='if(lt(X,32),255,0)'", '-c:v', 'libx264', '-g', '1', '-pix_fmt', 'yuvj420p', join(root, '.promptcut/cache/matte', name)]);
+  const { size, mtimeMs } = await stat(join(root, 'flat.mp4'));
+  const look = (file, mixer) => writeFile(join(root, file), `# promptcut-mix matte=".promptcut/cache/matte/${name}" source="${size}:${mtimeMs}" mixer="${mixer}"\n${IDENTITY}`);
+  await look('blue.cube', '0 0 0 0 0 0 0 0 1');
+  await look('red.cube', '1 0 0 0 0 0 0 0 0');
+  let frames = 0;
+  page.on('request', (q) => { if (/__film\/matte\?/.test(q.url()) && !/meta=1/.test(q.url())) frames++; });
+  await until((s) => !s.live && s.rgb[0] > 100, 'grey');
+  await settled();
+  const sides = () => filmFrame()?.evaluate(() => {
+    const live = /** @type {HTMLCanvasElement | null} */ (document.querySelector('canvas[data-film-lut]'));
+    if (!live) return null;
+    const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 });
+    const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+    g.drawImage(live, 0, 0, 320, 180);
+    return [[...g.getImageData(40, 90, 1, 1).data.slice(0, 3)], [...g.getImageData(280, 90, 1, 1).data.slice(0, 3)]];
+  }).catch(() => null);
+  const shows = async (ok, what) => {
+    const end = Date.now() + 30_000;
+    let last = null;
+    while (Date.now() < end) { last = await sides(); if (last && ok(last)) return; await new Promise((r) => setTimeout(r, 200)); }
+    assert.fail(`${what}: ${JSON.stringify(last)}`);
+  };
+  const grey = (c) => c[0] > 100 && c[2] > 100 && Math.abs(c[0] - c[2]) < 30;
+  await writeFile(join(root, 'film.html'), film('--pc-lut: url(blue.cube)'));
+  await shows(([left, right]) => grey(left) && right[2] > 100 && right[0] < 40, 'the person grey, the room blue');
+  await writeFile(join(root, 'film.html'), film('--pc-lut: url(red.cube)'));
+  await shows(([left, right]) => grey(left) && right[0] > 100 && right[2] < 40, 'the person grey, the room red: this look\'s own matrix');
+  assert.equal(frames, 1, 'the matte\'s pictures fetched once');
 });

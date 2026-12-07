@@ -103,7 +103,7 @@ test('Auto Cut and Setup look in the shared model folder before the build’s ow
   await writeFile(devModel, 'dev');
   assert.equal(whisperModel(), devModel);
   const sharedModel = sharedWhisperModel();
-  assert.equal(sharedModel, join(sharedModels, 'ggml-large-v3-turbo-q8_0.bin'));
+  assert.equal(sharedModel, join(sharedModels, 'ggml-large-v3-turbo.bin'));
   await writeFile(sharedModel, 'shared');
   assert.equal(whisperModel(), sharedModel);
 });

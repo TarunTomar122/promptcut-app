@@ -3,12 +3,14 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withoutLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
-import { hash, lookStyle, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
+import { fittedLook, hash, lookStyle, readLook, readLookFile, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
 import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
 import { verifyPlan } from './verify.mjs';
 import { withLookFile } from './looks.mjs';
-import { backgroundMixer, fitLook, takeLook, takeMatte } from './grade-fit.mjs';
+import { LOOKS } from './recipes.mjs';
+import { bundledLook } from 'promptcut/kernel/server/library';
+import { backgroundMixer, takeLook, takeMatte } from './grade-fit.mjs';
 import { findRetakes, restartRanges } from './retakes.mjs';
 import { carryFraming, framing, framingModes, withoutFraming } from './framing.mjs';
 import { carryLoading, loadingBase, loadingForRecut, restyleLoading } from './speed-loading.mjs';
@@ -29,21 +31,32 @@ export { STORE } from './state.mjs';
 const sessionCache = new Map();
 /** The take a clip plays, measured for its look to be fitted to it (grade-fit.mjs); null when it can't be. */
 /* measured within the part of it the clip plays; with a face, `matte()` finds where its person is (takeMatte, asked
-   once), made when `build` (else only one made before), and `say` tells why the person and the background can't be apart */
-const takeOf = async (root, film, clip, signal, build = false, say) => {
+   once, only for a look with face color fixed), made when `build` (else only one made before), telling `onProgress` */
+const takeOf = async (root, film, clip, signal, build = false, onProgress) => {
   const file = readable(root, clip.src), take = await takeLook(film, root, file, signal, clip.time ?? null);
   if (!take?.skin) return take;
   let matte;
-  return { ...take, say, matte: () => (matte ??= takeMatte(film, root, file, { signal, duration: take.duration, build })) };
+  return { ...take, matte: () => (matte ??= takeMatte(film, root, file, { signal, duration: take.duration, build, onProgress })) };
 };
 /* a kept grade whose matte is gone (the footage still the version it was made of): the matte made again, nothing refitted */
-const keptMatte = async (root, film, clip, chain, signal) => {
+/* (said as it goes, the run's Stop stopping it: never made quietly) */
+const keptMatte = async (root, film, clip, chain, signal, progress) => {
   for (const name of chain) {
     const mix = /^# promptcut-mix matte="([^"\n]+)" source="([^"\n]+)"/.exec(await readFile(join(root, name), 'utf8').catch(() => ''));
     if (!mix || await stat(join(root, name, '..', mix[1])).then(() => true, () => false)) continue;
     const file = readable(root, clip.src);
-    if (await stat(file).then((s) => `${s.size}:${s.mtimeMs}` === mix[2], () => false)) await takeMatte(film, root, file, { signal }).catch(() => null); /* not made: graded as one */
+    if (!await stat(file).then((s) => `${s.size}:${s.mtimeMs}` === mix[2], () => false)) continue;
+    /* not made: graded as one */
+    await takeMatte(film, root, file, { signal, onProgress: (fraction) => matteProgress(progress, fraction) }).catch(() => { signal?.throwIfAborted(); });
+    progress({ step: 'matte', status: 'done' });
   }
+};
+/** An Auto Cut look's own layer in a clip's grade (lookStyle's: the fitted LUT, with its mix line when face color is fixed). */
+const OWN_LAYER = /(^|\/)autocut-[0-9a-f]{24}\.cube$/;
+/** Whether the clip's grade fixes face color now: its Auto Cut layer grades the person and the room apart. */
+const faceColored = async (root, style) => {
+  const layer = chainOf(style ?? '').findLast((name) => OWN_LAYER.test(name));
+  return Boolean(layer) && (await readFile(readable(root, layer), 'utf8').catch(() => '')).startsWith('# promptcut-mix ');
 };
 
 function rememberAnalysis(signature, analysis) {
@@ -55,7 +68,8 @@ export const DEFAULT_MODULES = {
   cuts: { on: true, pace: 'natural', retakes: true },
   mirror: { on: false },
   sound: DEFAULT_SOUND,
-  look: { on: false, path: null, strength: 100 },
+  /* faceColor: the person and the room graded apart (a matte made of the take): never unless the person turns it on */
+  look: { on: false, path: null, strength: 100, faceColor: false },
   captions: { on: true, style: 'quiet' },
   broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] },
   arrange: { on: false },
@@ -217,20 +231,20 @@ function beforePreview(film, clip) {
 }
 
 /**
- * The grade a look just picked will give a cut's video clips, for the picture to show at once while the run writes it
- * (the panel's draft): its LUT files written as the run writes them (named by their contents: the same files), the
- * film left as it is. `files`: the grade's chain, in the film's folder; `clips`: the cut's video clips it goes on.
+ * Every look in `strengths` (a bundled look's id: the strength it is picked at) fitted to the take of the cut's clip
+ * ahead of the person picking one (fittedLook, kept in memory): its take measured once if it was not. Nothing written.
  */
-export async function lookDraft(root, input = {}) {
-  const selection = await sourceOf(root, input);
-  const { anchor, original, film, current, saved } = selection;
-  if (!saved) throw new HttpError(409, 'This clip is not cut yet: its preview shows the look.');
-  const { look } = await withLookFile(root, { look: input.look && typeof input.look === 'object' ? input.look : { on: false } });
-  let style = original.style;
-  if (look.on && look.path) style = await lookStyle(root, style, look, await readLook(root, look), await takeOf(root, film, original));
-  const clips = (current.value?.tracks ?? []).flatMap((track) => track.clips)
-    .filter((clip) => film.kindOf(clip) === 'video' && (clip.id === anchor.id || clip.attrs?.[OWNER] === anchor.id)).map((clip) => clip.id);
-  return { files: chainOf(style), clips };
+export async function warmLooks(root, { clipId, strengths = {} } = {}, signal) {
+  const { original, film } = await sourceOf(root, clipId ? { clipId } : {});
+  const take = await takeLook(film, root, readable(root, original.src), signal, original.time ?? null);
+  for (const [id, strength] of Object.entries(strengths)) {
+    /* a look at a time, the person's own work first: stopped once the Look section closes */
+    await new Promise((go) => setImmediate(go));
+    signal?.throwIfAborted();
+    const file = LOOKS.includes(id) && bundledLook(id)?.path;
+    if (file && Number.isInteger(strength) && strength > 0 && strength <= 100) fittedLook(await readLookFile(file), strength, take);
+  }
+  return { warmed: true };
 }
 
 /** The clip's picture with a look and mirror as the person picks them, before any cut: shown at once on the timeline. */
@@ -628,10 +642,16 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   /* the grade worked out only when the look changed (the mirror alone leaves the clips' grade as it is), and a matte
      made only for the new one */
   const gradeChanged = JSON.stringify(previous.look) !== JSON.stringify(modules.look);
-  const styled = async (set, build) => {
+  /* face color: its matte made (told as it goes) only when the person turned it on; why it can't be, said */
+  const faceTurned = Boolean(modules.look.faceColor) !== Boolean(previous.look.faceColor), said = [];
+  let matting = false;
+  /* the clips' style as the modules make it from the take's own (`look`: with the look fitted; the look the clips have
+     now is read from them, never made again: an older one may have been fitted otherwise) */
+  const styled = async (set, look, build) => {
     let style = set.mirror.on ? mirrored(film, original.style) : original.style;
-    if (gradeChanged && set.look.on) style = await lookStyle(root, style, set.look, await readLook(root, set.look),
-      await takeOf(root, film, original, signal, build, build ? (message) => progress({ step: 'look', status: 'running', message }) : undefined));
+    if (look && set.look.on) style = await lookStyle(root, style, set.look, await readLook(root, set.look),
+      await takeOf(root, film, original, signal, build, build ? (fraction) => { matting = true; matteProgress(progress, fraction); } : undefined),
+      build ? (message) => said.push(message) : undefined);
     return Object.fromEntries(film.declarations(style ?? ''));
   };
   const lookChanged = gradeChanged || JSON.stringify(previous.mirror) !== JSON.stringify(modules.mirror);
@@ -661,10 +681,12 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   if (lookChanged) progress({ step: 'look', status: 'running', message: 'Putting the look on your clips as they are' });
   let was = {}, now = {};
   if (lookChanged) {
-    try { [was, now] = [await styled(previous, false), await styled(modules, true)]; } catch { return null; }
+    try { [was, now] = [await styled(previous, false, false), await styled(modules, gradeChanged, Boolean(modules.look.faceColor))]; } catch { return null; }
   }
   signal?.throwIfAborted();
+  if (matting) progress({ step: 'matte', status: 'done' });
   const keys = new Set([...Object.keys(was), ...Object.keys(now)].filter((key) => was[key] !== now[key]));
+  if (gradeChanged) keys.add(LUT);
   const value = structuredClone(current.value);
   if (captionsChanged) {
     const at = value.tracks.findIndex((track) => track.captions && track.attrs?.[OWNER] === anchor.id);
@@ -679,8 +701,12 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
     if (!lookChanged || film.kindOf(clip) !== 'video' || (clip.id !== anchor.id && clip.attrs?.[OWNER] !== anchor.id)) return clip;
     const own = film.declarations(clip.style ?? '').filter(([key]) => !keys.has(key));
     let style = styleText([...own, ...[...keys].filter((key) => key !== LUT && now[key] != null).map((key) => [key, now[key]])]);
-    /* the grade: the look's files changed in the clip's own chain, never the person's own color in it put out */
-    if (keys.has(LUT)) style = withChain(style, swapLook(chainOf(clip.style), chainOf(`${LUT}: ${was[LUT] ?? ''}`), chainOf(`${LUT}: ${now[LUT] ?? ''}`)));
+    /* the grade: the look's files changed in the clip's own chain, never the person's own color in it put out; the
+       look it has is the Auto Cut layer there as saved */
+    if (keys.has(LUT)) {
+      const chain = chainOf(clip.style);
+      style = withChain(style, swapLook(chain, [...chainOf(`${LUT}: ${was[LUT] ?? ''}`), ...chain.filter((name) => OWN_LAYER.test(name))], chainOf(`${LUT}: ${now[LUT] ?? ''}`)));
+    }
     const next = { ...clip, style };
     if (!style) delete next.style;
     return next;
@@ -690,6 +716,10 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
     track.clips = track.clips.map(styleClip);
   }
   if (lookChanged && clean) restyleLoading(film, value, styleClip);
+  /* face color as the grade now has it (turned on and nothing to fix: left off, and said why) */
+  const anchored = value.tracks.flatMap((track) => track.clips).find((clip) => film.kindOf(clip) === 'video' && (clip.id === anchor.id || clip.attrs?.[OWNER] === anchor.id));
+  const fixed = await faceColored(root, anchored?.style);
+  modules = { ...modules, look: { ...modules.look, faceColor: modules.look.on && fixed } };
   const state = JSON.stringify({ ...saved, modules, ...(clean ? { fingerprint: observedFingerprint(film, value, anchor.id) } : {}) });
   const pointer = hash(state);
   for (const track of value.tracks) track.clips = track.clips.map((clip) => (clip.id === anchor.id ? { ...clip, attrs: { ...clip.attrs, [STATE]: pointer } } : clip));
@@ -700,9 +730,14 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
     return { value };
   }, { format });
   if (lookChanged) progress({ step: 'look', status: 'done' });
-  if (change) onHistory?.({ before: change.current, after: { text: change.text, rev: change.rev } });
-  return { clipId: anchor.id, source: original.src, revision: change?.rev ?? current.rev, modules, captions, restyled: true, ...(clean ? {} : { kept: 'edits' }), ...saved.report };
+  if (change) onHistory?.({ before: change.current, after: { text: change.text, rev: change.rev }, ...(faceTurned ? { label: 'Fix face color' } : {}) });
+  /* face color fixed (or why not): said once done, its Undo with it */
+  const note = said.length ? { title: 'Face color', said: said[0] } : faceTurned && fixed ? { title: 'Face color fixed', said: 'Your skin is graded apart from the room', undo: 'Fix face color' } : {};
+  return { clipId: anchor.id, source: original.src, revision: change?.rev ?? current.rev, modules, captions, restyled: true, ...(clean ? {} : { kept: 'edits' }), ...saved.report, ...note };
 }
+
+/** How far the matte of face color is made, told as the run's `matte` step. */
+const matteProgress = (progress, fraction) => progress({ step: 'matte', status: 'running', fraction, message: `Fixing face color · ${Math.round(fraction * 100)}%` });
 
 async function apply(root, input, { progress = () => {}, signal, onHistory, staged }) {
   const selection = await sourceOf(root, input);
@@ -762,8 +797,8 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const kept = saved && modules.look.on && JSON.stringify(previous.look) === JSON.stringify(modules.look) ? chainOf(beforeClips[0]?.style ?? '') : [];
   const look = kept.length ? null : await readLook(root, modules.look);
   const taking = modules.look.on && look && !kept.length
-    ? takeOf(root, film, original, signal, true, (message) => progress({ step: 'look', status: 'running', message })).then((take) => {
-      if (take?.matte && backgroundMixer(fitLook(look.ops, modules.look.strength / 100, take), take)) void take.matte();
+    ? takeOf(root, film, original, signal, true, (fraction) => matteProgress(progress, fraction)).then((take) => {
+      if (modules.look.faceColor && take?.matte && backgroundMixer(fittedLook(look, modules.look.strength, take).fit, take)) void take.matte();
       return take;
     }) : null;
   /* the cut so far on the timeline while the rest of the take is heard (a draft: never in the history, put back if the
@@ -810,10 +845,13 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   let style = modules.mirror.on ? mirrored(film, original.style) : original.style;
   if (modules.look.on && kept.length) {
     style = withChain(style, kept);
-    await keptMatte(root, film, original, kept, signal);
+    await keptMatte(root, film, original, kept, signal, progress);
     progress({ step: 'look', status: 'skipped', reason: 'unchanged' });
-  } else if (modules.look.on) style = await stage(progress, 'look', async () => lookStyle(root, style, modules.look, look, await taking), { look: lookId(modules.look) });
+  } else if (modules.look.on) style = await stage(progress, 'look', async () => lookStyle(root, style, modules.look, look, await taking,
+    (message) => progress({ step: 'look', status: 'running', message })), { look: lookId(modules.look) });
   else progress({ step: 'look', status: 'skipped', reason: 'disabled' });
+  /* face color as the grade has it (an older cut's look mixed by itself; one the take could not fix): the switch says so */
+  modules.look = { ...modules.look, faceColor: modules.look.on && await faceColored(root, style) };
   let captions = null;
   /* the same cut and the same caption settings: the captions there now are kept as they are (a word the person fixed
      in them stays fixed), never written again from what was heard */

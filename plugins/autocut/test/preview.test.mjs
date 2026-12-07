@@ -277,3 +277,26 @@ test('look cache deduplicates pending encodes, caps workers, evicts least recent
   assert.deepEqual((await readdir(dir)).sort(), ['four.jpg', 'two.jpg']);
   assert.equal(await get('broken.jpg'), 'broken.jpg');
 });
+
+test('a look put on a cut never balances its sound behind it, even a project never balanced here: its Undo is the last step', async (t) => {
+  const root = await fixture(t);
+  /* a take with a voice in it (a tone where words would be) */
+  await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=30:d=6', '-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=48000:d=6',
+    '-af', 'volume=0.05', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', join(root, source)]);
+  await mkdir(join(root, 'looks', 'luts'), { recursive: true });
+  await writeFile(join(root, 'looks/luts/example.cube'), cube);
+  const first = await api(root);
+  await first.call('POST', 'apply', { modules: disabled });
+  await first.call('POST', 'live-sound', {});
+  /* a project from before, never balanced (its levels as they came), opened by a Promptcut that never balanced it */
+  await film.changeProjectFilm(root, (value) => {
+    for (const track of value.tracks) track.clips = track.clips.map(({ volume: _, attrs: { 'data-sound-mix': __, ...attrs } = {}, ...clip }) => ({ ...clip, attrs }));
+    return { value };
+  });
+  await rm(join(root, '.promptcut', 'cache', 'sound-mixed.json'), { force: true });
+  const fresh = await api(root);
+  await fresh.call('POST', 'apply', { modules: { look: { on: true, path: 'looks/luts/example.cube', strength: 100 } } });
+  /* the check the editor asks for after any change of the film */
+  assert.deepEqual(await fresh.call('POST', 'live-sound', {}), { changed: false });
+  assert.deepEqual(fresh.events.filter(({ type }) => type === 'edit-step').map(({ label }) => label), ['Auto Cut'], 'the look, alone');
+});
