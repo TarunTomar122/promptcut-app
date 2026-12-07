@@ -742,6 +742,12 @@ test('a look\'s matte is only one of its project\'s, of the footage as it is: el
     assert.deepEqual(readdirSync(seek).filter((f) => f.startsWith('matte-')), []);
     /* the matte gone, then back (the LUT untouched): a copy of each */
     line();
+    /* a project inside this one: the outer project's matte is never the inner one's */
+    mkdirSync(join(dir, 'project/inner/.promptcut'), { recursive: true });
+    const inner = join(dir, 'project/inner/look.cube');
+    writeFileSync(inner, readFileSync(lut, 'utf8').replace('../../.promptcut', '../.promptcut'));
+    const at = rgbAt(await mixCopy(join(dir, 'project/inner'), file, inner), 1, 320, 180);
+    assert.ok(grey(at(40, 90)) && grey(at(280, 90)), 'an outer project\'s matte');
     assert.equal(gradeKey(file, [lut]), mixed);
     assert.equal(await single(), false);
     const body = readFileSync(matte);

@@ -92,7 +92,8 @@ export async function lookStyle(root, style, { path, strength }, look, take = nu
   if (mixer && (take.alpha || chainOf(style).length)) take.say?.('The person and the background get one look here: the clip has another LUT or transparency.');
   else if (mixer) {
     const matte = await take.matte?.();
-    if (matte) lut = `# promptcut-mix matte="${posix.relative(folder, matte.path)}" source="${matte.source}" mixer="${mixer.join(' ')}"\n${lut}`;
+    if (!matte) take.say?.('The person and the background are graded as one here: no person was found to grade apart.');
+    else lut = `# promptcut-mix matte="${posix.relative(folder, matte.path)}" source="${matte.source}" mixer="${mixer.join(' ')}"\n${lut}`;
   }
   const layer = await writeProjectAsset(root, `${folder}autocut-${hash(lut)}.cube`, lut);
   const original = chainOf(style);

@@ -75,6 +75,11 @@ test('a cut made again with the same look keeps the grade on its clips: never fi
   await applyModules(root, { clipId: 'host', modules: { ...off, look, cuts: { on: false, pace: 'tight' } } }, { progress: (e) => steps.push(e) });
   assert.equal(await lutOf(), applied);
   assert.ok(steps.some((e) => e.step === 'look' && e.status === 'skipped' && e.reason === 'unchanged'));
+  /* nor needs the look file: moved away, the cut is made again with its grade as it was */
+  await rm(join(root, 'looks/luts/warm.cube'));
+  await applyModules(root, { clipId: 'host', modules: { ...off, look, cuts: { on: false, pace: 'loose' } } });
+  assert.equal(await lutOf(), applied);
+  await cube((r, g, b) => [r * 0.7, g, b]);
   /* the look changed by the person: put on again */
   await applyModules(root, { clipId: 'host', modules: { ...off, look: { ...look, strength: 60 }, cuts: { on: false, pace: 'tight' } } });
   assert.notEqual(await lutOf(), applied);

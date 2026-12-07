@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { compile, parseCube } from 'promptcut/color';
+import { lookStyle } from '../layers.mjs';
 import { backgroundMixer, faceLift, fitBalance, fitLook, fittedCube, frameColours, H, lab, measureTake, mixer, prepare, scope, SKIN_LINE, takeColours, W } from '../grade-fit.mjs';
 
 const WALL = [0.8, 0.69, 0.55], SKIN = [0.6, 0.455, 0.385], SHIRT = [0.15, 0.18, 0.25];
@@ -133,4 +134,14 @@ test('the background behind a face is changed before the look for the room alone
   /* a face and a room lit alike: one look, no matte */
   const alike = { skin: [SKIN], neutral: [0.7, 0.7, 0.7] };
   assert.equal(backgroundMixer(fitLook(ops, 0.9, alike), alike), null);
+});
+
+test('a look that would grade the person and the background apart, its matte not made: one look, and the person told', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'promptcut-grade-one-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const text = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))).join('\n')}\n`, said = [];
+  const take = { skin: [[0.55, 0.43, 0.39]], neutral: [0.82, 0.68, 0.5], matte: async () => null, say: (message) => said.push(message) };
+  const style = await lookStyle(root, '', { path: 'looks/plain.cube', strength: 90 }, { text, ops: parseCube(text) }, take);
+  assert.match(style, /--pc-lut/);
+  assert.match(said.join(), /graded as one/);
 });

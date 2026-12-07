@@ -36,6 +36,15 @@ const takeOf = async (root, film, clip, signal, build = false, say) => {
   let matte;
   return { ...take, say, matte: () => (matte ??= takeMatte(film, root, file, { signal, duration: take.duration, build })) };
 };
+/* a kept grade whose matte is gone (the footage still the version it was made of): the matte made again, nothing refitted */
+const keptMatte = async (root, film, clip, chain, signal) => {
+  for (const name of chain) {
+    const mix = /^# promptcut-mix matte="([^"\n]+)" source="([^"\n]+)"/.exec(await readFile(join(root, name), 'utf8').catch(() => ''));
+    if (!mix || await stat(join(root, name, '..', mix[1])).then(() => true, () => false)) continue;
+    const file = readable(root, clip.src);
+    if (await stat(file).then((s) => `${s.size}:${s.mtimeMs}` === mix[2], () => false)) await takeMatte(film, root, file, { signal });
+  }
+};
 
 function rememberAnalysis(signature, analysis) {
   sessionCache.delete(signature);
@@ -621,7 +630,8 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   const gradeChanged = JSON.stringify(previous.look) !== JSON.stringify(modules.look);
   const styled = async (set, build) => {
     let style = set.mirror.on ? mirrored(film, original.style) : original.style;
-    if (gradeChanged && set.look.on) style = await lookStyle(root, style, set.look, await readLook(root, set.look), await takeOf(root, film, original, signal, build));
+    if (gradeChanged && set.look.on) style = await lookStyle(root, style, set.look, await readLook(root, set.look),
+      await takeOf(root, film, original, signal, build, build ? (message) => progress({ step: 'look', status: 'running', message }) : undefined));
     return Object.fromEntries(film.declarations(style ?? ''));
   };
   const lookChanged = gradeChanged || JSON.stringify(previous.mirror) !== JSON.stringify(modules.mirror);
@@ -746,11 +756,11 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const beforeClips = current.value ? ownedVideo(film, current.value, anchor.id, buildOriginal.src) : [];
   const hadFraming = beforeClips.some((clip) => framingModes.some((mode) => framing(clip, mode)));
   const build = { ...selection, original: buildOriginal, current: base };
-  const look = await readLook(root, modules.look);
   /* a cut made again with the same look keeps the grade on its clips as it is (never fitted again, nor changed by a
      newer fit); else the take is measured for the look while it is heard (a few seconds, once a take), and its matte
      begun when the look will need one */
   const kept = saved && modules.look.on && JSON.stringify(previous.look) === JSON.stringify(modules.look) ? chainOf(beforeClips[0]?.style ?? '') : [];
+  const look = kept.length ? null : await readLook(root, modules.look);
   const taking = modules.look.on && look && !kept.length
     ? takeOf(root, film, original, signal, true, (message) => progress({ step: 'look', status: 'running', message })).then((take) => {
       if (take?.matte && backgroundMixer(fitLook(look.ops, modules.look.strength / 100, take), take)) void take.matte();
@@ -800,6 +810,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   let style = modules.mirror.on ? mirrored(film, original.style) : original.style;
   if (modules.look.on && kept.length) {
     style = withChain(style, kept);
+    await keptMatte(root, film, original, kept, signal);
     progress({ step: 'look', status: 'skipped', reason: 'unchanged' });
   } else if (modules.look.on) style = await stage(progress, 'look', async () => lookStyle(root, style, modules.look, look, await taking), { look: lookId(modules.look) });
   else progress({ step: 'look', status: 'skipped', reason: 'disabled' });

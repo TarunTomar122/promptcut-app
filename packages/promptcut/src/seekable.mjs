@@ -21,7 +21,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { ffmpeg, hash, kill, outDir } from './media-tools.mjs';
@@ -687,7 +687,7 @@ async function bakedGrade(luts, dir) {
 /**
  * The mix (MIX) that `file`'s copy graded by `luts` is made with: only when its one LUT names one, the footage is the
  * version its matte is of, and the matte is a regular MP4 in the matte folder (`.promptcut/cache/matte/`) of the project
- * the LUT is in, links resolved: never a file elsewhere. Its path, matrix and identity (`id`: path, size and time, for
+ * the LUT is in (the nearest), links resolved: never a file elsewhere. Its path, matrix and identity (`id`: path, size and time, for
  * the copy's key); null otherwise (the copy is graded by the LUT alone).
  * @param {string} file @param {string[]} luts
  */
@@ -697,10 +697,11 @@ function mixOf(file, luts) {
   try {
     const source = statSync(file);
     if (source.size !== mix.size || source.mtimeMs !== mix.mtimeMs) return null;
-    const matte = realpathSync(resolve(dirname(luts[0]), mix.matte)), project = dirname(dirname(dirname(dirname(matte))));
-    const lut = relative(project, realpathSync(luts[0]));
-    if (relative(project, matte) !== join('.promptcut', 'cache', 'matte', basename(matte)) || !/^[0-9a-f]{24}\.mp4$/.test(basename(matte))
-      || isAbsolute(lut) || lut.startsWith('..')) return null;
+    /* the LUT's own project: the nearest folder above it with a .promptcut (never an outer project's) */
+    let project = dirname(realpathSync(luts[0]));
+    while (!existsSync(join(project, '.promptcut')) && dirname(project) !== project) project = dirname(project);
+    const matte = realpathSync(resolve(dirname(luts[0]), mix.matte));
+    if (dirname(matte) !== join(project, '.promptcut', 'cache', 'matte') || !/^[0-9a-f]{24}\.mp4$/.test(basename(matte))) return null;
     const stat = statSync(matte), id = `${matte}\0${stat.size}\0${stat.mtimeMs}`;
     if (!stat.isFile()) return null;
     /* an MP4 (its first box a file type), read once a version */
