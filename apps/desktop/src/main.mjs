@@ -83,6 +83,11 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 /* Some Windows networks/drivers fail Chromium's HTTP/3 requests in the main process. Use TCP for downloads
    and update checks as well as the window's requests, before any network session is created. */
 app.commandLine.appendSwitch('disable-quic');
+/* The Mac's Keychain lets only the same signed app read what it keeps. Promptcut isn't signed with a Developer ID, so
+   every update is a different app to it: the first read after an update stopped the app on a password prompt, and
+   "Deny" lost the license and the cookies. Until the app is signed, what it seals (license.bin, studio-secrets,
+   cookies) is sealed with Chromium's fixed key, in files only this user can read. */
+if (mac) app.commandLine.appendSwitch('use-mock-keychain');
 
 /* each flavour its own name, data folder and single-instance lock (flavor.mjs) */
 app.setName(PRODUCT_NAME);
