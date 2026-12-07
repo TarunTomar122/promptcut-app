@@ -767,14 +767,16 @@ async function start() {
   if (windows) void firstWindowsApps();
 
   /* the login shell's environment as it was last time: Studio starts with it at once while the shell is read again
-     (0.7 to 4 s), kept for next time. The agents read the shell for themselves (environment.mjs) */
+     (0.7 to 4 s), and is told the new one when it differs (studio-process.mjs `env`). Kept only from a shell or the
+     registry really read, and never a proxy's password. The agents read the shell for themselves (environment.mjs) */
   const shellFile = join(DATA, 'shell-environment.json');
-  const fresh = loginShellEnvironment().then((read) => {
-    if (lastPathSource() !== 'fallback') { try { writeFileSync(shellFile, JSON.stringify(read)); } catch { /* read again next time */ } }
-    return read;
-  });
+  const withoutSecrets = (/** @type {Record<string, string>} */ env) => Object.fromEntries(Object.entries(env).filter(([key, value]) => !/proxy/i.test(key) || !/\/\/[^/]*@/.test(String(value))));
   let lastShell = null;
   try { const kept = JSON.parse(readFileSync(shellFile, 'utf8')); if (typeof kept?.PATH === 'string' && kept.PATH) lastShell = kept; } catch { /* none kept yet */ }
+  const fresh = loginShellEnvironment().then((read) => {
+    if (['login shell', 'registry'].includes(lastPathSource())) { try { writeFileSync(shellFile, JSON.stringify(withoutSecrets(read))); } catch { /* read again next time */ } }
+    return read;
+  });
   const shellEnv = lastShell ?? await fresh;
   const appNode = nodeRuntime();
   const env = childEnvironment({
@@ -813,6 +815,14 @@ async function start() {
   if (fallbackFfmpeg && !needFfmpeg) env.PATH = [env.PATH, fallbackFfmpeg].join(PATH_SEP);
   const browsers = runtime && existsSync(join(runtime, 'ms-playwright')) ? { PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright') } : {};
   Object.assign(env, browsers);
+  /* started with last time's: the shell's own as it is now, for Studio's programs from then on */
+  if (lastShell) void fresh.then((read) => {
+    if (JSON.stringify(read) === JSON.stringify(lastShell)) return;
+    const now = childEnvironment({ shell: read });
+    const update = Object.fromEntries(Object.keys({ ...read, ...lastShell }).map((key) => [key, key === 'PATH' ? env.PATH.replace(lastShell.PATH, read.PATH) : now[key] ?? null]));
+    Object.assign(env, Object.fromEntries(Object.entries(update).filter(([, value]) => value != null)));
+    if (studio?.child.pid != null) studio.child.postMessage({ type: 'env', env: update });
+  }, () => {});
 
   const display = screen.getPrimaryDisplay().workArea;
   const width = Math.min(1480, display.width);

@@ -67,6 +67,12 @@ parent.on('message', ({ data }) => {
   if (data?.type === 'answer-part' && typeof data.delta === 'string') hearing.get(data.id)?.(data.delta);
   if (data?.type === 'answer') asking.get(data.id)?.(data);
   if (data?.type === 'released') releasing.get(data.id)?.();
+  /* the login shell read anew (Studio started with last launch's): its PATH and proxies for the programs it starts from now on */
+  if (data?.type === 'env' && data.env && typeof data.env === 'object') {
+    for (const [key, value] of Object.entries(data.env)) {
+      if (typeof value === 'string') process.env[key] = value; else if (value === null) delete process.env[key];
+    }
+  }
 });
 
 /**
