@@ -1,8 +1,9 @@
 /**
  * Updates from Promptcut's release server (product.json `desktop.updatesUrl`), for a licensed app that Squirrel.Mac
  * cannot update (it is not Apple-signed yet; updates.mjs is kept for when it is). The same controller, schedule and
- * menu check as updates.mjs, with release-update.mjs as the feed. It only looks by itself (on start, every 6 hours, on
- * wake): nothing downloads until the person clicks Update in the top bar or the menu's dialog (`restart`), which
+ * menu check as updates.mjs, with release-update.mjs as the feed. By itself it looks at most once every 6 hours, across
+ * launches, and never retries sooner (the server stays in its free allowance); a click looks at once. Nothing
+ * downloads until the person clicks Update in the top bar or the menu's dialog (`restart`), which
  *
  *   downloads and checks the release (its progress in the top bar) → waits while an agent works or Studio exports →
  *   swaps the app's bundle for the new one → opens again as the new version.
@@ -12,6 +13,7 @@
  */
 import { app, dialog, powerMonitor, shell } from 'electron';
 import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createUpdateController } from './update-controller.mjs';
@@ -80,7 +82,14 @@ export function startLicensedUpdates({ updatesUrl, dataDir, productName, bundleI
     return updating;
   }
 
-  const schedule = scheduleUpdateChecks({ controller });
+  /* at most every 6 hours, across launches too (update-checked.json): only a click looks sooner */
+  const checkedFile = join(dataDir, 'update-checked.json');
+  let last = 0;
+  try { last = Number(JSON.parse(readFileSync(checkedFile, 'utf8')).at) || 0; } catch { /* never checked */ }
+  const schedule = scheduleUpdateChecks({
+    controller, quiet: true, last,
+    onCheck: (at) => { try { writeFileSync(checkedFile, JSON.stringify({ at })); } catch { /* checked again sooner */ } },
+  });
   const wake = () => schedule.wake();
   powerMonitor.on('resume', wake);
   const showMessage = (options) => {

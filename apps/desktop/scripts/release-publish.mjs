@@ -9,10 +9,11 @@
  *   3. each file's SHA-512 (base64, as electron-builder's feeds have it) and size;
  *   4. they go to desktop/<version>/ in the R2 bucket through its S3 API, then latest.json, which is what the release
  *      server offers: nobody gets a release before all its files are there. A file already there is refused (a
- *      version is never rebuilt: release a higher one), and so is an upload that would take the bucket over MAX_BYTES
- *      (9 GB: R2's free 10 GB, with room to spare);
- *   5. once latest.json names the new version, every version older than the newest KEEP_VERSIONS is deleted from the
- *      bucket, all its files (never the one latest.json names), and what went is printed.
+ *      version is never rebuilt: release a higher one).
+ *
+ * Before any upload, the bucket is kept small: every version older than the newest KEEP_VERSIONS (this one counted)
+ * is deleted, all its files (never the one latest.json names, nor this one), and what went is printed. Then, if the
+ * bucket would still go over MAX_BYTES with this release (7.5 GB: 75% of R2's free 10 GB), nothing is uploaded.
  *
  * --dry-run does all but the upload and the deletions (it says what they would be, when the bucket's keys are set) and
  * puts the version back. --no-build takes the last build as it is (a retry).
@@ -31,10 +32,10 @@ import { presign } from '../../release-worker/src/index.mjs';
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { dmg: 'application/x-apple-diskimage', zip: 'application/zip' };
 export const KEEP_VERSIONS = 10;
-export const MAX_BYTES = 9 * 1024 ** 3;
+export const MAX_BYTES = 7.5e9;
 const VERSION = /^desktop\/(\d+\.\d+\.\d+)\//;
 const byVersion = (a, b) => b.split('.').map(Number).reduce((r, n, i) => r || n - Number(a.split('.')[i]), 0);
-const gb = (bytes) => `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+const gb = (bytes) => `${(bytes / 1e9).toFixed(2)} GB`;
 
 /** x.y.z, one part up */
 export function bumpVersion(version, part = 'patch') {
@@ -90,6 +91,13 @@ export function r2Bucket(env = process.env, get = fetch) {
       } while (token);
       return objects;
     },
+    /** an object's text, or null when it is not there */
+    async text(key) {
+      const res = await get(await url('GET', key));
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`could not read ${key} in ${name} (${res.status})`);
+      return res.text();
+    },
     async remove(key) {
       const res = await get(await url('DELETE', key), { method: 'DELETE' });
       if (!res.ok && res.status !== 404) throw new Error(`could not delete ${key} from ${name} (${res.status})`);
@@ -98,10 +106,10 @@ export function r2Bucket(env = process.env, get = fetch) {
 }
 
 /**
- * Upload each chip's files, then latest.json, then delete the versions past the newest KEEP_VERSIONS (prune). Refused
- * before anything is uploaded when the bucket would go over MAX_BYTES. Returns latest.json.
+ * Delete the versions past the newest KEEP_VERSIONS (prune), check the bucket stays under MAX_BYTES, then upload each
+ * chip's files and latest.json last. Returns latest.json.
  * @param {{ version: string, notes?: string, files: Record<string, { zip: string, dmg: string }>,
- *           bucket: Pick<ReturnType<typeof r2Bucket>, 'name' | 'head' | 'put' | 'list' | 'remove'> | null, dryRun?: boolean,
+ *           bucket: Pick<ReturnType<typeof r2Bucket>, 'name' | 'head' | 'put' | 'list' | 'remove' | 'text'> | null, dryRun?: boolean,
  *           log?: (line: string) => void }} options
  */
 export async function publish({ version, notes = '', files, bucket, dryRun = false, log = console.log }) {
@@ -116,11 +124,14 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
       uploads.push({ key, path, size, type: TYPES[kind] });
     }
   }
-  /* what the bucket holds now (read when it can be: a dry run without the bucket's keys skips it) */
+  /* what the bucket holds (read when it can be: a dry run without the bucket's keys skips it), old versions first out */
   const held = bucket ? await bucket.list() : null;
   if (held) {
-    const after = held.reduce((n, o) => n + o.size, 0) + uploads.reduce((n, f) => n + f.size, 0);
-    if (after > MAX_BYTES) throw new Error(`${bucket.name} would hold ${gb(after)} with this release, over ${gb(MAX_BYTES)}: nothing was uploaded. Delete old versions from it, or keep fewer.`);
+    let named = null;
+    try { named = JSON.parse((await bucket.text('latest.json')) ?? 'null')?.version ?? null; } catch { /* none readable */ }
+    const gone = await prune({ bucket, keep: [version, named], objects: [...held, ...uploads], dryRun, log });
+    const after = [...held.filter((o) => !gone.includes(VERSION.exec(o.key)?.[1] ?? '')), ...uploads].reduce((n, o) => n + o.size, 0);
+    if (after > MAX_BYTES) throw new Error(`${bucket.name} would hold ${gb(after)} with this release, over ${gb(MAX_BYTES)} (75% of R2's free 10 GB): nothing was uploaded. Keep fewer versions.`);
   }
   for (const file of uploads) {
     log(`  ${dryRun ? 'would put' : 'put'}  ${file.key}  ${(file.size / 1e6).toFixed(1)} MB`);
@@ -131,17 +142,16 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
   }
   log(`  ${dryRun ? 'would put' : 'put'}  latest.json  (${version})`);
   if (!dryRun && bucket) await bucket.put('latest.json', `${JSON.stringify(latest, null, 2)}\n`, 'application/json');
-  if (held) await prune({ bucket, keep: version, objects: dryRun ? [...held, ...uploads] : await bucket.list(), dryRun, log });
   return latest;
 }
 
 /**
- * Delete every version older than the newest KEEP_VERSIONS (all of desktop/<v>/), never `keep` (the one latest.json
- * names). `objects`: the bucket's, as listed. Returns the versions removed.
+ * Delete every version older than the newest KEEP_VERSIONS (all of desktop/<v>/), never one of `keep` (the one
+ * latest.json names, the one being released). `objects`: the bucket's, as listed. Returns the versions removed.
  */
 export async function prune({ bucket, keep, objects, dryRun = false, log = console.log }) {
   const versions = [...new Set(objects.map((o) => VERSION.exec(o.key)?.[1]).filter(Boolean))].sort(byVersion);
-  const old = versions.slice(KEEP_VERSIONS).filter((v) => v !== keep);
+  const old = versions.slice(KEEP_VERSIONS).filter((v) => !keep.includes(v));
   for (const version of old) {
     const files = objects.filter((o) => VERSION.exec(o.key)?.[1] === version);
     const bytes = files.reduce((n, o) => n + o.size, 0);

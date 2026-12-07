@@ -21,25 +21,30 @@ function memoryBucket(initial = {}, sizes = {}) {
   const objects = new Map(Object.entries(initial));
   const puts = [];
   const removed = [];
+  const ops = [];
   const size = (key) => sizes[key] ?? Buffer.byteLength(objects.get(key));
   return {
-    name: 'promptcut-releases', objects, puts, removed,
+    name: 'promptcut-releases', objects, puts, removed, ops,
     head: async (key) => (objects.has(key) ? size(key) : null),
-    put: async (key, body, type) => { puts.push({ key, type }); objects.set(key, Buffer.from(body)); },
+    put: async (key, body, type) => { puts.push({ key, type }); ops.push(`put ${key}`); objects.set(key, Buffer.from(body)); },
     list: async (prefix = '') => [...objects.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key, size: size(key) })),
-    remove: async (key) => { removed.push(key); objects.delete(key); },
+    text: async (key) => (objects.has(key) ? objects.get(key).toString() : null),
+    remove: async (key) => { removed.push(key); ops.push(`remove ${key}`); objects.delete(key); },
   };
 }
 
-/** a bucket with versions 0.4.0 … 0.5.<n-1> already released, each with its dmg, zip, blockmap and release.json */
-function releasedBucket(count) {
-  const initial = { 'latest.json': '{}', 'notes/readme.txt': 'kept' };
+/** a bucket with versions 0.5.0 … 0.5.<n-1> already released, each with its dmg, zip, blockmap and release.json
+    (`each`: the bytes of each version, as if it were that big), latest.json naming `named` (the newest unless said) */
+function releasedBucket(count, { each = 0, named = `0.5.${count - 1}` } = {}) {
+  const initial = { 'latest.json': JSON.stringify({ version: named }), 'notes/readme.txt': 'kept' };
+  const sizes = {};
   for (let i = 0; i < count; i++) {
     for (const name of ['Promptcut-arm64.dmg', `Promptcut-0.5.${i}-arm64-mac.zip`, `Promptcut-0.5.${i}-arm64-mac.zip.blockmap`, 'release.json']) {
       initial[`desktop/0.5.${i}/${name}`] = 'x';
+      if (each) sizes[`desktop/0.5.${i}/${name}`] = each / 4;
     }
   }
-  return memoryBucket(initial);
+  return memoryBucket(initial, sizes);
 }
 
 test('versions go up a patch, a minor or a major', () => {
@@ -103,17 +108,20 @@ test('after a release, every version but the newest 10 goes, all its files, and 
   assert.equal(bucket.removed.length, 12, 'dmg, zip, blockmap and release.json of each');
   assert.ok(bucket.removed.every((k) => !bucket.puts.some((p) => p.key === k)));
   assert.ok(bucket.objects.has('notes/readme.txt') && bucket.objects.has('latest.json'), 'what is not a version stays');
-  assert.equal(bucket.puts.at(-1).key, 'latest.json', 'deleted only after latest.json names the new version');
+  assert.ok(bucket.ops.findLastIndex((o) => o.startsWith('remove')) < bucket.ops.findIndex((o) => o.startsWith('put')), 'old versions go before the upload');
+  assert.equal(bucket.puts.at(-1).key, 'latest.json');
   assert.deepEqual(lines.filter((l) => l.includes('removed')), [
     '  removed  desktop/0.5.2/  (4 files, 0.00 GB)', '  removed  desktop/0.5.1/  (4 files, 0.00 GB)', '  removed  desktop/0.5.0/  (4 files, 0.00 GB)',
   ]);
 });
 
 test('the version latest.json names is never deleted, even when it is not among the newest 10', async () => {
-  const bucket = releasedBucket(12);
-  const gone = await prune({ bucket, keep: '0.5.0', objects: await bucket.list(), log: () => {} });
-  assert.deepEqual(gone.sort(), ['0.5.1']);
+  const bucket = releasedBucket(12, { named: '0.5.0' });
+  await publish({ version: '0.6.0', files: { arm64: releaseFiles('arm64', '0.6.0', built()) }, bucket, log: () => {} });
+  assert.deepEqual([...new Set(bucket.removed.map((k) => k.split('/')[1]))].sort(), ['0.5.1', '0.5.2']);
   assert.ok([...bucket.objects.keys()].some((k) => k.startsWith('desktop/0.5.0/')));
+  const alone = releasedBucket(12);
+  assert.deepEqual((await prune({ bucket: alone, keep: ['0.5.0'], objects: await alone.list(), log: () => {} })).sort(), ['0.5.1']);
 });
 
 test('a dry run says what it would remove and removes nothing', async () => {
@@ -124,10 +132,23 @@ test('a dry run says what it would remove and removes nothing', async () => {
   assert.deepEqual(lines.filter((l) => l.includes('remove')), ['  would remove  desktop/0.5.0/  (4 files, 0.00 GB)']);
 });
 
-test('an upload that would take the bucket over 9 GB is refused before anything is uploaded', async () => {
+test('an upload that would take the bucket over 7.5 GB (75% of the free 10 GB) is refused before anything is uploaded', async () => {
+  assert.equal(MAX_BYTES, 7.5e9);
   const bucket = memoryBucket({ 'desktop/0.5.0/Promptcut-arm64.dmg': 'x' }, { 'desktop/0.5.0/Promptcut-arm64.dmg': MAX_BYTES - 10 });
-  await assert.rejects(publish({ version: '0.6.0', files: { arm64: releaseFiles('arm64', '0.6.0', built()) }, bucket, log: () => {} }), /over 9\.00 GB: nothing was uploaded/);
+  await assert.rejects(publish({ version: '0.6.0', files: { arm64: releaseFiles('arm64', '0.6.0', built()) }, bucket, log: () => {} }), /over 7\.50 GB .*: nothing was uploaded/);
   assert.equal(bucket.puts.length + bucket.removed.length, 0);
+});
+
+test('the cleanup runs before the size check: old versions make room for the new one', async () => {
+  /* 11 versions of 0.7 GB = 7.7 GB; keeping the newest 10 with the new one leaves 9 of them, 6.3 GB */
+  const bucket = releasedBucket(11, { each: 0.7e9 });
+  await publish({ version: '0.6.0', files: { arm64: releaseFiles('arm64', '0.6.0', built()) }, bucket, log: () => {} });
+  assert.deepEqual([...new Set(bucket.removed.map((k) => k.split('/')[1]))].sort(), ['0.5.0', '0.5.1']);
+  assert.equal(bucket.puts.at(-1).key, 'latest.json');
+  /* 12 of them (8.4 GB): the newest 9 kept are still 6.3 GB, it fits; at 0.9 GB each they are 8.1 GB and it does not */
+  const big = releasedBucket(12, { each: 0.9e9 });
+  await assert.rejects(publish({ version: '0.6.0', files: { arm64: releaseFiles('arm64', '0.6.0', built()) }, bucket: big, log: () => {} }), /8\.10 GB/);
+  assert.equal(big.puts.length, 0);
 });
 
 test('the bucket is listed page by page and objects deleted with signed links', async () => {

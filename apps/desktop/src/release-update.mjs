@@ -52,8 +52,10 @@ export function createReleaseFeed({ url, credentials, version, bundleId, dir, ar
     } catch (error) {
       throw Object.assign(new Error('offline'), { code: error?.cause?.code ?? 'ENOTFOUND' });
     }
-    if (!res.ok) throw Object.assign(new Error(`update server ${res.status}`), { statusCode: res.status });
     const body = await res.json().catch(() => null);
+    /* the server paused itself to stay in its free allowance (apps/release-worker): the app is fine, updates wait */
+    if (res.status === 503 && body?.paused === true) throw Object.assign(new Error('updates paused'), { code: 'ERR_UPDATES_PAUSED' });
+    if (!res.ok) throw Object.assign(new Error(`update server ${res.status}`), { statusCode: res.status });
     if (!/^\d+\.\d+\.\d+$/.test(body?.version ?? '') || typeof body.url !== 'string' || typeof body.sha512 !== 'string') throw new Error('not a release');
     return body;
   }

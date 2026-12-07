@@ -350,7 +350,7 @@ function shownUpdate(state: unknown): HostUpdate | null {
   const version = s.availableVersion ?? '';
   const waiting = WAITING.find((w) => w === s.error) ?? null;
   if (s.ask && version) {
-    if (s.failed || waiting === 'install-failed') return { status: 'available', version, waiting: 'failed' };
+    if (s.failed || waiting === 'install-failed') return { status: 'available', version, waiting: s.error === 'paused' ? 'paused' : 'failed' }; // paused: the server's free allowance
     if (s.status === 'available') return { status: 'available', version };
     if (s.status === 'downloading') return { status: 'downloading', version, progress: s.progress ?? 0 };
     if (s.status === 'ready' || s.status === 'installing') return { status: 'installing', version, waiting };

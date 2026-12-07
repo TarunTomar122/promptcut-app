@@ -167,6 +167,7 @@ export const en = {
     waitAgent: 'Updating when the agent finishes.',
     waitExport: 'Updating when the export finishes.',
     failed: 'The update didn’t work. Promptcut is unchanged.',
+    paused: 'Updates are paused for a bit. Your app keeps working.',
     webUpdate: 'Update',
     webAvailable: 'Promptcut {version} is out. Promptcut restarts on it, and the pages open on it come back.',
     webUpdating: 'Updating…',

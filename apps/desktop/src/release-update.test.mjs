@@ -74,6 +74,14 @@ test('check refused by the server (a key it does not take) is an error with its 
   await assert.rejects(feed.checkForUpdates(), (error) => error.statusCode === 403);
 });
 
+test('a server that paused itself says so (the app says updates are paused, not that they failed)', async () => {
+  const { classifyUpdateError } = await import('./update-controller.mjs');
+  const feed = createReleaseFeed({ url: 'http://x.invalid', credentials, version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => Response.json({ paused: true }, { status: 503 }) });
+  await assert.rejects(feed.checkForUpdates(), (error) => classifyUpdateError(error) === 'paused');
+  const busy = createReleaseFeed({ url: 'http://x.invalid', credentials, version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => Response.json({ error: 'unavailable' }, { status: 503 }) });
+  await assert.rejects(busy.checkForUpdates(), (error) => classifyUpdateError(error) === 'unavailable');
+});
+
 test('a download whose SHA-512 is not the release’s is refused, and nothing is kept', { skip: !mac && 'macOS (ditto)' }, async () => {
   const zip = zipOf(fakeApp(mkdtempSync(join(tmpdir(), 'new-')), { version: '0.6.0' }));
   const server = await fakeServer({ zip, release: { version: '0.6.0', sha512: createHash('sha512').update('other bytes').digest('base64'), size: zip.length } });

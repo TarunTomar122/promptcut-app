@@ -251,13 +251,13 @@ function AppAboutGroup() {
   const waiting = refused ?? (s?.status === 'ready' ? s.error : null);
   const why = waiting === 'agent-busy' ? t('update.agentBusy') : waiting === 'exporting' ? t('update.exporting')
     : waiting === 'install-failed' ? t('update.installFailed').replace('{version}', next) : null;
-  const errorText = s?.error === 'offline' ? t('settings.about.appOffline') : s?.error === 'unavailable' ? t('settings.about.appUnavailable') : t('settings.about.appFailed');
+  const errorText = s?.error === 'paused' ? t('update.paused') : s?.error === 'offline' ? t('settings.about.appOffline') : s?.error === 'unavailable' ? t('settings.about.appUnavailable') : t('settings.about.appFailed');
   const busy = (text: string) => <span className="inline-flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" aria-hidden />{text}</span>;
   const description = !s ? null
     : s.status === 'off' ? t('settings.about.appOff')
     : s.status === 'idle' || s.status === 'checking' ? busy(t('settings.about.checking'))
     : s.status === 'current' ? `${t('settings.about.upToDate')}${s.checkedAt ? ` ${t('settings.about.appChecked').replace('{time}', ago(s.checkedAt))}` : ''}`
-    : s.ask && (s.failed || s.error === 'install-failed') ? t('update.failed')
+    : s.ask && (s.failed || s.error === 'install-failed') ? (s.error === 'paused' ? t('update.paused') : t('update.failed'))
     : s.ask && s.status === 'available' ? t('update.available').replace('{version}', next)
     : s.ask && (s.status === 'ready' || s.status === 'installing') ? busy(waiting === 'agent-busy' ? t('update.waitAgent') : waiting === 'exporting' ? t('update.waitExport') : t('update.installing'))
     : s.status === 'available' || s.status === 'downloading' ? busy(`${t('settings.about.appDownloading').replace('{version}', next)}${s.status === 'downloading' ? ` ${Math.round(s.progress)}%` : ''}`)
