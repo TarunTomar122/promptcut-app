@@ -517,13 +517,15 @@ function AssetPreview({ asset }: { asset: AgentActAsset }) {
  * If it cannot load (a review frame evicted from cache, a deleted asset), nothing is drawn, not a broken image.
  */
 /** A picture of the project, small; a click opens it full size, its corner saves it (Studio's `what=file`, as it is). */
-export function ImageThumb({ asset }: { asset: AgentActAsset }) {
+export function ImageThumb({ asset, until }: { asset: AgentActAsset; until?: number }) {
   const t = useT();
   const toUrl = React.useContext(ActAssetUrlContext);
   const [gone, setGone] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   if (gone || !toUrl) return null;
-  const url = toUrl(asset.src);
+  /* `until`: the picture as its turn left it; one written since is not this turn's to show (Studio answers 410) */
+  const base = toUrl(asset.src);
+  const url = until && Number.isFinite(until) ? `${base}${base.includes('?') ? '&' : '?'}until=${Math.round(until)}` : base;
   const name = asset.src.split('/').pop() ?? asset.src;
   return (
     <>
