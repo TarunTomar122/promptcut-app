@@ -4,8 +4,7 @@ import React from 'react';
 import { AGENT_DEFINITIONS, isAgentId } from '../../../src/agent-definitions.mjs';
 import type { PublicProgressSnapshot, TurnAttachment } from '@promptcut/shared';
 import { BellRing, Check, ChevronRight, Copy, KeyRound, Undo2 } from 'lucide-react';
-import { AgentActivityList, formatWorkDuration, ImageThumb, StatusLine, type AgentActivityItem } from './AgentActivityRow';
-import type { FileChange } from '@/lib/file-changes';
+import { AgentActivityList, formatWorkDuration, StatusLine, type AgentActivityItem } from './AgentActivityRow';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { BrandLogo } from './BrandLogo';
 import { StickToBottomContext } from './useStickToBottom';
@@ -142,19 +141,9 @@ export const ProjectConversation = React.memo(function ProjectConversation({
     ...(BENCH_REBUILD_LIST ? [liveTranscript] : []),
   ]);
 
-  /* which turn last wrote each picture: it is shown there alone (TurnPictures) */
-  const lastPictures = React.useMemo(() => {
-    const last = new Map<string, string>();
-    /* a turn undone wrote nothing that stands */
-    for (const entry of turns) if (!entry.changesUndone) for (const c of entry.fileChanges ?? []) if (PICTURE.test(c.path)) last.set(c.path, entry.assetId);
-    return last;
-  }, [turns]);
-
   return (
     <LiveTranscriptContext.Provider value={store}>
-      <LastPictureTurns.Provider value={lastPictures}>
-        <div className="flex flex-col gap-5">{list}</div>
-      </LastPictureTurns.Provider>
+      <div className="flex flex-col gap-5">{list}</div>
     </LiveTranscriptContext.Provider>
   );
 });
@@ -409,9 +398,6 @@ const ConversationTurn = React.memo(function ConversationTurn({
       {/* the plan its agent wrote before a bigger change (its `[[plan]]` block): Go ahead or Change it on the last turn */}
       {settled ? <TurnPlan turnId={entry.assetId} reply={turnReply(items)} last={isLast}
         completed={entry.status === 'ready' && !entry.outcome} changed={Boolean(entry.fileChanges?.length)} /> : null}
-
-      {/* the pictures this turn made or changed, shown (and saved from their corner) rather than named */}
-      {settled && !entry.changesUndone ? <TurnPictures changes={entry.fileChanges} turnId={entry.assetId} settledAt={entry.settledAt} /> : null}
 
       {/* What this turn changed in the project's files, as a coding agent's app lists them (Settings → Developer
           turns it off). No "version N · switch to it" link: going back belongs to the top bar's history. */}
@@ -895,22 +881,4 @@ function useStoredTranscript(assetId: string, enabled: boolean) {
   }, [assetId, enabled, attempt]);
 
   return { items, loading, error, retry };
-}
-
-const PICTURE = /\.(png|jpe?g|webp|gif|avif)$/i;
-/**
- * Which turn last wrote each picture (by its path): a picture is shown under that turn alone, as the file is now (an
- * earlier turn's version of the same file is not kept apart, so it is not shown as if it were).
- */
-const LastPictureTurns = React.createContext<Map<string, string>>(new Map());
-/** The pictures a turn added or changed in the project and no later turn changed, a few, each as a thumbnail (ImageThumb). */
-function TurnPictures({ changes, turnId, settledAt }: { changes?: FileChange[]; turnId: string; settledAt?: string }) {
-  const last = React.useContext(LastPictureTurns);
-  const pictures = (changes ?? []).filter((c) => c.change !== 'removed' && PICTURE.test(c.path) && last.get(c.path) === turnId).slice(0, 4);
-  if (!pictures.length) return null;
-  return (
-    <div className="flex flex-wrap gap-2">
-      {pictures.map((c) => <ImageThumb key={c.path} asset={{ kind: 'image', src: c.path }} until={settledAt ? Date.parse(settledAt) : undefined} />)}
-    </div>
-  );
 }
