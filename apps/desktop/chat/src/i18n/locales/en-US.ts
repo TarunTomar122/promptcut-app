@@ -130,7 +130,6 @@ export const enUS = {
   },
   actGroup: {
     openImage: 'Open full size',
-    saveImage: 'Save',
     pause: 'Pause',
     play: 'Play',
   },
