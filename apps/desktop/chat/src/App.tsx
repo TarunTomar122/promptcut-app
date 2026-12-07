@@ -15,7 +15,6 @@ import { ConversationManager, ConversationTitle } from '@/components/Conversatio
 import { ProjectConversation, TurnRevertContext, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
 import { ConversationMenuProvider, type ConversationTarget } from '@/components/ConversationMenu';
 import { LearningsDialog } from '@/components/LearningsDialog';
-import { ActAssetUrlContext } from '@/components/AgentActivityRow';
 import { LearningsOpenContext } from '@/components/LearningProposalCard';
 import { PlanActionsContext, planActions } from '@/components/PlanCard';
 import { setLearningsConversation } from '@/lib/learnings';
@@ -1516,9 +1515,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     composerRef.current?.focus();
   };
 
-  /* a picture, sound or video of the project as Studio serves it (its media `what=file`): the chat's previews */
-  const projectFileUrl = React.useCallback((src: string) => `/api/projects/${encodeURIComponent(project.id)}/media?what=file&path=${encodeURIComponent(src)}`, [project.id]);
-
   /* the send button: grey with nothing to send, the accent with something, the text colour with a square while it
      works (stop); round, the one filled thing in the composer */
   const sendReady = stopping || (continuing ? canContinue : canSend);
@@ -1651,7 +1647,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
 
   return (
     <ChatProjectContext.Provider value={projectKey}>
-     <ActAssetUrlContext.Provider value={projectFileUrl}>
      <LearningsOpenContext.Provider value={openLearnings}>
      <PlanActionsContext.Provider value={planButtons}>
       <PromptPillHoverContext.Provider value={pillHover.hover}>
@@ -1709,11 +1704,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   onRename={onRenameSession} onPin={onPinSession} onUnread={onUnreadSession} onArchive={onArchiveSession} onDelete={onDeleteSession}
                   onFork={(shownSessions.find(item => item.id === sessionId)?.turns ?? 0) > 0 ? (id) => onForkSession(id) : undefined}
                   onNew={() => { onNewSession(); }}
-                  history={managerSlot ? undefined : <ConversationManager dismissSidebar={() => {}}
-                    sessions={shownSessions} currentSessionId={sessionId} running={running}
-                    onSelectSession={id => { showManagedChat(); onSelectSession(id); }}
-                    onNewSession={() => { showManagedChat(); return onNewSession(); }}
-                    onRenameSession={onRenameSession} onPinSession={onPinSession} onArchiveSession={onArchiveSession} />}
                   editorHidden={editorHidden} onToggleEditor={toggleEditor}
                   onLearnings={openLearnings ?? undefined}
                   planFirst={planFirst} onPlanFirst={(mode) => setProjectPlanFirst(projectKey, mode)}
@@ -1876,7 +1866,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       <LearningsDialog open={learningsOpen} onClose={closeLearnings} />
      </PlanActionsContext.Provider>
      </LearningsOpenContext.Provider>
-     </ActAssetUrlContext.Provider>
     </ChatProjectContext.Provider>
   );
 }

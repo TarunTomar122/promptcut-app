@@ -8,7 +8,7 @@ import * as React from 'react';
 import type { OutsideStep } from '../editor/use-film';
 import inRec709 from 'promptcut/color/transforms/in-rec709.ctf?raw';
 import outRec709 from 'promptcut/color/transforms/out-rec709.ctf?raw';
-import type { ColorText } from './clip-color.ts';
+import type { ColorText, ColorWrite } from './clip-color.ts';
 import { filmApi } from '@promptcut/film/page';
 import { ApiError } from 'promptcut/studio';
 
@@ -62,6 +62,48 @@ function now(projectId: string, path: string): string | null | undefined {
   return r instanceof Promise ? undefined : (r?.text ?? null);
 }
 
+/**
+ * Changes being written, by project, in the order made: each written once the one before it is (a change of many clips
+ * is a write of each one's file, and takes a while), and each made from what the ones before it leave. Meanwhile the
+ * files and styles they write are what the inspector shows and builds the next change on, so a slider let go of stays
+ * where it was put, and a second slider moved before the first is written keeps the first's change.
+ */
+type Queue = { writes: ColorWrite[]; last: Promise<string | null>; texts: Map<string, string>; styles: Map<string, string | null> };
+const queued = new Map<string, Queue>();
+
+/** What the changes in `q` leave, the later over the earlier. */
+function left(q: Queue): void {
+  q.texts = new Map(q.writes.flatMap((w) => w.files.map((f) => [f.path, f.text] as const)));
+  q.styles = new Map(q.writes.flatMap((w) => w.styles.map((s) => [s.id, s.style] as const)));
+}
+
+/** `path` as the changes being written leave it (undefined: none of them writes it). */
+const queuedText = (projectId: string, path: string): string | undefined => queued.get(projectId)?.texts.get(path);
+
+/** Clip `id`'s style as the changes being written leave it (undefined: none of them sets it; null: none left). */
+export const queuedStyle = (projectId: string, id: string): string | null | undefined => queued.get(projectId)?.styles.get(id);
+
+/**
+ * `write` written by `commit` once the changes before it are: why not, or null. One that comes after a change that was
+ * not written is not written either (it was made from it), and says the same.
+ */
+export function queueColorWrite(projectId: string, write: ColorWrite, commit: (write: ColorWrite) => Promise<string | null>): Promise<string | null> {
+  const q: Queue = queued.get(projectId) ?? { writes: [], last: Promise.resolve(null), texts: new Map(), styles: new Map() };
+  queued.set(projectId, q);
+  q.writes.push(write);
+  left(q);
+  tell();
+  const done = q.last.then((before) => before ?? commit(write)).catch((e: unknown) => (e instanceof Error ? e.message : String(e))).then((failed) => {
+    q.writes.splice(q.writes.indexOf(write), 1);
+    left(q);
+    if (!q.writes.length && queued.get(projectId) === q) queued.delete(projectId);
+    tell();
+    return failed;
+  });
+  q.last = done;
+  return done;
+}
+
 /** The project's color files `paths` read (each, or as kept), as a reader of them. */
 export async function readColorTexts(projectId: string, paths: readonly string[]): Promise<ColorText> {
   const got = new Map(await Promise.all(paths.map(async (p) => [p, (await read(projectId, p))?.text ?? null] as const)));
@@ -75,7 +117,8 @@ export async function readColorTexts(projectId: string, paths: readonly string[]
 export function useColorFiles(projectId: string, paths: readonly string[]): { text: ColorText; ready: boolean } {
   const v = React.useSyncExternalStore((fn) => { heard.add(fn); return () => { heard.delete(fn); }; }, () => version);
   return React.useMemo(() => {
-    const text: ColorText = (path) => now(projectId, path);
+    /* as the changes being written leave them */
+    const text: ColorText = (path) => queuedText(projectId, path) ?? now(projectId, path);
     return { text, ready: paths.every((p) => text(p) !== undefined) };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, paths.join('\n'), v]);
