@@ -3709,12 +3709,19 @@ export function ProjectView({ projectId, onProject }: {
       if (typeof before === 'string') return before;
       const step = await writeColorFiles(projectId, write.files);
       if (typeof step === 'string') return step;
+      /* files written that could not all be taken back: a step of the history, so Undo takes back what is still changed */
+      if ('why' in step) { filmRecord(label ?? 'plugin.cut.history.stepEdit', step.left); return step.why; }
+      const takeBack = async (why: string) => {
+        const left = await step.undo();
+        if (left) filmRecord(label ?? 'plugin.cut.history.stepEdit', step);
+        return left ? `${why} ${left}` : why;
+      };
       const clips = check();
-      if (typeof clips === 'string') { await step.undo(); return clips; }
+      if (typeof clips === 'string') return takeBack(clips);
       const changed = write.styles.filter((w) => (clips.find((c) => c.id === w.id)?.style ?? null) !== w.style);
       const ops: Op[] = changed.length ? [{ op: 'props', edits: changed.map((w) => ({ clip: w.id, prop: 'style', value: w.style as never })) }] : [];
       const failed = ops.length ? await edit(ops, label, false, step) : (filmRecord(label ?? 'plugin.cut.history.stepEdit', step), null);
-      if (failed) { await step.undo(); return failed; }
+      if (failed) return takeBack(failed);
       for (const w of write.styles) void preview.current?.stage?.('grade', { id: w.id, draft: { written: true } });
       return null;
     },
