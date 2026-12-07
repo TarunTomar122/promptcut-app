@@ -95,6 +95,9 @@ import { reveal } from './reveal.mjs';
 
 /* the session cookie's name carries the port: cookies are per host, not per port, so two Studios on 127.0.0.1 (an
    installed one and a checkout, say) would otherwise sign each other's pages out */
+/** The media the chat may show and save as they are (`what=file`), by extension. */
+const FILE_TYPES = /** @type {Record<string, string>} */ ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif',
+  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' });
 const cookieName = (/** @type {number} */ port) => `promptcut_studio_${port}`;
 /* and its twin for a page shown inside another site's frame (an agent's preview pane): a SameSite=Strict cookie is
    neither kept nor sent there, so Studio would say "open it from the address…" however it was opened. This one is
@@ -1660,6 +1663,16 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (rest === 'media' && req.method === 'GET') {
       const at = url.searchParams.get('path') ?? '';
       const what = url.searchParams.get('what');
+      /* the file itself, a picture, a sound or a video as it is: the chat shows the pictures a turn made, and saves
+         them (`download`: the browser saves it under its own name). No SVG: it can carry a script */
+      if (what === 'file') {
+        const abs = readable(project.path, at);
+        const type = FILE_TYPES[extname(abs).toLowerCase()];
+        if (!type) throw new HttpError(415, 'a picture, a sound or a video');
+        res.writeHead(200, { 'content-type': type, 'content-length': statSync(abs).size, 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff',
+          ...(url.searchParams.get('download') ? { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(basename(abs))}` } : {}) });
+        return void createReadStream(abs).pipe(res);
+      }
       /* what a plugin knows how to work out first (plugin-hooks.mjs `derive`: a web page's length, size and frames, drawn
          as an export draws them; a compound clip's film's sound). A page's picture changes with any file the page
          loads, which the address cannot say, so it is asked again each time, an unchanged one answered in a word (304) */

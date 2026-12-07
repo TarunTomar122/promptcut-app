@@ -4,7 +4,8 @@ import React from 'react';
 import { AGENT_DEFINITIONS, isAgentId } from '../../../src/agent-definitions.mjs';
 import type { PublicProgressSnapshot, TurnAttachment } from '@promptcut/shared';
 import { BellRing, Check, ChevronRight, Copy, KeyRound, Undo2 } from 'lucide-react';
-import { AgentActivityList, formatWorkDuration, StatusLine, type AgentActivityItem } from './AgentActivityRow';
+import { AgentActivityList, formatWorkDuration, ImageThumb, StatusLine, type AgentActivityItem } from './AgentActivityRow';
+import type { FileChange } from '@/lib/file-changes';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { BrandLogo } from './BrandLogo';
 import { StickToBottomContext } from './useStickToBottom';
@@ -398,6 +399,9 @@ const ConversationTurn = React.memo(function ConversationTurn({
       {/* the plan its agent wrote before a bigger change (its `[[plan]]` block): Go ahead or Change it on the last turn */}
       {settled ? <TurnPlan turnId={entry.assetId} reply={turnReply(items)} last={isLast}
         completed={entry.status === 'ready' && !entry.outcome} changed={Boolean(entry.fileChanges?.length)} /> : null}
+
+      {/* the pictures this turn made or changed, shown (and saved from their corner) rather than named */}
+      {settled ? <TurnPictures changes={entry.fileChanges} /> : null}
 
       {/* What this turn changed in the project's files, as a coding agent's app lists them (Settings → Developer
           turns it off). No "version N · switch to it" link: going back belongs to the top bar's history. */}
@@ -881,4 +885,16 @@ function useStoredTranscript(assetId: string, enabled: boolean) {
   }, [assetId, enabled, attempt]);
 
   return { items, loading, error, retry };
+}
+
+const PICTURE = /\.(png|jpe?g|webp|gif|avif)$/i;
+/** The pictures a turn added or changed in the project, a few, each as a thumbnail (ImageThumb). */
+function TurnPictures({ changes }: { changes?: FileChange[] }) {
+  const pictures = (changes ?? []).filter((c) => c.change !== 'removed' && PICTURE.test(c.path)).slice(0, 4);
+  if (!pictures.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {pictures.map((c) => <ImageThumb key={c.path} asset={{ kind: 'image', src: c.path }} />)}
+    </div>
+  );
 }
