@@ -4,7 +4,7 @@ import { shownReply, writingPlan } from '@/lib/plan-markers';
 import { WritingPlan } from './PlanCard';
 import * as React from 'react';
 import {
-  AudioLines, Captions, ChevronDown, CornerDownRight, ChevronRight, Circle, CircleCheck, CircleDot, Clapperboard, Ear, Eye, FilePen, FileSearch,
+  AudioLines, Captions, ChevronDown, Download, CornerDownRight, ChevronRight, Circle, CircleCheck, CircleDot, Clapperboard, Ear, Eye, FilePen, FileSearch,
   FileText, Globe, ImagePlus, Languages, Layers, MessageCircleQuestion, Mic, Music, Pause, PenLine, Play, Search, SquareTerminal,
   UserRound, Video, type LucideIcon,
 } from 'lucide-react';
@@ -516,34 +516,47 @@ function AssetPreview({ asset }: { asset: AgentActAsset }) {
  * A click opens the original enlarged on this page (not a new tab: this page may be running a generation).
  * If it cannot load (a review frame evicted from cache, a deleted asset), nothing is drawn, not a broken image.
  */
-function ImageThumb({ asset }: { asset: AgentActAsset }) {
+/** A picture of the project, small; a click opens it full size, its corner saves it (Studio's `what=file`, as it is). */
+export function ImageThumb({ asset }: { asset: AgentActAsset }) {
   const t = useT();
-  const toUrl = React.useContext(ActAssetUrlContext)!;
-  const url = toUrl(asset.src);
+  const toUrl = React.useContext(ActAssetUrlContext);
   const [gone, setGone] = React.useState(false);
   const [open, setOpen] = React.useState(false);
-  if (gone) return null;
+  if (gone || !toUrl) return null;
+  const url = toUrl(asset.src);
+  const name = asset.src.split('/').pop() ?? asset.src;
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        title={t('actGroup.openImage')}
-        className="block shrink-0 overflow-hidden rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--bg-field)] transition-opacity hover:opacity-85"
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={url}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onError={() => setGone(true)}
-          className="max-h-48 max-w-full object-contain"
-        />
-      </button>
+      <div className="group/thumb relative inline-block max-w-full shrink-0">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          title={t('actGroup.openImage')}
+          className="block overflow-hidden rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--bg-field)] transition-opacity hover:opacity-85"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={url}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={() => setGone(true)}
+            className="max-h-48 max-w-full object-contain"
+          />
+        </button>
+        <a
+          href={`${url}${url.includes('?') ? '&' : '?'}download=1`}
+          download={name}
+          title={t('actGroup.saveImage')}
+          aria-label={t('actGroup.saveImage')}
+          className="absolute bottom-1.5 right-1.5 flex size-7 items-center justify-center rounded-[var(--r-sm)] bg-black/55 text-white opacity-0 transition-opacity hover:bg-black/70 focus-visible:opacity-100 group-hover/thumb:opacity-100"
+        >
+          <Download size={14} />
+        </a>
+      </div>
       {open ? (
         <AttachmentPreview
-          item={{ name: asset.src.split('/').pop() ?? asset.src, kind: 'image', url }}
+          item={{ name, kind: 'image', url }}
           onClose={() => setOpen(false)}
         />
       ) : null}
