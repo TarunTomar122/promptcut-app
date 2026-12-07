@@ -302,3 +302,115 @@ test('a sound used again is varied a little, the same way every time', { skip: !
   assert.notEqual(lengths['1'], lengths['8'], 'the second ding is pitched, so its length differs');
   assert.equal(placed.clips.length, 3);
 });
+
+/* ── review fixes ─────────────────────────────────────────────────────── */
+
+/** A project with a 14 s voice and no sounds of the person's own. */
+function voiceProject(t, prefix) {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  const own = mkdtempSync(join(tmpdir(), 'promptcut-sfx-own-'));
+  const prior = process.env.PROMPTCUT_LOCAL_SOUNDS;
+  process.env.PROMPTCUT_LOCAL_SOUNDS = own;
+  t.after(() => {
+    if (prior == null) delete process.env.PROMPTCUT_LOCAL_SOUNDS; else process.env.PROMPTCUT_LOCAL_SOUNDS = prior;
+    rmSync(root, { recursive: true, force: true }); rmSync(own, { recursive: true, force: true });
+  });
+  tone(join(root, 'voice.wav'), 14);
+  writeFileSync(join(root, 'film.html'), filmHtml({ tracks: [{ clips: [{ id: 'voice', src: 'voice.wav', time: [0, 14], at: 0 }] }] }));
+  return { root, own, effects: () => readFilmFile(readFileSync(join(root, 'film.html'), 'utf8')).value.tracks.flatMap((track) => track.clips)
+    .filter((clip) => clip.attrs?.['data-sfx-at']).map((clip) => [Number(clip.attrs['data-sfx-at']), clip.attrs['data-sfx-owner'] ?? (clip.attrs['data-sfx-auto'] ? 'auto' : 'hand')]).sort((a, b) => a[0] - b[0]) };
+}
+
+test('taking a cut\'s effects off touches only that cut\'s own, in its stretch, never sound-auto\'s, another cut\'s or a locked track\'s', { skip: !hasFfmpeg, timeout: 60_000 }, async (t) => {
+  const { root, effects } = voiceProject(t, 'promptcut-sfx-owner-');
+  const { sfx, autoSfx } = await import('./sound-actions.mjs');
+  await sfx(root, { auto: true, cues: [{ id: 'sfx/pop', at: 2 }] });
+  await sfx(root, { auto: true, owner: 'cut-a', cues: [{ id: 'sfx/ding', at: 6 }] });
+  await sfx(root, { auto: true, owner: 'cut-b', cues: [{ id: 'sfx/soft', at: 10 }] });
+  assert.deepEqual(effects(), [[2, 'auto'], [6, 'cut-a'], [10, 'cut-b']]);
+  assert.equal((await autoSfx(root, { owner: 'cut-a', start: 8, end: 14, remove: true })).removed, 0, 'outside its stretch');
+  /* on a locked track: left alone */
+  const file = join(root, 'film.html');
+  const locked = readFilmFile(readFileSync(file, 'utf8')).value;
+  const track = locked.tracks.find((tr) => tr.clips.some((c) => c.attrs?.['data-sfx-owner'] === 'cut-a'));
+  track.locked = true;
+  writeFileSync(file, filmHtml(locked));
+  assert.equal((await autoSfx(root, { owner: 'cut-a', remove: true })).removed, 0, 'a locked track is never touched');
+  track.locked = false;
+  writeFileSync(file, filmHtml(locked));
+  assert.equal((await autoSfx(root, { owner: 'cut-a', start: 4, end: 8, remove: true })).removed, 1);
+  assert.deepEqual(effects(), [[2, 'auto'], [10, 'cut-b']]);
+  assert.equal((await autoSfx(root, { remove: true })).removed, 1, 'sound-auto takes off only its own');
+  assert.deepEqual(effects(), [[10, 'cut-b']]);
+  /* planned on a film that has changed since: not placed */
+  await assert.rejects(sfx(root, { auto: true, rev: 'not-this-one', cues: [{ id: 'sfx/pop', at: 4 }] }), /changed while the effects were planned/);
+  assert.deepEqual(effects(), [[10, 'cut-b']]);
+});
+
+test('a CC BY effect needs its credit wherever it is exported; a CC0 one does not', { skip: !hasFfmpeg, timeout: 60_000 }, async (t) => {
+  const s = sounds(t);
+  const { root, effects } = voiceProject(t, 'promptcut-sfx-credit-');
+  mkdirSync(join(root, 'assets/audio/sfx'), { recursive: true });
+  copyFileSync(s.whoosh, join(root, 'assets/audio/sfx/airy-whoosh.wav'));
+  writeFileSync(join(root, 'assets/audio/sfx/airy-whoosh.wav.source.json'), JSON.stringify({ provider: 'openverse', kind: 'sfx', query: 'whoosh',
+    source_url: 'https://cdn.example.org/w.mp3', page_url: 'https://freesound.org/s/w', title: 'Airy whoosh', author: 'someone',
+    license: 'CC BY 4.0', license_url: 'https://creativecommons.org/licenses/by/4.0/', attribution: '"Airy whoosh" by someone, CC BY 4.0' }));
+  const { sfx } = await import('./sound-actions.mjs');
+  const { audioExportCredits } = await import('../lib/audio-delivery.mjs');
+  const { clipSounds, clipSpan } = await import('../lib/film-doc.mjs');
+  await sfx(root, { cues: [{ id: 'found/airy-whoosh.wav', at: 4 }, { id: 'sfx/pop', at: 9 }] });
+  assert.equal(effects().length, 2);
+  const clips = readFilmFile(readFileSync(join(root, 'film.html'), 'utf8')).value.tracks.flatMap((track) => track.clips).filter((c) => c.attrs?.['data-sfx-at']);
+  const by = clips.find((c) => c.attrs['data-sfx-id'] === 'found/airy-whoosh.wav'), cc0 = clips.find((c) => c.attrs['data-sfx-id'] === 'sfx/pop');
+  assert.equal(by.attrs['data-credit-required'], 'true');
+  assert.equal(cc0.attrs['data-credit-required'], undefined);
+  const mixClips = clips.map((clip) => ({ ...clipSounds(clip, clipSpan(clip), clip.at ?? 0, 1)[0], file: join(root, clip.src.split('#')[0]) }));
+  assert.ok(mixClips.find((c) => c.clip === by.id).creditRequired);
+  assert.match(await audioExportCredits(root, mixClips, 14), /Airy whoosh/);
+  rmSync(join(root, by.src.split('#')[0] + '.source.json'));
+  await assert.rejects(audioExportCredits(root, mixClips, 14), /Credits are missing/);
+});
+
+test('Openverse: a result whose licence page says share-alike, non-commercial or something else is left out', () => {
+  const base = { id: 'x', title: 'x', creator: 'y', url: 'https://cdn.example.org/x.mp3', duration: 400 };
+  const hits = openverseAudioHits({ results: [
+    { ...base, id: 'sa', license: 'by', license_version: '4.0', license_url: 'https://creativecommons.org/licenses/by-sa/4.0/' },
+    { ...base, id: 'nc', license: 'by', license_version: '4.0', license_url: 'https://creativecommons.org/licenses/by-nc/4.0/' },
+    { ...base, id: 'odd', license: 'cc0', license_url: 'https://example.org/my-terms' },
+    { ...base, id: 'by', license: 'by', license_version: '3.0', license_url: 'https://creativecommons.org/licenses/by/3.0/' },
+    { ...base, id: 'zero', license: 'cc0', license_version: '1.0' },
+  ] });
+  assert.deepEqual(hits.map((h) => h.id), ['by', 'zero']);
+});
+
+test('a found sound is measured: one Openverse says is short but is long is turned down', { skip: !hasFfmpeg, timeout: 60_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'promptcut-sfx-long-'));
+  const dir = mkdtempSync(join(tmpdir(), 'promptcut-sfx-long-src-'));
+  t.after(() => { rmSync(root, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); });
+  const long = join(dir, 'long.wav');
+  ffmpeg('-f', 'lavfi', '-i', 'aevalsrc=if(lt(mod(t\\,2)\\,0.1)\\,0.5*sin(2*PI*300*t)\\,0):s=48000:d=12', long);
+  const found = await findOnline(root, { term: 'hit', json: async () => ({ results: [{ id: 'l', title: 'Short hit', creator: 'x', license: 'cc0',
+    url: 'https://cdn.example.org/l.wav' }] }), download: async (url) => ({ bytes: readFileSync(long), ext: 'wav', type: 'audio/wav', url }) });
+  assert.deepEqual(found.turned, [{ title: 'Short hit', why: 'too long for an effect' }]);
+  assert.equal(existsSync(join(root, 'assets')), false);
+});
+
+test('a riser that peaks four seconds in is kept through its peak, so it ends on the cut', { skip: !hasFfmpeg, timeout: 60_000 }, async (t) => {
+  const { root, own } = voiceProject(t, 'promptcut-sfx-riser-');
+  ffmpeg('-f', 'lavfi', '-i', 'aevalsrc=0.5*pow(t/4.2\\,3)*sin(2*PI*(200+200*t)*t):s=48000:d=4.2', '-ar', '48000', join(own, 'long riser.wav'));
+  const { sfx } = await import('./sound-actions.mjs');
+  const [clip] = (await sfx(root, { id: 'local/long riser.wav', at: 8 })).clips;
+  assert.equal(clip.kind, 'riser');
+  closeTo(clip.start, 8 - 4.2, 0.05, 'it starts as long before the cut as it rises');
+  const placed = readFilmFile(readFileSync(join(root, 'film.html'), 'utf8')).value.tracks.flatMap((track) => track.clips).find((c) => c.id === clip.id);
+  assert.ok(placed.time[1] >= 4.15, `it plays through its peak: ${placed.time[1]} s`);
+});
+
+test('sound tools that add a bed or effects say they run only when the person asks', () => {
+  const actions = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8')).extensions['dev.promptcut'].actions;
+  for (const name of ['sound-room', 'sound-auto']) assert.match(actions[name].description, /^Only when the person asks/);
+  assert.doesNotMatch(actions['sound-room'].description, /or when/);
+  const skill = readFileSync(new URL('../skills/film/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /`film_sound-room` \| `promptcut sound-room` \(only when the person asks for it\)/);
+  assert.match(skill, /Never add it unasked/);
+});

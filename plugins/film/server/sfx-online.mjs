@@ -11,6 +11,7 @@ import { basename, extname, join } from 'node:path';
 import { fetchPublic } from 'promptcut/kernel/public-network';
 import { downloadAudio, freshAssetName, readAssetSource, restrictions, saveSourcedAssets, SOURCE_SUFFIX } from 'promptcut/kernel/server/asset-sources';
 import { listenSfx } from './sfx-listen.mjs';
+import { mediaFacts } from '../lib/host.mjs';
 
 export const FOUND_DIR = 'assets/audio/sfx';
 const API = 'https://api.openverse.org/v1/audio/';
@@ -21,10 +22,18 @@ const LONGEST_MS = 8000;
 
 const text = (/** @type {unknown} */ value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
+/** What a licence's own page must be for each code kept: a result whose code and page disagree is not plainly that licence. */
+const LICENSE_PAGES = /** @type {Record<string, RegExp>} */ ({
+  cc0: /^https?:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0\/?$/i,
+  by: /^https?:\/\/creativecommons\.org\/licenses\/by\/[\d.]+\/?$/i,
+  'by-sa': /^https?:\/\/creativecommons\.org\/licenses\/by-sa\/[\d.]+\/?$/i,
+});
+
 /**
  * Openverse's audio results as hits: those with a file and a licence the film may use. `licenses`: the Openverse
- * licence codes kept (CC0 and CC BY by default); a non-commercial or no-derivatives one never. Longer than eight
- * seconds is not an effect.
+ * licence codes kept (CC0 and CC BY by default); a non-commercial or no-derivatives one never, nor a share-alike one
+ * unless asked for, nor one whose licence page says another licence than its code. Longer than eight seconds (as
+ * Openverse says; the file itself is measured once it is here) is not an effect.
  * @param {any} data @param {{ licenses?: string[] }} [options] @returns {AudioHit[]}
  */
 export function openverseAudioHits(data, { licenses = ['cc0', 'by'] } = {}) {
@@ -32,8 +41,10 @@ export function openverseAudioHits(data, { licenses = ['cc0', 'by'] } = {}) {
     const code = String(hit?.license ?? '').toLowerCase();
     if (!text(hit?.url) || !licenses.includes(code)) return [];
     const license = code === 'cc0' ? 'CC0 1.0' : ['CC', code.toUpperCase(), text(hit.license_version)].filter(Boolean).join(' ');
-    const { nc, nd } = restrictions({ license, license_url: text(hit.license_url) ?? undefined });
-    if (nc || nd) return [];
+    const page = text(hit.license_url);
+    if (page && !LICENSE_PAGES[code]?.test(page)) return [];
+    const { nc, nd, sa } = restrictions({ license, license_url: page ?? undefined });
+    if (nc || nd || (sa && !licenses.includes('by-sa'))) return [];
     const durationMs = Number.isFinite(hit.duration) ? hit.duration : null;
     if (durationMs != null && durationMs > LONGEST_MS) return [];
     const title = text(hit.title), author = text(hit.creator);
@@ -80,6 +91,10 @@ export async function findOnline(root, { term, n = 3, kind, allowSa = false, sig
       }
       const file = join(temp, `${kept.length + turned.length}.${got.ext}`);
       await writeFile(file, got.bytes);
+      /* its length measured, not taken from Openverse's word for it */
+      const seconds = (await mediaFacts(file).catch(() => null))?.duration;
+      if (!(seconds > 0)) { turned.push({ title: hit.title, why: 'could not be played' }); continue; }
+      if (seconds > LONGEST_MS / 1000) { turned.push({ title: hit.title, why: 'too long for an effect' }); continue; }
       let heard;
       try { heard = await listenSfx(file, { name: hit.title ?? query }); }
       catch { turned.push({ title: hit.title, why: 'could not be played' }); continue; }

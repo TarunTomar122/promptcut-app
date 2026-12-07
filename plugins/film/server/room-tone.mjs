@@ -5,11 +5,13 @@
  */
 
 const STEP = 0.05;
+/** Room tone is quiet: no stretch louder than this (dBFS) is room, whatever the take is like. */
+export const ROOM_CEILING = -45;
 
 /**
  * Where the quietest stretch of `length` seconds starts that still has the room in it: never one with digital
- * silence in it (a gap a cut or an edit left), never one louder than the quietest tenth of the take by 10 dB (talking).
- * Null when the take has no such stretch.
+ * silence in it (a gap a cut or an edit left), never one louder than the quietest tenth of the take by 10 dB (talking),
+ * never one louder than ROOM_CEILING (a take that never stops talking or playing). Null when the take has no such stretch.
  * @param {Float32Array} pcm mono @param {number} rate @param {number} [length]
  * @returns {{ at: number, level: number } | null}
  */
@@ -26,7 +28,7 @@ export function quietestStretch(pcm, rate, length = 0.5) {
   const db = (/** @type {number} */ p) => 10 * Math.log10(p + 1e-20);
   const audible = levels.filter((p) => db(p) > -88).map(db).sort((a, b) => a - b);
   if (!audible.length) return null;
-  const ceiling = audible[Math.floor(audible.length * 0.1)] + 10;
+  const ceiling = Math.min(audible[Math.floor(audible.length * 0.1)] + 10, ROOM_CEILING);
   let best = null;
   for (let k = 0; k + count <= levels.length; k++) {
     const part = levels.slice(k, k + count);

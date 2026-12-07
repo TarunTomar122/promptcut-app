@@ -115,7 +115,7 @@ from inspection when the person singles out one clip or track.
 | `film_sound-sfx` | `promptcut sound-sfx whoosh --at 14.25 --start 12 --end 18` |
 | `film_sound-find` | `promptcut sound-find "soft whoosh" --n 3` |
 | `film_sound-auto` | `promptcut sound-auto --dry` (only when asked for sound effects) |
-| `film_sound-room` | `promptcut sound-room` (only when asked, or when cuts drop to dead silence) |
+| `film_sound-room` | `promptcut sound-room` (only when the person asks for it) |
 | `film_sound-mix` | `promptcut sound-mix adjust --clip bed --fadeOut 2 --start 16 --end 18` |
 | `film_sound-inspect` | `promptcut sound-inspect --start 12 --end 18` |
 
@@ -137,8 +137,8 @@ from inspection when the person singles out one clip or track.
   the original over 12 ms. Later dialogue edits collect unused patches after a 24-hour grace period.
   Video and mix exports use a single final loudness stage targeting −14 LUFS /
   −1.5 dBTP when they contain audible cleaned dialogue.
-  When cuts drop to dead silence between clips, and the person wants it fixed, `sound-room` loops the take's own
-  quietest half-second under the talking, 3 dB down. `--remove` takes it off.
+  Only when the person asks for room tone (for example, because cuts drop to dead silence), `sound-room` loops
+  the take's own quietest half-second under the talking, 3 dB down. Never add it unasked. `--remove` takes it off.
   Use `--denoise=false` for clean recordings. Use `--restore` with the original range to bring back the dry
   sound, or `--clip <id> --restore` to restore the entire clip. Preserve the natural delivery.
 - **Effects.** Add sound effects only when the person asks for them. Use `sound-library --kind sfx`,

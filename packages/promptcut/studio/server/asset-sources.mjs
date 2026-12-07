@@ -86,7 +86,7 @@ export async function creditsMarkdown(root, { paths, required = [], empty = true
     : await listAssetSources(root);
   const usable = new Set(assets.filter(({ source }) => source?.attribution && source.source_url && source.license && source.license !== 'unknown').map(({ path }) => path));
   const missing = required.find((path) => !usable.has(path));
-  if (missing) throw new Error(`Music credits are missing for ${missing}. Restore its .source.json before exporting.`);
+  if (missing) throw new Error(`Credits are missing for ${missing}. Restore its .source.json before exporting.`);
   assets.sort((a, b) => a.path.localeCompare(b.path));
   const escaped = (/** @type {unknown} */ value) => String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/[<>\\`*_[\]]/g, '\\$&');
   const link = (/** @type {unknown} */ value) => {
