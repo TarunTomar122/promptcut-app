@@ -8,6 +8,8 @@ export const UPDATE_DIALOG_WORDS = {
     upToDate: '{name} is up to date', version: 'Version {version}', betaVersion: 'Version {version} (beta)',
     ready: '{name} {version} is ready', readyDetail: 'Restart now to update, or it installs when you quit and opens as the new version next time.',
     notRestarting: 'Not restarting yet',
+    available: '{name} {version} is available', availableDetail: 'Update now? {name} restarts when it’s done.', update: 'Update',
+    updatingDetail: 'Keep working. {name} restarts by itself when it’s ready.',
     downloading: 'Downloading {name} {version}', downloadingDetail: 'It downloads in the background: keep working. A Restart button appears at the top left when it is ready.',
     failed: 'Could not check for updates', failedDetail: '{error} {name} also tries again by itself.',
     errors: {

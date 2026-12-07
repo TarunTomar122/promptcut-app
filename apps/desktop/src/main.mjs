@@ -12,6 +12,7 @@
 import { appEnv, readEnv } from 'promptcut/kernel/brand-compat';
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +47,8 @@ import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installPromptcutCommand } from './promptcut-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { startUpdates } from './updates.mjs';
+import { startLicensedUpdates } from './licensed-updates.mjs';
+import { startLicensing } from './licensing.mjs';
 import { stepAside } from './update-launch.mjs';
 import { ensureFfmpeg, ffmpegDir, ffmpegDownloadable, ffmpegIn, ffmpegOnPath } from './ffmpeg-runtime.mjs';
 import { PATH_SEP } from './environment.mjs';
@@ -91,6 +94,13 @@ const DATA = app.getPath('userData');
 const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? appEnv.PROMPTCUT_HOME ?? join(app.getPath('home'), '.promptcut');
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
+/** product.json's `desktop` (the `promptcut` package's, the build's in a release): `dodo` { mode, buyUrl } for the
+    license, `updatesUrl` for the release server (empty: the app never looks) */
+const PRODUCT = (() => {
+  try { return JSON.parse(readFileSync(join(dirname(createRequire(import.meta.url).resolve('promptcut/package.json')), 'product.json'), 'utf8')).desktop ?? {}; } catch { return {}; }
+})();
+/** the app people buy: packaged, not dev or preview */
+const SOLD = app.isPackaged && FLAVOR === 'release';
 mkdirSync(LOGS, { recursive: true });
 const log = (line) => { try { appendFileSync(join(LOGS, 'studio.log'), line); } catch { /* no log */ } };
 const studioProblem = (step, what, code) => {
@@ -143,8 +153,10 @@ let ffmpegFound = null;
 /** ffmpeg is being downloaded (ffmpeg-runtime.mjs): Studio's "not found" at its start is not the last word */
 let ffmpegFetching = false;
 const tellFfmpeg = (state) => { ffmpegFound = state; broadcast('desktop:ffmpeg', state); };
-/** @type {ReturnType<typeof startUpdates> | null} */
+/** @type {ReturnType<typeof startUpdates> | ReturnType<typeof startLicensedUpdates> | null} */
 let updates = null;
+/** @type {ReturnType<typeof startLicensing> | null} */
+let licensing = null;
 let quitting = false;
 let studioRestartsOnExit;
 function markQuitting() {
@@ -744,8 +756,18 @@ async function studioBusy() {
 }
 
 async function start() {
-  /* updates (updates.mjs): Restart waits while an agent's turn runs or Studio exports, either would be lost */
-  updates = startUpdates({
+  /* the license (licensing.mjs): no good key, the license screen instead of the app */
+  licensing = startLicensing({
+    required: SOLD && Boolean(PRODUCT.dodo?.mode), dataDir: DATA, productName: PRODUCT_NAME, dodo: PRODUCT.dodo ?? null, seal, unseal, getWindow: () => win,
+  });
+  const licensed = await licensing.ensure();
+  if (!licensed.ok) { app.quit(); return; }
+  /* updates: Restart (Update, from the release server) waits while an agent's turn runs or Studio exports, either would be lost */
+  const updatesUrl = SOLD && typeof PRODUCT.updatesUrl === 'string' ? PRODUCT.updatesUrl.trim() : '';
+  updates = (updatesUrl ? startLicensedUpdates : startUpdates)({
+    updatesUrl,
+    bundleId: IDENTITY.bundleId,
+    credentials: licensing.credentials,
     dataDir: DATA,
     productName: PRODUCT_NAME,
     getWindow: () => win,
@@ -763,6 +785,7 @@ async function start() {
       for (const v of views.values()) v.webContents.on('will-prevent-unload', (event) => event.preventDefault());
       await studio?.quit();
       updates?.close();
+      licensing?.close();
     },
   });
   /* an update quitting did not install is installed now, before anything else opens (update-launch.mjs) */
@@ -855,6 +878,7 @@ async function start() {
   });
   if (state.maximized) win.maximize();
   launch.dismiss();
+  licensed.dismiss();
 
   win.on('resize', layout);
   /* the taskbar button a turn's notification set flashing (noticeTurn) stops once the window is in front */
@@ -1422,8 +1446,9 @@ async function start() {
       updates: updates.packaged ? {
         check: () => updates.manualCheck(menuLanguage),
         beta: updates.channel() === 'beta',
-        setBeta: (on) => updates.setChannel(on ? 'beta' : 'stable'),
+        setBeta: updates.setChannel ? (on) => updates.setChannel(on ? 'beta' : 'stable') : null,
       } : null,
+      openLicense: licensing?.show ?? null,
     })));
   }
   showMenu();

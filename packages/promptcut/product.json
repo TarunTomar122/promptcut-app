@@ -1,5 +1,10 @@
 {
   "desktop": {
-    "updates": ""
+    "updates": "",
+    "dodo": {
+      "mode": "test",
+      "buyUrl": ""
+    },
+    "updatesUrl": ""
   }
 }

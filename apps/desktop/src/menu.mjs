@@ -8,16 +8,17 @@ import { MENU_WORDS } from './i18n/menu.mjs';
  * `language`: one of Studio's (i18n/language.mjs `appLanguage`). Every item is named in it, Electron's role items too:
  * Electron names those in English whatever the system's language.
  * `updates`: the packaged app's (updates.mjs), for "Check for Updates…" (the app menu on macOS, Help on Windows) and
- * "Beta Updates" (builds before they go to everyone); null from source, which has none.
+ * "Beta Updates" (builds before they go to everyone; not with `setBeta` null); null from source, which has none.
+ * `openLicense`: "License…" (licensing.mjs), in the paid app only.
  * `tabs`: a new tab (its launcher), the one in front closed, the one closed last opened again, the next or previous,
  * the nth (9: the last).
  * @param {{ productName: string, packaged: boolean, language?: string, toggleChat: () => void, openProject: () => void,
- *           reload: () => void, devTools: () => void, openSettings: () => void, openLicences?: () => void,
+ *           reload: () => void, devTools: () => void, openSettings: () => void, openLicences?: () => void, openLicense?: (() => void) | null,
  *           tabs: { open: () => void, close: () => void, reopen: () => void, step: (by: number) => void, pick: (n: number) => void },
- *           updates?: { check: () => Promise<void>, beta: boolean, setBeta: (on: boolean) => void } | null }} actions
+ *           updates?: { check: () => Promise<void>, beta: boolean, setBeta: ((on: boolean) => void) | null } | null }} actions
  * @returns {Electron.MenuItemConstructorOptions[]}
  */
-export function applicationMenuTemplate({ productName, packaged, language = 'en', toggleChat, openProject, reload, devTools, openSettings, openLicences, tabs, updates = null }, platform = process.platform) {
+export function applicationMenuTemplate({ productName, packaged, language = 'en', toggleChat, openProject, reload, devTools, openSettings, openLicences, openLicense = null, tabs, updates = null }, platform = process.platform) {
   const mac = platform === 'darwin';
   const words = MENU_WORDS[language] ?? MENU_WORDS.en;
   /** @param {keyof typeof MENU_WORDS.en} key */
@@ -34,7 +35,7 @@ export function applicationMenuTemplate({ productName, packaged, language = 'en'
         try { await updates.check(); } finally { item.enabled = true; }
       },
     },
-    { label: say('betaUpdates'), type: 'checkbox', checked: updates.beta, click: (item) => updates.setBeta(item.checked) },
+    ...(updates.setBeta ? [{ label: say('betaUpdates'), type: /** @type {const} */ ('checkbox'), checked: updates.beta, click: (item) => updates.setBeta?.(item.checked) }] : []),
   ] : [];
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const editItems = [
@@ -73,7 +74,7 @@ export function applicationMenuTemplate({ productName, packaged, language = 'en'
     ]),
   ];
   /** @type {Electron.MenuItemConstructorOptions[]} */
-  const licences = openLicences ? [{ label: 'Open-source licences', click: openLicences }] : [];
+  const licences = [...(openLicense ? [{ label: say('license'), click: openLicense }] : []), ...(openLicences ? [{ label: 'Open-source licences', click: openLicences }] : [])];
   const template = [
     ...(mac ? [{
       label: productName,
