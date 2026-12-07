@@ -10,7 +10,6 @@ description: Find project media, bundled music, stickers, transitions and effect
 1. The person's own: `get my-media --prompt "<words>"` searches what they keep for every film and what they linked in from this computer (`--kind video|image|audio`; without words, the newest). What they shot or already paid for comes before anything new.
 2. The bundled library: `get music-search`, `get sticker`, `get transition-search` (98 transitions for a cut) and `get effect-search` (69 effects laid over a stretch), each with `--prompt "<what>"` in any words and language. For a transition or an effect, `--take <id>` says exactly what to write in film.html; follow it so the timeline shows it as a transition. Each match says what of the prompt it has and lacks. Most are CC0; one whose licence asks for credit is credited in the film's CREDITS.md as it goes in.
 3. For web B-roll, use the search and capture commands below.
-4. For a sound effect the library lacks, `promptcut sound-find "<word>"` searches Openverse's free sounds (CC0 and CC BY), listens to each and keeps the good ones under `assets/audio/sfx/` with their credits. Place them with `sound-sfx`.
 
 `--take <id>` brings the match you chose into the project and says how to use it.
 

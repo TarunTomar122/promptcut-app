@@ -6,7 +6,6 @@ import { HttpError, inside, readable, writeAtomic } from 'promptcut/plugin-serve
 import { segmentLine, SUBTITLE_SEGMENT_RULES } from 'promptcut/kernel/server/subtitle-segments';
 import { cueEscape, cuePlain, readVtt, writeVtt } from 'promptcut/kernel/webvtt';
 import { isFiller, keptWords } from './planner.mjs';
-import { fittedCube } from './grade-fit.mjs';
 
 export const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 24);
 
@@ -75,13 +74,9 @@ export function mixCube(ops, fraction) {
   return domain + cubeText({ size, lut, shaper: null }, 'Promptcut Look');
 }
 
-/**
- * `style` with the look (`look`, readLook's, at `strength`) in its grade: fitted to its take when `take` says how the
- * take looks (grade-fit.mjs; a screen recording's is not fitted).
- */
-export async function lookStyle(root, style, { path, strength }, look, take = null) {
+export async function lookStyle(root, style, { path, strength }, look) {
   if (!look || strength === 0) return style;
-  const lut = (take && fittedCube(look.ops, strength / 100, take)) || (strength < 100 ? mixCube(look.ops, strength / 100) : look.text);
+  const lut = strength < 100 ? mixCube(look.ops, strength / 100) : look.text;
   const screen = isImportedLut(path);
   const layer = await writeProjectAsset(root, `looks/${screen ? 'luts/' : ''}autocut-${hash(lut)}.cube`, lut);
   const original = chainOf(style);
