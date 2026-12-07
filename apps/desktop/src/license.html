@@ -18,8 +18,8 @@
   button { height: 32px; padding: 0 14px; border: 0; border-radius: 7px; background: var(--accent); color: #fff; font: 600 13px -apple-system, system-ui, sans-serif; }
   button:disabled { opacity: .5; }
   #error { min-height: 20px; margin: 10px 0 0; color: #c2410c; opacity: 1; }
-  #buy { display: inline-block; margin-top: 8px; color: var(--accent); text-decoration: none; }
-  #buy:hover { text-decoration: underline; }
+  #buy, #support { display: inline-block; margin: 8px 14px 0 0; color: var(--accent); text-decoration: none; }
+  #buy:hover, #support:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -33,6 +33,7 @@
   </form>
   <p id="error" role="alert"></p>
   <a id="buy" href="#" hidden>Buy a license</a>
+  <a id="support" href="#" hidden>Contact support</a>
 </main>
 <script>
   const query = new URLSearchParams(location.search);
@@ -41,6 +42,8 @@
   const buy = document.getElementById('buy');
   buy.hidden = !query.get('buy');
   buy.addEventListener('click', (event) => { event.preventDefault(); window.license.buy(); });
+  const support = document.getElementById('support');
+  support.addEventListener('click', (event) => { event.preventDefault(); window.license.support(); });
   const go = document.getElementById('go');
   const error = document.getElementById('error');
   document.getElementById('form').addEventListener('submit', async (event) => {
@@ -50,9 +53,11 @@
     go.disabled = true;
     go.textContent = 'Activating…';
     error.textContent = '';
+    support.hidden = true;
     const result = await window.license.activate(key).catch(() => ({ ok: false }));
     if (result.ok) return;
     error.textContent = result.message || 'Something went wrong. Try again.';
+    support.hidden = !result.support;
     go.disabled = false;
     go.textContent = 'Activate';
   });

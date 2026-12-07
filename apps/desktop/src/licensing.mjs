@@ -24,16 +24,18 @@ function macName() {
 }
 
 /**
- * @param {{ required: boolean, dataDir: string, productName: string, dodo: { mode?: string, buyUrl?: string } | null,
+ * @param {{ required: boolean, dataDir: string, productName: string, dodo: { mode?: string, buyUrl?: string } | null, supportUrl?: string,
  *           seal: (text: string) => Buffer, unseal: (data: Buffer) => string, getWindow: () => Electron.BaseWindow | null }} options
  */
-export function startLicensing({ required, dataDir, productName, dodo, seal, unseal, getWindow }) {
+export function startLicensing({ required, dataDir, productName, dodo, supportUrl = '', seal, unseal, getWindow }) {
   if (!required) return { required: false, ensure: async () => ({ ok: true, dismiss: () => {} }), credentials: () => null, show: null, close: () => {} };
   const license = createLicense({
     store: licenseFile({ file: join(dataDir, 'license.bin'), seal, unseal }),
     dodo: createDodo({ mode: dodo?.mode === 'test' ? 'test' : 'live' }),
   });
   const buyUrl = /^https:\/\//.test(dodo?.buyUrl ?? '') ? dodo.buyUrl : '';
+  /* product.json's `desktop.supportUrl`: a page or a mailto: link, offered when a key is in use on another Mac */
+  const support = /^(https:\/\/|mailto:)/.test(supportUrl) ? supportUrl : '';
   const say = (reason) => (LICENSE_WORDS[reason] ?? LICENSE_WORDS.failed).replaceAll('{name}', productName);
 
   /** the license screen while it is up, and who waits for a key */
@@ -43,12 +45,15 @@ export function startLicensing({ required, dataDir, productName, dodo, seal, uns
   ipcMain.handle('license:activate', async (event, key) => {
     if (!screen || event.sender !== screen.webContents) return { ok: false };
     const result = await license.activate(key, macName());
-    if (!result.ok) return { ok: false, message: say(result.reason) };
+    if (!result.ok) return { ok: false, message: say(result.reason), support: result.reason === 'limit' && Boolean(support) };
     activated?.(true);
     return { ok: true };
   });
   ipcMain.handle('license:buy', (event) => {
     if (screen && event.sender === screen.webContents && buyUrl) void shell.openExternal(buyUrl);
+  });
+  ipcMain.handle('license:support', (event) => {
+    if (screen && event.sender === screen.webContents && support) void shell.openExternal(support);
   });
 
   /**
@@ -121,7 +126,7 @@ export function startLicensing({ required, dataDir, productName, dodo, seal, uns
       if (response !== 1) return;
       const sure = await ask({
         type: 'warning', title: 'License', message: `Deactivate ${productName} on this Mac?`,
-        detail: 'You can use your key on another Mac, or here again later. Your projects stay as they are.',
+        detail: 'This frees your key for another Mac. You can activate it here again later. Your projects stay as they are.',
         buttons: ['Deactivate', 'Cancel'], defaultId: 1, cancelId: 1,
       });
       if (sure.response !== 0) return;
