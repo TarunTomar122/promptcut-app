@@ -74,7 +74,7 @@ const swatch = (spec, words = 'Aa') => {
 };
 
 const STEP_NAMES = { landing: 'Putting it on your timeline', write: 'Putting it on your timeline', broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face' };
-const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sound', 'Balancing the sound'], ['sfx', 'Adding sound effects']];
+const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sound', 'Balancing the sound']];
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const mmss = (v) => { const s = Math.round(num(v, NaN)); return Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '–'; };
 const stamp = (v) => { const t = Math.max(0, num(v)); return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`; };
@@ -181,7 +181,6 @@ const ICON = {
   captions: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15h4M13 15h4M7 11h10"/>',
   sound: '<path d="M3 12h2m3-5v10m4-14v18m4-14v10m3-5h2"/>',
   mirror: '<path d="M12 3v18M8 7 3 12l5 5M16 7l5 5-5 5"/>',
-  sfx: '<path d="M4 9v6h4l5 4V5L8 9Z"/><path d="M17 8.5a5 5 0 0 1 0 7M19.5 6a8.5 8.5 0 0 1 0 12"/>',
   broll: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 15 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/>',
   arrange: '<rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/>',
   brollstyle: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="17" cy="7" r="4"/><path d="M7 14l4.5 7h-9z"/><rect x="13" y="14" width="8" height="7" rx="1.5"/>',
@@ -980,7 +979,7 @@ export default class PromptcutModules extends HTMLElement {
     const was = s.applied && isModules(this.filmModules) ? this.filmModules : null;
     const changed = was ? Object.keys(modules).filter((key) => JSON.stringify(modules[key]) !== JSON.stringify(was[key])) : [];
     const INTENT = { look: 'Applying your look', mirror: modules.mirror?.on ? 'Flipping your clips' : 'Unflipping your clips', captions: 'Updating your captions',
-      sound: 'Setting the sound', sfx: modules.sfx?.on ? 'Adding sound effects' : 'Taking off sound effects', cuts: 'Cutting again', punch: 'Setting the punch-ins', broll: 'Updating B-roll', arrange: 'Placing your B-roll' };
+      sound: 'Setting the sound', cuts: 'Cutting again', punch: 'Setting the punch-ins', broll: 'Updating B-roll', arrange: 'Placing your B-roll' };
     const requestId = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     this.follow(requestId);
     s.intent = changed.length === 1 ? INTENT[changed[0]] ?? null : changed.length ? 'Updating your edit' : null;
@@ -1505,7 +1504,6 @@ export default class PromptcutModules extends HTMLElement {
         captions: m.captions?.on ? `${({ quiet: 'Quiet', bold: 'Bold', boxed: 'Boxed' }[m.captions?.style] ?? 'On')}` : 'Off',
         mirror: m.mirror?.on ? 'Flipped' : 'Off',
         sound: m.sound?.on ? `${MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium'}` : 'Off',
-        sfx: m.sfx?.on ? 'A few, on the moments' : 'Off',
         broll: m.broll?.on ? (m.broll?.amount === 'lots' ? 'Lots' : 'A few') : 'Off',
         brollstyle: s.brollStyles?.find((x) => x.id === (s.brollStyle ?? 'punchy'))?.name ?? 'Punchy',
       };
@@ -1515,7 +1513,6 @@ export default class PromptcutModules extends HTMLElement {
         ['captions', 'Captions', this.captionsBody(m)],
         ['mirror', 'Mirror', ''],
         ['sound', 'Sound', `<div class="label">Music volume</div><div class="seg needs-on" role="group" aria-label="Music volume">${MUSIC.map(([value, title]) => `<button data-music="${value}" aria-pressed="${m.sound?.music === value}">${title}</button>`).join('')}</div>`],
-        ['sfx', 'Sound effects', ''],
         /* always on: no switch, only the look picked */
         ['brollstyle', 'B-roll style', this.brollStyleBody()],
       ].map(([key, title, inner]) => `<section class="mod" ${m[key]?.on || key === 'brollstyle' ? 'data-on' : ''} ${s.opened === key ? 'data-open' : ''}>

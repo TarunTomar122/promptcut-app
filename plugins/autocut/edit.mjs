@@ -41,8 +41,6 @@ export const DEFAULT_MODULES = {
   broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] },
   arrange: { on: false },
   punch: { on: false, scale: 112 },
-  /* sound effects on the edit's moments (film autoSfx): never unless the person turns them on */
-  sfx: { on: false },
 };
 
 const noVerification = () => ({ checked: 0, fixed: 0, restored: 0, remaining_issues: [] });
@@ -543,27 +541,6 @@ export const applyModules = (root, input = {}, options = {}) =>
   withScratch((staged) => apply(root, input, { ...options, staged }));
 
 /**
- * The edit's own sound effects, after the cut is written: placed when the person turned Sound effects on (off by
- * default: nothing is added unasked), placed again when the cut changed, taken off when they turn it off. Those placed
- * by hand are never touched. A failure says so and leaves the cut as it is.
- */
-export async function effectsStage(root, film, previous, modules, { progress = () => {}, signal, onHistory, recut = false } = {}) {
-  const on = modules.sfx?.on === true, was = previous.sfx?.on === true;
-  if (!on && !was) return null;
-  if (on && was && !recut) { progress({ step: 'sfx', status: 'skipped', reason: 'unchanged' }); return null; }
-  progress({ step: 'sfx', status: 'running' });
-  try {
-    const done = await film.autoSfx(root, on ? {} : { remove: true }, signal, onHistory);
-    progress({ step: 'sfx', status: 'done' });
-    return done;
-  } catch (error) {
-    signal?.throwIfAborted();
-    progress({ step: 'sfx', status: 'error', message: error.message });
-    return null;
-  }
-}
-
-/**
  * A look or mirror change on a cut changed by hand: each of the cut's video clips gets the new look and flip, every other
  * part of its style (a punch-in's framing, a change of the person's) and the cut itself as the person left it. The
  * state keeps its fingerprint (the cut as Auto made it), so a change of the cut itself still asks before replacing
@@ -664,7 +641,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   }
   /* the look, the mirror or the captions alone: put on the film as it is, at once, whether the person changed the cut
      by hand or not; never the cut heard, planned or built again, never the sound touched */
-  const dressing = ['look', 'mirror', 'captions', 'sfx'];
+  const dressing = ['look', 'mirror', 'captions'];
   let clean = false;
   if (saved) try { clean = observedFingerprint(film, current.value, anchor.id) === saved.fingerprint; }
   catch (error) { if (!(error instanceof HttpError)) throw error; }
@@ -672,10 +649,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const unchanged = Object.keys(modules).every((key) => JSON.stringify(previous[key]) === JSON.stringify(modules[key]));
   if (saved && !input.replaceEdits && !unchanged && Object.keys(modules).every((key) => dressing.includes(key) || JSON.stringify(previous[key]) === JSON.stringify(modules[key]))) {
     const done = await restyle(root, selection, previous, modules, { progress, signal, onHistory, format, clean });
-    if (done) {
-      await effectsStage(root, film, previous, modules, { progress, signal, onHistory });
-      return done;
-    }
+    if (done) return done;
   }
   /* clips of the cut changed by hand: replaced only when the person says so (`replaceEdits`) */
   if (saved && !input.replaceEdits && !clean) {
@@ -809,7 +783,6 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   if (change) onHistory?.({ before: drafted ? { text: current.text, rev: current.rev } : change.current, after: { text: change.text, rev: change.rev } });
   progress({ step: 'write', status: 'done' });
   if (modules.sound.on && (await film.readProjectSettings(root)).loudness == null) await film.patchProjectSettings(root, { loudness: -14 });
-  await effectsStage(root, film, previous, modules, { progress, signal, onHistory, recut: Boolean(change) || !saved });
   return { clipId: anchor.id, source: original.src, revision: change?.rev ?? current.rev, modules, captions, broll: broll.map((clip) => clip.id), ...report };
   }
 }
