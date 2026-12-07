@@ -1669,16 +1669,16 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         /* the file it is, wherever a link leads, of a kind sent so (never an SVG under another name); `until`: as it was
            by then (ms), else none (a later turn, or another conversation, wrote it since: not shown as this one's) */
         let abs = '';
-        try { abs = readable(project.path, at); } catch { /* none: 404 */ }
-        const file = abs && existsSync(abs) ? statSync(abs) : null;
+        /* the file itself, past any link on disk: its own name says what it is */
+        try { abs = realpathSync(readable(project.path, at)); } catch { /* none: 404 */ }
+        const file = abs ? statSync(abs) : null;
         if (!file?.isFile()) throw new HttpError(404, 'no such file');
         if (!FILE_TYPES.has(extname(abs).toLowerCase())) throw new HttpError(415, 'a picture, a sound or a video');
         const until = Number(url.searchParams.get('until'));
         if (until > 0 && file.mtimeMs > until + 2000) throw new HttpError(410, 'changed since');
-        if (url.searchParams.get('download')) res.setHeader('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(basename(at))}`);
         res.setHeader('x-content-type-options', 'nosniff');
-        /* as every media file is sent (sendMedia): ranges, a cancelled read closed */
-        return sendMedia(req, res, abs, { check: true });
+        /* as every media file is sent (sendMedia): ranges, a cancelled read closed; saved under its name only when sent */
+        return sendMedia(req, res, abs, { check: true, ...(url.searchParams.get('download') ? { download: basename(at) } : {}) });
       }
       /* what a plugin knows how to work out first (plugin-hooks.mjs `derive`: a web page's length, size and frames, drawn
          as an export draws them; a compound clip's film's sound). A page's picture changes with any file the page
@@ -2147,7 +2147,7 @@ async function sendPlayback(req, res, root, rel, url) {
  * A picture or a video from this computer, a range answered as one (a preview is seeked in); none: 404.
  * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {string | null | undefined} file
  */
-function sendMedia(req, res, file, { keep = false, check = false } = {}) {
+function sendMedia(req, res, file, { keep = false, check = false, download = '' } = {}) {
   if (res.destroyed) return;
   if (!file || !existsSync(file) || !statSync(file).isFile()) throw new HttpError(404, 'no such file');
   const { size, mtimeMs } = statSync(file);
@@ -2172,7 +2172,9 @@ function sendMedia(req, res, file, { keep = false, check = false } = {}) {
     res.writeHead(416, { 'content-range': `bytes */${size}`, 'accept-ranges': 'bytes' }).end();
     return undefined;
   }
-  res.writeHead(range ? 206 : 200, { 'content-type': type, 'content-length': to - from + 1, 'accept-ranges': 'bytes', ...kept, ...(range ? { 'content-range': `bytes ${from}-${to}/${size}` } : {}) });
+  res.writeHead(range ? 206 : 200, { 'content-type': type, 'content-length': to - from + 1, 'accept-ranges': 'bytes', ...kept, ...(range ? { 'content-range': `bytes ${from}-${to}/${size}` } : {}),
+    /* `download`: saved under this name (the chat's Save) */
+    ...(download ? { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(download)}` } : {}) });
   /* A cancelled preview is normal: pipeline closes its file; its callback deliberately ignores the error. */
   pipeline(createReadStream(file, { start: from, end: to }), res, () => {});
   return undefined;
