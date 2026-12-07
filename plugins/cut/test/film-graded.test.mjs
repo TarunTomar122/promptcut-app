@@ -159,40 +159,45 @@ test('where WebGL is off, a graded clip plays a graded copy: its grade shows all
   assert.equal(copy.live, false);
 });
 
-test('a look that grades the person apart is drawn live with its matte, each look over the same matte with its own background', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async (t) => {
-  /* grey; its matte white on the left (the person), as Auto Cut keeps one; two looks: the background blue, then red */
-  const IDENTITY = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))).join('\n')}\n`;
+test('a look that grades the person apart is never drawn in the page: the clip plays its copy, the person and the room graded apart as an export is', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async (t) => {
+  /* grey; its matte white on the left (the person), as Auto Cut keeps one; the look halves every colour, and turns the
+     room blue first: its LUT alone would show all of it dark grey */
+  const HALF = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r / 2} ${g / 2} ${b / 2}`))).join('\n')}\n`;
   const name = `${'cd'.repeat(12)}.mp4`;
   const { root, page, filmFrame, until, settled } = await opened(t, '');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x808080:size=320x180:rate=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'flat.mp4')]);
   await mkdir(join(root, '.promptcut/cache/matte'), { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:size=64x36:rate=2:d=2', '-vf', "geq=lum='if(lt(X,32),255,0)'", '-c:v', 'libx264', '-g', '1', '-pix_fmt', 'yuvj420p', join(root, '.promptcut/cache/matte', name)]);
   const { size, mtimeMs } = await stat(join(root, 'flat.mp4'));
-  const look = (file, mixer) => writeFile(join(root, file), `# promptcut-mix matte=".promptcut/cache/matte/${name}" source="${size}:${mtimeMs}" mixer="${mixer}"\n${IDENTITY}`);
-  await look('blue.cube', '0 0 0 0 0 0 0 0 1');
-  await look('red.cube', '1 0 0 0 0 0 0 0 0');
-  let frames = 0;
-  page.on('request', (q) => { if (/__film\/matte\?/.test(q.url()) && !/meta=1/.test(q.url())) frames++; });
+  await writeFile(join(root, 'blue.cube'), `# promptcut-mix matte=".promptcut/cache/matte/${name}" source="${size}:${mtimeMs}" mixer="0 0 0 0 0 0 0 0 1"\n${HALF}`);
+  let live = 0;
   await until((s) => !s.live && s.rgb[0] > 100, 'grey');
   await settled();
-  const sides = () => filmFrame()?.evaluate(() => {
-    const live = /** @type {HTMLCanvasElement | null} */ (document.querySelector('canvas[data-film-lut]'));
-    if (!live) return null;
+  await writeFile(join(root, 'film.html'), film('--pc-lut: url(blue.cube)'));
+  /* the page never draws this grade by its LUT alone (the room dark grey, not blue), at any frame until the copy plays */
+  const watch = setInterval(() => {
+    void filmFrame()?.evaluate(() => {
+      const own = /** @type {HTMLCanvasElement | null} */ (document.querySelector('video[data-film-lut-source]') && document.querySelector('canvas[data-film-lut]'));
+      if (!own) return false;
+      const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 });
+      const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+      g.drawImage(own, 0, 0, 320, 180);
+      const [r, , b] = g.getImageData(280, 90, 1, 1).data;
+      return r > 40 && r < 90 && b > 40 && b < 90;
+    }).then((wrong) => { if (wrong) live++; }, () => {});
+  }, 100);
+  t.after(() => clearInterval(watch));
+  await until((s) => /pc-grade=/.test(s.src), 'its graded copy');
+  clearInterval(watch);
+  const sides = await filmFrame()?.evaluate(() => {
+    const v = /** @type {HTMLVideoElement} */ (document.querySelector('video'));
     const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 });
     const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
-    g.drawImage(live, 0, 0, 320, 180);
+    g.drawImage(v, 0, 0, 320, 180);
     return [[...g.getImageData(40, 90, 1, 1).data.slice(0, 3)], [...g.getImageData(280, 90, 1, 1).data.slice(0, 3)]];
-  }).catch(() => null);
-  const shows = async (ok, what) => {
-    const end = Date.now() + 30_000;
-    let last = null;
-    while (Date.now() < end) { last = await sides(); if (last && ok(last)) return; await new Promise((r) => setTimeout(r, 200)); }
-    assert.fail(`${what}: ${JSON.stringify(last)}`);
-  };
-  const grey = (c) => c[0] > 100 && c[2] > 100 && Math.abs(c[0] - c[2]) < 30;
-  await writeFile(join(root, 'film.html'), film('--pc-lut: url(blue.cube)'));
-  await shows(([left, right]) => grey(left) && right[2] > 100 && right[0] < 40, 'the person grey, the room blue');
-  await writeFile(join(root, 'film.html'), film('--pc-lut: url(red.cube)'));
-  await shows(([left, right]) => grey(left) && right[0] > 100 && right[2] < 40, 'the person grey, the room red: this look\'s own matrix');
-  assert.equal(frames, 1, 'the matte\'s pictures fetched once');
+  });
+  const [left, right] = /** @type {number[][]} */ (sides);
+  assert.ok(left[0] > 45 && left[0] < 85 && Math.abs(left[0] - left[2]) < 20 && right[2] > 45 && right[0] < 25, `the person dark grey, the room blue: ${JSON.stringify(sides)}`);
+  assert.equal(live, 0, 'never drawn by its LUT alone in the page');
+  void page;
 });

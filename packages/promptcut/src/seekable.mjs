@@ -542,11 +542,12 @@ function mixFilter(need, pix) {
  */
 const MIX = /^# promptcut-mix matte="([^"\n]+)" source="(\d+):([\d.]+)" mixer="((?:-?\d+(?:\.\d+)? ){8}-?\d+(?:\.\d+)?)"\r?\n/;
 /** @typedef {{ matte: string, size: number, mtimeMs: number, mixer: number[] }} Mix */
-/** @type {Map<string, { content: string, oneD: boolean, mix: Mix | null }>} each LUT file's contents, by its path and version */
+/** @type {Map<string, { content: string, oneD: boolean, size3d: number | null, mix: Mix | null }>} each LUT file's contents, by its path and version */
 const lutFacts = new Map();
 /**
- * A LUT file's contents, as a hash (`content`), whether it is a 1D one (`.cube`'s LUT_1D_SIZE) and the mix its first
- * line names (MIX); null when it can't be read. Read once a version: a 65-point LUT is several MB.
+ * A LUT file's contents, as a hash (`content`), whether it is a 1D one (`.cube`'s LUT_1D_SIZE), its 3D grid's points a
+ * side (`size3d`, `.cube`'s LUT_3D_SIZE; null without) and the mix its first line names (MIX); null when it can't be
+ * read. Read once a version: a 65-point LUT is several MB.
  * @param {string} file @param {Buffer} [body] its bytes, read already
  */
 function lutOf(file, body) {
@@ -557,7 +558,8 @@ function lutOf(file, body) {
   if (!facts) {
     try { body ??= readFileSync(file); } catch { return null; }
     const text = body.toString('latin1'), mix = MIX.exec(text);
-    facts = { content: createHash('sha1').update(body).digest('hex').slice(0, 16), oneD: /^[ \t]*LUT_1D_SIZE\b/m.test(text),
+    const size3d = Number(/^[ \t]*LUT_3D_SIZE[ \t]+(\d+)/m.exec(text)?.[1]) || null;
+    facts = { content: createHash('sha1').update(body).digest('hex').slice(0, 16), oneD: /^[ \t]*LUT_1D_SIZE\b/m.test(text), size3d,
       mix: mix && { matte: mix[1], size: Number(mix[2]), mtimeMs: Number(mix[3]), mixer: mix[4].split(' ').map(Number) } };
     lutFacts.set(key, facts);
   }
@@ -847,16 +849,16 @@ function want(as, id) {
 /**
  * For a preview: `file`'s copy graded by `luts` in `root`'s cache, of the part `time` plays ([in, out] source seconds;
  * none: all of it), its key and the source second it starts at (`from`) when it is made; else it is begun (once) and
- * `making` is said; null when it can't be made, or needs none: an 8-bit video graded by one `.cube` (its person and
- * background mixed by a matte or not) is drawn through it in the page as it plays (video-lut.mjs, as ffmpeg's lut3d
- * reads it), so a look picked shows at once and nothing changes on screen later. `effects`: the copy is wanted all the
+ * `making` is said (`live`: whether the page may draw the grade itself meanwhile); null when it can't be made, or needs
+ * none (drawnLive: drawn through its one LUT in the page as it plays, as ffmpeg's lut3d reads it, so a look picked
+ * shows at once and nothing changes on screen later). `effects`: the copy is wanted all the
  * same (the clip draws effects from its video, which show its copy only, or the page can't draw a grade). `as`: the
  * clip asking (a page's own name for it), whose copy is stopped once no one wants it; with no `file`, it wants none.
  * @param {string | null} file @param {string[]} luts @param {string} root @param {readonly number[] | null} [time] @param {boolean} [effects] @param {string | null} [as]
- * @returns {Promise<{ key: string, from: number } | { making: true } | null>}
+ * @returns {Promise<{ key: string, from: number } | { making: true, live: boolean } | null>}
  */
 export async function gradeSoon(file, luts, root, time = null, effects = false, as = null) {
-  if (!file || !luts.length || (!effects && luts.length === 1 && /\.cube$/i.test(luts[0]) && lutOf(luts[0])?.oneD === false && await plainVideo(file))) { want(as, null); return null; }
+  if (!file || !luts.length || (!effects && await drawnLive(file, luts))) { want(as, null); return null; }
   const range = gradeRange(time);
   const key = gradeKey(file, luts, false, range);
   if (!key) { want(as, null); return null; }
@@ -882,37 +884,23 @@ export async function gradeSoon(file, luts, root, time = null, effects = false, 
     })();
   }
   want(as, id);
-  return { making: true };
+  /* a look that grades the person apart is never drawn in the page (its LUT alone is not its picture): its copy only */
+  return { making: true, live: !mixOf(file, luts) };
 }
 
-/** @type {Map<string, Promise<{ w: number, h: number, fps: number, bytes: Buffer } | null>>} each matte's pictures, by its identity */
-const matteMade = new Map();
+/** The most points a side of a LUT the page draws on its own grid (video-lut.mjs largestLut, WebGL2's least 3D size is 256). */
+const LIVE_POINTS = 129;
 /**
- * The matte a video graded by `luts` mixes its person and background by (mixOf: as its graded copy would), for the
- * page to draw it as it plays: its pictures (`bytes`, `w`×`h` gray, one after another, `fps` a second from the file's
- * start), feathered as the copy's are (gblur), the background's matrix of these LUTs (`mixer`: each look on a take has
- * its own, over the take's one matte) and the matte's identity (`id`: one a matte, whatever look reads it); null when
- * there is none.
+ * Whether a video graded by `luts` is drawn through them in the page as it plays, with no copy: one `.cube` of 2 to
+ * LIVE_POINTS points a side that grades the whole picture (no mix line), on an 8-bit video with no alpha. Every other
+ * grade (a mixed look, a `.ctf`/`.clf`, a list, a bigger cube, a 10-bit or transparent video) plays its graded copy,
+ * made by the filters an export uses.
  * @param {string} file @param {string[]} luts
- * @returns {Promise<{ w: number, h: number, fps: number, mixer: number[], id: string, bytes: Buffer } | null>}
  */
-export async function matteFrames(file, luts) {
-  const mix = mixOf(file, luts);
-  if (!mix) return null;
-  if (!matteMade.has(mix.id)) {
-    const made = (async () => {
-      const info = JSON.parse(await probe(mix.matte, ['-select_streams', 'v:0', '-show_entries', 'stream=width,height,r_frame_rate', '-of', 'json'])).streams?.[0];
-      const [n, d] = String(info?.r_frame_rate).split('/').map(Number);
-      if (!(info?.width > 0 && info.height > 0 && n > 0 && d > 0)) return null;
-      const bytes = await new Promise((done, fail) => execFile('ffmpeg', ['-v', 'error', '-i', mix.matte, '-vf', 'format=gray,gblur=sigma=1', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'],
-        { encoding: 'buffer', maxBuffer: 512 << 20, windowsHide: true }, (error, stdout) => (error ? fail(error) : done(stdout))));
-      return { w: Number(info.width), h: Number(info.height), fps: n / d, bytes: /** @type {Buffer} */ (bytes) };
-    })().catch(() => null);
-    matteMade.set(mix.id, made);
-    if (matteMade.size > 4) matteMade.delete(/** @type {string} */ (matteMade.keys().next().value));
-  }
-  const frames = await matteMade.get(mix.id);
-  return frames && { ...frames, mixer: mix.mixer, id: createHash('sha256').update(mix.id).digest('hex').slice(0, 16) };
+async function drawnLive(file, luts) {
+  if (luts.length !== 1 || !/\.cube$/i.test(luts[0])) return false;
+  const facts = lutOf(luts[0]);
+  return Boolean(facts && !facts.oneD && !facts.mix && facts.size3d && facts.size3d >= 2 && facts.size3d <= LIVE_POINTS) && await plainVideo(file);
 }
 
 /* ── copies no longer used ────────────────────────────────────────────────── */

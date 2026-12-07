@@ -8,7 +8,7 @@ import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { launch, serve } from '../../plugins/film/lib/host.mjs';
 import { render } from '../../plugins/film/lib/render.mjs';
 import { signature } from '../../plugins/film/lib/render-resume.mjs';
-import { copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, gradeSoon, hasAlpha, madeCopy, matteFrames, partsOf, seekableCopies, slowSeeking, sweepSeek } from '../../packages/promptcut/src/seekable.mjs';
+import { copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, gradeSoon, hasAlpha, madeCopy, partsOf, seekableCopies, slowSeeking, sweepSeek } from '../../packages/promptcut/src/seekable.mjs';
 import { hash } from '../../plugins/film/lib/shared.mjs';
 import { look } from '../../plugins/film/lib/look.mjs';
 
@@ -722,18 +722,25 @@ test('a look that grades a person and the background apart: the background chang
   }
 });
 
-test('two looks over one take\'s matte: its pictures read once, each look drawn with its own background matrix', ffmpeg, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-mattes-'));
+test('a preview draws a grade itself only for one plain .cube of 2 to 129 points on an 8-bit video; a mixed look, a bigger cube, a list or a transform plays its copy', { ...ffmpeg, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-live-'));
   try {
-    const { file, lut } = mixProject(dir);
-    const other = join(dir, 'looks/luts/other.cube');
-    writeFileSync(other, readFileSync(lut, 'utf8').replace('mixer="0 0 0 0 0 0 0 0 1"', 'mixer="1 0 0 0 1 0 0 0 0"'));
-    const a = await matteFrames(file, [lut]), b = await matteFrames(file, [other]);
-    assert.ok(a && b);
-    assert.deepEqual([a.mixer, b.mixer], [[0, 0, 0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 1, 0, 0, 0, 0]]);
-    assert.equal(a.id, b.id, 'one matte');
-    assert.equal(a.bytes, b.bytes, 'its pictures read once');
-    assert.equal(a.bytes.length, 64 * 36 * 10);
+    const { file, lut: mixed } = mixProject(dir);
+    const plain = cube(join(dir, 'plain.cube'), 2, (r, g, b) => [b, g, r]);
+    const big = join(dir, 'big.cube'), one = join(dir, 'one.cube'), ctf = join(dir, 'look.ctf');
+    writeFileSync(big, 'LUT_3D_SIZE 130\n0 0 0\n');
+    writeFileSync(one, 'LUT_3D_SIZE 1\n0 0 0\n');
+    writeFileSync(ctf, '<?xml version="1.0" encoding="UTF-8"?><ProcessList id="x" compCLFversion="3"><Matrix inBitDepth="32f" outBitDepth="32f"><Array dim="3 3">1 0 0 0 1 0 0 0 1</Array></Matrix></ProcessList>');
+    assert.equal(await gradeSoon(file, [plain], dir), null, 'drawn live: no copy');
+    assert.deepEqual(await gradeSoon(file, [mixed], dir), { making: true, live: false }, 'a mixed look: its copy, never its LUT alone in the page');
+    for (const [name, luts] of /** @type {const} */ ([['130 points', [big]], ['1 point', [one]], ['a list', [plain, plain]], ['a transform', [ctf]]])) {
+      assert.deepEqual(await gradeSoon(file, [...luts], dir), { making: true, live: true }, name);
+    }
+    /* what was begun, let finish (made or failed) before the folder goes */
+    const end = Date.now() + 60_000;
+    for (const luts of [[mixed], [big], [one], [plain, plain], [ctf]]) {
+      while (Date.now() < end && (await gradeSoon(file, luts, dir))?.making) await new Promise((r) => setTimeout(r, 250));
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -747,15 +754,15 @@ test('a preview\'s graded copy is made while a clip wants it: shared by two, sto
     const lut = cube(join(dir, 'a.cube'), 2, (r, g, b) => [b, g, r]), other = cube(join(dir, 'b.cube'), 2, (r, g, b) => [g, r, b]);
     const made = (luts) => existsSync(join(dir, '.promptcut/cache/seek', `${gradeKey(file, luts, false, null)}.mp4`));
     /* `fx`: a copy wanted (as for a clip with effects); without it, one .cube on an 8-bit video is drawn live: none */
-    assert.deepEqual(await gradeSoon(file, [lut], dir, null, true, 'page:1'), { making: true });
-    assert.deepEqual(await gradeSoon(file, [lut], dir, null, true, 'page:2'), { making: true }, 'the same copy');
+    assert.deepEqual(await gradeSoon(file, [lut], dir, null, true, 'page:1'), { making: true, live: true });
+    assert.deepEqual(await gradeSoon(file, [lut], dir, null, true, 'page:2'), { making: true, live: true }, 'the same copy');
     assert.equal(await gradeSoon(file, [other], dir, null, false, 'page:1'), null, 'the first one drawn live now');
     /* the second still wants it: made */
     const end = Date.now() + 180_000;
     while (!made([lut]) && Date.now() < end) await new Promise((r) => setTimeout(r, 250));
     assert.ok(made([lut]), 'made for the one that still wants it');
     /* wanted by one alone, which takes its grade off: stopped, nothing left */
-    assert.deepEqual(await gradeSoon(file, [other], dir, null, true, 'page:3'), { making: true });
+    assert.deepEqual(await gradeSoon(file, [other], dir, null, true, 'page:3'), { making: true, live: true });
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(await gradeSoon(null, [], dir, null, false, 'page:3'), null);
     await new Promise((r) => setTimeout(r, 3000));

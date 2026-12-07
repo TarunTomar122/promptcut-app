@@ -102,8 +102,7 @@ const filmStart = (stage) => `<style>html,body{margin:0;overflow:hidden}:where(b
 const HOLD_MEDIA = `(()=>{const o=new MutationObserver((list)=>{for(const m of list)for(const n of m.addedNodes)if((n.localName==='video'||n.localName==='audio')&&n.parentNode?.localName==='section')n.preload='none'});o.observe(document,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>o.disconnect(),{once:true})})();`;
 
 
-/** @typedef {(file: string | null, luts: string[], time: [number, number] | null, effects?: boolean, as?: string | null) => { key: string, from?: number } | { making: true } | null | Promise<{ key: string, from?: number } | { making: true } | null>} Grade */
-/** @typedef {(file: string, luts: string[]) => Promise<{ w: number, h: number, fps: number, mixer: number[], id: string, bytes: Buffer } | null>} Matte */
+/** @typedef {(file: string | null, luts: string[], time: [number, number] | null, effects?: boolean, as?: string | null) => { key: string, from?: number } | { making: true, live?: boolean } | null | Promise<{ key: string, from?: number } | { making: true, live?: boolean } | null>} Grade */
 
 /** The revision of a film.html not there: an empty text's (plugins/film/server/film.mjs revOf). */
 const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
@@ -122,15 +121,14 @@ const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
  * render keys its chunks on those too, as the page would draw otherwise once the file is there.
  * `grade(file, luts, time)` says a video graded by LUT files (SPEC.md `--pc-lut`), of which a clip plays `time` ([in,
  * out] source seconds, or null): the key of its graded copy (seekable.mjs gradeKey) and the source second it starts at
- * (`from`) once it is made, `making` while it is, null when it is played as it is (`effects`: the clip draws effects
- * from its video). Without it, every video is. `matte(file, luts)`: the matte such a video's person and background are
- * graded apart by, its pictures, for the page to draw it (seekable.mjs matteFrames); null when there is none.
+ * (`from`) once it is made, `making` while it is (`live`: whether the page may draw the grade itself meanwhile), null
+ * when it is played as it is (`effects`: the clip draws effects from its video). Without it, every video is.
  * `noFilm`: what the folder's film.html is served as while it is not there (a project with no film yet: an empty film,
  * which a host that edits it fills); the revision asked for (`?film-rev=`) is then the missing file's, an empty text's.
  * Without it, a film.html not there is not found.
- * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, matte?: Matte, timeline?: string, renderRanges?: [number, number][], noFilm?: string }} [options]
+ * @param {string} root @param {{ inject?: string, timelineInject?: string, staleRevisionPage?: string, headers?: Record<string, string>, swap?: (file: string, query?: URLSearchParams, source?: string, referer?: string) => string | null, missed?: (file: string) => void, grade?: Grade, timeline?: string, renderRanges?: [number, number][], noFilm?: string }} [options]
  */
-export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, swap, missed, grade, matte, timeline, renderRanges, noFilm } = {}) {
+export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, timelineInject = inject, staleRevisionPage, headers: extraHeaders = {}, swap, missed, grade, timeline, renderRanges, noFilm } = {}) {
   root = resolve(root);
   const rootFilm = join(root, FILM_FILE);
   const scope = renderRanges ? `<script>window.filmHost.renderRanges=${JSON.stringify(renderRanges)}</script>` : '';
@@ -255,31 +253,13 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       const file = fileInRoot(root, `${base}/${of}`);
       const luts = (query?.getAll('lut') ?? []).map((lut) => fileInRoot(root, `${base}/${lut}`));
       const time = (query?.get('t') ?? '').split(',').map(Number);
-      const answer = (/** @type {{ key: string, from?: number } | { making: true } | null} */ said) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' })
-        .end(JSON.stringify(said && 'key' in said ? { src: `${of}?pc-grade=${said.key}`, from: said.from ?? 0 } : { src: null, making: Boolean(said?.making) }));
+      const answer = (/** @type {{ key: string, from?: number } | { making: true, live?: boolean } | null} */ said) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' })
+        .end(JSON.stringify(said && 'key' in said ? { src: `${of}?pc-grade=${said.key}`, from: said.from ?? 0 } : { src: null, making: Boolean(said?.making), live: said?.making ? said.live !== false : true }));
       /* `&as=` the clip asking (the page's own name for it): its copy is made while it, or another, wants it; with no
          grade, it wants none now */
       const as = query?.get('as') ?? null, valid = Boolean(file && luts.length && luts.every(Boolean));
       if (!grade || (!valid && !as)) answer(null);
       else void Promise.resolve(grade(valid ? file : null, valid ? /** @type {string[]} */ (luts) : [], time.length === 2 && time.every(Number.isFinite) ? time : null, query?.get('fx') === '1', as)).then(answer, () => answer(null));
-      return true;
-    }
-    if (path.endsWith('/__film/matte')) {
-      /* the matte a video graded by one LUT has its person and background graded apart by (as `__film/graded` is asked):
-         its pictures, gray, one after another (`x-matte`: their width, height and rate, and the background's matrix);
-         204 when there is none */
-      const base = path.slice(0, -'/__film/matte'.length);
-      const file = fileInRoot(root, `${base}/${query?.get('of') ?? ''}`);
-      const luts = (query?.getAll('lut') ?? []).map((lut) => fileInRoot(root, `${base}/${lut}`));
-      const none = () => res.writeHead(204, { ...extraHeaders, 'cache-control': 'no-store' }).end();
-      if (!matte || !file || luts.length !== 1 || !luts[0]) none();
-      else void matte(file, /** @type {string[]} */ (luts)).then((got) => {
-        if (!got) { none(); return; }
-        /* `meta`: what it is alone (a look's matrix, the matte's identity), for a page that has its pictures already */
-        const meta = query?.has('meta');
-        res.writeHead(200, { ...extraHeaders, 'content-type': 'application/octet-stream', 'content-length': meta ? 0 : got.bytes.length, 'cache-control': 'no-store',
-          'x-matte': JSON.stringify({ w: got.w, h: got.h, fps: got.fps, mixer: got.mixer, id: got.id }) }).end(meta ? undefined : got.bytes);
-      }, none);
       return true;
     }
     return files(req, res, path, query);
@@ -362,8 +342,8 @@ export function mediaFacts(file) {
  * Serve `root`. HTML gets the host flag injected before any page script;
  * ?film-host=0 serves the page untouched, as a visitor would see it.
  */
-export async function serve(root, { port = 0, swap, missed, grade, matte, timeline, renderRanges } = {}) {
-  const files = folderFiles(root, { swap, missed, grade, matte, timeline, renderRanges });
+export async function serve(root, { port = 0, swap, missed, grade, timeline, renderRanges } = {}) {
+  const files = folderFiles(root, { swap, missed, grade, timeline, renderRanges });
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (!files(req, res, url.pathname, url.searchParams)) res.writeHead(403).end();
