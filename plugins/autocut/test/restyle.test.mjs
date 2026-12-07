@@ -54,36 +54,3 @@ test('on a cut not changed by hand, the mirror is put on at once (no step of the
   /* the cut is still Auto Cut's own: changed again without asking */
   await applyModules(root, { clipId: 'host', modules: { ...off, mirror: { on: true }, cuts: { on: false, pace: 'tight' } } });
 });
-
-test('a look changed on clips graded by hand changes only the look in their chain: their own color stays in it', async (t) => {
-  const root = await project(t);
-  /* a 2-point LUT that swaps red and blue, the look picked */
-  const swap = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${b} ${g} ${r}`))).join('\n')}\n`;
-  await mkdir(join(root, 'looks/luts'), { recursive: true });
-  await writeFile(join(root, 'looks/luts/mine.cube'), swap);
-  const look = (strength) => ({ on: true, path: 'looks/luts/mine.cube', strength });
-  await applyModules(root, { clipId: 'host', modules: { ...off, look: look(100) } });
-  /* graded in the inspector: the clip's own layer in its chain, before the look */
-  const own = 'looks/shot-host.ctf';
-  await writeFile(join(root, own), '<?xml version="1.0" encoding="UTF-8"?>\n<ProcessList version="2.5" id="shot-host">\n</ProcessList>\n');
-  await film.changeProjectFilm(root, (value) => {
-    const clip = value.tracks[0].clips[0];
-    clip.style = clip.style.replace(/--pc-lut: (url\([^)]*\))/, `--pc-lut: url(looks/in-rec709.ctf) url(${own}) url(looks/out-rec709.ctf) $1`);
-    return { value };
-  });
-  const chain = async () => (await film.readProjectFilm(root)).value.tracks[0].clips[0].style?.match(/--pc-lut:([^;]*)/)?.[1].match(/url\(([^)]*)\)/g).map((u) => u.slice(4, -1));
-  const was = await chain();
-  assert.equal(was.length, 4);
-
-  /* the look's strength changed: its new file in place of the old, the clip's own color where it was */
-  const result = await applyModules(root, { clipId: 'host', modules: { ...off, look: look(60) } });
-  assert.equal(result.kept, 'edits');
-  const now = await chain();
-  assert.deepEqual(now.slice(0, 3), ['looks/in-rec709.ctf', own, 'looks/out-rec709.ctf']);
-  assert.match(now[3], /^looks\/luts\/autocut-[a-f0-9]{24}\.cube$/);
-  assert.notEqual(now[3], was[3]);
-
-  /* and the look off: the clip's own color alone */
-  await applyModules(root, { clipId: 'host', modules: { ...off, look: { ...look(60), on: false } } });
-  assert.deepEqual(await chain(), ['looks/in-rec709.ctf', own, 'looks/out-rec709.ctf']);
-});

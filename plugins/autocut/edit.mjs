@@ -1,7 +1,7 @@
 import { appEnv } from 'promptcut/kernel/brand-compat';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withoutLayer, withScreen } from 'promptcut/color';
+import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
 import { hash, lookStyle, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
@@ -41,6 +41,8 @@ export const DEFAULT_MODULES = {
   broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] },
   arrange: { on: false },
   punch: { on: false, scale: 112 },
+  /* sound effects on the edit's moments (film autoSfx): never unless the person turns them on */
+  sfx: { on: false },
 };
 
 const noVerification = () => ({ checked: 0, fixed: 0, restored: 0, remaining_issues: [] });
@@ -108,7 +110,6 @@ const PREVIEW_BASE = 'data-promptcut-preview-base';
 const DRAFT = 'data-autocut-draft';
 const PREVIEW_OWNED = 'data-promptcut-preview-owned';
 const FLIP = '--pc-flip-x';
-const LUT = '--pc-lut';
 const styleText = (declarations) => declarations.map(([key, value]) => value ? `${key}: ${value}` : key).join('; ');
 const mirrored = (film, style) => styleText([...film.declarations(style ?? '').filter(([key]) => key !== FLIP), [FLIP, '-1']]);
 
@@ -121,18 +122,6 @@ function chainDifference(from, other) {
     remaining.splice(match, 1);
     return [];
   });
-}
-
-/**
- * A clip's chain with the look of `before` (the chain the old look gave) changed for that of `after` (the new one's):
- * only the look's own files swapped, the rest of the clip's grade (its own layer the inspector writes, a filter) kept.
- */
-function swapLook(chain, before, after) {
-  const look = (path) => !['input', 'output'].includes(roleOf(path));
-  let next = [...chain];
-  for (const [, path] of chainDifference(before, after)) if (look(path)) next = withoutLayer(next, path);
-  for (const [, path] of chainDifference(after, before)) if (look(path)) next = isImportedLut(path) ? withScreen(next, path, () => false) : withLayer(next, path);
-  return next;
 }
 
 function gradeChanges(before, shown) {
@@ -553,6 +542,42 @@ export async function placeSource(root, source) {
 export const applyModules = (root, input = {}, options = {}) =>
   withScratch((staged) => apply(root, input, { ...options, staged }));
 
+/** Where a cut sits on the film: from its first clip's start to its last clip's end (its clip and those it owns). */
+function cutRange(value, clipId) {
+  const clips = (value?.tracks ?? []).flatMap((track) => track.clips ?? []).filter((clip) => clip.id === clipId || clip.attrs?.[OWNER] === clipId);
+  if (!clips.length) return null;
+  const spans = clips.map((clip) => {
+    const at = clip.at ?? 0;
+    const length = Array.isArray(clip.time) && clip.time.length === 2 ? (clip.time[1] - clip.time[0]) / (clip.speed || 1) : 0;
+    return [at, at + length];
+  });
+  return [Math.min(...spans.map((x) => x[0])), Math.max(...spans.map((x) => x[1]))];
+}
+
+/**
+ * The edit's own sound effects, put on the film value before it is balanced and written (one write, one undo step):
+ * placed when the person turned Sound effects on (off by default: nothing is added unasked), placed again when the cut
+ * changed, taken off when they turn it off. Only this cut's own, over the stretch it covers: another cut's, sound-auto's
+ * and those placed by hand are never touched. A failure says so and leaves the film as it was. Returns the film value.
+ */
+export async function effectsStage(root, film, previous, modules, value, { progress = () => {}, signal, recut = false, clipId } = {}) {
+  const on = modules.sfx?.on === true, was = previous.sfx?.on === true;
+  if (!on && !was) return value;
+  if (on && was && !recut) { progress({ step: 'sfx', status: 'skipped', reason: 'unchanged' }); return value; }
+  progress({ step: 'sfx', status: 'running' });
+  try {
+    const range = cutRange(value, clipId);
+    const scope = { owner: clipId, value, ...(range ? { start: range[0], end: range[1] } : {}) };
+    const done = await film.autoSfx(root, on ? scope : { ...scope, remove: true }, signal);
+    progress({ step: 'sfx', status: 'done' });
+    return done?.value ?? value;
+  } catch (error) {
+    signal?.throwIfAborted();
+    progress({ step: 'sfx', status: 'error', message: error.message });
+    return value;
+  }
+}
+
 /**
  * A look or mirror change on a cut changed by hand: each of the cut's video clips gets the new look and flip, every other
  * part of its style (a punch-in's framing, a change of the person's) and the cut itself as the person left it. The
@@ -609,9 +634,7 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   const styleClip = (clip) => {
     if (!lookChanged || film.kindOf(clip) !== 'video' || (clip.id !== anchor.id && clip.attrs?.[OWNER] !== anchor.id)) return clip;
     const own = film.declarations(clip.style ?? '').filter(([key]) => !keys.has(key));
-    let style = styleText([...own, ...[...keys].filter((key) => key !== LUT && now[key] != null).map((key) => [key, now[key]])]);
-    /* the grade: the look's files changed in the clip's own chain, never the person's own color in it put out */
-    if (keys.has(LUT)) style = withChain(style, swapLook(chainOf(clip.style), chainOf(`${LUT}: ${was[LUT] ?? ''}`), chainOf(`${LUT}: ${now[LUT] ?? ''}`)));
+    const style = styleText([...own, ...[...keys].filter((key) => now[key] != null).map((key) => [key, now[key]])]);
     const next = { ...clip, style };
     if (!style) delete next.style;
     return next;
@@ -642,9 +665,17 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const previous = { ...DEFAULT_MODULES, ...saved?.modules, sound: currentSound };
   const modules = mergeModules(previous, input.modules);
   const format = (text) => withSoundSetting(film, text, modules.sound);
-  if (saved && !input.replaceEdits && JSON.stringify(currentSound) !== JSON.stringify(modules.sound)
-      && Object.keys(modules).every((key) => key === 'sound' || JSON.stringify(previous[key]) === JSON.stringify(modules[key]))) {
-    const value = await balanceStage(root, current.value, modules.sound, progress, signal);
+  const same = (key) => JSON.stringify(previous[key]) === JSON.stringify(modules[key]);
+  /* the sound or the effects alone: on the film as it is, in one write */
+  if (saved && !input.replaceEdits && !(same('sound') && same('sfx')) && Object.keys(modules).every((key) => key === 'sound' || key === 'sfx' || same(key))) {
+    let value = await effectsStage(root, film, previous, modules, structuredClone(current.value), { progress, signal, clipId: anchor.id });
+    value = await balanceStage(root, value, modules.sound, progress, signal);
+    if (!same('sfx')) {
+      const state = JSON.stringify({ ...saved, modules });
+      const pointer = hash(state);
+      for (const track of value.tracks) track.clips = track.clips.map((clip) => (clip.id === anchor.id ? { ...clip, attrs: { ...clip.attrs, [STATE]: pointer } } : clip));
+      await writeProjectAsset(root, `${STORE}/${pointer}.json`, state, { exact: true });
+    }
     const change = await film.changeProjectFilm(root, (_, latest) => {
       signal?.throwIfAborted();
       if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed during Sound. Try again.');
@@ -779,8 +810,9 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
       return film.withAudioLanes({ ...clip, volume: before.volume, attrs: { ...clip.attrs, 'data-sound-mix': marker } }, lanes);
     });
   }
-  /* the sound balanced again only when what is heard changed (a new cut, the Sound setting): a caption style, the
-     mirror or the look leaves the mix as it is, at once */
+  value = await effectsStage(root, film, previous, modules, value, { progress, signal, recut: true, clipId: anchor.id });
+  /* the sound balanced again only when what is heard changed (a new cut, the Sound setting, the effects): a caption
+     style, the mirror or the look leaves the mix as it is, at once */
   if (current.value && soundSignature(film, value, modules.sound) === soundSignature(film, current.value, currentSound)) {
     progress({ step: 'sound', status: 'skipped', reason: 'unchanged' });
   } else value = await balanceStage(root, value, modules.sound, progress, signal);

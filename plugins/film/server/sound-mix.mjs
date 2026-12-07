@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fingerprint, held } from 'promptcut/kernel/media-fingerprint';
@@ -12,35 +12,19 @@ import { applyMixGain, handSetGain, MIX_GAIN, planMix } from '../lib/sound-mix.m
 import { audioFFmpeg, audioInput, WAV } from './sound-dsp.mjs';
 import { hearRole } from './sound-kind.mjs';
 import { projectSoundRoles } from './sound-library.mjs';
+import { projectCache } from './project-cache.mjs';
 
 const measured = new Map();
 /* what each clip measured and what each dropped file was heard to be, kept in the project (`.promptcut/cache`), so a
    film is not measured clip by clip again each time the app opens */
-const kept = new Map();
-const keptFile = (root) => join(root, '.promptcut', 'cache', 'sound-measure.json');
-const keyOf = (key) => createHash('sha1').update(key).digest('hex');
-function keptFor(root) {
-  if (!kept.has(root)) {
-    kept.set(root, readFile(keptFile(root), 'utf8').then((text) => {
-      const got = JSON.parse(text);
-      return got?.version === 1 ? { levels: got.levels ?? {}, roles: got.roles ?? {}, dirty: false } : null;
-    }).catch(() => null).then((got) => got ?? { levels: {}, roles: {}, dirty: false }));
-    if (kept.size > 32) kept.delete(kept.keys().next().value);
-  }
-  return kept.get(root);
-}
-async function keep(root) {
-  const store = await keptFor(root);
-  if (!store.dirty) return;
-  store.dirty = false;
+const kept = projectCache('sound-measure.json', () => ({ levels: {}, roles: {} }), (store) => {
   /* the newest 4000 levels kept */
   const levels = Object.entries(store.levels);
   if (levels.length > 4000) store.levels = Object.fromEntries(levels.slice(-4000));
-  const file = keptFile(root), part = `${file}.${process.pid}.part`;
-  await mkdir(join(root, '.promptcut', 'cache'), { recursive: true });
-  await writeFile(part, JSON.stringify({ version: 1, levels: store.levels, roles: store.roles }));
-  await rename(part, file);
-}
+});
+const keyOf = (key) => createHash('sha1').update(key).digest('hex');
+const keptFor = (root) => kept.open(root);
+const keep = (root) => kept.save(root);
 const href = (src) => '/' + srcHref(src).replace(/^\//, '');
 
 function speechIn(log, lufs, length) {
@@ -182,7 +166,8 @@ export async function balanceSound(root, value, options, signal) {
       void task.catch(() => measured.delete(key));
       if (measured.size > 4096) measured.delete(measured.keys().next().value);
     }
-    return { id: clip.id, role, fixed, at: clip.at ?? 0, length: span.length, volume: clip.volume, ...await measured.get(key) };
+    const trim = Number(clip.attrs?.['data-sfx-trim']);
+    return { id: clip.id, role, fixed, at: clip.at ?? 0, length: span.length, volume: clip.volume, ...(trim ? { trim } : {}), ...await measured.get(key) };
   }
   const rows = [];
   for (let i = 0; i < sources.length; i += 4) {

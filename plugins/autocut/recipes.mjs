@@ -15,14 +15,14 @@ export const RECIPES = Object.freeze({
     /* no longer on the home page's Templates: dropping footage there does the same */
     loudness: -14,
     voice: true,
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'golden-room', strength: 80 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['web', 'generated'] }, arrange: { on: false } },
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'clean-natural', strength: 90 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['web', 'generated'] }, arrange: { on: false } },
   },
   'x-edit': {
     name: 'My X edit',
     loudness: -14,
     voice: true,
-    about: 'Cut ums · mirror back · warm film · quiet captions',
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'golden-room', strength: 85 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] } },
+    about: 'Cut ums · mirror back · soft film · quiet captions',
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'portra-film', strength: 50 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] } },
   },
   'dev-explainer': {
     name: 'Dev explainer',

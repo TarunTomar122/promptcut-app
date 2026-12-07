@@ -36,7 +36,7 @@ export async function lookApply(input, { project }) {
   }
 }
 
-/** @param {'library' | 'music' | 'voice' | 'sfx' | 'adjust' | 'inspect'} verb */
+/** @param {'library' | 'music' | 'voice' | 'sfx' | 'adjust' | 'inspect' | 'autoSfx' | 'find' | 'roomTone'} verb */
 function soundAction(verb) {
   /** @param {Record<string, any>} input @param {{ project: string | null, signal?: AbortSignal }} context */
   return async (input, { project, signal }) => {
@@ -57,3 +57,6 @@ export const soundVoice = soundAction('voice');
 export const soundSfx = soundAction('sfx');
 export const soundMix = soundAction('adjust');
 export const soundInspect = soundAction('inspect');
+export const soundAuto = soundAction('autoSfx');
+export const soundFind = soundAction('find');
+export const soundRoom = soundAction('roomTone');
