@@ -999,6 +999,8 @@ export default class PromptcutModules extends HTMLElement {
       const done = await this.api.post(`projects/${encodeURIComponent(this.projectId)}/apply`, { requestId, modules: patch, ...where, ...replace });
       /* another clip picked meanwhile: this answer is that clip's no longer */
       if (clipId !== s.clipId) return;
+      /* stopped: the film as it was, the panel with it */
+      if (done?.stopped) { this.forgetStopped(); return; }
       s.applied = true;
       s.report = done && typeof done === 'object' ? done : null;
       s.clipId = done?.clipId ?? s.clipId;
@@ -1092,8 +1094,10 @@ export default class PromptcutModules extends HTMLElement {
     const s = this.state;
     this.pending = false;
     clearTimeout(this.timer);
-    if (s.draft?.look) s.draft = { ...s.draft, look: { ...s.draft.look, faceColor: Boolean(this.filmModules?.look?.faceColor) } };
-    if (this.filmModules && JSON.stringify(s.draft) === JSON.stringify(this.filmModules)) s.edited = false;
+    /* the panel as the film is: every change the run was to make taken back, nothing said as gone wrong */
+    if (this.filmModules) s.draft = clone(this.filmModules);
+    s.edited = false;
+    s.error = null;
     this.draw();
   }
 

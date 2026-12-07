@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -151,4 +152,38 @@ test('an older cut whose look mixed by itself: Original takes the grade off, ano
   const original = await applyModules(root, { clipId: 'host', modules: { look: { on: false } } });
   assert.deepEqual(await ownLayers(root), [], 'no look left');
   assert.equal(original.modules.look.faceColor, false);
+});
+
+test('Fix face color stopped while its picture is made: answered as stopped, the film as it was to the byte, nothing run after it, and asked again it is made', async (t) => {
+  const root = await project(t);
+  await applyModules(root, { clipId: 'host', modules: { look } });
+  const before = await film.readProjectFilm(root);
+  const { default: routes } = await import('../server.mjs');
+  const events = [];
+  let stop = null;
+  const endpoints = routes({
+    project: async () => ({ path: root }),
+    emit: (_root, event) => {
+      events.push(event);
+      /* stopped as the picture is begun (the matte is made already) */
+      if (event.type === 'progress' && event.step === 'matte' && event.fraction >= 0.8 && !stop) stop = call('POST', 'stop', {});
+    },
+  });
+  const call = (method, endpoint, body) => endpoints[`${method} /projects/:id/${endpoint}`]({
+    params: { id: 'project' }, url: new URL('http://localhost/'), res: new EventEmitter(), req: [Buffer.from(JSON.stringify(body ?? {}))],
+  });
+  const answer = await call('POST', 'apply', { requestId: 'face', clipId: 'host', modules: { look: { faceColor: true } } });
+  assert.deepEqual(await stop, { stopped: true, operation: 'apply' });
+  assert.deepEqual(answer, { requestId: 'face', stopped: true }, 'an answer, never a failure');
+  assert.deepEqual(events.filter((e) => e.type === 'run').map((e) => [e.requestId, e.status]), [['face', 'stopped']]);
+  assert.equal((await film.readProjectFilm(root)).text, before.text, 'the film as it was');
+  /* nothing after it: no sound balanced, no step to undo */
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.ok(!events.some((e) => e.operation === 'sound' || e.type === 'edit-step'), JSON.stringify(events.filter((e) => e.operation === 'sound' || e.type === 'edit-step')));
+  /* asked again: done, its picture there */
+  stop = 'no more';
+  const done = await call('POST', 'apply', { requestId: 'again', clipId: 'host', modules: { look: { faceColor: true } } });
+  assert.equal(done.modules.look.faceColor, true);
+  const mixed = await lutOf(root);
+  assert.ok('key' in (await gradeSoon(join(root, 'assets/source.mp4'), [join(root, mixed)], root, [0, 4]) ?? {}));
 });

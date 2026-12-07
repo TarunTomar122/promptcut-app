@@ -835,8 +835,10 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
      clips are put back, theirs kept */
   const putBack = async () => {
     if (!drafted || !current.value) return;
+    /* the last draft still the film: the film as it was, to the byte (never written again from its value) */
+    if (await film.restoreProjectFilmText(root, drafted.rev, current.text).then(() => true, () => false)) return;
     await film.changeProjectFilm(root, (_, latest) => {
-      if (latest.rev === drafted.rev) return { value: current.value };
+      if (latest.rev === drafted.rev) return null;
       const value = latest.value && stepOnto(film.readFilmFile(film.filmHtml(drafted.value, current.text)).value, current.value, latest.value);
       return value ? { value } : null;
     }, { format }).catch(() => null);

@@ -402,22 +402,25 @@ export default function routes(studio) {
   const runEdit = (root, requestId, operation, job, controller = new AbortController()) => {
     begin(root, requestId, operation, controller);
     return serialize(root, async () => {
-      let restyled = false;
+      let restyled = false, completed = false;
       try {
         controller.signal.throwIfAborted();
         const result = await job(controller.signal);
         restyled = Boolean(result?.restyled);
+        completed = !controller.signal.aborted;
         end(root, requestId, operation, undefined, result);
         return result;
       } catch (error) {
+        /* stopped by the person: an answer, not a failure (the film put back as it was; the page told by its `run`) */
+        const stopped = controller.signal.aborted && running.get(root)?.requestId === requestId && running.get(root).stopped;
         end(root, requestId, operation, error);
+        if (stopped) return { requestId, stopped: true };
         throw error;
       } finally {
-        /* the sound checked once it is over, done, stopped or failed (from what is measured already: quick), quietly: a
-           balance it stopped, or a sound dropped just before it, is not left undone. Never after a look, the mirror or
-           the captions alone: what is heard is as it was, and nothing is balanced behind a change of the picture (its
-           Undo the last step) */
-        void liveSound(root, { quiet: true, picture: restyled }).catch(() => {});
+        /* the sound checked once a run is done (from what is measured already: quick), quietly. Never after a stopped
+           or failed one (it leaves nothing changed behind it), nor after a look, the mirror or the captions alone: what
+           is heard is as it was, and nothing is balanced behind a change of the picture (its Undo the last step) */
+        if (completed) void liveSound(root, { quiet: true, picture: restyled }).catch(() => {});
       }
     });
   };
