@@ -26,9 +26,8 @@
 import { appEnv } from 'promptcut/kernel/brand-compat';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
+import { createRequire, enableCompileCache } from 'node:module';
 import { dirname, join } from 'node:path';
-import { startStudio, vaultSealer } from 'promptcut/server';
 import { launch } from 'promptcut/browser';
 import { recordProblem } from 'promptcut/problems';
 import { nodeProgram } from 'promptcut/node-program';
@@ -112,7 +111,9 @@ const RELEASE_WAIT_MS = 5000;
 
 const port = Number(appEnv.PROMPTCUT_STUDIO_PORT);
 try {
-  const { key, vault } = await secrets;
+  /* Studio's modules compiled once and kept (Node's compile cache): later starts skip their parsing */
+  if (appEnv.PROMPTCUT_HOME) enableCompileCache?.(join(appEnv.PROMPTCUT_HOME, 'cache', 'compile'));
+  const [{ key, vault }, { startStudio, vaultSealer }] = await Promise.all([secrets, import('promptcut/server')]);
   studio = await startStudio({
     ...(key && vault ? { key, keepKey: true, sealer: vaultSealer(Buffer.from(vault, 'hex')) } : {}),
     port: Number.isInteger(port) ? port : 0,

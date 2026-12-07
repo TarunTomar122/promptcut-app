@@ -12,7 +12,7 @@
 import { appEnv, readEnv } from 'promptcut/kernel/brand-compat';
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemLine, problemsFile, recentProblems, recordProblem } from 'promptcut/problems';
@@ -766,7 +766,16 @@ async function start() {
   /* Windows' registered apps, read from now on: the first look at the agents and a conversation reopened at once wait for them */
   if (windows) void firstWindowsApps();
 
-  const shellEnv = await loginShellEnvironment();
+  /* the login shell's environment as it was last time: Studio starts with it at once while the shell is read again
+     (0.7 to 4 s), kept for next time. The agents read the shell for themselves (environment.mjs) */
+  const shellFile = join(DATA, 'shell-environment.json');
+  const fresh = loginShellEnvironment().then((read) => {
+    if (lastPathSource() !== 'fallback') { try { writeFileSync(shellFile, JSON.stringify(read)); } catch { /* read again next time */ } }
+    return read;
+  });
+  let lastShell = null;
+  try { const kept = JSON.parse(readFileSync(shellFile, 'utf8')); if (typeof kept?.PATH === 'string' && kept.PATH) lastShell = kept; } catch { /* none kept yet */ }
+  const shellEnv = lastShell ?? await fresh;
   const appNode = nodeRuntime();
   const env = childEnvironment({
     shell: shellEnv,

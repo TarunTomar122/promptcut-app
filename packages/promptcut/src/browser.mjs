@@ -5,7 +5,6 @@
  * `promptcut doctor` open it too.
  */
 import { randomUUID } from 'node:crypto';
-import { chromium } from 'playwright-core';
 import { guard } from './browser-memory.mjs';
 import { engineArgs } from './engine.mjs';
 
@@ -37,6 +36,8 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
   const open = async (/** @type {string[]} */ angle) => {
     /* a switch of no meaning to Chromium, so its process (and every one it starts) is found to be watched */
     const marker = `--promptcut-browser=${randomUUID()}`;
+    /* Playwright loaded when a browser is first asked for, not with every module that may ask for one */
+    const { chromium } = await import('playwright-core');
     const browser = await chromium.launch({ ...(channel ? { channel } : {}), headless: !headed, chromiumSandbox, args: [...args, ...angle, marker], ...(env ? { env } : {}) });
     guard(browser, marker);
     return browser;
