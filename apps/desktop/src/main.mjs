@@ -94,7 +94,7 @@ const DATA = app.getPath('userData');
 const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? appEnv.PROMPTCUT_HOME ?? join(app.getPath('home'), '.promptcut');
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
-/** product.json's `desktop` (the `promptcut` package's, the build's in a release): `dodo` { mode, buyUrl } for the
+/** product.json's `desktop` (the `promptcut` package's, the build's in a release): `dodo` { mode, productId, businessId, buyUrl } for the
     license, `supportUrl` (a page or mailto:), `updatesUrl` for the release server (empty: the app never looks) */
 const PRODUCT = (() => {
   try { return JSON.parse(readFileSync(join(dirname(createRequire(import.meta.url).resolve('promptcut/package.json')), 'product.json'), 'utf8')).desktop ?? {}; } catch { return {}; }

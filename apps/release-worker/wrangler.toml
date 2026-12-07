@@ -5,8 +5,8 @@ compatibility_date = "2026-11-01"
 workers_dev = true
 
 [vars]
-# "test" while trying it with Dodo's test mode; "live" once real keys are sold
-DODO_MODE = "test"
+# "live": the real product. "test" only to try the worker against Dodo test mode
+DODO_MODE = "live"
 R2_BUCKET = "promptcut-releases"
 
 # latest.json is read through the binding; the files themselves through short-lived S3 links

@@ -2,8 +2,10 @@
   "desktop": {
     "updates": "",
     "dodo": {
-      "mode": "test",
-      "buyUrl": ""
+      "mode": "live",
+      "productId": "pdt_0NtaQrQ6hMmIxfRL4e2HL",
+      "businessId": "bus_iyVDYhEmczkV1RYhCTsJK",
+      "buyUrl": "https://checkout.dodopayments.com/buy/pdt_0NtaQrQ6hMmIxfRL4e2HL?quantity=1"
     },
     "supportUrl": "",
     "updatesUrl": ""

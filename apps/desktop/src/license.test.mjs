@@ -120,6 +120,20 @@ test('a key used on another Mac (one Mac a key) says where to free it', async ()
   assert.match(LICENSE_WORDS.limit.replaceAll('{name}', 'Promptcut'), /^This key is already used on another Mac\. Deactivate it there \(Promptcut → License… → Deactivate this Mac\), or contact support\.$/);
 });
 
+test('a key for another product of the business is refused, and its activation given back', async () => {
+  const answers = { '/licenses/activate': [201, { id: 'lki_x', business_id: 'bus_1', product: { product_id: 'pdt_other' } }], '/licenses/deactivate': [200, null] };
+  const f = fixture(answers);
+  const make = (ids) => createLicense({ store: f.store, dodo: createDodo({ mode: 'live', ...ids, fetch: f.dodo.fetch }) });
+  assert.deepEqual(await make({ productId: 'pdt_promptcut', businessId: 'bus_1' }).activate(KEY, 'Mac'), { ok: false, reason: 'product' });
+  assert.deepEqual(f.dodo.calls.at(-1), { url: 'https://live.dodopayments.com/licenses/deactivate', path: '/licenses/deactivate', body: { license_key: KEY, license_key_instance_id: 'lki_x' } });
+  assert.equal(f.store.read(), null);
+  answers['/licenses/activate'] = [201, { id: 'lki_y', business_id: 'bus_2', product: { product_id: 'pdt_promptcut' } }];
+  assert.deepEqual(await make({ productId: 'pdt_promptcut', businessId: 'bus_1' }).activate(KEY, 'Mac'), { ok: false, reason: 'product' }, 'another business');
+  answers['/licenses/activate'] = [201, { id: 'lki_z', business_id: 'bus_1', product: { product_id: 'pdt_promptcut' } }];
+  assert.deepEqual(await make({ productId: 'pdt_promptcut', businessId: 'bus_1' }).activate(KEY, 'Mac'), { ok: true });
+  assert.equal(f.store.read().instance, 'lki_z');
+});
+
 test('a key is never shown whole', () => {
   assert.equal(maskKey(KEY), 'PC-1••••ABCD');
   assert.equal(maskKey('short'), '••••');

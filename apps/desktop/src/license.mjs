@@ -6,9 +6,13 @@
  *   none → (activate) → ok ⇄ (check) → ok | locked
  *
  * Dodo's public license endpoints need no API key (docs.dodopayments.com/features/license-keys):
- *   POST /licenses/activate   { license_key, name }                       201 { id: 'lki_…' } · 403 inactive · 404 unknown · 422 limit
+ *   POST /licenses/activate   { license_key, name }                       201 { id: 'lki_…', business_id, product: { product_id } } · 403 inactive · 404 unknown · 422 limit
  *   POST /licenses/validate   { license_key, license_key_instance_id }    200 { valid }
  *   POST /licenses/deactivate { license_key, license_key_instance_id }    200 · 403/404 instance or key unknown
+ *
+ * Only activate says which product a key is for: a key of another product (of the same business) is refused there,
+ * and its new activation given back. Validate answers only `valid`; the instance it checks is one activated for this
+ * product. Dodo's secret API key is never needed, and never in the app.
  */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 
@@ -27,6 +31,7 @@ export const LICENSE_WORDS = {
   grace: '{name} couldn’t check your license for 14 days. Connect to the internet and try again.',
   offline: 'Couldn’t reach the license server. Check your connection and try again.',
   failed: 'Something went wrong checking the key. Try again in a minute.',
+  product: 'This key is for a different product. Use your {name} key.',
 };
 
 /** `ABCD-…-WXYZ`: enough to tell keys apart, not enough to use one. */
@@ -35,9 +40,10 @@ export const maskKey = (key) => (key.length > 8 ? `${key.slice(0, 4)}•••�
 /**
  * Dodo's license endpoints. Each answer is `{ ok: true, … }` or `{ ok: false, reason }`, `reason` one of LICENSE_WORDS'
  * keys; `offline` is any answer that says nothing about the key (no network, a timeout, Dodo's own 5xx).
- * @param {{ mode?: 'test' | 'live', fetch?: typeof fetch, host?: string }} options
+ * `productId`, `businessId`: what an activated key must be for (product.json `desktop.dodo`); unset, any.
+ * @param {{ mode?: 'test' | 'live', productId?: string, businessId?: string, fetch?: typeof fetch, host?: string }} options
  */
-export function createDodo({ mode = 'live', fetch: get = fetch, host = DODO_HOSTS[mode] ?? DODO_HOSTS.live } = {}) {
+export function createDodo({ mode = 'live', productId = '', businessId = '', fetch: get = fetch, host = DODO_HOSTS[mode] ?? DODO_HOSTS.live } = {}) {
   async function post(path, body) {
     try {
       const res = await get(`${host}/licenses/${path}`, {
@@ -52,7 +58,14 @@ export function createDodo({ mode = 'live', fetch: get = fetch, host = DODO_HOST
   return {
     async activate(key, name) {
       const { status, body } = await post('activate', { license_key: key, name });
-      if ((status === 200 || status === 201) && typeof body?.id === 'string') return { ok: true, instance: body.id };
+      if ((status === 200 || status === 201) && typeof body?.id === 'string') {
+        if ((productId && body.product?.product_id !== productId) || (businessId && body.business_id !== businessId)) {
+          /* not ours: the activation it just took is given back */
+          await post('deactivate', { license_key: key, license_key_instance_id: body.id });
+          return { ok: false, reason: 'product' };
+        }
+        return { ok: true, instance: body.id };
+      }
       return failure(status, { 403: 'inactive', 404: 'unknown', 422: 'limit' });
     },
     async validate(key, instance) {
