@@ -18,7 +18,6 @@ import { burned } from './burn.mjs';
 import { renderSelection, selectionClips, selectionFrame } from './render-ranges.mjs';
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
 import { CHUNK_SECONDS, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
-import { mixCache, mixKey } from './mix-cache.mjs';
 import { alike, captionsAlone, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
 import { compose, composeFilm, composeFrames, composePlan } from './compose.mjs';
 import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
@@ -452,30 +451,19 @@ export async function render(args, opts = {}) {
     if (!clips.length) return null;
     /* Independent of picture chunks: an encoder fallback can reset those while the mix is being written. */
     audioDir ??= mkdtempSync(join(dirname(work), `.parts-${process.pid}-audio-`));
-    credits = await audioExportCredits(root, clips, to - from);
-    const ext = extname(out);
-    const sound = join(audioDir, ext === '.mp4' ? 'sound.m4a' : ext === '.webm' ? 'sound.webm' : 'sound.wav');
-    /* the same sound as an export before (only the picture changed): its finished mix, kept (mix-cache.mjs) */
-    const kept = mixCache(root);
-    const inputs = { clips, duration: to - from, codec, loudness: opts.loudness };
-    const key = mixKey(inputs);
-    const was = kept.take(key, sound);
-    if (was) {
-      ({ targetLufs, ceiling, loud } = was);
-      return sound;
-    }
     if (await hasProcessedDialogue(clips, to - from, join(audioDir, 'processed-check.wav'), audioSignal)) {
       targetLufs ??= VOICE_LUFS;
       ceiling = VOICE_PEAK;
     }
+    credits = await audioExportCredits(root, clips, to - from);
+    const ext = extname(out);
+    const sound = join(audioDir, ext === '.mp4' ? 'sound.m4a' : ext === '.webm' ? 'sound.webm' : 'sound.wav');
     if (targetLufs != null) {
       const wav = join(audioDir, 'mix.wav');
       await mix(clips, to - from, wav, ['-c:a', 'pcm_f32le'], { signal: audioSignal });
       audioStatus('loudness');
       loud = await toLoudness(wav, sound, codec, { lufs: targetLufs, peak: ceiling, signal: audioSignal });
     } else await mix(clips, to - from, sound, codec, { limit: true, signal: audioSignal });
-    audioSignal.throwIfAborted();
-    kept.keep(key, sound, { targetLufs, ceiling, loud }, inputs);
     return sound;
   };
   const mixSound = (codec) => prepareSound(codec).finally(() => audioStatus(null));

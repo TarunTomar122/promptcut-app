@@ -21,7 +21,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, join, relative, sep } from 'node:path';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { ffmpeg, hash, kill, outDir } from './media-tools.mjs';
@@ -323,7 +323,7 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
  * What a copy is made as (copyNeed): its frame rate and size (`scaled` when smaller than the video's), its alpha; a
  * graded one (gradeNeed) also the LUTs, by their names in the copy's folder (a 1D one `oneD`), and the matrix its
  * picture is read into RGB with; a copy of some parts of a long video (copyNeed) the parts, and the video's length.
- * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, luts?: { name: string, oneD: boolean }[], matrix?: string, mix?: { background: string, matte: string }, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number }} CopyNeed
+ * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, luts?: { name: string, oneD: boolean }[], matrix?: string, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number }} CopyNeed
  */
 
 /** The end of a master export's copy's name, beside the preview's `.mp4`. */
@@ -500,7 +500,6 @@ const GRADED_VP9_TAGS = ['-color_primaries', 'bt709', '-color_trc', 'iec61966-2-
  * @param {CopyNeed} need @param {string} pix
  */
 export function gradeFilter(need, pix) {
-  if (need.mix && need.luts?.length === 1 && !need.alpha) return mixFilter(need, pix);
   return [
     `scale=${need.scaled ? `w=${need.w}:h=${need.h}:` : ''}in_color_matrix=${need.matrix ?? 'auto'}`,
     `format=${need.alpha ? 'gbrap16le' : 'gbrp16le'}`,
@@ -509,30 +508,6 @@ export function gradeFilter(need, pix) {
     `format=${pix}`,
     'setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv',
   ].join(',');
-}
-
-/**
- * gradeFilter's for a look that grades the person and the background apart (need.mix, MIX): the picture graded by
- * each LUT, the person's laid over the background's through the matte (feathered, blended between its pictures, at
- * the picture's size and time; the part of the file a copy holds starts at its own second of the matte), in 10-bit
- * full-range 4:2:0 until the copy's format (4:4:4 is 10% slower and 47 dB from it: the copy is 4:2:0 in the end).
- * @param {CopyNeed} need @param {string} pix
- */
-function mixFilter(need, pix) {
-  const mix = /** @type {NonNullable<CopyNeed['mix']>} */ (need.mix), from = need.range?.from ?? 0;
-  const graded = (/** @type {string} */ name) => `lut3d=file=${name}:interp=tetrahedral,scale=out_color_matrix=bt709:out_range=pc,format=yuv420p10le`;
-  return [
-    `scale=${need.scaled ? `w=${need.w}:h=${need.h}:` : ''}in_color_matrix=${need.matrix ?? 'auto'},format=gbrp16le,split[pc_a][pc_b]`,
-    `[pc_a]${graded(mix.background)}[pc_bg]`,
-    `[pc_b]${graded(need.luts?.[0].name ?? '')}[pc_fg]`,
-    /* its last picture held for as long as the picture goes on, and each mix ended with the picture: a matte that
-       went on past it would have it repeated to the matte's end; blended to 30 a second, a time base any picture's
-       shares (one of the picture's own rate, 29.83, is not one ffmpeg can line up with the picture's 1/90000) */
-    `movie=${mix.matte}:seek_point=${from},setpts=PTS-${from}/TB,format=gray,tpad=stop=-1:stop_mode=clone,gblur=sigma=1,framerate=fps=30,scale=${need.w}:${need.h}:flags=bilinear[pc_m]`,
-    '[pc_fg][pc_m]alphamerge=shortest=1[pc_person]',
-    `[pc_bg][pc_person]overlay=format=yuv420p10:shortest=1,scale=in_color_matrix=bt709:in_range=pc:out_color_matrix=bt709:out_range=tv,format=${pix},`
-      + 'setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv',
-  ].join(';');
 }
 
 /** @type {Map<string, { content: string, oneD: boolean }>} each LUT file's contents, by its path and version */
@@ -672,31 +647,6 @@ async function bakedGrade(luts, dir) {
   }
 }
 
-/**
- * A look that grades a person and the background behind them apart (Auto Cut's): its first line names the background's
- * LUT and the person's matte (a small video, white where the person is), each by its path from the LUT's folder:
- * `# promptcut-mix background="…" matte="…"`. Elsewhere that line is a comment and the LUT is the person's, everywhere.
- */
-const MIX = /^# promptcut-mix background="([^"\n]+)" matte="([^"\n]+)"\r?\n/;
-/**
- * The background's LUT and the matte `lut` (its `body`) names (MIX), placed beside the copy (`place`) under their
- * contents' names; undefined when it names none, or one can't be read (the copy is then graded by the LUT alone).
- * @param {string} lut @param {Buffer} body @param {(body: Buffer, name: string) => boolean} place
- * @returns {{ background: string, matte: string } | undefined}
- */
-function mixOf(lut, body, place) {
-  const named = MIX.exec(body.toString('latin1', 0, 2048));
-  if (!named) return undefined;
-  try {
-    const [background, matte] = [named[1], named[2]].map((path) => readFileSync(resolve(dirname(lut), path)));
-    const sum = (/** @type {Buffer} */ b) => createHash('sha1').update(b).digest('hex').slice(0, 16);
-    const names = { background: `lut-${sum(background)}.cube`, matte: `matte-${sum(matte)}.mp4` };
-    return place(background, names.background) && place(matte, names.matte) ? names : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** @type {Map<string, Promise<'made' | 'failed' | 'cancelled'>>} the graded copies being made in this process, by their key and folder */
 const grading = new Map();
 /**
@@ -720,29 +670,21 @@ function makeGraded(grade, root, key, fine, signal) {
         if (!baked) return /** @type {const} */ ('failed');
         luts.push({ name: baked, oneD: false });
       }
-      /* a file the filter reads, copied beside the copy under its contents' name: false when it can't be */
-      const place = (/** @type {Buffer} */ body, /** @type {string} */ name) => {
-        if (!existsSync(join(dir, name))) {
-          const part = join(dir, `${name}.part-${process.pid}-${randomBytes(4).toString('hex')}`);
-          try { writeFileSync(part, body); renameSync(part, join(dir, name)); } catch { rmSync(part, { force: true }); if (!existsSync(join(dir, name))) return false; }
-        }
-        markUsed(join(dir, name));
-        return true;
-      };
-      /** @type {CopyNeed['mix']} */
-      let mix;
       for (const lut of luts.length ? [] : grade.luts) {
         let body;
         try { body = readFileSync(lut); } catch { return /** @type {const} */ ('failed'); }
         const facts = /** @type {{ content: string, oneD: boolean }} */ (lutOf(lut, body));
         const name = `lut-${facts.content}.cube`;
-        if (!place(body, name)) return /** @type {const} */ ('failed');
+        if (!existsSync(join(dir, name))) {
+          const part = join(dir, `${name}.part-${process.pid}-${randomBytes(4).toString('hex')}`);
+          try { writeFileSync(part, body); renameSync(part, join(dir, name)); } catch { rmSync(part, { force: true }); if (!existsSync(join(dir, name))) return /** @type {const} */ ('failed'); }
+        }
+        markUsed(join(dir, name));
         luts.push({ name, oneD: facts.oneD });
-        if (grade.luts.length === 1 && !need.alpha) mix = mixOf(lut, body, place);
       }
       /* a LUT changed while it was read: this key's copy would be of other contents */
       if (gradeKey(grade.file, grade.luts, fine, grade.range ?? null) !== key) return /** @type {const} */ ('failed');
-      return makeCopy(grade.file, join(dir, `${key}${need.alpha ? '.webm' : '.mp4'}`), { ...need, luts, ...(mix ? { mix } : {}), ...(grade.range ? { range: grade.range } : {}) }, signal, fine && !need.alpha);
+      return makeCopy(grade.file, join(dir, `${key}${need.alpha ? '.webm' : '.mp4'}`), { ...need, luts, ...(grade.range ? { range: grade.range } : {}) }, signal, fine && !need.alpha);
     })().finally(() => grading.delete(id));
     grading.set(id, job);
   }
@@ -803,8 +745,8 @@ export function gradeSoon(file, luts, root, time = null) {
 
 /* ── copies no longer used ────────────────────────────────────────────────── */
 
-/** A copy's name in the seek folder: a file's or a graded one (`-fine`: a master export's), or a LUT or matte a grade read. */
-const COPY_NAME = '(?:[0-9a-f]{12}(?:-p[0-9a-f]{8})?(?:-fine)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube|matte-[0-9a-f]{16}\\.mp4)';
+/** A copy's name in the seek folder: a file's or a graded one (`-fine`: a master export's), or a LUT a grade read. */
+const COPY_NAME = '(?:[0-9a-f]{12}(?:-p[0-9a-f]{8})?(?:-fine)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube)';
 const KEPT = {
   copy: new RegExp(`^${COPY_NAME}$`),
   /* a copy or a LUT while it is written (makeCopy, makeGraded, bakedGrade) */
