@@ -1666,11 +1666,18 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          them (`download`: the browser saves it under its own name). No SVG: it can carry a script */
       if (what === 'file') {
         if (!FILE_TYPES.has(extname(at).toLowerCase())) throw new HttpError(415, 'a picture, a sound or a video');
+        /* the file it is, wherever a link leads, of a kind sent so (never an SVG under another name); `until`: as it was
+           by then (ms), else none (a later turn, or another conversation, wrote it since: not shown as this one's) */
+        let abs = '';
+        try { abs = readable(project.path, at); } catch { /* none: 404 */ }
+        const file = abs && existsSync(abs) ? statSync(abs) : null;
+        if (!file?.isFile()) throw new HttpError(404, 'no such file');
+        if (!FILE_TYPES.has(extname(abs).toLowerCase())) throw new HttpError(415, 'a picture, a sound or a video');
+        const until = Number(url.searchParams.get('until'));
+        if (until > 0 && file.mtimeMs > until + 2000) throw new HttpError(410, 'changed since');
         if (url.searchParams.get('download')) res.setHeader('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(basename(at))}`);
         res.setHeader('x-content-type-options', 'nosniff');
-        /* as every media file is sent (sendMedia): a missing one 404, ranges, a cancelled read closed */
-        let abs = null;
-        try { abs = readable(project.path, at); } catch { /* none: 404 */ }
+        /* as every media file is sent (sendMedia): ranges, a cancelled read closed */
         return sendMedia(req, res, abs, { check: true });
       }
       /* what a plugin knows how to work out first (plugin-hooks.mjs `derive`: a web page's length, size and frames, drawn
