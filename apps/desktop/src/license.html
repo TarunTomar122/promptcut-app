@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Promptcut</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2a64a8; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; background: #f4f4f5; color: #161619; font: 13px/1.5 -apple-system, system-ui, sans-serif; cursor: default; }
+  @media (prefers-color-scheme: dark) { body { background: #111114; color: #ebebed; } }
+  main { width: 100%; padding: 0 32px; box-sizing: border-box; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 6px; }
+  p { margin: 0 0 18px; opacity: .7; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); background: transparent; color: inherit; font: 13px ui-monospace, SFMono-Regular, monospace; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { height: 32px; padding: 0 14px; border: 0; border-radius: 7px; background: var(--accent); color: #fff; font: 600 13px -apple-system, system-ui, sans-serif; }
+  button:disabled { opacity: .5; }
+  #error { min-height: 20px; margin: 10px 0 0; color: #c2410c; opacity: 1; }
+  #buy { display: inline-block; margin-top: 8px; color: var(--accent); text-decoration: none; }
+  #buy:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<!-- The license screen (licensing.mjs): a key to activate this Mac, and where to buy one -->
+<main>
+  <h1>Enter your license key</h1>
+  <p id="reason"></p>
+  <form id="form">
+    <input id="key" autocomplete="off" spellcheck="false" placeholder="License key" aria-label="License key" autofocus>
+    <button id="go" type="submit">Activate</button>
+  </form>
+  <p id="error" role="alert"></p>
+  <a id="buy" href="#" hidden>Buy a license</a>
+</main>
+<script>
+  const query = new URLSearchParams(location.search);
+  document.title = query.get('name') || 'Promptcut';
+  document.getElementById('reason').textContent = query.get('reason') || '';
+  const buy = document.getElementById('buy');
+  buy.hidden = !query.get('buy');
+  buy.addEventListener('click', (event) => { event.preventDefault(); window.license.buy(); });
+  const go = document.getElementById('go');
+  const error = document.getElementById('error');
+  document.getElementById('form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const key = document.getElementById('key').value.trim();
+    if (!key) return;
+    go.disabled = true;
+    go.textContent = 'Activating…';
+    error.textContent = '';
+    const result = await window.license.activate(key).catch(() => ({ ok: false }));
+    if (result.ok) return;
+    error.textContent = result.message || 'Something went wrong. Try again.';
+    go.disabled = false;
+    go.textContent = 'Activate';
+  });
+</script>
+</body>
+</html>

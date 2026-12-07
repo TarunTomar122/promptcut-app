@@ -56,7 +56,8 @@ for (const updates of [null, { check: async () => {}, beta: false, setBeta: () =
 const noop = () => {};
 const build = (language, platform, { packaged = false, updates = true } = {}) => applicationMenuTemplate({
   productName: 'Promptcut', packaged, language, toggleChat: noop, openProject: noop, reload: noop, devTools: noop, openSettings: noop,
-  tabs: { open: noop, close: noop, reopen: noop, step: noop, pick: noop },
+  /* a build from source has neither updates nor a license */
+  tabs: { open: noop, close: noop, reopen: noop, step: noop, pick: noop }, openLicense: updates ? noop : null,
   updates: updates ? { check: async () => {}, beta: false, setBeta: noop } : null,
 }, platform);
 /** every item the menu bar shows, submenus included (separators and the hidden ⌘1–⌘9 left out) */
@@ -96,7 +97,7 @@ test('every language names every item, Electron\'s role items too, on macOS and 
 test('Check for Updates is in the app menu on macOS, in Help elsewhere, and only in a packaged app\'s menu', () => {
   const labels = (template) => shown(template).map((item) => item.label);
   assert.ok(labels(build('ja', 'darwin')[0].submenu).includes('Check for Updates…'));
-  assert.deepEqual(labels([build('ko', 'win32').at(-1)]), ['Help', 'Check for Updates…', 'Beta Updates']);
+  assert.deepEqual(labels([build('ko', 'win32').at(-1)]), ['Help', 'Check for Updates…', 'Beta Updates', 'License…']);
   assert.ok(!labels(build('en', 'darwin', { updates: false })).includes('Check for Updates…'));
   assert.ok(!labels(build('en', 'win32', { updates: false })).includes('Help'));
   assert.ok(!labels(build('es', 'darwin', { packaged: true })).includes('Developer Tools'));
@@ -130,4 +131,15 @@ test('the update dialogs have every line in every language', async () => {
   assert.equal(messages[0].detail, 'Version 0.2.3 (beta)');
   assert.deepEqual(messages[2].buttons, ['Restart', 'Later']);
   assert.equal(messages[3].detail, UPDATE_DIALOG_WORDS.en.errors['agent-busy']);
+});
+
+test('the paid app has License… beside About; updates with one channel have no Beta Updates', () => {
+  const app = applicationMenuTemplate({
+    productName: 'Promptcut', packaged: true, toggleChat: noop, openProject: noop, reload: noop, devTools: noop, openSettings: noop,
+    tabs: { open: noop, close: noop, reopen: noop, step: noop, pick: noop }, openLicense: noop,
+    updates: { check: async () => {}, beta: false, setBeta: null },
+  }, 'darwin')[0];
+  const labels = shown(app.submenu).map((item) => item.label);
+  assert.deepEqual(labels.slice(0, 3), ['About Promptcut', 'License…', 'Check for Updates…']);
+  assert.ok(!labels.includes('Beta Updates'));
 });
