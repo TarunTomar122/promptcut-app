@@ -1,0 +1,20 @@
+# Promptcut's release server (src/index.mjs). Secrets are set with `npx wrangler secret put`, never here.
+name = "promptcut-releases"
+main = "src/index.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+# "test" while trying it with Dodo's test mode; "live" once real keys are sold
+DODO_MODE = "test"
+R2_BUCKET = "promptcut-releases"
+
+# latest.json is read through the binding; the files themselves through short-lived S3 links
+[[r2_buckets]]
+binding = "RELEASES"
+bucket_name = "promptcut-releases"
+
+# Secrets (wrangler secret put …):
+#   R2_ACCOUNT_ID         the Cloudflare account id (also in the R2 S3 endpoint)
+#   R2_ACCESS_KEY_ID      an R2 API token's key id, read-only on this bucket
+#   R2_SECRET_ACCESS_KEY  its secret
