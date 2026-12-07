@@ -269,7 +269,7 @@ export function ConversationManager({
     return () => clearTimeout(timer);
   }, [alreadyNew]);
   return (
-    <Popover bare placement="auto" open={popup.open} onOpenChange={popup.setOpen} trigger={
+    <Popover bare align="end" open={popup.open} onOpenChange={popup.setOpen} trigger={
       <button ref={trigger} data-navigation-manage-chats type="button" aria-haspopup="dialog" aria-expanded={popup.open}
         aria-controls={popup.open ? id : undefined} aria-label={t('projectMenu.manageSessions')} title={t('projectMenu.manageSessions')}
         onClick={event => {
