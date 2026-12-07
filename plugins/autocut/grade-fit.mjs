@@ -138,8 +138,8 @@ export async function measureTake(file, { signal, span = null, faces = async () 
 const measured = new Map();
 /**
  * The take in `file` measured (measureTake, within `span`, its faces found by `film`'s face finder), kept in the
- * project's cache by the file's version and the span: a take is measured once (`key` says which). Null when it can't
- * be (its look is then used as it is).
+ * project's cache by the file's version and the span: a take is measured once. Null when it can't be (its look is then
+ * used as it is).
  */
 export async function takeLook(film, root, file, signal, span = null) {
   let info;
@@ -149,12 +149,12 @@ export async function takeLook(film, root, file, signal, span = null) {
   if (!measured.has(key)) {
     measured.set(key, (async () => {
       const there = await readFile(kept, 'utf8').then(JSON.parse, () => undefined);
-      if (there !== undefined) return there && { ...there, key };
+      if (there !== undefined) return there;
       const { withFaceTracking } = await film.drawing();
       const result = await measureTake(file, { signal, span, faces: (dir, names) => withFaceTracking(dir, (detect) => detect(names), signal) });
       await mkdir(join(root, '.promptcut', 'cache', 'grade-fit'), { recursive: true });
       await writeFile(kept, JSON.stringify(result));
-      return result && { ...result, key };
+      return result;
     })().catch(() => { measured.delete(key); return null; }));
   }
   return measured.get(key);
@@ -172,9 +172,8 @@ const matted = new Map();
  * `build` false: only one made before is found. A graded copy blends between its pictures (seekable.mjs); each
  * picture is the person only where its neighbours say so too, so a person who moves never leaves their grade on the
  * wall behind them (a quick hand may be graded as the background for a moment). `duration`: the file's, when known.
- * `onProgress(fraction)`: how far through making it (0–1), told as it goes.
  */
-export async function takeMatte(film, root, file, { signal, duration = 0, build = true, onProgress = () => {} } = {}) {
+export async function takeMatte(film, root, file, { signal, duration = 0, build = true } = {}) {
   let info;
   try { info = await stat(file); } catch { return null; }
   const key = createHash('sha256').update(JSON.stringify([MATTE_VERSION, file, info.size, info.mtimeMs])).digest('hex').slice(0, 24);
@@ -185,24 +184,13 @@ export async function takeMatte(film, root, file, { signal, duration = 0, build 
     matted.set(key, withScratch(async (dir) => {
       duration ||= Number((await probeJson(file, signal)).format?.duration) || 0;
       const fps = Math.min(MATTE_FPS, Math.max(0.2, MATTE_FRAMES / Math.max(1, duration)));
-      onProgress(0);
-      /* the frames taken out, counted as they come: most of the time on a long take is decoding it */
-      let taking = true;
-      const expected = Math.max(1, Math.ceil(duration * fps));
-      const counting = setInterval(() => void readdir(dir).then((n) => { if (taking) onProgress(0.45 * Math.min(1, n.length / expected)); }, () => {}), 1000);
-      try {
-        await ffmpegRun(['-threads', '4', '-hwaccel', 'auto', '-i', file, '-an', '-sn', '-vf', `fps=${fps},scale=256:-2:flags=area`, '-q:v', '3', join(dir, '%06d.jpg')], { signal });
-      } finally { taking = false; clearInterval(counting); }
+      await ffmpegRun(['-threads', '4', '-hwaccel', 'auto', '-i', file, '-an', '-sn', '-vf', `fps=${fps},scale=256:-2:flags=area`, '-q:v', '3', join(dir, '%06d.jpg')], { signal });
       const names = (await readdir(dir)).filter((n) => n.endsWith('.jpg')).sort();
       if (!names.length) return null;
       const { withFaceTracking } = await film.drawing();
       const mattes = await withFaceTracking(dir, async (_faces, people) => {
         const all = [];
-        for (let i = 0; i < names.length; i += 48) {
-          signal?.throwIfAborted();
-          all.push(...await people(names.slice(i, i + 48)));
-          onProgress(0.45 + 0.5 * (all.length / names.length));
-        }
+        for (let i = 0; i < names.length; i += 48) { signal?.throwIfAborted(); all.push(...await people(names.slice(i, i + 48))); }
         return all;
       }, signal);
       const { w, h } = mattes[0];

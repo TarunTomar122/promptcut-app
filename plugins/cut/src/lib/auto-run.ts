@@ -23,7 +23,7 @@ const STEPS: Record<string, [id: string, label: string, cost: Cost][]> = {
   apply: [
     ['transcribe', 'Listening to your take', (l) => 15 + l * 0.11], ['retakes', 'Finding takes you said twice', (l) => 4 + l * 0.1],
     ['plan', 'Planning cuts', (l) => 3 + l * 0.01], ['verify', 'Checking for clipped words', (l) => 5 + l * 0.06],
-    ['look', 'Applying your look', 4], ['matte', 'Fixing face color', (l) => 3 + l * 0.2], ['captions', 'Writing captions', 4], ['sound', 'Balancing the sound', (l) => 4 + l * 0.01],
+    ['look', 'Applying your look', 4], ['captions', 'Writing captions', 4], ['sound', 'Balancing the sound', (l) => 4 + l * 0.01],
     ['write', 'Putting it on your timeline', 2],
     ['voice', 'Cleaning up your voice', (l) => 8 + l * 0.06], ['spots', 'Finding spots for B-roll', 25], ['arrange', 'Placing your B-roll', 20]],
   reel: [['reference', 'Studying the reference reel', 25], ['clips', 'Looking at your clips', 25], ['plan', 'Planning the edit', 30], ['faces', 'Finding your face', 15], ['build', 'Building your reel', 5]],
@@ -80,7 +80,7 @@ export type AutoRun = {
   quiet?: boolean;
 };
 /** Steps a run takes only sometimes (a voice cleaned before, B-roll asked for): counted once they begin. */
-const SOMETIMES: Record<string, Set<string>> = { apply: new Set(['matte', 'voice', 'spots', 'arrange']), modules: new Set(['matte', 'voice', 'spots', 'arrange']) };
+const SOMETIMES: Record<string, Set<string>> = { apply: new Set(['voice', 'spots', 'arrange']), modules: new Set(['voice', 'spots', 'arrange']) };
 /** How long a run goes before it is shown. */
 const SHOW_AFTER_MS = 900;
 /** The steps that only look, search or plan, by run: the person keeps editing through them. */
@@ -230,11 +230,9 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
         endedRuns.current.add(e.requestId);
         setSeen((now) => (now?.requestId === e.requestId ? null : now));
         setStopping(null);
-        const ended = e as { said?: string; error?: string; title?: string; undo?: string };
-        /* what a run says it did, by its own `title` (face color fixed, and its Undo) or its operation's */
-        const title = ended.title ?? DONE[e.operation], undo = ended.undo ?? UNDOES[e.operation];
+        const ended = e as { said?: string; error?: string };
         if (e.status === 'stopped') setNote({ title: 'Stopped', text: 'Stopped. Auto on the left picks it up again.', stopped: true });
-        else if (e.status === 'done' && ended.said && title) setNote({ title, text: ended.said, stopped: false, ...(undo ? { undo } : {}) });
+        else if (e.status === 'done' && ended.said && DONE[e.operation]) setNote({ title: DONE[e.operation]!, text: ended.said, stopped: false, ...(UNDOES[e.operation] ? { undo: UNDOES[e.operation]! } : {}) });
         else if (e.operation === 'sound' && e.status === 'failed') setNote({ title: 'Sound not balanced', text: 'Couldn’t balance the sound', stopped: false, failed: true, ...(ended.error ? { detail: ended.error } : {}) });
         return;
       }

@@ -136,18 +136,12 @@ test('the background behind a face is changed before the look for the room alone
   assert.equal(backgroundMixer(fitLook(ops, 0.9, alike), alike), null);
 });
 
-test('face color asked for, its matte not made: one look, and the person told; a look alone never asks for a matte', async (t) => {
+test('a look that would grade the person and the background apart, its matte not made: one look, and the person told', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'promptcut-grade-one-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const text = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))).join('\n')}\n`, said = [];
-  let asked = 0;
-  const take = { key: 'take', skin: [[0.55, 0.43, 0.39]], neutral: [0.82, 0.68, 0.5], matte: async () => { asked++; return null; } };
-  const look = { text, ops: parseCube(text), key: 'plain' };
-  const plain = await lookStyle(root, '', { path: 'looks/plain.cube', strength: 90 }, look, take, (message) => said.push(message));
-  assert.equal(asked, 0, 'no matte for a look');
-  assert.deepEqual(said, []);
-  const style = await lookStyle(root, '', { path: 'looks/plain.cube', strength: 90, faceColor: true }, look, take, (message) => said.push(message));
-  assert.equal(asked, 1);
-  assert.equal(style, plain, 'one look, as without face color');
-  assert.match(said.join(), /No person was found/);
+  const take = { skin: [[0.55, 0.43, 0.39]], neutral: [0.82, 0.68, 0.5], matte: async () => null, say: (message) => said.push(message) };
+  const style = await lookStyle(root, '', { path: 'looks/plain.cube', strength: 90 }, { text, ops: parseCube(text) }, take);
+  assert.match(style, /--pc-lut/);
+  assert.match(said.join(), /graded as one/);
 });

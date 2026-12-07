@@ -16,7 +16,7 @@ import { clipKind } from 'promptcut/kernel/media-kind';
 import { isProjectFolder } from 'promptcut/kernel/project-folder';
 import { readPrefs } from 'promptcut/kernel/server/prefs';
 import { partsProxy, readyProxy, undecodable } from 'promptcut/kernel/server/proxies';
-import { gradedCopy, gradeSoon, madeCopy, matteFrames } from 'promptcut/kernel/seekable';
+import { gradedCopy, gradeSoon, madeCopy } from 'promptcut/kernel/seekable';
 import { isPreviewKey, previewDir } from './preview-cache.mjs';
 
 const BRIDGE = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
@@ -67,9 +67,7 @@ export function pageSource({ editorOrigin, policy }) {
         return parts ?? (proxies.on || undecodable(root, rel) ? readyProxy(root, rel, proxies.height) : null) ?? madeCopy(referenceSource(root, file) ?? file, root, { recheck: true });
       },
       /* a video graded by LUTs: its graded copy begun in the project's cache, the preview playing it as it is meanwhile */
-      grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time, /** @type {boolean} */ effects) => gradeSoon(file, luts, root, time, effects),
-      /* the matte of a look that grades the person and the background apart, drawn in the page as the copy would */
-      matte: matteFrames,
+      grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time) => gradeSoon(file, luts, root, time),
     }),
     /* a stretch of the film rendered for the preview to play in its place (preview-cache.mjs): its cache, not the
        project's files */

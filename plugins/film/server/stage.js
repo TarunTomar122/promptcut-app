@@ -1805,8 +1805,6 @@
      * the draft kept until that is ready; null as written.
      */
     grade({ id, draft }) { hooks()?.grade?.(id, draft ?? null); return true; },
-    /** The video clips of Auto Cut's cut `owner` drawn at `amount` of their grade while its look's strength is dragged. */
-    lookAmount({ owner, amount }) { hooks()?.lookAmount?.(typeof owner === 'string' ? owner : null, Number(amount)); return true; },
     /** Every graded clip shown as it is, its color grade left off (`off`), or graded again (`split`: right of that share of the picture only): a before and after. */
     compare({ off, split }) { hooks()?.compare?.(Boolean(off), typeof split === "number" ? split : null); return true; },
     /** Color files (film-folder paths) changed on disk: the clips they grade drawn through them again. */

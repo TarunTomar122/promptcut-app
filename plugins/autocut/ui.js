@@ -73,7 +73,7 @@ const swatch = (spec, words = 'Aa') => {
   return `<span class="bswatch" style="background:${safe(spec.background)}"><i style="background:${fill};color:${ink === '' ? '#111' : ink};transform:rotate(${Number(spec.sticker?.tilt) || 0}deg);border-radius:${Number(spec.sticker?.radius) || 0}em">${esc(words)}</i></span>`;
 };
 
-const STEP_NAMES = { landing: 'Putting it on your timeline', write: 'Putting it on your timeline', broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face', matte: 'Fixing face color' };
+const STEP_NAMES = { landing: 'Putting it on your timeline', write: 'Putting it on your timeline', broll: 'Finding B-roll', voice: 'Cleaning up your voice', spots: 'Finding spots for B-roll', arrange: 'Placing your B-roll', faces: 'Finding your face' };
 const STEPS = [['transcribe', 'Listening to your take'], ['retakes', 'Finding repeated takes'], ['plan', 'Planning cuts'], ['verify', 'Checking for clipped words'], ['look', 'Applying your look'], ['captions', 'Writing captions'], ['sfx', 'Adding sound effects'], ['sound', 'Balancing the sound']];
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const mmss = (v) => { const s = Math.round(num(v, NaN)); return Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '–'; };
@@ -462,6 +462,10 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .look .tick { position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--on-accent, #fff); display: none; place-items: center; }
 .look[aria-pressed="true"] .tick { display: grid; }
 /* the look picked, being applied: a ring turning on its tile until the timeline has it */
+.look[data-applying] .tick { display: grid; background: color-mix(in srgb, var(--accent) 30%, #0008); }
+.look[data-applying] .tick svg { display: none; }
+.look[data-applying] .tick::after { content: ''; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; border-top-color: transparent; animation: spin .7s linear infinite; }
+.look[data-applying] span::after { content: ' · applying…'; font-weight: 500; opacity: .85; }
 .shimmer { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--text) 7%, transparent) 50%, transparent 70%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
 @keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 .strength { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 12.5px; color: var(--text-2); }
@@ -508,7 +512,7 @@ export default class PromptcutModules extends HTMLElement {
     this.lookOrder = Object.keys(FALLBACK_LOOKS);
     this.state = {
       draft: null, applied: false, report: null, clipId: null, clipAt: 0, clips: [], problem: null, error: null,
-      busy: false, requestId: null, operation: null, reel: null, launchMade: false, steps: {}, recipe: read(PICKED) || 'x-edit', edited: false, loaded: false,
+      busy: false, lookApplying: false, requestId: null, operation: null, reel: null, launchMade: false, steps: {}, recipe: read(PICKED) || 'x-edit', edited: false, loaded: false,
       opened: readSession(OPENED) || null, filter: 'all', review: false, transcript: false, txAt: null, spots: [], arrange: null,
       /* the transcript's search: what is typed, and the match gone to (-1: none yet) */
       txQuery: '', txHit: -1,
@@ -632,7 +636,6 @@ export default class PromptcutModules extends HTMLElement {
       if (!s.draft) s.draft = this.recipeModules(s.recipe);
     }
     this.draw();
-    this.warmLook();
     void this.loadStills();
     void this.loadSpots();
     void this.loadBrollStyle();
@@ -914,15 +917,15 @@ export default class PromptcutModules extends HTMLElement {
     if (typeof event.operation === 'string') this.state.operation = event.operation;
     const reel = this.state.operation === 'reel', launch = this.state.operation === 'launch', like = this.state.operation === 'like-video';
     if (event.type === 'progress' && typeof event.step === 'string') {
-      this.state.steps[event.step] = { status: String(event.status ?? ''), message: event.message, reason: event.reason, fraction: event.fraction };
+      this.state.steps[event.step] = { status: String(event.status ?? ''), message: event.message, reason: event.reason };
       this.draw();
     } else if (event.type === 'run') {
-      /* done: said as made once the timeline shows it (the editor draws the new film first), never before; a restyle (a
-         look, the mirror, captions) is changed in place on the timeline, nothing to wait for */
-      if (event.status === 'done' && !event.restyled && !this.state.steps.landing) { this.landed(() => this.onEvent(event)); return; }
+      /* done: said as made once the timeline shows it (the editor draws the new film first), never before */
+      if (event.status === 'done' && !this.state.steps.landing) { this.landed(() => this.onEvent(event)); return; }
       delete this.state.steps.landing;
       this.state.busy = false;
       this.wordsStale = true;
+      this.lookLanded();
       if (event.status === 'stopped') {
         toast('Stopped. What was done is kept: pick it up here whenever you like.');
       } else if (event.status === 'failed') {
@@ -976,7 +979,7 @@ export default class PromptcutModules extends HTMLElement {
        "Applying your look", never a step it does not take) */
     const was = s.applied && isModules(this.filmModules) ? this.filmModules : null;
     const changed = was ? Object.keys(modules).filter((key) => JSON.stringify(modules[key]) !== JSON.stringify(was[key])) : [];
-    const INTENT = { look: modules.look?.faceColor && !was?.look?.faceColor ? 'Fixing face color' : 'Applying your look', mirror: modules.mirror?.on ? 'Flipping your clips' : 'Unflipping your clips', captions: 'Updating your captions',
+    const INTENT = { look: 'Applying your look', mirror: modules.mirror?.on ? 'Flipping your clips' : 'Unflipping your clips', captions: 'Updating your captions',
       sound: 'Setting the sound', sfx: modules.sfx?.on ? 'Adding sound effects' : 'Taking off sound effects', cuts: 'Cutting again', punch: 'Setting the punch-ins', broll: 'Updating B-roll', arrange: 'Placing your B-roll' };
     const requestId = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     this.follow(requestId);
@@ -1083,12 +1086,30 @@ export default class PromptcutModules extends HTMLElement {
 
   flush() { if (this.pending && !this.state.busy) { this.pending = false; void this.run(); } }
 
-  /* a module changed: shown at once, applied a moment later (several quick changes go as one run); `now`: a pick of one
-     thing (a look, face color), applied at once */
-  change(key, value, now = false) {
+  /* a look picked on a cut: shown on the picture at once (the grade its clips will have, as a draft), said as applying
+     until the run's edit is on the timeline (lookLanded) */
+  async showLook(look) {
+    const s = this.state, ask = this.lookAsk = (this.lookAsk ?? 0) + 1;
+    s.lookApplying = true;
+    const name = look?.on ? (this.lookNames[presetOf(look)] ?? 'Your look') : 'Original';
+    try {
+      const got = await this.api.post(`projects/${encodeURIComponent(this.projectId)}/look-draft`, { look, ...(s.clipId ? { clipId: s.clipId } : {}) });
+      if (ask !== this.lookAsk || !this.isConnected || !got?.clips?.length) return;
+      window.dispatchEvent(new CustomEvent('promptcut:look-draft', { detail: { projectId: this.projectId, files: got.files, clips: got.clips, name } }));
+    } catch { /* not shown ahead: the run shows it */ }
+  }
+  lookLanded() {
+    if (!this.state.lookApplying) return;
+    this.state.lookApplying = false;
+    window.dispatchEvent(new CustomEvent('promptcut:look-draft', { detail: { projectId: this.projectId, release: true } }));
+  }
+
+  /* a module changed: shown at once, applied a moment later (several quick changes go as one run) */
+  change(key, value) {
     const s = this.state;
     if (!s.draft) return;
     s.draft = { ...s.draft, [key]: { ...s.draft[key], ...value } };
+    if (key === 'look' && s.applied) void this.showLook(s.draft.look);
     s.edited = true;
     this.version++;
     this.draw();
@@ -1101,18 +1122,7 @@ export default class PromptcutModules extends HTMLElement {
     if (!s.applied) { if ((key === 'look' || key === 'mirror') && !s.problem) this.preview(); return; }
     clearTimeout(this.timer);
     const clipId = s.clipId;
-    if (now) void this.run(null, clipId);
-    else this.timer = setTimeout(() => void this.run(null, clipId), 450);
-  }
-
-  /* the Look open on a cut: the take measured and every look fitted to it ahead, on the server (nothing written), so a
-     look picked is put on at once */
-  warmLook() {
-    const s = this.state, key = `${s.clipId ?? ''}`;
-    if (s.opened !== 'look' || !s.applied || this.warmed === key) return;
-    this.warmed = key;
-    void this.api.post(`projects/${encodeURIComponent(this.projectId)}/look-warm`, { ...(s.clipId ? { clipId: s.clipId } : {}), strengths: DEFAULT_STRENGTH })
-      .catch(() => { if (this.warmed === key) this.warmed = null; });
+    this.timer = setTimeout(() => void this.run(null, clipId), 450);
   }
 
   pickRecipe(id) {
@@ -1242,10 +1252,10 @@ export default class PromptcutModules extends HTMLElement {
           /* between steps of a reel or launch film (long, each told as it begins): the next one; of an edit, never a guess
              (a look change would read "Balancing the sound" while the edit is saved) */
           : (s.operation === 'apply' || s.operation === 'modules' || !s.operation ? null : steps.find(([id], i) => !s.steps[id] && i > lastSeen && (!launch || i >= done))) ?? [null, 'Finishing up'];
-      const msg = now ? s.steps[now[0]]?.message : null, fraction = now ? s.steps[now[0]]?.fraction : null;
+      const msg = now ? s.steps[now[0]]?.message : null;
       return `<div class="stat"><div class="progress">
         <div class="now"><span class="spin"></span>${esc(now?.[1] ?? 'Finishing')}…<span class="clock" data-clock>${esc(mmss((Date.now() - (s.startedAt ?? Date.now())) / 1000))}</span></div>
-        <div class="bar"><i style="width:${Math.round((Number.isFinite(fraction) ? fraction : Math.max(done, 0.3) / steps.length) * 100)}%"></i></div>
+        <div class="bar"><i style="width:${Math.round((Math.max(done, 0.3) / steps.length) * 100)}%"></i></div>
         <small>${esc(msg ?? `Step ${Math.min(done + 1, steps.length)} of ${steps.length}`)}</small>
       </div></div>`;
     }
@@ -1444,13 +1454,12 @@ export default class PromptcutModules extends HTMLElement {
       const on = id === 'original' ? !m.look?.on : Boolean(m.look?.on) && preset === id;
       const img = s.stills?.[id];
       const name = id === 'original' ? 'Original' : (this.lookNames[id] ?? id);
-      return `<button class="look" data-look="${esc(id)}" aria-pressed="${on}" title="${esc(name)}">${img ? `<img src="${img}" alt="" decoding="async">` : (s.stillsError ? '' : '<div class="shimmer"></div>')}<span>${esc(name)}</span><b class="tick">${svg('check', 11)}</b></button>`;
+      return `<button class="look" data-look="${esc(id)}" aria-pressed="${on}" ${on && s.lookApplying ? 'data-applying' : ''} title="${esc(name)}">${img ? `<img src="${img}" alt="" decoding="async">` : (s.stillsError ? '' : '<div class="shimmer"></div>')}<span>${esc(name)}</span><b class="tick">${svg('check', 11)}</b></button>`;
     }).join('');
     return `<div class="label">On your footage</div>
       <div class="looks">${tiles}</div>
       ${s.stillsError ? '<p class="hint">Couldn\u2019t show the looks on your footage.</p>' : ''}
-      <label class="strength needs-on">Strength <input type="range" min="0" max="100" step="5" value="${strength}" data-strength aria-label="Look strength"><output>${strength}%</output></label>
-      ${s.applied ? `<label class="opt needs-on"><span><b>Fix face color</b><small>Grades your skin apart from the room</small></span><input type="checkbox" class="vh" role="switch" data-face-color ${m.look?.faceColor ? 'checked' : ''}><span class="sw-vis" aria-hidden="true"></span></label>` : ''}`;
+      <label class="strength needs-on">Strength <input type="range" min="0" max="100" step="5" value="${strength}" data-strength aria-label="Look strength"><output>${strength}%</output></label>`;
   }
 
   captionsBody(m) {
@@ -1587,7 +1596,7 @@ export default class PromptcutModules extends HTMLElement {
     this.root.querySelector('[data-ask]')?.addEventListener('click', () => this.askBroll());
     this.root.querySelector('[data-setup]')?.addEventListener('click', () => openSettings('models'));
     $$('[data-open-row]').forEach((row) => row.addEventListener('click', () => {
-      s.opened = s.opened === row.dataset.openRow ? null : row.dataset.openRow; writeSession(OPENED, s.opened ?? ''); this.draw(); this.warmLook();
+      s.opened = s.opened === row.dataset.openRow ? null : row.dataset.openRow; writeSession(OPENED, s.opened ?? ''); this.draw();
     }));
     $$('[data-review]').forEach((b) => b.addEventListener('click', () => this.openReview()));
     this.root.querySelector('[data-review-back]')?.addEventListener('click', (e) => this.closeReview(e.detail === 0));
@@ -1666,26 +1675,18 @@ export default class PromptcutModules extends HTMLElement {
     $$('[data-look]').forEach((tile) => {
       const id = tile.dataset.look;
       tile.addEventListener('click', () => {
-        if (id === 'original') this.change('look', { on: false }, true);
-        else this.change('look', { on: true, preset: id, path: null, strength: presetOf(s.draft?.look) === id ? num(s.draft.look.strength, DEFAULT_STRENGTH[id] ?? 85) : DEFAULT_STRENGTH[id] ?? 85 }, true);
+        if (id === 'original') this.change('look', { on: false });
+        else this.change('look', { on: true, preset: id, path: null, strength: presetOf(s.draft?.look) === id ? num(s.draft.look.strength, DEFAULT_STRENGTH[id] ?? 85) : DEFAULT_STRENGTH[id] ?? 85 });
       });
       tile.addEventListener('pointerenter', () => { if (s.stills) void this.hoverLook(tile, id); });
       tile.addEventListener('pointerleave', () => this.leaveLook(tile));
     });
     const strength = this.root.querySelector('[data-strength]');
-    /* dragged: the look's own LUT drawn at that share of its strength on the picture as it goes (nothing made); let go
-       of: the look fitted at that strength put on, at once */
-    const amount = (value) => window.dispatchEvent(new CustomEvent('promptcut:look-amount', { detail: { projectId: this.projectId, owner: s.clipId, amount: value } }));
-    strength?.addEventListener('input', () => {
-      strength.nextElementSibling.textContent = `${strength.value}%`;
-      const was = num(this.filmModules?.look?.strength, 0);
-      if (s.applied && this.filmModules?.look?.on && was > 0) amount(Number(strength.value) / was);
-    });
+    strength?.addEventListener('input', () => { strength.nextElementSibling.textContent = `${strength.value}%`; });
     strength?.addEventListener('change', () => {
       const p = presetOf(s.draft?.look);
-      this.change('look', { strength: Number(strength.value), ...(p && this.lookNames[p] ? { preset: p } : {}) }, true);
+      this.change('look', { strength: Number(strength.value), ...(p && this.lookNames[p] ? { preset: p } : {}) });
     });
-    this.root.querySelector('[data-face-color]')?.addEventListener('change', (e) => this.change('look', { on: true, faceColor: e.target.checked }, true));
     $$('[data-music]').forEach((b) => b.addEventListener('click', () => this.change('sound', { music: b.dataset.music })));
     $$('[data-cap]').forEach((b) => b.addEventListener('click', () => this.change('captions', { style: b.dataset.cap, on: true })));
     $$('[data-amount]').forEach((b) => b.addEventListener('click', () => this.change('broll', { amount: b.dataset.amount, on: true })));
