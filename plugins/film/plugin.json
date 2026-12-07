@@ -170,6 +170,22 @@
           },
           "run": "actions.mjs#soundAuto"
         },
+        "sound-room": {
+          "title": {"en": "Room tone under the dialogue"},
+          "description": "Only when the person asks, or when cuts drop to dead silence. Loops the take's own quietest half-second under all the talking, 3 dB down, so cuts never fall to digital silence. Run again, it replaces its own; remove takes it off.",
+          "effects": "write",
+          "command": "sound-room",
+          "input": {
+            "type": "object",
+            "properties": {
+              "start": {"type": "number", "description": "Start in film seconds. Defaults to 0.", "minimum": 0},
+              "end": {"type": "number", "description": "End in film seconds. Defaults to the film end.", "minimum": 0},
+              "remove": {"type": "boolean", "description": "Take off the room tone this placed."}
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#soundRoom"
+        },
         "sound-mix": {
           "title": {"en": "Set gain, fades, mute or solo"},
           "description": "Adjust the gain or fades of a clip or track, or mute, unmute, solo or unsolo in a film range. These edits apply to preview and export.",

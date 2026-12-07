@@ -24,6 +24,7 @@ import { audioFFmpeg, audioInput, denoiseFor, duckCurve, JOIN, loopFit, loopMusi
 import { listenSfx } from './sfx-listen.mjs';
 import { chooseSounds, findMoments, sparseMoments } from './sfx-auto.mjs';
 import { findOnline } from './sfx-online.mjs';
+import { quietestStretch } from './room-tone.mjs';
 
 const DIALOGUE = 'voice';
 const VOICE_DIR = 'assets/audio/vo/processed';
@@ -459,14 +460,19 @@ export async function voice(root, input, signal, onHistory) {
 
 /** The noise floor of a recording between two of its seconds (its first 60 s), in dBFS. */
 async function floorOf(file, stream, a, b) {
-  const { input, map } = audioInput(file, stream, a, Math.min(b, a + 60));
+  return noiseFloor(await takePcm(file, stream, a, Math.min(b, a + 60)), 16000);
+}
+
+/** A recording's sound between two of its seconds, mono at 16 kHz. */
+async function takePcm(file, stream, a, b) {
+  const { input, map } = audioInput(file, stream, a, b);
   const { execFile } = await import('node:child_process');
   const { promisify } = await import('node:util');
   const { stdout } = await promisify(execFile)('ffmpeg', ['-nostdin', '-v', 'error', ...input, ...map, '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'],
     { windowsHide: true, encoding: 'buffer', maxBuffer: 16 << 20, timeout: 120_000 });
   const bytes = new Uint8Array(stdout.byteLength - (stdout.byteLength % 4));
   bytes.set(stdout.subarray(0, bytes.length));
-  return noiseFloor(new Float32Array(bytes.buffer), 16000);
+  return new Float32Array(bytes.buffer);
 }
 
 async function filtersText(signal) {
@@ -516,6 +522,7 @@ const hitOf = (row) => {
   return Number.isFinite(at) ? at : row.at;
 };
 const isAuto = (clip) => clip.attrs?.['data-sfx-auto'] === 'true' && clip.attrs?.['data-sound-manual'] !== 'true';
+const isRoom = (clip) => clip.attrs?.['data-room-tone'] === 'true';
 
 /** A library entry heard (sfx-listen): its kind, whether it is fit to use, the point that lands on the cue. */
 async function heard(root, item) {
@@ -553,7 +560,7 @@ export async function sfx(root, input, signal, onHistory) {
   }
   const [autoFrom, autoTo] = input.autoRange ?? [0, Infinity];
   const replaced = new Set(input.auto ? rows.filter((row) => isAuto(row.clip) && hitOf(row) >= autoFrom && hitOf(row) < autoTo).map((row) => row.clip.id) : []);
-  const existing = rows.filter((row) => row.role === 'sfx' && row.volume > 0 && !replaced.has(row.clip.id))
+  const existing = rows.filter((row) => row.role === 'sfx' && row.volume > 0 && !replaced.has(row.clip.id) && !isRoom(row.clip))
     .map((row) => ({ at: hitOf(row), id: row.clip.attrs?.['data-sfx-id'] ?? row.clip.src }));
   const warning = validateCues([...existing, ...cues]);
   return inScratch(state, async (dir, publish) => {
@@ -645,7 +652,7 @@ export async function autoSfx(root, input = {}, signal, onHistory) {
     onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
     return { cues: [], removed: ids.size };
   }
-  const others = state.rows.filter((row) => row.role === 'sfx' && row.volume > 0 && !own.includes(row));
+  const others = state.rows.filter((row) => row.role === 'sfx' && row.volume > 0 && !own.includes(row) && !isRoom(row.clip));
   const moments = findMoments(film.doc.tracks, film.doc).filter((m) => m.at >= from && m.at < to);
   const kept = sparseMoments(moments, { duration: state.duration, taken: others.map(hitOf) });
   const sounds = [];
@@ -661,6 +668,62 @@ export async function autoSfx(root, input = {}, signal, onHistory) {
   }
   const placed = await sfx(root, { auto: true, autoRange: [from, to], start: 0, end: state.duration, cues: cues.map(({ id, at, pan }) => ({ id, at, ...(pan ? { pan } : {}) })) }, signal, onHistory);
   return { moments: moments.length, cues: sheet, skipped, clips: placed.clips, ...(placed.replaced ? { replaced: placed.replaced } : {}), warning: placed.warning };
+}
+
+/**
+ * Room tone under the dialogue, only when the person asks: the take's own quietest half-second with the room in it
+ * (room-tone.mjs), looped with short crossfades under all the talking, 3 dB under the take, so a cut never falls to
+ * digital silence. It sits on a track of its own, set by hand (the balance leaves it be). Run again, it replaces its
+ * own; `remove` takes it off.
+ */
+export async function roomTone(root, input = {}, signal, onHistory) {
+  const state = await load(root, input);
+  const ids = new Set(state.rows.filter((row) => isRoom(row.clip)).map((row) => row.clip.id));
+  const history = (saved) => onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
+  if (input.remove) {
+    if (!ids.size) return { removed: 0 };
+    history(await commit(state, (tracks) => dropClips(tracks, ids)));
+    return { removed: ids.size };
+  }
+  const voices = state.rows.filter((row) => row.role === DIALOGUE && row.facts?.audio && row.volume > 0 && !isRoom(row.clip)
+    && overlaps(row, state.from, state.to));
+  if (!voices.length) throw new Error('No audible dialogue in this range.');
+  /* the take: the recording that carries most of the talking */
+  const cover = new Map();
+  for (const row of voices) cover.set(row.clip.src, (cover.get(row.clip.src) ?? 0) + row.end - row.at);
+  const main = [...cover].sort((a, b) => b[1] - a[1])[0][0];
+  const take = voices.find((row) => row.clip.src === main);
+  const file = fileOf(root, '', href(take.clip.src));
+  const quiet = quietestStretch(await takePcm(file, take.clip.stream, 0, Math.min(take.facts.duration, 300)), 16000);
+  if (!quiet) throw new Error('This take has no quiet stretch with the room in it, so there is no room tone to use.');
+  const from = ms(Math.max(state.from, Math.min(...voices.map((row) => row.at))));
+  const to = ms(Math.min(state.to, Math.max(...voices.map((row) => row.end))));
+  const span = ms(to - from);
+  if (span < 0.5) throw new Error('The dialogue here is too short for room tone.');
+  return inScratch(state, async (dir, publish) => {
+    const { input: source, map, format } = audioInput(file, take.clip.stream, quiet.at, quiet.at + 0.5);
+    const tone = join(dir, 'tone.wav');
+    await audioFFmpeg(['-v', 'error', ...source, ...map, '-af', `${format},asetpts=N/SR/TB,apad=whole_dur=0.5,atrim=duration=0.5`, ...WAV, tone], signal);
+    let loop = tone, length = 0.5;
+    if (span > 20) {
+      loop = join(dir, 'bed.wav');
+      await loopMusic(tone, loop, 20, loopFit(0.5, 20), signal);
+      length = 20;
+    }
+    const name = idFor('room-tone');
+    const path = `assets/audio/room/${name}.wav`;
+    await loopMusic(loop, await publish(path), span, loopFit(length, span), signal);
+    const edge = fittedFade([0.3, 0.3], span).map((x) => Math.floor(x * 1000) / 1000);
+    const clip = { id: name, src: path, at: from, time: [0, span], volume: Number((take.volume * dbGain(-3)).toPrecision(6)), overrides: [{ fade: edge }],
+      attrs: { title: 'Room tone', 'data-room-tone': 'true', 'data-sound-role': 'sfx', 'data-sound-manual': 'true' } };
+    signal?.throwIfAborted();
+    const saved = await commit(state, (tracks) => {
+      if (ids.size) dropClips(tracks, ids);
+      tracks.push({ clips: [clip], attrs: { title: 'Room tone', 'data-sound-role': 'sfx' } });
+    });
+    history(saved);
+    return { clip: name, range: [from, to], from: take.clip.src, at: quiet.at, level: quiet.level, db: -3, ...(ids.size ? { replaced: ids.size } : {}) };
+  });
 }
 
 /** Effects found online (Openverse), heard and kept in the project; see sfx-online. */

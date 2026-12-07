@@ -273,7 +273,11 @@ test('effects placed on the edit land on their frame in the rendered film, and a
     [[2.5, 'true'], [6.4, 'hand'], [9.1, 'true']]);
   const { render } = await import('../lib/render.mjs');
   const { out } = await render([root], { out: join(root, 'out.mp4'), fps: 30, workers: 1, hardware: false, onProgress() {} });
-  for (const at of [2.5, 6.4, 9.1]) closeTo(loudestNear(out, at), at, 1 / 30, `the effect at ${at}s`);
+  for (const at of [2.5, 6.4, 9.1]) {
+    const heard = loudestNear(out, at);
+    t.diagnostic(`effect at ${at}s is loudest at ${heard.toFixed(4)}s (${((heard - at) * 1000).toFixed(1)} ms off; a frame is 33.3 ms)`);
+    closeTo(heard, at, 1 / 30, `the effect at ${at}s`);
+  }
   const removed = await autoSfx(root, { remove: true });
   assert.equal(removed.removed, 2);
   assert.ok(existsSync(join(root, 'film.html')));
