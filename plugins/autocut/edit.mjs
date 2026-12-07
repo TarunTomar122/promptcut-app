@@ -3,13 +3,11 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withoutLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
-import { fittedLook, hash, lookStyle, readLook, readLookFile, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
+import { fittedLook, hash, lookStyle, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
 import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
 import { verifyPlan } from './verify.mjs';
 import { withLookFile } from './looks.mjs';
-import { LOOKS } from './recipes.mjs';
-import { bundledLook } from 'promptcut/kernel/server/library';
 import { backgroundMixer, takeLook, takeMatte } from './grade-fit.mjs';
 import { findRetakes, restartRanges } from './retakes.mjs';
 import { carryFraming, framing, framingModes, withoutFraming } from './framing.mjs';
@@ -228,23 +226,6 @@ function beforePreview(film, clip) {
     }
   }
   return { ...rest, ...(live ? { style: live } : {}), attrs };
-}
-
-/**
- * Every look in `strengths` (a bundled look's id: the strength it is picked at) fitted to the take of the cut's clip
- * ahead of the person picking one (fittedLook, kept in memory): its take measured once if it was not. Nothing written.
- */
-export async function warmLooks(root, { clipId, strengths = {} } = {}, signal) {
-  const { original, film } = await sourceOf(root, clipId ? { clipId } : {});
-  const take = await takeLook(film, root, readable(root, original.src), signal, original.time ?? null);
-  for (const [id, strength] of Object.entries(strengths)) {
-    /* a look at a time, the person's own work first: stopped once the Look section closes */
-    await new Promise((go) => setImmediate(go));
-    signal?.throwIfAborted();
-    const file = LOOKS.includes(id) && bundledLook(id)?.path;
-    if (file && Number.isInteger(strength) && strength > 0 && strength <= 100) fittedLook(await readLookFile(file), strength, take);
-  }
-  return { warmed: true };
 }
 
 /** The clip's picture with a look and mirror as the person picks them, before any cut: shown at once on the timeline. */

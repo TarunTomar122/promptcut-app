@@ -555,7 +555,6 @@ export default class PromptcutModules extends HTMLElement {
   }
 
   disconnectedCallback() {
-    this.warmLook();
     clearInterval(this.ticker); clearTimeout(this.previewTimer); clearInterval(this.arrangePoll); this.arrangePoll = null;
     this.loadGen = (this.loadGen ?? 0) + 1;
     this.stopEvents?.(); this.stopProject?.(); clearTimeout(this.timer); clearTimeout(this.reread);
@@ -636,7 +635,6 @@ export default class PromptcutModules extends HTMLElement {
       if (!s.draft) s.draft = this.recipeModules(s.recipe);
     }
     this.draw();
-    this.warmLook();
     void this.loadStills();
     void this.loadSpots();
     void this.loadBrollStyle();
@@ -1121,23 +1119,6 @@ export default class PromptcutModules extends HTMLElement {
     else this.timer = setTimeout(() => void this.run(null, clipId), 450);
   }
 
-  /* the Look open on a cut: the take measured and every look fitted to it ahead, on the server (nothing written), so a
-     look picked is put on at once */
-  warmLook() {
-    const s = this.state, key = `${s.clipId ?? ''}`, open = s.opened === 'look' && s.applied && this.isConnected;
-    /* closed while they are fitted: stopped (opened again, those not fitted yet are) */
-    if (!open) {
-      if (this.warming) { this.warming = null; this.warmed = null; void this.api.post(`projects/${encodeURIComponent(this.projectId)}/look-warm`, { stop: true }).catch(() => {}); }
-      return;
-    }
-    if (this.warmed === key) return;
-    this.warmed = key;
-    const asked = this.warming = {};
-    void this.api.post(`projects/${encodeURIComponent(this.projectId)}/look-warm`, { ...(s.clipId ? { clipId: s.clipId } : {}), strengths: DEFAULT_STRENGTH })
-      .then((done) => { if (done?.stopped && this.warmed === key) this.warmed = null; }, () => { if (this.warmed === key) this.warmed = null; })
-      .finally(() => { if (this.warming === asked) this.warming = null; });
-  }
-
   pickRecipe(id) {
     const modules = this.recipeModules(id);
     if (!modules) return;
@@ -1612,7 +1593,7 @@ export default class PromptcutModules extends HTMLElement {
     this.root.querySelector('[data-ask]')?.addEventListener('click', () => this.askBroll());
     this.root.querySelector('[data-setup]')?.addEventListener('click', () => openSettings('models'));
     $$('[data-open-row]').forEach((row) => row.addEventListener('click', () => {
-      s.opened = s.opened === row.dataset.openRow ? null : row.dataset.openRow; writeSession(OPENED, s.opened ?? ''); this.draw(); this.warmLook();
+      s.opened = s.opened === row.dataset.openRow ? null : row.dataset.openRow; writeSession(OPENED, s.opened ?? ''); this.draw();
     }));
     $$('[data-review]').forEach((b) => b.addEventListener('click', () => this.openReview()));
     this.root.querySelector('[data-review-back]')?.addEventListener('click', (e) => this.closeReview(e.detail === 0));

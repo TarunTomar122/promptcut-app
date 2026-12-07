@@ -12,7 +12,7 @@ import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
 import { probeVideo } from './speech.mjs';
 import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
-import { applyModules, getModules, inspectPlan, placeSource, previewLayers, warmLooks } from './edit.mjs';
+import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
 import { customPrompt, customSpec, isBrollStyle, readBrollStyle, readCustomStyle, refreshKits, styledClip, stylesOf, withBrollStyle, withBrollStyleMeta, writeCustomStyle } from './broll-style.mjs';
 import { getReference } from './reel/reference.mjs';
@@ -227,8 +227,6 @@ const previewInput = (url) => ({ clipId: url.searchParams.get('clipId') || undef
 
 export default function routes(studio) {
   const steps = new Map();
-  /** @type {Map<string, AbortController>} the looks being fitted ahead, by project */
-  const warming = new Map();
   /* the sound as last balanced, per project (a hash of what is heard): kept in the project too, so a change that leaves
      the sound as it is (a look, the mirror, a caption, a B-roll picture) never balances it again, nor does opening the
      app again */
@@ -579,26 +577,6 @@ export default function routes(studio) {
         if (input.modules?.arrange?.on) await arrange(project.path, progress, signal);
       }).catch(placed.reject);
       return placed.promise;
-    },
-    /* the Look opened on a cut: every look fitted to its take ahead (read only: nothing of the film written) */
-    /* the looks fitted ahead while the Look section is open (one at a time a project); `{ stop: true }`: it closed */
-    'POST /projects/:id/look-warm': async ({ req, params }) => {
-      const project = await studio.project(params.id);
-      const body = await readJson(req);
-      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
-      warming.get(project.path)?.abort();
-      warming.delete(project.path);
-      if (body.stop === true) return { stopped: true };
-      const controller = new AbortController();
-      warming.set(project.path, controller);
-      try {
-        return await warmLooks(project.path, { ...(typeof body.clipId === 'string' ? { clipId: body.clipId } : {}), strengths: body.strengths && typeof body.strengths === 'object' ? body.strengths : {} }, controller.signal);
-      } catch (error) {
-        if (controller.signal.aborted) return { stopped: true };
-        throw error;
-      } finally {
-        if (warming.get(project.path) === controller) warming.delete(project.path);
-      }
     },
     /* a look or mirror shown on a clip not cut yet (the cut keeps the clip as it was underneath) */
     'POST /projects/:id/preview': async ({ req, params }) => {
