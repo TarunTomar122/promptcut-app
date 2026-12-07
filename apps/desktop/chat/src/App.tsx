@@ -1709,6 +1709,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                   onRename={onRenameSession} onPin={onPinSession} onUnread={onUnreadSession} onArchive={onArchiveSession} onDelete={onDeleteSession}
                   onFork={(shownSessions.find(item => item.id === sessionId)?.turns ?? 0) > 0 ? (id) => onForkSession(id) : undefined}
                   onNew={() => { onNewSession(); }}
+                  history={managerSlot ? undefined : <ConversationManager dismissSidebar={() => {}}
+                    sessions={shownSessions} currentSessionId={sessionId} running={running}
+                    onSelectSession={id => { showManagedChat(); onSelectSession(id); }}
+                    onNewSession={() => { showManagedChat(); return onNewSession(); }}
+                    onRenameSession={onRenameSession} onPinSession={onPinSession} onArchiveSession={onArchiveSession} />}
                   editorHidden={editorHidden} onToggleEditor={toggleEditor}
                   onLearnings={openLearnings ?? undefined}
                   planFirst={planFirst} onPlanFirst={(mode) => setProjectPlanFirst(projectKey, mode)}
