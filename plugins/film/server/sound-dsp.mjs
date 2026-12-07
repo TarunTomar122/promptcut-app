@@ -56,35 +56,8 @@ export async function loopMusic(file, out, duration, plan, signal) {
   await audioFFmpeg(['-v', 'error', ...input, '-filter_complex', graph.join(';'), '-map', '[loop]', '-t', String(duration), ...WAV, out], signal);
 }
 
-/**
- * How hard to denoise a recording with this noise floor (dBFS, its quietest tenth): a quiet room barely (6 dB, the
- * noise taken as -45 dB), a noisy one up to 18 dB, the noise taken where it was measured.
- * @param {number | null} floor
- */
-export function denoiseFor(floor) {
-  if (!Number.isFinite(floor) || floor < -62) return { nr: 6, nf: -45 };
-  const nr = Math.round(Math.max(6, Math.min(18, 6 + (floor + 60) * 0.4)));
-  const nf = Math.round(Math.max(-80, Math.min(-20, floor + 1)));
-  return { nr, nf };
-}
-
-/** The level of the quietest tenth of a sound, in 50 ms steps (mono samples): its noise floor, in dBFS. @param {Float32Array} pcm @param {number} rate */
-export function noiseFloor(pcm, rate) {
-  const size = Math.round(rate * 0.05);
-  const levels = [];
-  for (let i = 0; i + size <= pcm.length; i += size) {
-    let sum = 0;
-    for (let j = i; j < i + size; j++) sum += pcm[j] * pcm[j];
-    levels.push(10 * Math.log10(sum / size + 1e-20));
-  }
-  if (!levels.length) return null;
-  levels.sort((a, b) => a - b);
-  return Math.round(levels[Math.floor(levels.length * 0.1)] * 10) / 10;
-}
-
-/** `denoise`: off, on (gentle), or how hard ({ nr, nf }: denoiseFor). */
 export const voiceFilters = (denoise = true) => [
-  'highpass=f=80', ...(denoise ? [`afftdn=nr=${denoise === true ? 6 : denoise.nr}:nf=${denoise === true ? -45 : denoise.nf}`] : []),
+  'highpass=f=80', ...(denoise ? ['afftdn=nr=6:nf=-45'] : []),
   'deesser=i=0.25:m=0.35:f=0.5',
   'acompressor=threshold=0.1:ratio=2:attack=15:release=120:knee=2.8:makeup=1.5',
   'equalizer=f=2800:t=o:w=1.25:g=1.5',
