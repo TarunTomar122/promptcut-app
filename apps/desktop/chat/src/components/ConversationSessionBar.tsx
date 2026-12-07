@@ -77,7 +77,7 @@ export const NewChatIcon = Plus;
  * of the window, and the assets over the chat or above it: the app's, the same for every editor, so an editor's Layout
  * menu places its own panels only).
  */
-export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, placement, onPlace, editorHidden, onToggleEditor, onLearnings, planFirst, onPlanFirst }: {
+export function ConversationTitle({ sessionId, title, pinned, unread, archived = false, running, onRename, onPin, onUnread, onFork, onArchive, onDelete, onNew, history, placement, onPlace, editorHidden, onToggleEditor, onLearnings, planFirst, onPlanFirst }: {
   sessionId: string; title: string; pinned: boolean; unread: boolean; running: boolean;
   /** archived: its menu puts it back */
   archived?: boolean;
@@ -92,6 +92,8 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
   onDelete?: (id: string) => void;
   /** a new conversation in its place */
   onNew?: () => void;
+  /** the way to the project's other conversations (ConversationManager), beside New */
+  history?: React.ReactNode;
   /** where this column is, and the way to move it (`openAssets`: the assets opened where they now go) */
   placement?: ChatPlacement;
   onPlace?: (next: ChatPlacement, openAssets?: boolean) => void;
@@ -195,6 +197,7 @@ export function ConversationTitle({ sessionId, title, pinned, unread, archived =
           className={`${TITLE_TEXT} absolute inset-0 box-border h-[26px] w-full min-w-[160px] bg-transparent px-2 text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]`} />}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {history}
         {onNew ? <Tooltip label={t('projectMenu.newSession')} side="bottom">
           <button type="button" data-conversation-new aria-label={t('projectMenu.newSession')} onClick={onNew}
             className="grid h-[26px] w-[26px] place-items-center rounded-md text-[var(--text-muted)] outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]">
@@ -266,14 +269,14 @@ export function ConversationManager({
     return () => clearTimeout(timer);
   }, [alreadyNew]);
   return (
-    <Popover bare placement="auto" open={popup.open} onOpenChange={popup.setOpen} trigger={
+    <Popover bare align="end" open={popup.open} onOpenChange={popup.setOpen} trigger={
       <button ref={trigger} data-navigation-manage-chats type="button" aria-haspopup="dialog" aria-expanded={popup.open}
         aria-controls={popup.open ? id : undefined} aria-label={t('projectMenu.manageSessions')} title={t('projectMenu.manageSessions')}
         onClick={event => {
           if (event.detail === 0 && !popup.open) requestAnimationFrame(() => panel.current?.querySelector('input')?.focus());
         }}
-        className="grid h-6 w-[22px] place-items-center rounded-[5px] text-[var(--text-muted)] hover:bg-[var(--bg-pressed)] hover:text-[var(--text)]">
-        <History size={14} aria-hidden />
+        className="grid h-[26px] w-[26px] place-items-center rounded-md text-[var(--text-muted)] outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]">
+        <History size={15} aria-hidden />
       </button>}>
       {/* the popup menu's card (globals.css .pc-menu) */}
       <div ref={panel} id={id} data-conversation-menu role="dialog" aria-label={t('project.sessionHistory')}
