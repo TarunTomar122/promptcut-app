@@ -16,10 +16,10 @@ The worker reads `latest.json` from the bucket. `pnpm --filter @promptcut/deskto
 ### 1. Dodo Payments
 
 1. Create the product. Under **License keys**, turn on license keys and set the **activation limit to 1**. One key works on one Mac. To move it to another Mac, the person uses Promptcut → License… → Deactivate this Mac, which frees the key. A second Mac trying the same key is told: "This key is already used on another Mac. Deactivate it there (Promptcut → License… → Deactivate this Mac), or contact support."
-2. Copy the product's checkout link into `packages/promptcut/product.json` as `desktop.dodo.buyUrl`. Put your support page or a `mailto:` address in `desktop.supportUrl`. The licence screen links to it next to that message. If someone can't reach their old Mac, you can deactivate the key's instance from the Dodo dashboard.
-3. Try everything in test mode first, with `desktop.dodo.mode: "test"` and `DODO_MODE = "test"`. Then switch both to `"live"`.
+2. The product's id and the business id go in `packages/promptcut/product.json` as `desktop.dodo.productId` and `desktop.dodo.businessId`. The app refuses a key for any other product when it is activated, and gives that activation back. Its checkout link, `https://checkout.dodopayments.com/buy/<product id>?quantity=1`, goes in `desktop.dodo.buyUrl`. Put your support page or a `mailto:` address in `desktop.supportUrl`. The licence screen links to it next to that message. If someone can't reach their old Mac, you can deactivate the key's instance from the Dodo dashboard.
+3. Both are `"live"`: `desktop.dodo.mode` and `DODO_MODE`. Set both to `"test"` only to try a test-mode product.
 
-The license endpoints are public, so neither the app nor this worker needs a Dodo API key.
+The license endpoints are public, so neither the app nor this worker needs a Dodo API key. Keep it that way. Dodo's validate endpoint only answers whether a key is valid, not which product it belongs to. So the worker can't tell a Promptcut key from another product's key. The app makes that check when the key is activated.
 
 ### 2. Cloudflare
 

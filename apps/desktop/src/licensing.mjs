@@ -24,14 +24,14 @@ function macName() {
 }
 
 /**
- * @param {{ required: boolean, dataDir: string, productName: string, dodo: { mode?: string, buyUrl?: string } | null, supportUrl?: string,
+ * @param {{ required: boolean, dataDir: string, productName: string, dodo: { mode?: string, productId?: string, businessId?: string, buyUrl?: string } | null, supportUrl?: string,
  *           seal: (text: string) => Buffer, unseal: (data: Buffer) => string, getWindow: () => Electron.BaseWindow | null }} options
  */
 export function startLicensing({ required, dataDir, productName, dodo, supportUrl = '', seal, unseal, getWindow }) {
   if (!required) return { required: false, ensure: async () => ({ ok: true, dismiss: () => {} }), credentials: () => null, show: null, close: () => {} };
   const license = createLicense({
     store: licenseFile({ file: join(dataDir, 'license.bin'), seal, unseal }),
-    dodo: createDodo({ mode: dodo?.mode === 'test' ? 'test' : 'live' }),
+    dodo: createDodo({ mode: dodo?.mode === 'test' ? 'test' : 'live', productId: dodo?.productId ?? '', businessId: dodo?.businessId ?? '' }),
   });
   const buyUrl = /^https:\/\//.test(dodo?.buyUrl ?? '') ? dodo.buyUrl : '';
   /* product.json's `desktop.supportUrl`: a page or a mailto: link, offered when a key is in use on another Mac */
