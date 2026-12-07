@@ -5,9 +5,9 @@ import { dirname } from 'node:path';
 import { inside, listFiles } from './files.mjs';
 import { tempPath } from './atomic.mjs';
 import { SOURCE_SUFFIX, publicSourceUrl, readAssetSource, sourceRecord } from './asset-source-record.mjs';
-import { MEDIA } from '../../src/media-download.mjs';
+import { AUDIO, MEDIA } from '../../src/media-download.mjs';
 export { SOURCE_SUFFIX, readAssetSource, restrictions } from './asset-source-record.mjs';
-export { downloadAsset } from '../../src/media-download.mjs';
+export { downloadAsset, downloadAudio } from '../../src/media-download.mjs';
 
 /** @typedef {import('./asset-source-record.mjs').Source} Source */
 /** @typedef {{ path: string, bytes: Uint8Array, source: Source }} SourcedAsset */
@@ -22,9 +22,9 @@ export function freshAssetName(name) {
  */
 export async function saveSourcedAssets(root, files) {
   const batch = files.map(({ path, bytes, source }) => {
-    if (!/^assets\/(?:image|video)\/[^/\\:]+$/.test(path) || !Object.values(MEDIA).some((ext) => path.endsWith('.' + ext))) {
-      throw new Error('Expected an image or video asset path.');
-    }
+    const picture = /^assets\/(?:image|video)\/[^/\\:]+$/.test(path) && Object.values(MEDIA).some((ext) => path.endsWith('.' + ext));
+    const effect = /^assets\/audio\/sfx\/[^/\\:]+$/.test(path) && Object.values(AUDIO).some((ext) => path.endsWith('.' + ext));
+    if (!picture && !effect) throw new Error('Expected an image, video or sound effect asset path.');
     const asset = inside(root, path);
     const sidecar = inside(root, path + SOURCE_SUFFIX);
     const record = sourceRecord(source);
@@ -86,7 +86,7 @@ export async function creditsMarkdown(root, { paths, required = [], empty = true
     : await listAssetSources(root);
   const usable = new Set(assets.filter(({ source }) => source?.attribution && source.source_url && source.license && source.license !== 'unknown').map(({ path }) => path));
   const missing = required.find((path) => !usable.has(path));
-  if (missing) throw new Error(`Music credits are missing for ${missing}. Restore its .source.json before exporting.`);
+  if (missing) throw new Error(`Credits are missing for ${missing}. Restore its .source.json before exporting.`);
   assets.sort((a, b) => a.path.localeCompare(b.path));
   const escaped = (/** @type {unknown} */ value) => String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/[<>\\`*_[\]]/g, '\\$&');
   const link = (/** @type {unknown} */ value) => {

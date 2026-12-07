@@ -22,12 +22,20 @@ export const stillVision = async (options) => (await import('./lib/vision-stills
 
 /** @typedef {import('./lib/drawing.mjs').LookArgs} LookArgs   what a plugin's look was asked */
 /**
- * The film's dialogue cleaned (server/sound-actions `voice`: high-pass, gentle denoise, de-ess, compression, presence
+ * The film's dialogue cleaned (server/sound-actions `voice`: high-pass, denoise matched to the noise, de-ess, compression, presence
  * EQ), over `input`'s range or the whole film; reversible with `restore`.
  * @param {string} root @param {Record<string, unknown>} [input] @param {AbortSignal} [signal]
  * @param {(step: { before: { text: string, rev: string }, after: { text: string, rev: string } }) => void} [onHistory]
  */
 export const cleanVoice = async (root, input = {}, signal, onHistory) => (await import('./server/sound-actions.mjs')).voice(root, input, signal, onHistory);
+
+/**
+ * Sound effects for the edit (server/sound-actions `autoSfx`), only when the person asks for them: a few, on the
+ * moments that want one, each landing on its frame. Run again, it replaces its own; `remove` takes them off.
+ * @param {string} root @param {{ remove?: boolean, dry?: boolean, start?: number, end?: number }} [input] @param {AbortSignal} [signal]
+ * @param {(step: { before: { text: string, rev: string }, after: { text: string, rev: string } }) => void} [onHistory]
+ */
+export const autoSfx = async (root, input = {}, signal, onHistory) => (await import('./server/sound-actions.mjs')).autoSfx(root, input, signal, onHistory);
 
 /** The film's markers (`.promptcut/markers.json`), read and written. */
 export { readMarkers, writeMarkers } from './markers.mjs';
