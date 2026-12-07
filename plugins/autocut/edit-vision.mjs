@@ -62,7 +62,7 @@ export async function faceTracks(film, batches, signal) {
 
 const WIDTH = 320, HEIGHT = 180, TILE = 20, COLUMNS = WIDTH / TILE;
 // Sample right-angle UI edges and flat fills. Motion alone also finds animals and scenery.
-function looksLikeInterface(frame) {
+export function looksLikeInterface(frame) {
   let flat = 0, edges = 0;
   for (let y = 1; y < HEIGHT - 1; y++) {
     for (let x = 1; x < WIDTH - 1; x++) {

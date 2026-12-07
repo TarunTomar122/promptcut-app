@@ -8,6 +8,7 @@ import { cutPlan, PACES, planCuts, round } from './planner.mjs';
 import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
 import { verifyPlan } from './verify.mjs';
 import { withLookFile } from './looks.mjs';
+import { takeLook } from './grade-fit.mjs';
 import { findRetakes, restartRanges } from './retakes.mjs';
 import { carryFraming, framing, framingModes, withoutFraming } from './framing.mjs';
 import { carryLoading, loadingBase, loadingForRecut, restyleLoading } from './speed-loading.mjs';
@@ -26,6 +27,8 @@ import { publishBrollAssets } from './broll-assets.mjs';
 import { balanceStage, DEFAULT_SOUND, soundSetting, soundSignature, withSoundSetting } from './sound.mjs';
 export { STORE } from './state.mjs';
 const sessionCache = new Map();
+/** The take a clip plays, measured for its look to be fitted to it (grade-fit.mjs); null when it can't be. */
+const takeOf = (root, film, clip, signal) => takeLook(film, root, readable(root, clip.src), signal);
 
 function rememberAnalysis(signature, analysis) {
   sessionCache.delete(signature);
@@ -187,7 +190,7 @@ export async function lookDraft(root, input = {}) {
   if (!saved) throw new HttpError(409, 'This clip is not cut yet: its preview shows the look.');
   const { look } = await withLookFile(root, { look: input.look && typeof input.look === 'object' ? input.look : { on: false } });
   let style = original.style;
-  if (look.on && look.path) style = await lookStyle(root, style, look, await readLook(root, look));
+  if (look.on && look.path) style = await lookStyle(root, style, look, await readLook(root, look), await takeOf(root, film, original));
   const clips = (current.value?.tracks ?? []).flatMap((track) => track.clips)
     .filter((clip) => film.kindOf(clip) === 'video' && (clip.id === anchor.id || clip.attrs?.[OWNER] === anchor.id)).map((clip) => clip.id);
   return { files: chainOf(style), clips };
@@ -211,7 +214,7 @@ export async function previewLayers(root, input = {}, { onHistory } = {}) {
     }
   }
   if (look.on) {
-    const shown = await lookStyle(root, style, look, read);
+    const shown = await lookStyle(root, style, look, read, await takeOf(root, film, original));
     const grade = gradeChanges(chainOf(style), chainOf(shown));
     if (grade.added.length || grade.removed.length) {
       owned.grade = grade;
@@ -587,7 +590,7 @@ export async function effectsStage(root, film, previous, modules, value, { progr
 async function restyle(root, { film, current, anchor, original, saved }, previous, modules, { progress, signal, onHistory, format, clean = false }) {
   const styled = async (set) => {
     let style = set.mirror.on ? mirrored(film, original.style) : original.style;
-    if (set.look.on) style = await lookStyle(root, style, set.look, await readLook(root, set.look));
+    if (set.look.on) style = await lookStyle(root, style, set.look, await readLook(root, set.look), await takeOf(root, film, original, signal));
     return Object.fromEntries(film.declarations(style ?? ''));
   };
   const lookChanged = JSON.stringify(previous.look) !== JSON.stringify(modules.look) || JSON.stringify(previous.mirror) !== JSON.stringify(modules.mirror);
@@ -711,6 +714,8 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const hadFraming = beforeClips.some((clip) => framingModes.some((mode) => framing(clip, mode)));
   const build = { ...selection, original: buildOriginal, current: base };
   const look = await readLook(root, modules.look);
+  /* the take measured for the look while it is heard (a few seconds, once a take) */
+  const taking = modules.look.on && look ? takeOf(root, film, original, signal) : null;
   /* the cut so far on the timeline while the rest of the take is heard (a draft: never in the history, put back if the
      run does not finish); the last draft's revision is the one the finished cut replaces */
   let drafted = null;
@@ -753,7 +758,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
   const prepared = withKept(analyzed, keep);
   if (keep) modules.cuts.keep = keepIntervals(keep, prepared.report.restored_cuts ?? []);
   let style = modules.mirror.on ? mirrored(film, original.style) : original.style;
-  if (modules.look.on) style = await stage(progress, 'look', () => lookStyle(root, style, modules.look, look), { look: lookId(modules.look) });
+  if (modules.look.on) style = await stage(progress, 'look', async () => lookStyle(root, style, modules.look, look, await taking), { look: lookId(modules.look) });
   else progress({ step: 'look', status: 'skipped', reason: 'disabled' });
   let captions = null;
   /* the same cut and the same caption settings: the captions there now are kept as they are (a word the person fixed
