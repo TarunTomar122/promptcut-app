@@ -228,9 +228,11 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 .pick svg { position: absolute; right: 9px; pointer-events: none; color: var(--text-2); transform: rotate(90deg); }
 .stat { border-radius: 12px; padding: 12px 12px 12px; background: var(--bg-raised); border: 1px solid var(--line); display: grid; gap: 6px; }
 .stat .big { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+/* how long the video is now, large; what it was beside it; what Auto did (its cuts, how much shorter) in the colour
+   of what the AI did */
 .stat .big s { color: var(--text-2); text-decoration: none; font-size: 13px; }
-.stat .big b { font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
-.stat .big em { margin-left: auto; font-style: normal; font-size: 13px; color: var(--accent); font-weight: 600; }
+.stat .big b { font-size: 34px; line-height: 36px; font-weight: 500; letter-spacing: -.02em; }
+.stat .meta .did { color: var(--dawn-text, var(--dawn, #f0b27a)); font-weight: 500; }
 .stat .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 24px; color: var(--text-2); font-size: 12.5px; }
 /* the accent is kept for switches on, the one action and what is picked: a status is said in plain words, a green tick */
 .stat .meta .ok, .foot .state.ok { color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; }
@@ -295,9 +297,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 .sw::before, .sw-vis::before { content: ""; position: absolute; left: 4px; top: 5px; width: 32px; height: 18px; border-radius: 999px; background: color-mix(in srgb, var(--text) 22%, transparent); transition: background .15s; }
 .sw::after, .sw-vis::after { content: ""; position: absolute; top: 7px; left: 6px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0005; transition: left .15s; }
 .sw[aria-checked="true"]::before, input:checked + .sw-vis::before { background: var(--on); }
-.sw[aria-checked="true"]::after, input:checked + .sw-vis::after { left: 20px;
-  /* on is said without the colour too: the knob to the right, a tick in it */
-  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23262626' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center / 10px no-repeat; }
+/* on is said without the colour too: the knob is at the right */
+.sw[aria-checked="true"]::after, input:checked + .sw-vis::after { left: 20px; }
 @media (forced-colors: active) { .sw::before, .sw-vis::before { border: 1px solid CanvasText; } }
 .sw-vis { position: relative; width: 40px; height: 28px; flex: none; }
 input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 999px; }
@@ -1280,16 +1281,15 @@ export default class PromptcutModules extends HTMLElement {
     const v = r.verify && typeof r.verify === 'object' ? r.verify : null;
     const issues = Array.isArray(v?.remaining_issues) ? v.remaining_issues.length : 0;
     const kept = Array.isArray(r.restored_cuts) ? r.restored_cuts.length : 0;
-    const checked = v
-      ? (issues ? `<span class="warn">${esc(plural(issues, 'cut'))} may clip a word</span>`
-        : `<span class="ok" title="Every cut was listened to again, so no word is clipped">${svg('check', 13)} Checked for clipped words</span>`)
-      : '<span>Not checked for clipped words</span>';
-    const cuts = removed.length || kept ? `<button class="link" data-review title="See and hear every cut">${esc(plural(removed.length, 'cut'))}</button>` : '<span>No cuts</span>';
+    /* that every cut was listened to again is not said (it is what always happens): only that some may clip a word */
+    const checked = v && issues ? `<span class="warn">${esc(plural(issues, 'cut'))} may clip a word</span>` : '';
+    const shorter = Math.max(0, Math.round(before - after));
+    const cuts = removed.length || kept ? `<button class="link did" data-review title="See and hear every cut">${esc(plural(removed.length, 'cut'))}</button>` : '<span>No cuts</span>';
     return `<div class="stat">
       ${s.launchMade ? `<div class="reel-made">${svg('check', 15)}<b>Launch film made</b></div>` : ''}
-      <div class="big"><s>${esc(mmss(before))} →</s><b>${esc(mmss(after))}</b><em>−${Math.max(0, Math.round(before - after))}s</em></div>
-      <div class="meta">${cuts}${kept ? `<span aria-hidden="true">·</span><span>${kept} kept</span>` : ''}<button class="link read" data-transcript title="Every word, with the cuts crossed out">Read transcript${svg('chev', 12)}</button></div>
-      <div class="meta">${checked}</div>
+      <div class="big"><b>${esc(mmss(after))}</b><s>was ${esc(mmss(before))}</s></div>
+      <div class="meta">${cuts}${shorter ? `<span aria-hidden="true">·</span><span class="did">${shorter} s shorter</span>` : ''}${kept ? `<span aria-hidden="true">·</span><span>${kept} kept</span>` : ''}<button class="link read" data-transcript title="Every word, with the cuts crossed out">Read transcript${svg('chev', 12)}</button></div>
+      ${checked ? `<div class="meta">${checked}</div>` : ''}
       ${spots}
     </div>`;
   }
@@ -1503,7 +1503,7 @@ export default class PromptcutModules extends HTMLElement {
         look: m.look?.on ? `${this.lookNames[preset] ?? 'Custom'}` : 'Off',
         captions: m.captions?.on ? `${({ quiet: 'Quiet', bold: 'Bold', boxed: 'Boxed' }[m.captions?.style] ?? 'On')}` : 'Off',
         mirror: m.mirror?.on ? 'Flipped' : 'Off',
-        sound: m.sound?.on ? `${MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium'} music` : 'Off',
+        sound: m.sound?.on ? `${MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium'}` : 'Off',
         broll: m.broll?.on ? (m.broll?.amount === 'lots' ? 'Lots' : 'A few') : 'Off',
         brollstyle: s.brollStyles?.find((x) => x.id === (s.brollStyle ?? 'punchy'))?.name ?? 'Punchy',
       };
