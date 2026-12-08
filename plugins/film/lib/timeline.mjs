@@ -1851,7 +1851,8 @@ function showPictureGrade(c) {
  */
 function gradeLive(c) {
   const lut = ungraded ? null : c.draft ?? (c.awake && !c.gradedSrc ? c.liveLut : null);
-  if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut, c.draft ? 1 : c.lutAmount ?? 1)) { c.lutHold = 0; return; }
+  if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut, c.draft ? 1 : c.lutAmount ?? 1)) { c.lutHold = 0; c.drawnLut = lut; return; }
+  c.drawnLut = null;
   /* a picture held over a change of file or grade (rest's hold) stays until the new one can be shown: its file's first
      frame, and its grade's LUT when it is drawn here (never longer than HOLD_MS) */
   if (c.lutHold && performance.now() - c.lutHold < HOLD_MS && !renderOn
@@ -2857,11 +2858,19 @@ window.__filmEditor = {
           if (c.drafting !== token) return;
           c.baking = true;
           void liveBake(files, texts, `draft:${token}`, DRAFT_SIZE).then((baked) => {
-            c.baking = false;
             if (c.drafting === token && baked) window.__filmEditor.stage.grade(id, baked);
             const next = c.nextBake;
             c.nextBake = null;
-            next?.();
+            if (next) { c.baking = false; next(); return; }
+            /* nothing newer asked: the same grade at full size, so what is shown is what will be written */
+            if (c.drafting !== token) { c.baking = false; return; }
+            void liveBake(files, texts, `draft:${token}`, LIVE_SIZE).then((exact) => {
+              c.baking = false;
+              if (c.drafting === token && exact) window.__filmEditor.stage.grade(id, exact);
+              const after = c.nextBake;
+              c.nextBake = null;
+              after?.();
+            });
           });
         };
         if (c.baking) c.nextBake = bake;
@@ -2933,11 +2942,24 @@ window.__filmEditor = {
         }
       }
     },
+    /** The grade state of the video clips on the picture (for checks). */
+    gradeState: () => clips.filter((c) => c.kind === 'video' && c.shown).map((c) => ({
+      id: c.id, ask: gradeAsk(c), graded: c.graded, gradeTo: c.gradeTo, gradedSrc: c.gradedSrc ?? null, liveLut: c.liveLut?.key ?? null,
+      draft: c.draft ? (c.draft.key ?? 'files') : null, baking: Boolean(c.baking), lutHold: c.lutHold ?? 0, awake: Boolean(c.awake), src: c.el.currentSrc,
+    })),
     /** How many clips on the picture now are still being given a new grade (an editor shows it busy meanwhile). */
     grading() {
       let n = 0;
+      if (ungraded || renderOn) return 0;
       for (const c of clips) {
-        if (c.kind === 'video' && c.shown && (c.baking || c.gradeTo !== undefined || c.lutHold > 0)) n++;
+        if (c.kind !== 'video' || !c.shown) continue;
+        if (c.baking || c.gradeTo !== undefined || c.nextBake) { n++; continue; }
+        /* a grade dragged: until that very LUT is drawn over the picture */
+        if (c.draft) { if (c.drawnLut !== c.draft) n++; continue; }
+        const ask = gradeAsk(c);
+        if (!ask) continue;
+        /* written: its graded copy playing, or its LUT drawn over its own file */
+        if (c.gradedSrc ? c.el.readyState < 2 : c.drawnLut?.key !== ask) n++;
       }
       return n;
     },

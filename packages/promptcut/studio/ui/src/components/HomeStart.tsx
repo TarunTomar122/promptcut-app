@@ -181,17 +181,17 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
           <button type="button" onClick={() => { setText('Turn this podcast into three short clips with captions'); box.current?.focus(); }}><Mic size={14} /> Podcast clips</button>
         </div>
         </div>
-        {/* beside the prompt, the plainest start: a video dropped (or chosen) here is cut at once. One dropped anywhere
-            else on the page waits in the prompt for words */}
-        <button type="button" className={styles.drop} data-home-drop="" disabled={Boolean(shownBusy)} onClick={() => cutPicker.current?.click()}
-          onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); setOver(true); } }}
-          onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); setOver(false); cutFrom([...e.dataTransfer.files]); }}>
-          <span className={styles.dropMark}><Upload size={18} strokeWidth={1.8} aria-hidden /></span>
-          <b>Drop a video to cut it</b>
-          <span>or choose a file</span>
-        </button>
+        {/* the first time: where footage goes, beside the prompt (a drop anywhere on the page does the same); after
+            that the prompt is enough (a video with its Lite .promptcut file goes on from where Lite left it) */}
+        {returning ? null : (
+          <button type="button" className={styles.drop} data-home-drop="" disabled={Boolean(shownBusy)} onClick={() => filePicker.current?.click()}>
+            <span className={styles.dropMark}><Upload size={18} strokeWidth={1.8} aria-hidden /></span>
+            <b>Drop a video here</b>
+            <span>or choose one</span>
+          </button>
+        )}
         </div>
-        <input ref={filePicker} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) addFiles(f); }} />
+        <input ref={filePicker} type="file" accept="video/*,.promptcut" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) addFiles(f); }} />
         <input ref={cutPicker} type="file" accept="video/*,.promptcut" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) cutFrom(f); }} />
       </section>
       {reel ? <ReelDialog initial={reel.files} initialLink={reel.link} onClose={() => setReel(null)} /> : null}
