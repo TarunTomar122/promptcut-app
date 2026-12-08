@@ -42,6 +42,30 @@ function useLibrary(): Library {
   return library;
 }
 
+/* a video to try Promptcut on without one of your own: Tarun talking about Promptcut (2½ minutes, ums and all), from the
+   release server; fetched when asked (never in the background), kept for the rest of the session */
+const SAMPLE_URL = 'https://promptcut-releases.tarat211.workers.dev/sample';
+let sample: File | null = null;
+async function getSample(progress: (percent: number | null) => void): Promise<File> {
+  if (sample) return sample;
+  const res = await fetch(SAMPLE_URL).catch(() => null);
+  if (!res?.ok || !res.body) throw new Error('The sample video could not be downloaded. Check your internet and try again.');
+  const total = Number(res.headers.get('content-length')) || 0;
+  const reader = res.body.getReader();
+  const parts: BlobPart[] = [];
+  let got = 0;
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value as BlobPart);
+    got += value.length;
+    progress(total ? Math.min(99, Math.round((got / total) * 100)) : null);
+  }
+  sample = new File(parts, 'Promptcut sample.mp4', { type: 'video/mp4', lastModified: Date.now() });
+  return sample;
+}
+
 const VIDEO = /\.(mp4|mov|m4v|mkv|webm|avi|mts|m2ts|hevc|3gp)$/i;
 const isVideo = (f: File) => (f.type.startsWith('video/') || VIDEO.test(f.name)) && f.size > 0;
 /** A project's name from what was asked: its first words, as the home chat names one. */
@@ -64,6 +88,24 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
   const [error, setError] = React.useState<string | null>(null);
   /* a cut started: what went wrong with an earlier try goes */
   const cutFrom = (files: File[]) => { setError(null); void startCut(files); };
+  /* no video of their own to hand: the sample, cut as a dropped one is */
+  const trySample = async () => {
+    if (lock.current) return;
+    lock.current = true;
+    setError(null);
+    try {
+      setBusy('Getting the sample video…');
+      const file = await getSample((percent) => setBusy(percent === null ? 'Getting the sample video…' : `Getting the sample video… ${percent}%`));
+      setBusy(null);
+      lock.current = false;
+      cutFrom([file]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+      lock.current = false;
+    }
+  };
   const [reel, setReel] = React.useState<{ link: string; files: File[] } | null>(null);
   const [launch, setLaunch] = React.useState<File[] | null>(null);
   React.useEffect(() => { inPrompt.files = files; return () => { inPrompt.files = []; }; }, [files]);
@@ -175,6 +217,7 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
         </form>
         {shownError ? <p className={styles.error} role="alert">{shownError}</p> : null}
         <div className={styles.chips}>
+          <button type="button" onClick={() => void trySample()} disabled={Boolean(shownBusy)} data-try-sample=""><Play size={14} /> Try a sample video</button>
           <button type="button" onClick={() => cutPicker.current?.click()}><Scissors size={14} /> Cut a talking head</button>
           {autocut ? <button type="button" onClick={() => setReel({ link: '', files })}><Copy size={14} /> Copy a reel</button> : null}
           {autocut ? <button type="button" onClick={() => setLaunch(files)}><Clapperboard size={14} /> Launch video</button> : null}

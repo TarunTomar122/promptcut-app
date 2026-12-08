@@ -56,6 +56,7 @@ async function cached(cache, key, now, read) {
 export async function handle(request, env, { fetch: get = fetch, now = Date.now, cache = memory } = {}) {
   const url = new URL(request.url);
   if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download') return download(env, url, now, cache);
+  if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/sample') return sampleVideo(env, request, now, cache);
   if (request.method !== 'POST' || !['/activate', '/latest'].includes(url.pathname)) return new Response('Not found', { status: 404 });
   try {
     const body = await request.json().catch(() => ({}));
@@ -88,6 +89,26 @@ async function download(env, url, now, cache) {
     return new Response(null, { status: 302, headers: { location: await link(env, file.key, now), 'cache-control': 'no-store' } });
   } catch {
     return text('Downloads are unavailable right now. Please try again in a minute.', 503);
+  }
+}
+
+/** The app's sample video (home: "Try a sample video"), kept in the bucket at SAMPLE (release:publish never removes it). */
+export const SAMPLE = 'sample/promptcut-sample.mp4';
+
+/**
+ * GET /sample: the sample video itself, streamed from the bucket for the app's page to read (so any origin may), or a
+ * HEAD for its size. Paused by the spending guard like the rest.
+ */
+async function sampleVideo(env, request, now, cache) {
+  const open = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+  try {
+    if (await cached(cache, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) return new Response('Paused', { status: 503, headers: open });
+    const object = request.method === 'HEAD' ? await env.RELEASES.head(SAMPLE) : await env.RELEASES.get(SAMPLE);
+    if (!object) return new Response('No sample video', { status: 404, headers: open });
+    const headers = { ...open, 'content-type': 'video/mp4', 'content-length': String(object.size) };
+    return new Response(request.method === 'HEAD' ? null : object.body, { headers });
+  } catch {
+    return new Response('Unavailable', { status: 503, headers: open });
   }
 }
 

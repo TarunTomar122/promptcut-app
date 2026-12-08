@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FREE, guardUsage, handle, overLimits, presign, readUsage } from './index.mjs';
+import { FREE, SAMPLE, guardUsage, handle, overLimits, presign, readUsage } from './index.mjs';
 
 const NOW = Date.UTC(2026, 11, 7, 12, 0, 0);
 const GB = 1e9;
@@ -134,6 +134,23 @@ test('GET /download: anyone is sent to a fresh 15-minute link to the newest .dmg
   assert.equal(link.searchParams.get('X-Amz-Expires'), '900');
   assert.ok(!res.headers.get('location').includes('shh-secret'), 'the secret never leaves');
   assert.deepEqual(dodo.calls, [], 'no license check');
+});
+
+test('GET /sample: the sample video streamed with its size, readable from any page; none is 404; paused is 503', async () => {
+  const bucket = fakeBucket();
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  bucket.get = async (key) => (key === SAMPLE ? { body: new Blob([bytes]).stream(), size: 4 } : null);
+  bucket.head = async (key) => (key === SAMPLE ? { size: 4 } : null);
+  const res = await get('/sample', envWith(bucket));
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  assert.equal(res.headers.get('content-type'), 'video/mp4');
+  assert.equal(res.headers.get('content-length'), '4');
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), bytes);
+  const head = await handle(new Request('https://releases.example/sample', { method: 'HEAD' }), envWith(bucket), { now: () => NOW, cache: {} });
+  assert.equal(head.headers.get('content-length'), '4');
+  assert.equal((await get('/sample', envWith())).status, 404);
+  assert.equal((await get('/sample', envWith(fakeBucket({ paused: { soft: true } })))).status, 503);
 });
 
 test('GET /download: no dmg for the chip is 404; paused is 503; the bucket failing is 503', async () => {
