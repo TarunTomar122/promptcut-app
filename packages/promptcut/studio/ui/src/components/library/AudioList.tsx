@@ -52,6 +52,7 @@ export interface Player<T extends Playable = LibraryItem> {
   toggle: (item: T, src?: string) => void;
   pause: () => void;
   seek: (sec: number) => void;
+  setVolume: (v: number) => void;
   readLevel: () => number;
   close: () => void;
 }
@@ -83,7 +84,7 @@ export function usePlayer<T extends Playable>(onFailed: () => void, cacheKey: (i
   return {
     ...state, playing, loading, downloading,
     toggle: (next, src) => player.toggle(next, src ?? (state.item?.id === next.id ? undefined : libraryUrl(next.sample ?? next.id))),
-    pause: player.pause, seek: player.seek, readLevel: player.readLevel, close: player.close,
+    pause: player.pause, seek: player.seek, setVolume: player.setVolume, readLevel: player.readLevel, close: player.close,
   };
 }
 
@@ -329,8 +330,10 @@ export function useAssetPlaybackKey(active: boolean, toggle: () => void) {
 }
 
 /** Sounds, music and voice samples take over the transport under the viewer. */
-export function MiniPlayer<T extends Playable>({ target, player, name }: {
+export function MiniPlayer<T extends Playable>({ target, player, name, trying = false, onAdd, onDone }: {
   target: HTMLDivElement | null; player: Player<T>; name: string;
+  /** a piece of music tried under the film: said as a try, with Add and Done (LibraryTrial's bar) */
+  trying?: boolean; onAdd?: () => void; onDone?: () => void;
 }) {
   const t = useT();
   const { item } = player;
@@ -350,13 +353,19 @@ export function MiniPlayer<T extends Playable>({ target, player, name }: {
         {player.error ? <RotateCw size={PANE_ICON} /> : player.downloading ? <Square size={PANE_ICON - 3} fill="currentColor" />
           : active ? <Pause size={PANE_ICON} fill="currentColor" /> : <Play size={PANE_ICON} fill="currentColor" />}
       </button>
-      <span className="min-w-0 max-w-[36%] truncate text-[12px]" title={name}>{name}</span>
+      {trying
+        ? <span className="min-w-0 max-w-[36%] truncate text-[12px] text-[var(--text-muted)]" title={name}>Trying <b className="font-semibold text-[var(--text)]">{name}</b></span>
+        : <span className="min-w-0 max-w-[36%] truncate text-[12px]" title={name}>{name}</span>}
       {player.downloading || player.error ? null : <>
         <span className="shrink-0 text-[var(--text-muted)]">{say(at)}</span>
         <Scrub at={Math.min(at, length)} length={length} label={t('assetDrawer.seek')}
           onDrag={setDragged} onLet={(sec) => { player.seek(sec); setDragged(null); }} />
         <span className="shrink-0 text-[var(--text-muted)]">{say(length)}</span>
       </>}
+      {trying && onAdd ? <button type="button" data-library-trial-add="" onClick={onAdd} title="Put it in at the playhead"
+        className="h-7 shrink-0 rounded-md bg-[var(--accent)] px-3 text-[12px] font-semibold text-[var(--on-accent)] hover:brightness-110">Add</button> : null}
+      {trying && onDone ? <button type="button" data-library-trial-done="" onClick={onDone} title="Stop trying it (Esc)"
+        className="h-7 shrink-0 rounded-md px-2.5 text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">Done</button> : null}
     </div>
   );
   return target ? createPortal(bar, target) : bar;

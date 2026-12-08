@@ -87,6 +87,8 @@ const MUSIC = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /* a reel's length: seconds under a minute, else m:ss */
 const secs = (v) => { const t = Math.round(num(v)); return t < 60 ? `${t} s` : mmss(t); };
+/* a pause shorter than this is hard to hear on its own (the review folds them) */
+const SHORT_PAUSE = 0.3;
 const reasonOf = (cut) => { const first = String(cut?.reason ?? '').split('+').find((r) => REASONS[r]); return first ?? 'filler'; };
 /* a cut the person keeps (`cuts.keep`, spans or older starts): the same match `restore` uses to take one out again */
 const keptBy = (keep, cut) => keep.some((k) => {
@@ -380,6 +382,11 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .chips button:hover { color: var(--text); border-color: var(--border-strong, var(--border)); }
 .chips button[aria-pressed="true"] { color: var(--accent); font-weight: 600; background: var(--picked); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .cutlist { display: flex; flex-direction: column; padding: 0 6px; }
+.stat .next { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.stat .next .go { flex: 1; justify-content: center; }
+.stat .next .skip { color: var(--text-2); font-size: 12.5px; }
+.cutlist .fold { margin: 6px 6px 10px; height: 32px; border-radius: 8px; border: 1px dashed var(--line); color: var(--text-2); font-size: 12.5px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.cutlist .fold:hover { color: var(--text); border-color: var(--border-strong, var(--border)); }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 2px 4px 2px 0; border-radius: 8px; }
 .cut + .cut { border-top: 1px solid var(--line); }
 .cut:hover { background: var(--soft); }
@@ -513,7 +520,7 @@ export default class PromptcutModules extends HTMLElement {
     this.state = {
       draft: null, applied: false, report: null, clipId: null, clipAt: 0, clips: [], problem: null, error: null,
       busy: false, requestId: null, operation: null, reel: null, launchMade: false, steps: {}, recipe: read(PICKED) || 'x-edit', edited: false, loaded: false,
-      opened: readSession(OPENED) || null, filter: 'all', review: false, transcript: false, txAt: null, spots: [], arrange: null,
+      opened: readSession(OPENED) || null, filter: 'all', sort: 'time', showShort: false, skipped: [], review: false, transcript: false, txAt: null, spots: [], arrange: null,
       /* the transcript's search: what is typed, and the match gone to (-1: none yet) */
       txQuery: '', txHit: -1,
       stills: null, stillsKey: null, stillsError: false,
@@ -541,6 +548,8 @@ export default class PromptcutModules extends HTMLElement {
   }
 
   connectedCallback() {
+    /* another project: its own path and review order, not the last one's */
+    if (this.projectId && this.projectId !== this.getAttribute('project-id')) Object.assign(this.state, { skipped: [], sort: 'time', showShort: false });
     this.projectId = this.getAttribute('project-id');
     this.api = pluginApi(ID, { project: this.projectId });
     /* the film's markers (its B-roll spots among them) are the film plugin's */
@@ -1303,6 +1312,7 @@ export default class PromptcutModules extends HTMLElement {
       <div class="big"><b>${esc(mmss(Math.floor(after)))}</b><s>was ${esc(mmss(before))}</s></div>
       <div class="meta">${cuts}${shorter ? `<span aria-hidden="true">·</span><span class="did">${shorter} s shorter</span>` : ''}${kept ? `<span aria-hidden="true">·</span><span>${kept} kept</span>` : ''}<button class="link read" data-transcript title="Every word, with the cuts crossed out">Read transcript${svg('chev', 12)}</button></div>
       ${checked ? `<div class="meta">${checked}</div>` : ''}
+      ${this.nextHtml()}
       ${spots}
     </div>`;
   }
@@ -1379,7 +1389,7 @@ export default class PromptcutModules extends HTMLElement {
     const find = `<label class="find">${svg('search', 14)}<input type="search" data-tx-search placeholder="Search transcript" aria-label="Search the transcript" title="Enter: next match · Esc: clear" value="${esc(s.txQuery)}" autocomplete="off" spellcheck="false" ${off ? 'disabled' : ''}><output data-tx-count aria-live="polite"></output><button class="clear" data-tx-clear aria-label="Clear the search" title="Clear (Esc)" ${s.txQuery ? '' : 'hidden'}>${svg('close', 12)}</button></label>`;
     return `<div class="steps review tx">
       <div class="tx-head">
-        <div class="rv-head"><button class="back" data-tx-back aria-label="Back to all steps">${svg('back', 16)} Cuts</button><span class="count">${esc(plural(removed.length, 'cut'))} · −${saved}s</span></div>
+        <div class="rv-head"><button class="back" data-tx-back aria-label="Back to all steps">${svg('back', 16)} Transcript</button><span class="count">${esc(plural(removed.length, 'cut'))} · −${saved}s</span></div>
         ${find}
       </div>
       <div class="${s.busy ? 'locked' : ''}" ${s.busy ? 'inert' : ''}>
@@ -1387,6 +1397,24 @@ export default class PromptcutModules extends HTMLElement {
         ${body}
       </div>
     </div>`;
+  }
+
+  /* after the cut, one thing to do next (Lite's path too): a look, captions, then Export; each can be skipped */
+  nextStep() {
+    const s = this.state, m = s.draft;
+    if (!m || !s.applied || s.busy || s.reel || s.review || s.transcript) return null;
+    const steps = [
+      ['look', 'Next: pick a look', !m.look?.on],
+      ['captions', 'Next: add captions', !m.captions?.on],
+    ];
+    const step = steps.find(([key, , open]) => open && !s.skipped.includes(key));
+    return step ? { key: step[0], label: step[1] } : { key: 'export', label: 'Next: export' };
+  }
+
+  nextHtml() {
+    const next = this.nextStep();
+    if (!next) return '';
+    return `<div class="next"><button class="go" data-next="${next.key}">${esc(next.label)}</button>${next.key === 'export' ? '' : `<button class="link skip" data-skip="${next.key}">Skip</button>`}</div>`;
   }
 
   /* the paragraphs, built once for these words, cuts and keeps (a run's progress redraws the panel, not them); each after
@@ -1435,8 +1463,17 @@ export default class PromptcutModules extends HTMLElement {
     const counts = { all: all.length };
     for (const c of all) counts[reasonOf(c)] = (counts[reasonOf(c)] ?? 0) + 1;
     if (s.filter !== 'all' && !counts[s.filter]) s.filter = 'all';
-    const shown = all.filter((c) => s.filter === 'all' || reasonOf(c) === s.filter);
+    const len = (c) => num(c.end) - num(c.start);
+    let shown = all.filter((c) => s.filter === 'all' || reasonOf(c) === s.filter);
+    if (s.sort === 'longest') shown = [...shown].sort((a, b) => len(b) - len(a));
+    /* the pauses too short to hear as one row, opened on asking: they were burying the cuts worth a listen */
+    const short = shown.filter((c) => !c.text && !c.back && len(c) < SHORT_PAUSE);
+    const folded = !s.showShort && short.length >= 3;
+    if (folded) shown = shown.filter((c) => !short.includes(c));
     const map = before > 0 ? `<div class="map" aria-label="Where the cuts are">${all.map((c) => `<i class="${c.back ? 'kept' : ''}" data-jump="${num(c.start)}" title="${esc(stamp(num(c.start)))} · ${esc(REASONS[reasonOf(c)][0])}" style="left:${(num(c.start) / before * 100).toFixed(2)}%;width:${(Math.max(0.12, num(c.end) - num(c.start)) / before * 100).toFixed(2)}%"></i>`).join('')}</div>` : '';
+    const order = `<div class="chips" role="group" aria-label="Order">${[['time', 'In order'], ['longest', 'Longest first']].map(([k, n]) => `<button aria-pressed="${s.sort === k}" data-sort="${k}">${n}</button>`).join('')}</div>`;
+    const fold = folded ? `<button class="fold" data-show-short>${esc(plural(short.length, 'short pause'))} under ${SHORT_PAUSE} s · Show</button>`
+      : s.showShort && short.length >= 3 ? `<button class="fold" data-show-short>Hide the ${short.length} short pauses</button>` : '';
     const filters = `<div class="chips" role="group" aria-label="Show">${[['all', 'All'], ...Object.entries(REASONS).map(([k, [, n]]) => [k, n])].filter(([k]) => k === 'all' || counts[k]).map(([k, n]) => `<button aria-pressed="${s.filter === k}" data-filter="${k}">${esc(n)} ${counts[k] ?? 0}</button>`).join('')}</div>`;
     const list = shown.map((c) => {
       const reason = reasonOf(c);
@@ -1451,8 +1488,8 @@ export default class PromptcutModules extends HTMLElement {
     return `<div class="steps review">
       <div class="rv-head"><button class="back" data-review-back aria-label="Back to all steps">${svg('back', 16)} Cuts</button><span class="count">${esc(plural(removed.length, 'cut'))} · −${saved}s</span></div>
       <div class="${s.busy ? 'locked' : ''}" ${s.busy ? 'inert' : ''}>
-        <div class="rv-top"><p class="hint">Click a cut to hear it. Keep puts it back in your video.</p>${map}${filters}</div>
-        <div class="cutlist">${list}</div>
+        <div class="rv-top"><p class="hint">Click a cut to hear it. Keep puts it back in your video.</p>${map}${filters}${order}</div>
+        <div class="cutlist">${list}${fold}</div>
       </div>
     </div>`;
   }
@@ -1712,6 +1749,21 @@ export default class PromptcutModules extends HTMLElement {
     $$('[data-pace]').forEach((b) => b.addEventListener('click', () => { if (s.draft?.cuts?.pace !== b.dataset.pace || !s.draft?.cuts?.on) this.change('cuts', { pace: b.dataset.pace, on: true }); }));
     this.root.querySelector('[data-retakes]')?.addEventListener('change', (e) => this.change('cuts', { retakes: e.target.checked }));
     $$('[data-filter]').forEach((b) => b.addEventListener('click', () => { s.filter = b.dataset.filter; this.draw(); }));
+    $$('[data-next]').forEach((b) => b.addEventListener('click', () => {
+      const key = b.dataset.next;
+      if (key === 'export') { window.dispatchEvent(new CustomEvent('promptcut:ask-export', { detail: { projectId: this.projectId } })); return; }
+      s.opened = key; writeSession(OPENED, key);
+      const m = s.draft ?? {};
+      /* turned on as the recipe would have it, when the draft never had one (a look file of the person's own kept) */
+      const first = {
+        look: m.look?.path ? {} : { preset: m.look?.preset ?? 'clean-natural' },
+        captions: { style: m.captions?.style ?? 'quiet' },
+      }[key] ?? {};
+      this.change(key, { ...first, on: true });
+    }));
+    $$('[data-skip]').forEach((b) => b.addEventListener('click', () => { s.skipped = [...s.skipped, b.dataset.skip]; this.draw(); }));
+    $$('[data-sort]').forEach((b) => b.addEventListener('click', () => { s.sort = b.dataset.sort; this.draw(); }));
+    $$('[data-show-short]').forEach((b) => b.addEventListener('click', () => { s.showShort = !s.showShort; this.draw(); }));
     /* a cut's join heard from a moment before it; one brought back is shown where it plays again */
     $$('[data-jump]').forEach((b) => b.addEventListener('click', () => {
       const at = this.filmTime(Number(b.dataset.jump), removed());

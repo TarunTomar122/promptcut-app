@@ -105,6 +105,7 @@ import { ViewerBar } from './ViewerBar';
 import { AudioMeters, AUDIO_METERS_WIDTH } from './AudioMeters';
 import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
 import { ShapeChips } from './ShapeChips';
+import { ChatSideSettings, useChatSide } from './ChatSideSettings';
 import type { PlaybackClock } from './LiveTime';
 import { ExportCenter } from './export/ExportCenter';
 import { PasteAttrsDialog } from './PasteAttrsDialog';
@@ -384,6 +385,7 @@ export function ProjectView({ projectId, onProject }: {
      (shell/workbenches); what it asks of the edit as it changes that is kept here */
   /* opening it stops the film playing (the panes under it are hidden): the player's pause, set once it is made */
   const pauseRef = React.useRef<() => void>(() => {});
+  const toggleRef = React.useRef<() => void>(() => {});
 
   /* ── transport: the sound is the clock; the picture follows it, drawn in the preview from the player's line ── */
   const player = React.useRef(new Player());
@@ -555,6 +557,7 @@ export function ProjectView({ projectId, onProject }: {
     const from = loopRef.current ? playStart(now * 1000, rangeNowRef.current, player.current.duration * 1000) / 1000 : now;
     startPlayback(from);
   }, [pause, startPlayback, stopShuttle]);
+  toggleRef.current = toggle;
   /** J, K or L pressed (see lib/timeline-keys shuttleRate). */
   const shuttle = React.useCallback((key: 'j' | 'k' | 'l') => {
     const was = shuttleRateRef.current || (player.current.playing ? player.current.rate : 0);
@@ -975,6 +978,10 @@ export function ProjectView({ projectId, onProject }: {
   const [inspectorAsked, setInspectorAsked] = React.useState(false);
   React.useEffect(() => { if (!inspectorOpen) setInspectorAsked(false); }, [inspectorOpen]);
   const filmRead = Boolean(layoutFilm);
+  /* the app's chat column (apps/desktop), when it is shown and wide enough: what is picked is set up there, over the
+     chat, so the tool open at the left (Effects, Text…) stays open while it is adjusted */
+  const chatSide = useChatSide();
+  const [chatTab, setChatTab] = React.useState<'settings' | 'chat'>('settings');
   /**
    * How the edit's blocks are drawn where the panels are docked, in `room` (the row's width beside the viewer, the
    * column's height; 0: not measured yet), with their places (by id) and, where the panels float, their boxes.
@@ -1003,7 +1010,10 @@ export function ProjectView({ projectId, onProject }: {
        place (never at the picture's other side there). Beside the picture only when the library is put away or is
        under the work */
     const inspectorShort = beside != null;
-    const inspectorOver = inspectorShort && Boolean(places.inspector?.open) && ((!inspectorIdle && !inspectorFile) || inspectorAsked);
+    const inspectorWants = Boolean(places.inspector?.open) && ((!inspectorIdle && !inspectorFile) || inspectorAsked);
+    /* with the chat's column beside the work, the settings go there, and the library keeps its place */
+    const inspectorInChat = inspectorShort && chatSide != null && inspectorWants;
+    const inspectorOver = inspectorShort && chatSide == null && inspectorWants;
     const inspectorShown = inspectorShort ? inspectorOver : Boolean(places.inspector?.open) && (Boolean(free) || !(rowNarrow && inspectorIdle));
     /* beside the picture, the inspector narrows (to its least) before the viewer goes under a comfortable width */
     const viewerFloor = COMFORTABLE_VIEWER;
@@ -1016,10 +1026,22 @@ export function ProjectView({ projectId, onProject }: {
     const layersShown = Boolean(places.layers?.open) && layersFit;
     return {
       timelineShownHeight, timelineMinHeight, timelineShown: Boolean(places.timeline?.open) && filmRead, inspectorShown, inspectorShownWidth, inspectorOver, inspectorShort,
-      layersWidth, layersShownWidth, layersFit, layersShown,
+      inspectorInChat, layersWidth, layersShownWidth, layersFit, layersShown,
     };
-  }, [timelineFit, timelineMin, inspectorIdle, inspectorFile, inspectorAsked, filmRead]);
-  const { inspectorShown, inspectorShownWidth, inspectorShort, layersShownWidth, layersFit, layersShown } = editSizes(arrangement.room, own.places, own.free);
+  }, [timelineFit, timelineMin, inspectorIdle, inspectorFile, inspectorAsked, filmRead, chatSide]);
+  const { inspectorShown: inspectorDocked, inspectorShownWidth: inspectorDockedWidth, inspectorShort, inspectorInChat, layersShownWidth, layersFit, layersShown } = editSizes(arrangement.room, own.places, own.free);
+  /* in the chat's column: shown there (its Chat tab lets the chat be read meanwhile, the pick kept) */
+  const inspectorShown = inspectorDocked || inspectorInChat;
+  const inspectorShownWidth = inspectorInChat && chatSide ? chatSide.width : inspectorDockedWidth;
+  /* something new picked: its settings come up, even after the chat was looked at */
+  const pickKey = selectedKeys.join(',');
+  React.useEffect(() => { setChatTab('settings'); }, [pickKey, inspectorContent]);
+  /* the chat asked for from anywhere (a reference, a skill, a question: apps/desktop bridge) is looked at */
+  React.useEffect(() => {
+    const shown = () => setChatTab('chat');
+    window.addEventListener('promptcut:chat-shown', shown);
+    return () => window.removeEventListener('promptcut:chat-shown', shown);
+  }, []);
 
   /* ── edits: the timeline's and the inspector's, turned into the server's operations by clip id ── */
   /* the picture's controls, set by FilmStageSelect (declared here: every edit asks it to write its arrow keys' first) */
@@ -2107,8 +2129,20 @@ export function ProjectView({ projectId, onProject }: {
   /* tried again, it starts again */
   const [libraryTrialRound, setLibraryTrialRound] = React.useState(0);
   const trialVideos = React.useRef<string[]>([]);
-  /* playing, the film is what is watched: the try goes */
-  React.useEffect(() => { if (playing || keptOver) dismissLibraryPreview.current(); }, [playing, keptOver]);
+  /* a piece of music tried (LibraryDrawer): the film plays under it from the playhead, and stops with it */
+  const musicTrying = React.useRef(false);
+  React.useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ projectId?: string | null; playing?: boolean }>).detail;
+      if (d?.projectId !== projectId) return;
+      if (d.playing) { musicTrying.current = true; if (!player.current.playing && !playPending.current) toggleRef.current(); }
+      else { musicTrying.current = false; pauseRef.current(); }
+    };
+    window.addEventListener('promptcut:music-trial', on);
+    return () => window.removeEventListener('promptcut:music-trial', on);
+  }, [projectId]);
+  /* playing, the film is what is watched: the try goes (not a music try, which plays with it) */
+  React.useEffect(() => { if ((playing && !musicTrying.current) || keptOver) dismissLibraryPreview.current(); }, [playing, keptOver]);
   const library = React.useMemo(() => {
     /* a transition page picked is no clip a transition goes on (the one just put in is picked) */
     const picked = () => selectedClips.flatMap((b) => (b.clipId && !isTransitionPage(b.src) ? [b.clipId] : []));
@@ -3216,6 +3250,14 @@ export function ProjectView({ projectId, onProject }: {
     else if (totalMs > 0) setExportTarget({ kind: 'film', range: markedRange });
     else toast.show(t('plugin.cut.project.filmNotReady'));
   }, [markedRange, previewError, totalMs, toast, t]);
+  /* Auto's "Next: export" (plugins/autocut) asks for the same window as the Export button */
+  const askExportRef = React.useRef(promptcutExport);
+  askExportRef.current = promptcutExport;
+  React.useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent<{ projectId?: string }>).detail?.projectId === projectId) askExportRef.current(); };
+    window.addEventListener('promptcut:ask-export', on);
+    return () => window.removeEventListener('promptcut:ask-export', on);
+  }, [projectId]);
   /* Clicking a range in chat briefly points it out, separately from the editing selection. */
   const [flashRange, setFlashRange] = React.useState<FilmRange | null>(null);
   React.useEffect(() => {
@@ -5658,6 +5700,8 @@ export function ProjectView({ projectId, onProject }: {
                           onClick={() => {
                             /* where the inspector takes the library's place, the button asks for it whatever is in hand, and gives the library back */
                             if (!inspectorShort) { setInspectorOpen(!inspectorOpen); return; }
+                            /* in the chat's column with the chat looked at: the settings back */
+                            if (inspectorInChat && chatTab === 'chat') { setChatTab('settings'); return; }
                             if (inspectorShown) { setInspectorAsked(false); setInspectorOpen(false); return; }
                             setInspectorAsked(true);
                             setInspectorOpen(true);
@@ -5674,8 +5718,9 @@ export function ProjectView({ projectId, onProject }: {
               </div>
               </InBlock>
 
-              {inspectorShown ? (
-                <InBlock id="inspector">
+              {inspectorShown ? ((body: React.ReactNode) => (inspectorInChat && chatSide
+                ? <ChatSideSettings host={chatSide.host} tab={chatTab} onTab={setChatTab} title={inspectorTitle}>{body}</ChatSideSettings>
+                : <InBlock id="inspector">{body}</InBlock>))(
                   <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-inspector>
                   {typeof inspectorContent === 'object' ? (
                     <ResourceInspector file={inspectorContent} url={(pickedFrom && inspectorContent === pickedMedia ? pickedFrom.sources : pickedSaved && inspectorContent === pickedMedia ? savedSources : mediaSources).file(inspectorContent)} made={madeFor(inspectorContent)} width={inspectorShownWidth} onClose={closeInspector} />
@@ -5754,8 +5799,7 @@ export function ProjectView({ projectId, onProject }: {
                     </AddedTabs.Provider>
                     </InspectorAsk.Provider>
                   )}
-                  </div>
-                </InBlock>
+                  </div>,
               ) : null}
             </>
 

@@ -25,6 +25,8 @@ export function createPreviewPlayer<T extends Playable>({
   let state: PreviewState<T> = { item: null, status: 'idle', slow: false, error: null, ready: false, time: 0, duration: 0 };
   let audio: HTMLAudioElement | null = null;
   let source = '';
+  /* how loud it plays: lower while it plays under the film (a music try) */
+  let volume = 1;
   let context: AudioContext | null = null;
   let meter: { input: MediaElementAudioSourceNode; node: AnalyserNode } | null = null;
   const samples = analyse ? new Float32Array(1024) : null;
@@ -119,6 +121,7 @@ export function createPreviewPlayer<T extends Playable>({
     release();
     source = src;
     const a = makeAudio(source);
+    a.volume = volume;
     audio = a;
     update({ item: next, status: 'loading', slow: false, error: null, ready: false, time: resume, duration: (next.durationMs ?? 0) / 1000 });
     a.onloadedmetadata = () => {
@@ -157,6 +160,7 @@ export function createPreviewPlayer<T extends Playable>({
     subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
     toggle: (item: T, src?: string) => toggle(item, src ?? source),
     pause,
+    setVolume: (v: number) => { volume = Math.max(0, Math.min(1, v)); if (audio) audio.volume = volume; },
     readLevel: () => {
       if (!samples || !meter || state.status !== 'playing') return 0;
       meter.node.getFloatTimeDomainData(samples);

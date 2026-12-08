@@ -734,6 +734,24 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   }, [isShown, items, drawn]);
 
   const takeIn = addWhenHere;
+  /* a piece of music tried in the film: the film plays from the playhead with the music under the voice, the picture
+     left as it is (ProjectView plays and pauses it on promptcut:music-trial) */
+  const musicTry = Boolean(isShown && projectId && previewBar && player.item?.cat === 'music');
+  const musicPlaying = musicTry && player.playing;
+  const toldMusic = React.useRef(false);
+  /* before the trial plays, so its first moment is not at full volume over the voice */
+  React.useLayoutEffect(() => {
+    player.setVolume(musicTry ? 0.4 : 1);
+  }, [musicTry, player.setVolume]);
+  React.useEffect(() => {
+    if (toldMusic.current === musicPlaying) return;
+    toldMusic.current = musicPlaying;
+    window.dispatchEvent(new CustomEvent('promptcut:music-trial', { detail: { projectId, playing: musicPlaying } }));
+  }, [musicPlaying, projectId]);
+  React.useEffect(() => () => {
+    if (toldMusic.current) window.dispatchEvent(new CustomEvent('promptcut:music-trial', { detail: { projectId, playing: false } }));
+    toldMusic.current = false;
+  }, [projectId]);
   const presetsLine = head.find((l) => l.kind === 'presets');
   /* 一级: each pack, a line of the side (pressed, all of it); its 二级 (the parts it names, if it names any) under it in
      the side, as CapCut's filter library has them: no 全部 among them, the pack's own line is all of it (River, 2026-11-25) */
@@ -1145,7 +1163,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     /* a drag let go back in the drawer ends at once (lib/resource-drag) */
     <div className={`flex h-full min-h-0 min-w-0 outline-none ${railed ? 'flex-row' : 'flex-col'}`} tabIndex={-1} onKeyDown={onKey} onPointerDownCapture={stopHover} onDragStartCapture={stopHover} data-drag-home="" data-studio-library="" data-library-railed={railed || undefined}
       style={{ '--drawer-under': `${under}px`, '--drawer-beside': `${beside}px`, '--drawer-foot': `${footInset(under, beside)}px` } as React.CSSProperties}>
-      {isShown && previewPicture && player.item ? (
+      {isShown && previewPicture && player.item && !musicTry ? (
         <AudioArtwork target={previewPicture} item={player.item} name={nameOf(player.item.name, lang)} playing={player.playing}
           progress={player.duration > 0 ? Math.min(1, player.time / player.duration) : 0} />
       ) : null}
@@ -1332,7 +1350,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 )}
                 {drawn < items.length ? <div ref={nextPage} className="h-px" aria-hidden /> : null}
               </div>
-              <MiniPlayer target={previewBar} player={player} name={player.item ? nameOf(player.item.name, lang) : ''} />
+              <MiniPlayer target={previewBar} player={player} name={player.item ? nameOf(player.item.name, lang) : ''}
+                trying={musicTry} onDone={closePreview} onAdd={musicTry && player.item ? () => takeIn(player.item!) : undefined} />
               {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
             </>
           )}

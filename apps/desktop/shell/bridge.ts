@@ -140,6 +140,10 @@ function place() {
 }
 addEventListener('resize', place);
 
+/* the chat asked for (a reference, a skill, a question, a conversation): settings laid over its column step aside
+   (plugins/cut ChatSideSettings) */
+function chatWanted() { window.dispatchEvent(new Event('promptcut:chat-shown')); }
+
 function setChatOpen(open: boolean) {
   if (open === layout.open) return;
   layout.open = open;
@@ -207,6 +211,7 @@ native.conversations.onEdit(request => {
 function selectConversation(request: {projectId: string; sessionId: string | null; message?: string; files?: HostFirstFile[]}) {
   if (request.projectId !== projectId()) return;
   setChatOpen(true);
+  chatWanted();
   if (assets.open && layout.libraryDock === 'chat') setAssetsOpen(false);
   if (conversationAction?.projectId === request.projectId) conversationAction.select(request.sessionId, request.message, request.files);
   else pendingConversation = request; // a cold project may still be reading its on-disk chat
@@ -419,6 +424,7 @@ export const host: StudioHost = {
   /* in order, each with its picture: two pointed at quickly must not swap or share a screenshot */
   refer: (reference) => {
     setChatOpen(true);
+    chatWanted();
     pictured = pictured.then(() => withPicture(reference)).then((done) => refer.set(done));
   },
   /* after any reference still being pictured, so one closed at once is not put back after */
@@ -500,7 +506,7 @@ export const host: StudioHost = {
   update,
   folders: { pick: native.pickFolder, pathOf: native.pathForFile },
   tabs: native.tabs,
-  useSkill: (skill) => { setChatOpen(true); skillPicked.set(skill); },
+  useSkill: (skill) => { setChatOpen(true); chatWanted(); skillPicked.set(skill); },
   skills: {
     add: () => skillAdd.set(undefined),
     /* read, then kept among the person's own or let go, from Studio's own page (publishing one: library/CodeSourcePage),
@@ -510,13 +516,14 @@ export const host: StudioHost = {
     commit: (id) => (native.skills['commit'] as unknown as (id: string) => Promise<HostSkillKept>)(id),
     discard: async (id) => { await (native.skills['discard'] as unknown as (id: string) => Promise<unknown>)(id); },
   },
-  ask: (request) => { setChatOpen(true); asked.set(request); },
+  ask: (request) => { setChatOpen(true); chatWanted(); asked.set(request); },
   /* any plugin's page code can call this: a few pictures only (src/attach-limits.mjs), refused whole otherwise, before
      anything is copied */
   attach: (request) => {
     const read = readAttach(request);
     if ('error' in read) throw new Error(read.error);
     setChatOpen(true);
+    chatWanted();
     attached.emit(read);
   },
 };

@@ -564,10 +564,20 @@ export default function routes(studio) {
       const project = await studio.project(params.id);
       const body = await readJson(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
-      const { requestId = randomUUID(), recipe, ...rest } = body;
+      const { requestId = randomUUID(), recipe, overrides, ...rest } = body;
       if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
       const known = typeof recipe === 'string' && Object.hasOwn(RECIPES, recipe) ? RECIPES[recipe] : null;
-      const modules = rest.modules ?? (known ? structuredClone(known.modules) : undefined);
+      let modules = rest.modules ?? (known ? structuredClone(known.modules) : undefined);
+      /* an edit carried over (Lite's .promptcut file, DropStart): its choices over the recipe's, a module at a time */
+      if (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) {
+        modules = { ...(modules ?? {}) };
+        /* only the modules the apply action knows (never __proto__ and the like); the schema checks their fields */
+        const named = actions.apply.input.properties.modules.properties ?? {};
+        for (const [key, value] of Object.entries(overrides)) {
+          if (!Object.hasOwn(named, key) || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+          modules[key] = { ...(Object.hasOwn(modules, key) ? modules[key] : {}), ...value };
+        }
+      }
       const placed = Promise.withResolvers();
       const progress = tell(project.path, requestId, 'apply');
       void runEdit(project.path, requestId, 'apply', async (signal) => {

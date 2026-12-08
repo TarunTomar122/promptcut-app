@@ -19,6 +19,11 @@
 .home[data-returning] .glow { height: 300px; top: -60px; }
 .home[data-returning] .title { font-size: 36px; margin-bottom: 22px; }
 .home[data-returning] .chips { margin-top: 16px; }
+/* with videos of one's own, the drop beside the prompt too, as tall as it */
+.home[data-returning] .start { display: grid; grid-template-columns: minmax(0, 1fr) 210px; align-items: start; gap: 12px; width: min(880px, 100%); }
+.home[data-returning] .prompt { width: 100%; }
+.home[data-returning] .drop { min-height: 0; height: 116px; padding: 10px; }
+.home[data-returning] .dropMark { width: 32px; height: 32px; margin-bottom: 4px; }
 /* the library, under the person's videos */
 .below { padding-top: 36px; padding-bottom: 40px; }
 
@@ -97,7 +102,8 @@
 .drop:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
 .drop:disabled { cursor: default; opacity: .6; }
 @container (max-width: 720px) {
-  .home:not([data-returning]) .start { grid-template-columns: minmax(0, 1fr); }
+  .home .start, .home:not([data-returning]) .start, .home[data-returning] .start { grid-template-columns: minmax(0, 1fr); }
+  .home[data-returning] .drop { height: auto; }
   .drop { min-height: 96px; flex-direction: row; gap: 10px; }
   .dropMark { margin-bottom: 0; }
 }

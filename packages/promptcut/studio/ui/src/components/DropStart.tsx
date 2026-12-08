@@ -15,6 +15,8 @@ import { showModulesNext } from './library/LibraryDrawer';
 import { LaunchStart } from './LaunchStart';
 import { ReelStart } from './ReelStart';
 import styles from './DropStart.module.css';
+import { LITE_EDIT, liteOverrides } from '../lib/lite-edit';
+export { LITE_EDIT };
 
 type Recipe = { name: string; about?: string; modules?: unknown };
 const RECIPE_KEY = 'promptcut.recipe';
@@ -30,6 +32,22 @@ const ownRecipes = (): Record<string, Recipe> => {
  * Footage in, a project out: made, the footage brought in, the cut started on Studio with `recipe` (a template's id;
  * else the recipe last picked), and the editor opened on it. One start at a time per caller.
  */
+/* a camera's own file name (PXL_20261206_124035391, IMG_1234, DJI_0042, GX010123, C0001…) says nothing to the person */
+const CAMERA_NAME = /^(pxl|img|vid|mvi|dsc[fn]?|dji|gx|gh|gopr|mov|c|clip|video|screen recording|rpreplay)[\s_-]*\d{3,}/i;
+
+/** A new project's name from the footage: its file's name, or for a camera's file name the day it was filmed. */
+export function projectNameOf(file: { name: string; lastModified?: number }): string {
+  const base = file.name.replace(/\.[^.]+$/, '').replace(/\.(ts|mts|m2ts)$/i, '').replace(/[_-]+/g, ' ').trim();
+  if (base && !CAMERA_NAME.test(base)) return base.slice(0, 60);
+  const ymd = /(20\d{2})(\d{2})(\d{2})/.exec(base);
+  /* a real day only (20261340 is a counter, not a date): else the file's own date */
+  const named = ymd ? new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])) : null;
+  const real = named && named.getMonth() === Number(ymd![2]) - 1 && named.getDate() === Number(ymd![3]) ? named : null;
+  const day = real ?? (file.lastModified ? new Date(file.lastModified) : null);
+  if (!day || Number.isNaN(day.getTime())) return base.slice(0, 60) || 'New cut';
+  return `Video, ${day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
+}
+
 export function useFootageStart() {
   /* the plugin on that starts projects from footage, and its routes */
   const starter = usePlugins().find((p) => p.on && p.footageStart);
@@ -43,11 +61,17 @@ export function useFootageStart() {
   const start = async (files: File[], template?: string) => {
     if (lock.current) return;
     const videos = files.filter((f) => (f.type.startsWith('video/') || VIDEO.test(f.name)) && f.size > 0);
-    if (!videos.length) { setError(files.some((f) => f.size === 0) ? 'That file is empty.' : 'Drop a video file.'); return; }
+    const carried = files.find((f) => LITE_EDIT.test(f.name));
+    if (!videos.length) {
+      setError(carried ? 'Drop the video together with its .promptcut file.' : files.some((f) => f.size === 0) ? 'That file is empty.' : 'Drop a video file.');
+      return;
+    }
+    /* held from here: a second drop while the Lite file is read must not start a second project */
     lock.current = true;
+    const overrides = carried && !template ? await liteOverrides(carried) : null;
     setError(null); setNote(null);
     const first = videos[0]!;
-    const name = first.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 60) || 'New cut';
+    const name = projectNameOf(first);
     let made: string | null = null;
     try {
       setBusy('Making the project…');
@@ -76,7 +100,7 @@ export function useFootageStart() {
       if (startAt) {
         setBusy('Starting the cut…');
         const own = template ? undefined : ownRecipes()[recipe];
-        await call(startAt, { method: 'POST', json: { source: landed[0], ...(own?.modules ? { modules: own.modules } : { recipe }) } });
+        await call(startAt, { method: 'POST', json: { source: landed[0], ...(own?.modules ? { modules: own.modules } : { recipe }), ...(overrides ? { overrides } : {}) } });
       }
       if (landed.length > 1) setNote(`The first clip is being cut; the other ${landed.length - 1} are in the project's Media.`);
       made = null;
