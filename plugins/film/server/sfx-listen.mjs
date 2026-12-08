@@ -105,6 +105,8 @@ export function sfxFeatures(pcm, rate = LISTEN_RATE) {
 }
 
 const NAMED = /** @type {[SfxKind, RegExp][]} */ ([
+  /* a joke or a meme sound (a till, a laugh, a horn) is its own thing, whatever its shape: never a whoosh or a pop */
+  ['other', /\b(cha ?ching|ka ?ching|cash\w*|coins?|money|register|laugh\w*|fart\w*|bruh|vine|airhorn|air horn|horn|scream\w*|meme\w*|cartoon|boing\w*|honk\w*|applause|clap\w*|cheer\w*|crowd|wow|oof)\b/],
   ['whoosh', /\b(whoosh\w*|swoosh\w*|woosh\w*|swish\w*|swipe\w*|sweep\w*|swoop\w*|whip\w*|swing\w*|fly ?by|pass ?by|transition)\b/],
   ['riser', /\b(riser\w*|rise|rising|uplifter|build ?up|swell)\b/],
   ['click', /\b(click\w*|tick\w*|tap|taps|button|shutter|keyboard|typing|type|toggle|switch)\b/],
@@ -112,6 +114,13 @@ const NAMED = /** @type {[SfxKind, RegExp][]} */ ([
   ['hit', /\b(hit|hits|impact\w*|punch\w*|thud\w*|boom\w*|slam\w*|kick|knock\w*|thump\w*|smack\w*|bang|stomp\w*|drop)\b/],
   ['chime', /\b(ding\w*|chime\w*|bell\w*|notification\w*)\b/],
 ]);
+
+const wordsOf = (/** @type {string} */ name) => name.toLowerCase().replace(/[_\-.]+/g, ' ');
+/** The kind a sound's name or tags say it is (null: they say nothing). @param {string} name @returns {SfxKind | null} */
+export function namedKind(name = '') {
+  const words = wordsOf(name);
+  return NAMED.find(([, pattern]) => pattern.test(words))?.[0] ?? null;
+}
 
 /**
  * What kind of effect it is: its name or tags when they say (and its sound does not plainly disagree), else its shape:
@@ -121,7 +130,7 @@ const NAMED = /** @type {[SfxKind, RegExp][]} */ ([
  * @returns {SfxKind}
  */
 export function sfxKind(f, name = '') {
-  const words = name.toLowerCase().replace(/[_\-.]+/g, ' ');
+  const words = wordsOf(name);
   const length = f.end - f.lead;
   const swell = f.attack >= 0.12;
   for (const [kind, pattern] of NAMED) {
@@ -182,7 +191,7 @@ export const keepHeard = (root) => (root ? heardCache.save(root).catch(() => {})
  * part of it used), its kind, whether it is fit to use, and the point of it to put on the cue. With `root`, kept in
  * that project's cache: call keepHeard(root) when the batch is done.
  * @param {string} file @param {{ root?: string | null, from?: number, length?: number, name?: string, signal?: AbortSignal }} [options]
- * @returns {Promise<{ features: SfxFeatures, kind: SfxKind, problem: string | null, sync: number, score: number }>}
+ * @returns {Promise<{ features: SfxFeatures, kind: SfxKind, named: boolean, problem: string | null, sync: number, score: number }>}
  */
 export async function listenSfx(file, { root = null, from = 0, length = MOST, name, signal } = {}) {
   const key = createHash('sha1').update(await readFile(file)).update(JSON.stringify([from, Math.min(MOST, length)])).digest('hex');
@@ -195,6 +204,7 @@ export async function listenSfx(file, { root = null, from = 0, length = MOST, na
   if (store && !store.files[key]) { store.files[key] = features; store.dirty = true; }
   memory.set(key, features);
   if (memory.size > 4096) memory.delete(memory.keys().next().value);
-  const kind = sfxKind(features, name ?? basename(file, extname(file)));
-  return { features, kind, problem: sfxProblem(features, kind), sync: syncPoint(features, kind), score: sfxScore(features) };
+  const said = name ?? basename(file, extname(file));
+  const kind = sfxKind(features, said);
+  return { features, kind, named: namedKind(said) === kind, problem: sfxProblem(features, kind), sync: syncPoint(features, kind), score: sfxScore(features) };
 }

@@ -153,7 +153,7 @@
         },
         "sound-auto": {
           "title": {"en": "Add sound effects to the edit"},
-          "description": "Only when the person asks for sound effects. Finds the moments in the edit that want one (a picture, card or title coming on, a punch-in, a clip starting to move), keeps a few, and places one fitting, varied sound on each, on the frame. Run again, it replaces its own effects and keeps ones placed by hand. dry lists the cues without placing them; remove takes its effects off.",
+          "description": "Only when the person asks for sound effects. Finds the moments in the edit that want one (a card, title or overlaid picture popping on, a graphic sliding in; never cuts, B-roll cutaways or punch-ins), keeps a few, and places the same pop or whoosh on each, on the frame. Run again, it replaces its own effects and keeps ones placed by hand. dry lists the cues without placing them; remove takes its effects off.",
           "effects": "write",
           "command": "sound-auto",
           "input": {

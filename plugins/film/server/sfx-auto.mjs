@@ -1,23 +1,26 @@
 // @ts-check
 /**
- * Sound effects from the edit itself, only when the person asks: the moments in the timeline that want a sound (a
- * picture, card or title coming on, a punch-in, a clip starting to move) and a sparse cue sheet for them, one fitting
- * sound per moment, varied. Pure: the timeline in, the cues out; sound-actions `autoSfx` places them.
+ * Sound effects from the edit itself, only when the person asks, placed the way edited videos use them: on graphics
+ * (a card, a title, a picture popping on over the speaker, one sliding in), not on cuts. A cutaway to B-roll, a jump
+ * cut and a punch-in are cuts: the voice carries on over them, and a whoosh on each one is the plainest sign of an
+ * amateur edit. Few, and the same few sounds all through (one pop, one whoosh), so they read as the video's own,
+ * never a different sound each time. Pure: the timeline in, the cues out; sound-actions `autoSfx` places them.
  */
 import { clipKind } from 'promptcut/kernel/media-kind';
 import { declarations } from '../lib/film-doc.mjs';
 import { REUSE } from './sound-dsp.mjs';
 
-/** @typedef {'appear' | 'card' | 'broll' | 'punch' | 'motion'} MomentType */
+/** @typedef {'appear' | 'card' | 'motion'} MomentType */
 /** @typedef {{ at: number, type: MomentType, kind: import('./sfx-listen.mjs').SfxKind, weight: number, clip: string }} Moment */
 /** @typedef {{ id?: string, src?: string, at?: number, time?: [number, number], speed?: number, style?: string, disabled?: boolean, attrs?: Record<string, string> }} Clip */
 /** @typedef {{ clips?: Clip[], hidden?: boolean, captions?: unknown, attrs?: Record<string, string> }} Track */
 
-/** How sparse: seconds between two effects at least; effects in any 30 seconds at most; one per this many seconds on average at most. */
-export const SPARSE = Object.freeze({ gap: 2.5, per30: 4, every: 6, cluster: 0.6, opening: 0.2 });
+/** How sparse: seconds between two effects at least (the same sound may come back after REUSE); effects in any 30
+ * seconds at most; one per this many seconds on average at most. */
+export const SPARSE = Object.freeze({ gap: 8, per30: 3, every: 15, cluster: 0.6, opening: 0.2 });
 
-const KIND_OF = /** @type {Record<MomentType, import('./sfx-listen.mjs').SfxKind>} */ ({ card: 'pop', appear: 'pop', broll: 'whoosh', punch: 'hit', motion: 'whoosh' });
-const WEIGHT = /** @type {Record<MomentType, number>} */ ({ card: 4, appear: 3, broll: 3, motion: 2, punch: 1 });
+const KIND_OF = /** @type {Record<MomentType, import('./sfx-listen.mjs').SfxKind>} */ ({ card: 'pop', appear: 'pop', motion: 'whoosh' });
+const WEIGHT = /** @type {Record<MomentType, number>} */ ({ card: 4, motion: 3, appear: 2 });
 
 const styleOf = (/** @type {Clip} */ clip) => Object.fromEntries(declarations(clip.style ?? ''));
 const px = (/** @type {string | undefined} */ value) => (value && /^-?[\d.]+px$/.test(value) ? Number.parseFloat(value) : null);
@@ -25,11 +28,11 @@ const px = (/** @type {string | undefined} */ value) => (value && /^-?[\d.]+px$/
 const widthOf = (clip) => (Number.isFinite(clip.box?.w) ? Number(clip.box?.w) : px(styleOf(clip).width));
 
 /**
- * The moments in a timeline that want a sound. The main picture (the video file that fills most of the film: the
- * talking head) gives only its punch-ins: a cut inside it, a jump cut, wants none. Every other picture coming on is a
- * moment: a page or a still (a card, a title, a sticker) pops, a video cutaway comes with a whoosh. A clip that starts
- * with a motion of its own (a CSS animation) whooshes. Caption tracks, hidden tracks, effects' own tracks and
- * switched-off clips give none. `lengths`: each video clip's length on the film (one with no trim plays its whole file).
+ * The moments in a timeline that want a sound: a graphic coming on. A page (a card, a title) or a still drawn over the
+ * picture (a screenshot, a sticker) pops; one that slides or flies in (a CSS animation, not a fade) whooshes. A still
+ * that fills the frame is a cutaway, and video gives none: the main picture's cuts and punch-ins, and cutaways to other
+ * footage, are cuts the voice carries over. Caption tracks, hidden tracks, sounds, switched-off clips and a page laid
+ * over the whole film (grain, a vignette) give none. `lengths`: each clip's length on the film.
  * @param {Track[]} tracks @param {{ stage?: { w?: number, h?: number }, lengths?: Map<string, number> }} [film] @returns {Moment[]}
  */
 export function findMoments(tracks, { stage, lengths = new Map() } = {}) {
@@ -44,34 +47,21 @@ export function findMoments(tracks, { stage, lengths = new Map() } = {}) {
       visual.push({ clip, kind, index, at: clip.at ?? 0 });
     }
   }
-  /* the main picture: the video that covers most of the film */
-  const cover = new Map();
-  for (const row of visual) if (row.kind === 'video') cover.set(row.clip.src, (cover.get(row.clip.src) ?? 0) + length(row.clip));
-  const main = [...cover.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   /** @type {Moment[]} */
   const moments = [];
-  const byTrack = Map.groupBy(visual.filter((row) => row.clip.src === main), (row) => row.index);
-  for (const rows of byTrack.values()) {
-    rows.sort((a, b) => a.at - b.at);
-    for (let i = 1; i < rows.length; i++) {
-      const before = rows[i - 1], now = rows[i];
-      const end = before.at + length(before.clip);
-      if (Math.abs(end - now.at) > 0.05) continue;
-      const widthBefore = widthOf(before.clip) ?? stage?.w ?? 0;
-      const widthNow = widthOf(now.clip) ?? stage?.w ?? 0;
-      if (widthNow > widthBefore * 1.04) moments.push({ at: now.at, type: 'punch', kind: KIND_OF.punch, weight: WEIGHT.punch, clip: String(now.clip.id) });
-    }
-  }
   for (const row of visual) {
-    if (row.clip.src === main) continue;
-    const type = row.kind === 'video' ? 'broll' : row.kind === 'page' ? 'card' : 'appear';
-    moments.push({ at: row.at, type, kind: KIND_OF[type], weight: WEIGHT[type], clip: String(row.clip.id) });
-  }
-  for (const row of visual) {
+    if (row.kind === 'video') continue;
+    /* a page over a long stretch of the film is a look on it (grain, a vignette), not a graphic coming on */
+    if (row.kind === 'page' && length(row.clip) > 60) continue;
+    /* a still that fills the frame is a cutaway like any other, a cut; one drawn over the speaker pops on */
+    const width = widthOf(row.clip) ?? stage?.w ?? null;
+    if (row.kind !== 'page' && (!width || !stage?.w || width >= stage.w * 0.85)) continue;
     const style = styleOf(row.clip);
     const animation = style.animation ?? style['animation-name'];
-    if (!animation || /\bfade|opacity\b/i.test(animation)) continue;
-    moments.push({ at: row.at, type: 'motion', kind: KIND_OF.motion, weight: WEIGHT.motion, clip: String(row.clip.id) });
+    /* moving in (a slide, a fly-in): a whoosh; a fade, a scale or no motion: it pops on */
+    const moves = Boolean(animation) && /\b(slide|fly|swipe|sweep|whip|swoosh|enter-(left|right|top|bottom)|from-(left|right|top|bottom))/i.test(animation) && !/\bfade|opacity\b/i.test(animation);
+    const type = moves ? 'motion' : row.kind === 'page' ? 'card' : 'appear';
+    moments.push({ at: row.at, type, kind: KIND_OF[type], weight: WEIGHT[type], clip: String(row.clip.id) });
   }
   return moments.filter((m) => Number.isFinite(m.at)).sort((a, b) => a.at - b.at || b.weight - a.weight);
 }
@@ -108,25 +98,29 @@ export function sparseMoments(moments, { duration, taken = [] }, rules = {}) {
 }
 
 /**
- * One sound for each moment: one of the moment's kind that is fit to use, varied: never one used less than REUSE
- * seconds before or after (it may come back after that, varied a little), the least used first, then the person's own,
- * then the best heard. A moment with nothing fitting is left out (`skipped`).
+ * The sounds for the moments: one sound per kind for the whole film (one pop, one whoosh), the same each time, as an
+ * editor's are. Of the moment's kind and fit to use: one the film has already for that kind if any, else the best:
+ * one whose name says what it is, then the person's own, then the best heard. A second of the kind only where the
+ * first was just used (less than REUSE seconds before or after). A moment with nothing fitting is left out (`skipped`).
  * @param {Moment[]} moments
- * @param {{ id: string, kind: string, problem: string | null, score: number, local?: boolean, shutter?: boolean }[]} sounds
+ * @param {{ id: string, kind: string, problem: string | null, score: number, named?: boolean, local?: boolean, shutter?: boolean }[]} sounds
  * @param {{ id: string, at: number }[]} [existing] effects already on the film
  */
 export function chooseSounds(moments, sounds, existing = []) {
   const usable = sounds.filter((s) => !s.problem && !s.shutter);
-  const used = new Map();
-  for (const e of existing) used.set(e.id, (used.get(e.id) ?? 0) + 1);
+  const onFilm = new Set(existing.map((e) => e.id));
+  const rank = (/** @type {string} */ kind) => usable.filter((s) => s.kind === kind)
+    .sort((a, b) => Number(onFilm.has(b.id)) - Number(onFilm.has(a.id)) || Number(Boolean(b.named)) - Number(Boolean(a.named))
+      || Number(Boolean(b.local)) - Number(Boolean(a.local)) || b.score - a.score || a.id.localeCompare(b.id))
+    .slice(0, 2);
+  const palette = new Map();
   const placed = [...existing];
   const cues = [], skipped = [];
   for (const moment of moments) {
+    if (!palette.has(moment.kind)) palette.set(moment.kind, rank(moment.kind));
     const near = (/** @type {string} */ id) => placed.some((p) => p.id === id && Math.abs(p.at - moment.at) < REUSE);
-    const [pick] = usable.filter((s) => s.kind === moment.kind && !near(s.id))
-      .sort((a, b) => (used.get(a.id) ?? 0) - (used.get(b.id) ?? 0) || Number(Boolean(b.local)) - Number(Boolean(a.local)) || b.score - a.score || a.id.localeCompare(b.id));
+    const pick = palette.get(moment.kind).find((s) => !near(s.id));
     if (!pick) { skipped.push({ at: moment.at, type: moment.type, why: `no ${moment.kind} sound to use` }); continue; }
-    used.set(pick.id, (used.get(pick.id) ?? 0) + 1);
     placed.push({ id: pick.id, at: moment.at });
     cues.push({ id: pick.id, at: moment.at, for: moment.type });
   }

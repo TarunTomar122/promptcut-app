@@ -145,8 +145,11 @@ from inspection when the person singles out one clip or track.
   preferring the person's own sounds. Each result says its kind (whoosh, hit, click, pop, riser) and any problem
   heard. When nothing fits, `sound-find "<word>"` searches Openverse's free sounds, keeps the good ones in the
   project with their credits, and returns their IDs. The bundled CC0 effects are a fallback. For the whole edit,
-  `sound-auto` finds the moments (a picture or card coming on, a punch-in, a clip starting to move), keeps a few
-  and places a varied sound on each; `--dry` lists them first, `--remove` takes them off. Each effect lands by its
+  `sound-auto` finds the moments (a card, title or overlaid picture popping on, a graphic sliding in), keeps a
+  few and places the same pop or whoosh on each; `--dry` lists them first, `--remove` takes them off. Edited videos
+  put effects on graphics, not on cuts: never a whoosh on each B-roll cutaway, jump cut or punch-in (the voice
+  carries over those), and never a different sound each time. Pick one pop and one whoosh for the whole video and
+  reuse them; keep joke sounds (a till, a horn, a laugh) for a joke the person makes. Each effect lands by its
   own sound: a hit's first transient on the cue, a whoosh's peak on the cut with its swell before it. Use one cue
   for a cluster, leave most beats quiet, and use clicks for camera shutters with `--shutter`. The cue engine applies a 9 kHz low-pass and a −32 to −27 dBFS peak target; the sound balance then
   sets each effect 13 dB under the voice, so leave its level alone unless the person asks. It warns above

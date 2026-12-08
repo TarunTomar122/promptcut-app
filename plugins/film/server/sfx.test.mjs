@@ -60,6 +60,9 @@ test('onset: a hit lands by its first transient, a whoosh by its loudest point',
   closeTo(syncPoint(whoosh, 'whoosh'), 0.6, 0.03, 'a whoosh syncs on its peak');
   const silent = sfxFeatures(new Float32Array(RATE), RATE);
   assert.equal(sfxProblem(silent, sfxKind(silent)), 'silent');
+  /* a joke sound is its own thing whatever its shape: a till that swells is never taken for a whoosh */
+  assert.equal(sfxKind(whoosh, 'cha-ching-money'), 'other');
+  assert.equal(sfxKind(whoosh, 'Kenney sweep whoosh transition'), 'whoosh');
 });
 
 test('listen gate: generated sounds are told apart, clipped and hissing ones turned down, and kept in the project cache', { skip: !hasFfmpeg, timeout: 60_000 }, async (t) => {
@@ -188,19 +191,21 @@ test('Openverse live search finds a free whoosh', { skip: process.env.PROMPTCUT_
   for (const kept of found.kept) assert.match(kept.license, /^CC(0| BY)/);
 });
 
-test('moments: pictures coming on and punch-ins count, jump cuts and captions do not', () => {
+test('moments: graphics coming on count; cuts, cutaways, punch-ins, captions and looks over the film do not', () => {
   const W = 'left:-19px;top:-9px;width:358px;height:202px';
   const tracks = [
     { captions: { src: 'c.vtt' }, clips: [] },
-    { clips: [{ id: 'card', src: 'assets/image/card.png', at: 2.5, time: [0, 2] }, { id: 'title', src: 'title.html', at: 12, time: [0, 2] },
-      { id: 'cut', src: 'broll.mp4', at: 9.1, time: [0, 2] }, { id: 'off', src: 'x.png', at: 15, time: [0, 1], disabled: true }] },
+    { clips: [{ id: 'grain', src: 'grain.html', at: 0, time: [0, 100] }] },
+    { clips: [{ id: 'card', src: 'assets/image/card.png', at: 2.5, time: [0, 2], style: 'left:10px;top:10px;width:120px;height:68px' },
+      { id: 'title', src: 'title.html', at: 12, time: [0, 2] }, { id: 'slide', src: 'slide.html', at: 14, time: [0, 2], style: 'animation: slide-in .3s ease-out both' },
+      { id: 'full', src: 'assets/image/photo.png', at: 16, time: [0, 2] }, { id: 'framed', src: 'assets/image/shot.png', at: 19, time: [0, 2], style: 'width:320px;height:180px' },
+      { id: 'cut', src: 'broll.mp4', at: 9.1, time: [0, 2], style: 'animation: brin .25s ease-out both' }, { id: 'off', src: 'x.png', at: 15, time: [0, 1], disabled: true }] },
     { clips: [{ id: 'a', src: 'talk.mp4', at: 0, time: [0, 4] }, { id: 'b', src: 'talk.mp4', at: 4, time: [4.5, 6.5], style: W },
       { id: 'c', src: 'talk.mp4', at: 6, time: [7, 13] }, { id: 'd', src: 'talk.mp4', at: 12, time: [14, 20], style: 'animation: d--scale 2s linear both' }] },
-    { hidden: true, clips: [{ id: 'h', src: 'y.png', at: 5, time: [0, 1] }] },
+    { hidden: true, clips: [{ id: 'h', src: 'y.png', at: 5, time: [0, 1], style: 'width:40px' }] },
   ];
   const moments = findMoments(tracks, { stage: { w: 320, h: 180 } });
-  assert.deepEqual(moments.map((m) => [m.at, m.type, m.kind]), [
-    [2.5, 'appear', 'pop'], [4, 'punch', 'hit'], [9.1, 'broll', 'whoosh'], [12, 'card', 'pop'], [12, 'motion', 'whoosh']]);
+  assert.deepEqual(moments.map((m) => [m.at, m.type, m.kind]), [[2.5, 'appear', 'pop'], [12, 'card', 'pop'], [14, 'motion', 'whoosh']]);
 });
 
 test('cue sheet stays sparse: clusters become one, a gap between cues, few per 30 s, room left for effects already there', () => {
@@ -211,26 +216,30 @@ test('cue sheet stays sparse: clusters become one, a gap between cues, few per 3
   for (const k of kept) assert.ok(kept.filter((o) => o.at >= k.at && o.at - k.at < 30).length <= SPARSE.per30);
   assert.ok(kept.every((k) => Math.abs(k.at - 30) >= SPARSE.gap && k.at >= SPARSE.opening));
   /* three moments within half a second: one cue, the strongest */
-  const cluster = sparseMoments([{ at: 5, type: 'punch', kind: 'hit', weight: 1, clip: 'a' }, { at: 5.2, type: 'card', kind: 'pop', weight: 4, clip: 'b' },
+  const cluster = sparseMoments([{ at: 5, type: 'appear', kind: 'pop', weight: 2, clip: 'a' }, { at: 5.2, type: 'card', kind: 'pop', weight: 4, clip: 'b' },
     { at: 5.5, type: 'motion', kind: 'whoosh', weight: 2, clip: 'c' }], { duration: 30 });
   assert.deepEqual(cluster.map((m) => [m.at, m.type]), [[5.2, 'card']]);
   assert.deepEqual(sparseMoments([], { duration: 30 }), []);
   /* effects already there count in the 30 s window: never more than the cue check allows */
-  const busy = sparseMoments([10, 14, 18].map((at) => ({ at, type: 'card', kind: 'pop', weight: 4, clip: String(at) })), { duration: 60, taken: [1, 4, 7] });
-  assert.ok(busy.length <= SPARSE.per30 - 3, JSON.stringify(busy));
+  const busy = sparseMoments([10, 20, 28].map((at) => ({ at, type: 'card', kind: 'pop', weight: 4, clip: String(at) })), { duration: 60, taken: [1, 2] });
+  assert.ok(busy.length <= SPARSE.per30 - 2, JSON.stringify(busy));
 });
 
-test('sounds for the cues: of the moment\'s kind only, the same one again only 8 s on, never a bad one or a shutter', () => {
+test('sounds for the cues: one sound per kind all through, a second only where the first was just used, never a bad one or a shutter', () => {
   const library = [
-    { id: 'pop1', kind: 'pop', problem: null, score: 10 }, { id: 'pop2', kind: 'pop', problem: null, score: 8, local: true },
+    { id: 'pop1', kind: 'pop', problem: null, score: 10, named: true }, { id: 'pop2', kind: 'pop', problem: null, score: 8, local: true },
+    { id: 'pop3', kind: 'pop', problem: null, score: 9 },
     { id: 'bad', kind: 'pop', problem: 'clipped', score: 20 }, { id: 'shut', kind: 'click', problem: null, score: 30, shutter: true },
     { id: 'whoosh1', kind: 'whoosh', problem: null, score: 5 }, { id: 'riser1', kind: 'riser', problem: null, score: 5 },
   ];
   const moment = (at, kind) => ({ at, kind, type: 'appear', weight: 1, clip: String(at) });
   const { cues, skipped } = chooseSounds([moment(3, 'pop'), moment(6, 'pop'), moment(9, 'pop'), moment(12, 'whoosh'), moment(15, 'whoosh'),
-    moment(21, 'whoosh'), moment(24, 'hit'), moment(27, 'click')], library);
-  assert.deepEqual(cues.map((c) => [c.at, c.id]), [[3, 'pop2'], [6, 'pop1'], [12, 'whoosh1'], [21, 'whoosh1']]);
+    moment(20, 'pop'), moment(24, 'hit'), moment(27, 'click'), moment(30, 'pop'), moment(40, 'whoosh')], library);
+  /* the one whose name says it is a pop, then the person's own; never a third */
+  assert.deepEqual(cues.map((c) => [c.at, c.id]), [[3, 'pop1'], [6, 'pop2'], [12, 'whoosh1'], [20, 'pop1'], [30, 'pop1'], [40, 'whoosh1']]);
   assert.deepEqual(skipped.map((s) => s.at), [9, 15, 24, 27], 'no riser stands in for a whoosh, no pop for a hit');
+  /* the film's own pop already: that one all through */
+  assert.deepEqual(chooseSounds([moment(20, 'pop'), moment(40, 'pop')], library, [{ id: 'pop3', at: 5 }]).cues.map((c) => c.id), ['pop3', 'pop3']);
   /* the cue check takes the same sound back to back, 8 s apart */
   assert.equal(validateCues([{ id: 'w', at: 12 }, { id: 'w', at: 12 + REUSE }]), null);
   assert.throws(() => validateCues([{ id: 'w', at: 12 }, { id: 'w', at: 17 }]), /vary back-to-back/);
@@ -283,36 +292,37 @@ test('effects placed on the edit land on their frame in the film\'s mix, and aga
     if (prior == null) delete process.env.PROMPTCUT_LOCAL_SOUNDS; else process.env.PROMPTCUT_LOCAL_SOUNDS = prior;
     rmSync(root, { recursive: true, force: true });
   });
-  ffmpeg('-f', 'lavfi', '-i', 'color=c=gray:size=320x180:rate=30:duration=14', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'talk.mp4'));
+  ffmpeg('-f', 'lavfi', '-i', 'color=c=gray:size=320x180:rate=30:duration=34', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'talk.mp4'));
   ffmpeg('-f', 'lavfi', '-i', 'color=c=blue:size=320x180:rate=30:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'broll.mp4'));
   mkdirSync(join(root, 'assets/image'), { recursive: true });
   ffmpeg('-f', 'lavfi', '-i', 'color=c=red:size=160x90', '-frames:v', '1', join(root, 'assets/image/card.png'));
   const W = 'left:-19px;top:-9px;width:358px;height:202px';
   writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
-    { clips: [{ id: 'card', src: 'assets/image/card.png', at: 2.5, time: [0, 2] }, { id: 'cut', src: 'broll.mp4', at: 9.1, time: [0, 2] }] },
-    { clips: [{ id: 'a', src: 'talk.mp4', at: 0, time: [0, 4] }, { id: 'b', src: 'talk.mp4', at: 4, time: [4.5, 6.5], style: W }, { id: 'c', src: 'talk.mp4', at: 6, time: [7, 13] }] },
+    { clips: [{ id: 'card', src: 'assets/image/card.png', at: 2.5, time: [0, 2], style: 'left:10px;top:10px;width:160px;height:90px' },
+      { id: 'cut', src: 'broll.mp4', at: 9.1, time: [0, 2] }, { id: 'slide', src: 'assets/image/card.png', at: 12, time: [0, 2], style: 'left:150px;top:80px;width:160px;height:90px;animation: slide-in .3s ease-out both' }] },
+    { clips: [{ id: 'a', src: 'talk.mp4', at: 0, time: [0, 4] }, { id: 'b', src: 'talk.mp4', at: 4, time: [4.5, 6.5], style: W }, { id: 'c', src: 'talk.mp4', at: 6, time: [7, 33] }] },
   ] }));
   const { autoSfx, sfx } = await import('./sound-actions.mjs');
   const dry = await autoSfx(root, { dry: true });
-  assert.equal(dry.moments, 3);
+  assert.equal(dry.moments, 2, 'the cutaway and the punch-in are cuts: no sound');
   assert.equal(readFilmFile(readFileSync(join(root, 'film.html'), 'utf8')).value.tracks.length, 2, 'dry places nothing');
   const placed = await autoSfx(root, {});
-  assert.deepEqual(placed.cues.map((c) => [c.at, c.for]), [[2.5, 'appear'], [9.1, 'broll']]);
+  assert.deepEqual(placed.cues.map((c) => [c.at, c.for]), [[2.5, 'appear'], [12, 'motion']]);
   const whoosh = placed.clips.find((c) => c.kind === 'whoosh');
-  assert.ok(whoosh.start < whoosh.at - 0.5, 'the whoosh starts before the cut');
+  assert.ok(whoosh.start < whoosh.at - 0.1, 'the whoosh starts before the slide lands');
   /* one placed by hand stays when the edit's effects are placed again */
-  await sfx(root, { id: 'sfx/ding', at: 6.4 });
+  await sfx(root, { id: 'sfx/ding', at: 25 });
   const again = await autoSfx(root, {});
   assert.equal(again.replaced, 2);
   const film = readFilmFile(readFileSync(join(root, 'film.html'), 'utf8')).value;
   const effects = film.tracks.flatMap((track) => track.clips).filter((clip) => clip.attrs?.['data-sfx-id']);
   assert.deepEqual(effects.map((c) => [Number(c.attrs['data-sfx-at']), c.attrs['data-sfx-auto'] ?? 'hand']).sort((a, b) => a[0] - b[0]),
-    [[2.5, 'true'], [6.4, 'hand'], [9.1, 'true']]);
+    [[2.5, 'true'], [12, 'true'], [25, 'hand']]);
   /* the film's own mix (what an export plays): the same sounds, the same clock */
   const project = await open(root);
   const out = join(root, 'mix.wav');
   try { await mix(await filmSound(project, 0), project.film.meta.duration, out, ['-c:a', 'pcm_f32le']); } finally { await project.close(); }
-  for (const at of [2.5, 6.4, 9.1]) {
+  for (const at of [2.5, 12, 25]) {
     const heard = loudestNear(out, at);
     t.diagnostic(`effect at ${at}s is loudest at ${heard.toFixed(4)}s (${((heard - at) * 1000).toFixed(1)} ms off; a frame is 33.3 ms)`);
     closeTo(heard, at, 1 / 30, `the effect at ${at}s`);
@@ -400,7 +410,7 @@ test('Auto Cut\'s effects are planned on its film before it is written: the film
   ffmpeg('-f', 'lavfi', '-i', 'color=c=red:size=160x90', '-frames:v', '1', join(root, 'assets/image/card.png'));
   const before = readFileSync(join(root, 'film.html'), 'utf8');
   const value = readFilmFile(before).value;
-  value.tracks.unshift({ clips: [{ id: 'card', src: 'assets/image/card.png', at: 3, time: [0, 2] }] });
+  value.tracks.unshift({ clips: [{ id: 'card', src: 'assets/image/card.png', at: 3, time: [0, 2], style: 'left:40px;top:40px;width:400px;height:225px' }] });
   const { autoSfx } = await import('./sound-actions.mjs');
   const done = await autoSfx(root, { owner: 'cut', value });
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), before, 'nothing written');
@@ -419,10 +429,10 @@ test('Auto Cut\'s effects are planned on its film before it is written: the film
   assert.equal(off.value.tracks.flatMap((track) => track.clips).filter((clip) => clip.attrs?.['data-sfx-owner']).length, 0);
 });
 
-test('a moment\'s clip with no trim is as long as its file: a short cutaway is never taken for the main picture', () => {
-  const tracks = [{ clips: [{ id: 'talk', src: 'talk.mp4', at: 0 }] }, { clips: [{ id: 'cut', src: 'broll.mp4', at: 5, time: [0, 3] }] }];
-  const moments = findMoments(tracks, { lengths: new Map([['talk', 60], ['cut', 3]]) });
-  assert.deepEqual(moments.map((m) => [m.at, m.type]), [[5, 'broll']]);
+test('a page over most of the film by its length on it (no trim) is a look, not a graphic coming on', () => {
+  const tracks = [{ clips: [{ id: 'talk', src: 'talk.mp4', at: 0 }] }, { clips: [{ id: 'grain', src: 'grain.html', at: 0.5 }, { id: 'card', src: 'card.html', at: 5 }] }];
+  const moments = findMoments(tracks, { lengths: new Map([['talk', 90], ['grain', 89.5], ['card', 3]]) });
+  assert.deepEqual(moments.map((m) => [m.at, m.type]), [[5, 'card']]);
 });
 
 test('a CC BY effect needs its credit wherever it is exported; a CC0 one does not', { skip: !hasFfmpeg, timeout: 60_000 }, async (t) => {

@@ -643,7 +643,7 @@ function dropClips(tracks, ids) {
 
 /**
  * Sound effects for the edit, only when the person asks for them: the moments that want one (sfx-auto findMoments: a
- * picture or card coming on, a punch-in, a clip that starts to move), kept sparse, one fitting and varied sound each.
+ * graphic popping on or sliding in, never a cut), kept sparse, the same sound for each kind all through.
  * Run again, it replaces the effects it placed before and leaves those placed by hand. `remove`: only takes its own
  * off. `dry`: says the cue sheet, places nothing. `owner`: they are an Auto Cut cut's (its clip ID): only those it
  * placed for that cut are replaced or taken off, never another cut's or sound-auto's own, never any on a locked track.
