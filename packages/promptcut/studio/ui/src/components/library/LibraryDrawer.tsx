@@ -563,7 +563,8 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     ...(sectioned || browse ? [] : [{ key: 'project', kind: 'project' as const, name: t('assetDrawer.railImport'), ...(cat === 'media' ? { icon: Clapperboard } : {}) }]),
     ...(cat === 'text' ? [{ key: PRESETS, kind: 'presets' as const, name: t('assetDrawer.textPresets') }] : []),
   ];
-  const packs: Line[] = own.map((g) => ({ key: packKey(g.id), kind: 'pack', name: g.name, group: g.id, official: true }));
+  /* the text's styles are shown by their groups on its first line, not as packs of their own */
+  const packs: Line[] = (cat === 'text' ? [] : own).map((g) => ({ key: packKey(g.id), kind: 'pack', name: g.name, group: g.id, official: true }));
   const packsShown = packs.filter((p, i) => !hidden.includes(p.key) && packs.findIndex((o) => o.key === p.key) === i);
   /* the person's folders (the media's 我的), in their order; a category's packs (under 官方 and 社区) */
   const movable = sectioned ? packsShown : inOrder(
@@ -1089,6 +1090,12 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   );
   /* the text's first line: a title put in at once, then the looks to start one from (a lone card would look unfinished) */
   const textBase = cat === 'text' ? (index?.items ?? []).find((it) => it.id === TEXT_COMPONENT) ?? null : null;
+  const textGroups = cat === 'text'
+    ? (index?.groups.text ?? []).map((g) => ({
+      id: g.id, name: nameOf(g.name, lang),
+      items: (index?.items ?? []).filter((it) => it.cat === 'text' && it.kind === 'textstyle' && it.group === g.id && !it.by && !removedItems.includes(it.id)),
+    })).filter((g) => g.items.length)
+    : [];
   const textStart = (
     <div className="flex flex-col pt-1" data-text-start="">
       <button type="button" data-text-add-title="" disabled={!textBase} onClick={() => { if (textBase) takeIn(textBase); }}
@@ -1100,16 +1107,28 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
       <p className="m-0 mt-2 text-[12px] leading-[17px] text-[var(--text-muted)]">{WORDS.addTitleNote}</p>
       <h3 className="m-0 mt-5 text-[12px] font-semibold text-[var(--text)]">{WORDS.styles}</h3>
       <p className="m-0 mb-2.5 mt-1 text-[12px] leading-[17px] text-[var(--text-muted)]">{WORDS.stylesNote}</p>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-x-2.5 gap-y-3" data-text-styles="">
-        {items.map((it) => (
-          <Card key={it.id} item={it} lang={lang} picked={picked === it.id} kept={favorites.includes(it.id)} square
-            here={cardHere(it)} hover={hoverCard(it)} previewing={hoverVisual === it.id}
-            onPick={() => pick(it)} onAdd={() => takeIn(it)} />
-        ))}
-        {presetItems.map((item) => <PresetCard key={item.id} item={item} lang={lang} picked={picked === item.id}
-          onPick={() => pick(item)} onAdd={() => addWhenHere(item)} onDrop={() => dropPreset(item.id.slice('presets/'.length))} />)}
-      </div>
-      {presets.length ? null : <p className="m-0 mt-3 text-[12px] leading-[17px] text-[var(--text-muted)]">{WORDS.stylesSave}</p>}
+      {/* the library's styles by their groups, each card its own words in it */}
+      {textGroups.map((g) => (
+        <section key={g.id} data-text-style-group={g.id} className="mt-3 first-of-type:mt-0">
+          <h4 className="m-0 mb-1.5 text-[11px] font-medium text-[var(--text-faint)]">{g.name}</h4>
+          <div className="grid grid-cols-2 gap-x-2 gap-y-2.5" data-text-styles="">
+            {g.items.map((it) => (
+              <Card key={it.id} item={it} lang={lang} picked={picked === it.id} kept={favorites.includes(it.id)} square={false}
+                here={cardHere(it)} hover={hoverCard(it)} previewing={hoverVisual === it.id}
+                onPick={() => pick(it)} onAdd={() => takeIn(it)} />
+            ))}
+          </div>
+        </section>
+      ))}
+      {presetItems.length ? (
+        <section className="mt-3">
+          <h4 className="m-0 mb-1.5 text-[11px] font-medium text-[var(--text-faint)]">{t('assetDrawer.textPresets')}</h4>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-x-2.5 gap-y-3">
+            {presetItems.map((item) => <PresetCard key={item.id} item={item} lang={lang} picked={picked === item.id}
+              onPick={() => pick(item)} onAdd={() => addWhenHere(item)} onDrop={() => dropPreset(item.id.slice('presets/'.length))} />)}
+          </div>
+        </section>
+      ) : <p className="m-0 mt-3 text-[12px] leading-[17px] text-[var(--text-muted)]">{WORDS.stylesSave}</p>}
     </div>
   );
   /* nothing starred yet: the way to what there is to star */
@@ -1605,7 +1624,7 @@ export function Card({ item, lang, picked, kept, square, here, hover, previewing
           /* a recording of the Community's media: no picture of its own */
           : item.kind === 'file' && item.media === 'audio' ? <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><AudioLines size={22} aria-hidden /></span>
           /* a sticker whole in its square card (a wide one is not cut at its ends); loaded as it comes into view */
-          : drawn ? (TextStyleSample ? <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: name } : {})} /> : null)
+          : drawn ? (TextStyleSample ? <TextStyleSample lang={lang} vars={item.vars} {...(item.id === TEXT_COMPONENT ? { words: name } : item.words ? { words: item.words } : {})} /> : null)
           : <img src={posterUrl(item)} alt="" draggable={false} loading="lazy" decoding="async" className={`absolute inset-0 h-full w-full ${fit}`} />}
         {previewing ? (
           <video src={item.kind === 'group' ? templatePreviewUrl(item) : previewUrl(item)} data-library-hover-preview="" autoPlay muted loop playsInline

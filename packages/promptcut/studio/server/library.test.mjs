@@ -12,9 +12,17 @@ import { takeSaved } from './saved.mjs';
 const index = /** @type {{ groups: Record<string, { id: string }[]>, items: any[] }} */ (libraryIndex());
 const LANGS = ['en'];
 
-test('the library of Promptcut itself is what the editor is made of: the line of words, and an animation\'s "none" for each moment', () => {
+test('the library of Promptcut itself is what the editor is made of: the line of words, its styles, and an animation\'s "none" for each moment', () => {
   const text = index.items.filter((item) => item.cat === 'text');
-  assert.deepEqual(text.map((i) => i.id), ['text/text', 'text/motions/in-none', 'text/motions/loop-none', 'text/motions/out-none']);
+  const styles = text.filter((i) => i.kind === 'textstyle');
+  assert.deepEqual(text.filter((i) => i.kind !== 'textstyle').map((i) => i.id), ['text/text', 'text/motions/in-none', 'text/motions/loop-none', 'text/motions/out-none']);
+  /* the styles: each in a group the index names, with its words and the text component's variables only */
+  assert.ok(styles.length >= 40);
+  for (const s of styles) {
+    assert.ok(index.groups.text.some((g) => g.id === s.group), `${s.id} has no group`);
+    assert.ok(s.words && s.id.startsWith('text/styles/'));
+    for (const k of Object.keys(s.vars)) assert.match(k, /^--[a-z-]+$/);
+  }
   for (const item of text) for (const lang of LANGS) assert.ok(item.name?.[lang], `${item.id} has no ${lang} name`);
   /* the line of words, its page and typefaces there */
   const about = JSON.parse(readFileSync(join(builtInRoot(), 'text/text/saved.json'), 'utf8'));

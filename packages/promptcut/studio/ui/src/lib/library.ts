@@ -74,6 +74,8 @@ export interface LibraryItem {
   cover?: string;
   /** A text style (word art) or a text motion: values of the text component's variables (library/text/text). */
   vars?: Record<string, string>;
+  /** A text style: the words its card shows, and what a line put in with it says. */
+  words?: string;
   /** A template (a group of clips): how many of its clips are places for the person's own pictures, and its music (a piece of the library's, by its id). */
   slots?: number;
   music?: string;

@@ -74,7 +74,7 @@ function PictureTrial({ item, frame, onLetGo }: { item: LibraryItem; frame: stri
     return () => window.clearInterval(timer);
   }, [item]);
   const src = text && component
-    ? `${pageUrl(component)}?vars=${encodeURIComponent(JSON.stringify({ '--clip-length': `${MOTION_SECONDS}s`, ...(item.vars ?? {}) }))}&words=${encodeURIComponent(defaultTextWords())}`
+    ? `${pageUrl(component)}?vars=${encodeURIComponent(JSON.stringify({ '--clip-length': `${MOTION_SECONDS}s`, ...(item.vars ?? {}) }))}&words=${encodeURIComponent(item.words ?? defaultTextWords())}`
     : page ? pageUrl(item) : null;
   return (
     <div ref={measure} data-library-trial="" className={`absolute inset-0 z-[6] cursor-default overflow-hidden ${played ? 'pointer-events-none' : ''}`} onPointerDown={(e) => { e.stopPropagation(); onLetGo(); }}>

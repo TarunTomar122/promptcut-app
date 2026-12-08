@@ -1976,7 +1976,7 @@ export function ProjectView({ projectId, onProject }: {
       const stageNow = stageRef.current ?? { w: 1920, h: 1080 };
       const shaped = libraryBox(shape, stageNow);
       /* a line of words says the default words, in a box that hugs them */
-      const words = own?.id === TEXT_COMPONENT ? defaultTextWords() : undefined;
+      const words = own?.id === TEXT_COMPONENT ? textStyle?.words ?? defaultTextWords() : undefined;
       const vars = textStyle?.vars ?? file.vars;
       const box = shaped && own && words != null ? await hugText(pageUrl(own), shaped, stageNow.w, vars, words) : shaped;
       const overrides = words != null ? withWords(vars ? withRootVars((taken.clip as { overrides?: unknown[] }).overrides, vars) : (taken.clip as { overrides?: unknown[] }).overrides, words) : undefined;
@@ -2229,7 +2229,7 @@ export function ProjectView({ projectId, onProject }: {
        picked (a look goes on picked words from the Text inspector's word art) */
     const textLine = (item: LibraryItem) => {
       const text = builtInItem(`${BUILT_IN}/${TEXT_COMPONENT}`);
-      if (text) void place(text, item.vars ?? {}, nameOf(item.name, language), item.w ? item : text);
+      if (text) void place(text, item.vars ?? {}, nameOf(item.name, language), item.w ? item : text, undefined, item.words);
     };
     /* a text motion: on the words picked; none picked, a new line of words with it at the playhead */
     const textLook = (item: LibraryItem) => {
@@ -2256,7 +2256,7 @@ export function ProjectView({ projectId, onProject }: {
     };
     /** `vars`: the page's CSS variables set on the clip put in (a text style or motion on new words), named `as`, its box
         `shape`'s (libraryBox). */
-    const place = async (item: LibraryItem, vars?: Record<string, string>, as?: string, shape: LibraryItem = item, nearMs?: number) => {
+    const place = async (item: LibraryItem, vars?: Record<string, string>, as?: string, shape: LibraryItem = item, nearMs?: number, says?: string) => {
       const name = as ?? nameOf(item.name, language);
       const drag = libraryDragItem(item, name);
       if (!drag) return;
@@ -2292,7 +2292,7 @@ export function ProjectView({ projectId, onProject }: {
       const stageNow = stageRef.current ?? { w: 1920, h: 1080 };
       const shaped = libraryBox(shape, stageNow);
       /* a line of words says the default words, in a box that hugs them */
-      const words = item.id === TEXT_COMPONENT ? defaultTextWords() : undefined;
+      const words = item.id === TEXT_COMPONENT ? says ?? defaultTextWords() : undefined;
       const box = shaped && words != null ? await hugText(pageUrl(item), shaped, stageNow.w, vars, words) : shaped;
       const own = (taken.clip as { overrides?: unknown[] }).overrides;
       const overrides = words != null ? withWords(vars ? withRootVars(own, vars) : own, words) : vars ? withRootVars(own, vars) : undefined;

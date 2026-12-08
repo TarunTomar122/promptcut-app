@@ -48,6 +48,50 @@
           "zh-CN": "全部"
         }
       }
+    ],
+    "text": [
+      {
+        "id": "titles",
+        "name": {
+          "en": "Big titles"
+        }
+      },
+      {
+        "id": "clean",
+        "name": {
+          "en": "Clean"
+        }
+      },
+      {
+        "id": "labels",
+        "name": {
+          "en": "Labels"
+        }
+      },
+      {
+        "id": "social",
+        "name": {
+          "en": "For socials"
+        }
+      },
+      {
+        "id": "glow",
+        "name": {
+          "en": "Neon & glow"
+        }
+      },
+      {
+        "id": "retro",
+        "name": {
+          "en": "Retro & fun"
+        }
+      },
+      {
+        "id": "hand",
+        "name": {
+          "en": "Handwritten"
+        }
+      }
     ]
   },
   "items": [
@@ -69,6 +113,964 @@
         "title",
         "subtitle",
         "minimal"
+      ]
+    },
+    {
+      "id": "text/styles/big-white",
+      "cat": "text",
+      "group": "titles",
+      "name": {
+        "en": "Big and bold"
+      },
+      "kind": "textstyle",
+      "words": "Big news",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "800",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "pop",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "titles"
+      ]
+    },
+    {
+      "id": "text/styles/impact",
+      "cat": "text",
+      "group": "titles",
+      "name": {
+        "en": "Poster"
+      },
+      "kind": "textstyle",
+      "words": "No way",
+      "vars": {
+        "--font": "Impact, Haettenschweiler, sans-serif",
+        "--weight": "400",
+        "--stroke": "0.07em",
+        "--stroke-color": "#000000",
+        "--shadow": "0 0.08em 0 #000000",
+        "--spacing": "0.03em",
+        "--in": "stamp",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "titles"
+      ]
+    },
+    {
+      "id": "text/styles/sunset",
+      "cat": "text",
+      "group": "titles",
+      "name": {
+        "en": "Sunset"
+      },
+      "kind": "textstyle",
+      "words": "Golden hour",
+      "vars": {
+        "--font": "Futura, Avenir Next, sans-serif",
+        "--weight": "800",
+        "--color": "transparent",
+        "--fill": "linear-gradient(180deg, #ffe259 0%, #ff8a4c 55%, #ff3d7f 100%)",
+        "--glow": "drop-shadow(0 0.04em 0.1em rgba(0, 0, 0, 0.35))",
+        "--in": "rise",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "titles"
+      ]
+    },
+    {
+      "id": "text/styles/tall",
+      "cat": "text",
+      "group": "titles",
+      "name": {
+        "en": "Tall caps"
+      },
+      "kind": "textstyle",
+      "words": "THE PLAN",
+      "vars": {
+        "--font": "DIN Condensed, Avenir Next Condensed, sans-serif",
+        "--weight": "700",
+        "--spacing": "0.06em",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "wipe",
+        "--out": "wipe-out"
+      },
+      "tags": [
+        "title",
+        "titles"
+      ]
+    },
+    {
+      "id": "text/styles/outline",
+      "cat": "text",
+      "group": "titles",
+      "name": {
+        "en": "Outline"
+      },
+      "kind": "textstyle",
+      "words": "Part two",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "900",
+        "--color": "transparent",
+        "--stroke": "0.035em",
+        "--stroke-color": "#ffffff",
+        "--in": "zoom",
+        "--out": "zoom-out"
+      },
+      "tags": [
+        "title",
+        "titles"
+      ]
+    },
+    {
+      "id": "text/styles/chrome",
+      "cat": "text",
+      "group": "titles",
+      "name": {
+        "en": "Chrome"
+      },
+      "kind": "textstyle",
+      "words": "Next level",
+      "vars": {
+        "--font": "Futura, Avenir Next, sans-serif",
+        "--weight": "800",
+        "--italic": "italic",
+        "--color": "transparent",
+        "--fill": "linear-gradient(180deg, #ffffff 0%, #eef3f8 42%, #9aa6b4 52%, #ffffff 100%)",
+        "--glow": "drop-shadow(0 0 0.02em rgba(0, 0, 0, 0.9)) drop-shadow(0 0.04em 0.1em rgba(0, 0, 0, 0.6))",
+        "--in": "flip-in",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "titles"
+      ]
+    },
+    {
+      "id": "text/styles/wide-caps",
+      "cat": "text",
+      "group": "clean",
+      "name": {
+        "en": "Wide caps"
+      },
+      "kind": "textstyle",
+      "words": "BACKSTAGE",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "500",
+        "--spacing": "0.2em",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "fade",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "clean"
+      ]
+    },
+    {
+      "id": "text/styles/fashion",
+      "cat": "text",
+      "group": "clean",
+      "name": {
+        "en": "Fashion"
+      },
+      "kind": "textstyle",
+      "words": "A quiet morning",
+      "vars": {
+        "--font": "Didot, Bodoni 72, serif",
+        "--weight": "400",
+        "--italic": "italic",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "blur",
+        "--out": "blur-out"
+      },
+      "tags": [
+        "title",
+        "clean"
+      ]
+    },
+    {
+      "id": "text/styles/chapter",
+      "cat": "text",
+      "group": "clean",
+      "name": {
+        "en": "Chapter"
+      },
+      "kind": "textstyle",
+      "words": "Chapter One",
+      "vars": {
+        "--font": "Hoefler Text, Georgia, serif",
+        "--weight": "400",
+        "--spacing": "0.04em",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "fade",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "clean"
+      ]
+    },
+    {
+      "id": "text/styles/quote",
+      "cat": "text",
+      "group": "clean",
+      "name": {
+        "en": "Quote"
+      },
+      "kind": "textstyle",
+      "words": "“Just start.”",
+      "vars": {
+        "--font": "Georgia, serif",
+        "--weight": "400",
+        "--italic": "italic",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "rise",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "clean"
+      ]
+    },
+    {
+      "id": "text/styles/place",
+      "cat": "text",
+      "group": "clean",
+      "name": {
+        "en": "Place and time"
+      },
+      "kind": "textstyle",
+      "words": "Tokyo · 6:30 am",
+      "vars": {
+        "--font": "Menlo, Monaco, monospace",
+        "--weight": "500",
+        "--spacing": "0.02em",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "type",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "clean"
+      ]
+    },
+    {
+      "id": "text/styles/rounded",
+      "cat": "text",
+      "group": "clean",
+      "name": {
+        "en": "Rounded"
+      },
+      "kind": "textstyle",
+      "words": "Day one",
+      "vars": {
+        "--font": "Arial Rounded MT Bold, Avenir Next, sans-serif",
+        "--weight": "400",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "pop",
+        "--out": "shrink"
+      },
+      "tags": [
+        "title",
+        "clean"
+      ]
+    },
+    {
+      "id": "text/styles/white-box",
+      "cat": "text",
+      "group": "labels",
+      "name": {
+        "en": "White box"
+      },
+      "kind": "textstyle",
+      "words": "Step 1",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "700",
+        "--color": "#111111",
+        "--box": "#ffffff",
+        "--box-pad": "0.14em 0.42em",
+        "--box-radius": "0.14em",
+        "--in": "pop",
+        "--out": "shrink"
+      },
+      "tags": [
+        "title",
+        "labels"
+      ]
+    },
+    {
+      "id": "text/styles/highlight",
+      "cat": "text",
+      "group": "labels",
+      "name": {
+        "en": "Highlighter"
+      },
+      "kind": "textstyle",
+      "words": "Fun fact",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "800",
+        "--color": "#111111",
+        "--box": "#ffd400",
+        "--box-pad": "0.1em 0.35em",
+        "--box-radius": "0.06em",
+        "--in": "wipe",
+        "--out": "wipe-out"
+      },
+      "tags": [
+        "title",
+        "labels"
+      ]
+    },
+    {
+      "id": "text/styles/pill",
+      "cat": "text",
+      "group": "labels",
+      "name": {
+        "en": "Dark pill"
+      },
+      "kind": "textstyle",
+      "words": "Did you know?",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "700",
+        "--box": "rgba(17, 17, 17, 0.85)",
+        "--box-pad": "0.16em 0.6em",
+        "--box-radius": "1em",
+        "--in": "rise",
+        "--out": "sink"
+      },
+      "tags": [
+        "title",
+        "labels"
+      ]
+    },
+    {
+      "id": "text/styles/breaking",
+      "cat": "text",
+      "group": "labels",
+      "name": {
+        "en": "Breaking"
+      },
+      "kind": "textstyle",
+      "words": "BREAKING",
+      "vars": {
+        "--font": "DIN Condensed, Avenir Next Condensed, sans-serif",
+        "--weight": "700",
+        "--spacing": "0.06em",
+        "--box": "#e11d2e",
+        "--box-pad": "0.1em 0.35em 0.02em",
+        "--box-radius": "0.04em",
+        "--in": "slide-left",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "labels"
+      ]
+    },
+    {
+      "id": "text/styles/lower-third",
+      "cat": "text",
+      "group": "labels",
+      "name": {
+        "en": "Lower third"
+      },
+      "kind": "textstyle",
+      "words": "Your name",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "600",
+        "--box": "rgba(10, 12, 16, 0.72)",
+        "--box-pad": "0.2em 0.6em",
+        "--box-radius": "0.12em",
+        "--in": "slide-left",
+        "--out": "fade-out"
+      },
+      "w": 1600,
+      "h": 260,
+      "fit": 0.1,
+      "low": true,
+      "tags": [
+        "title",
+        "labels"
+      ]
+    },
+    {
+      "id": "text/styles/sticky",
+      "cat": "text",
+      "group": "labels",
+      "name": {
+        "en": "Sticky note"
+      },
+      "kind": "textstyle",
+      "words": "Note to self",
+      "vars": {
+        "--font": "Marker Felt, Noteworthy, cursive",
+        "--weight": "400",
+        "--color": "#2b2100",
+        "--box": "#ffe97a",
+        "--box-pad": "0.18em 0.45em",
+        "--box-radius": "0.04em",
+        "--in": "drop",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "labels"
+      ]
+    },
+    {
+      "id": "text/styles/subscribe",
+      "cat": "text",
+      "group": "social",
+      "name": {
+        "en": "Subscribe"
+      },
+      "kind": "textstyle",
+      "words": "Subscribe",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "800",
+        "--box": "#ff0033",
+        "--box-pad": "0.16em 0.6em",
+        "--box-radius": "0.22em",
+        "--in": "pop",
+        "--loop": "pulse",
+        "--out": "shrink"
+      },
+      "tags": [
+        "title",
+        "social"
+      ]
+    },
+    {
+      "id": "text/styles/punch",
+      "cat": "text",
+      "group": "social",
+      "name": {
+        "en": "Punch"
+      },
+      "kind": "textstyle",
+      "words": "WAIT FOR IT",
+      "vars": {
+        "--font": "Arial Black, Avenir Next, sans-serif",
+        "--weight": "900",
+        "--color": "#ffe500",
+        "--stroke": "0.08em",
+        "--stroke-color": "#000000",
+        "--shadow": "0 0.06em 0 #000000",
+        "--in": "pop",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "social"
+      ]
+    },
+    {
+      "id": "text/styles/loud",
+      "cat": "text",
+      "group": "social",
+      "name": {
+        "en": "Loud"
+      },
+      "kind": "textstyle",
+      "words": "Plot twist",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "900",
+        "--stroke": "0.09em",
+        "--stroke-color": "#000000",
+        "--shadow": "0.04em 0.07em 0 #000000",
+        "--in": "bounce-in",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "social"
+      ]
+    },
+    {
+      "id": "text/styles/green",
+      "cat": "text",
+      "group": "social",
+      "name": {
+        "en": "Green pop"
+      },
+      "kind": "textstyle",
+      "words": "Watch this",
+      "vars": {
+        "--font": "Arial Black, Avenir Next, sans-serif",
+        "--weight": "900",
+        "--color": "#39ff6a",
+        "--stroke": "0.08em",
+        "--stroke-color": "#000000",
+        "--in": "stamp",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "social"
+      ]
+    },
+    {
+      "id": "text/styles/new-tag",
+      "cat": "text",
+      "group": "social",
+      "name": {
+        "en": "New tag"
+      },
+      "kind": "textstyle",
+      "words": "NEW",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "900",
+        "--box": "linear-gradient(90deg, #7b2ff7, #f107a3)",
+        "--box-pad": "0.08em 0.4em",
+        "--box-radius": "0.3em",
+        "--in": "spin-in",
+        "--loop": "wiggle",
+        "--out": "shrink"
+      },
+      "tags": [
+        "title",
+        "social"
+      ]
+    },
+    {
+      "id": "text/styles/link-below",
+      "cat": "text",
+      "group": "social",
+      "name": {
+        "en": "Link below"
+      },
+      "kind": "textstyle",
+      "words": "Link below ↓",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "700",
+        "--box": "rgba(0, 0, 0, 0.75)",
+        "--box-pad": "0.16em 0.6em",
+        "--box-radius": "1em",
+        "--in": "rise",
+        "--loop": "float",
+        "--out": "sink"
+      },
+      "w": 1600,
+      "h": 260,
+      "fit": 0.1,
+      "low": true,
+      "tags": [
+        "title",
+        "social"
+      ]
+    },
+    {
+      "id": "text/styles/neon-pink",
+      "cat": "text",
+      "group": "glow",
+      "name": {
+        "en": "Pink neon"
+      },
+      "kind": "textstyle",
+      "words": "Open late",
+      "vars": {
+        "--font": "Futura, Avenir Next, sans-serif",
+        "--weight": "500",
+        "--color": "#ffe6fb",
+        "--glow": "drop-shadow(0 0 0.04em #ff2bd6) drop-shadow(0 0 0.14em #ff2bd6) drop-shadow(0 0 0.32em #ff2bd6)",
+        "--in": "fade",
+        "--loop": "flicker",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "glow"
+      ]
+    },
+    {
+      "id": "text/styles/neon-blue",
+      "cat": "text",
+      "group": "glow",
+      "name": {
+        "en": "Blue neon"
+      },
+      "kind": "textstyle",
+      "words": "Night drive",
+      "vars": {
+        "--font": "Futura, Avenir Next, sans-serif",
+        "--weight": "500",
+        "--color": "#e6f7ff",
+        "--glow": "drop-shadow(0 0 0.04em #19c3ff) drop-shadow(0 0 0.14em #19c3ff) drop-shadow(0 0 0.32em #19c3ff)",
+        "--in": "blur",
+        "--out": "blur-out"
+      },
+      "tags": [
+        "title",
+        "glow"
+      ]
+    },
+    {
+      "id": "text/styles/terminal",
+      "cat": "text",
+      "group": "glow",
+      "name": {
+        "en": "Terminal"
+      },
+      "kind": "textstyle",
+      "words": "> npm run build",
+      "vars": {
+        "--font": "Menlo, Monaco, monospace",
+        "--weight": "700",
+        "--color": "#3dff7a",
+        "--glow": "drop-shadow(0 0 0.12em rgba(61, 255, 122, 0.7))",
+        "--in": "type",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "glow"
+      ]
+    },
+    {
+      "id": "text/styles/gold",
+      "cat": "text",
+      "group": "glow",
+      "name": {
+        "en": "Gold"
+      },
+      "kind": "textstyle",
+      "words": "Winner",
+      "vars": {
+        "--font": "Bodoni 72, Didot, serif",
+        "--weight": "700",
+        "--color": "transparent",
+        "--fill": "linear-gradient(180deg, #fff3b0 0%, #f5c542 45%, #a87408 55%, #ffe08a 100%)",
+        "--glow": "drop-shadow(0 0 0.15em rgba(255, 200, 60, 0.55))",
+        "--in": "zoom",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "glow"
+      ]
+    },
+    {
+      "id": "text/styles/laser",
+      "cat": "text",
+      "group": "glow",
+      "name": {
+        "en": "Red glow"
+      },
+      "kind": "textstyle",
+      "words": "Level up",
+      "vars": {
+        "--font": "Futura, Avenir Next, sans-serif",
+        "--weight": "800",
+        "--italic": "italic",
+        "--glow": "drop-shadow(0 0 0.04em #ff2d2d) drop-shadow(0 0 0.14em #ff2d2d) drop-shadow(0 0 0.32em #ff2d2d)",
+        "--in": "slide-right",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "glow"
+      ]
+    },
+    {
+      "id": "text/styles/dream",
+      "cat": "text",
+      "group": "glow",
+      "name": {
+        "en": "Purple glow"
+      },
+      "kind": "textstyle",
+      "words": "Dream big",
+      "vars": {
+        "--font": "Avenir Next, Helvetica Neue, Arial, sans-serif",
+        "--weight": "800",
+        "--color": "#f3e8ff",
+        "--glow": "drop-shadow(0 0 0.04em #a855f7) drop-shadow(0 0 0.14em #a855f7) drop-shadow(0 0 0.32em #a855f7)",
+        "--in": "rise",
+        "--loop": "float",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "glow"
+      ]
+    },
+    {
+      "id": "text/styles/comic",
+      "cat": "text",
+      "group": "retro",
+      "name": {
+        "en": "Comic"
+      },
+      "kind": "textstyle",
+      "words": "BOOM!",
+      "vars": {
+        "--font": "Chalkboard SE, Marker Felt, cursive",
+        "--weight": "700",
+        "--color": "#ffd400",
+        "--stroke": "0.06em",
+        "--stroke-color": "#111111",
+        "--shadow": "0.06em 0.06em 0 #111111",
+        "--in": "stamp",
+        "--loop": "shake",
+        "--out": "shrink"
+      },
+      "tags": [
+        "title",
+        "retro"
+      ]
+    },
+    {
+      "id": "text/styles/typewriter",
+      "cat": "text",
+      "group": "retro",
+      "name": {
+        "en": "Typewriter"
+      },
+      "kind": "textstyle",
+      "words": "Dear diary",
+      "vars": {
+        "--font": "American Typewriter, Courier New, monospace",
+        "--weight": "400",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "type",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "retro"
+      ]
+    },
+    {
+      "id": "text/styles/western",
+      "cat": "text",
+      "group": "retro",
+      "name": {
+        "en": "Western"
+      },
+      "kind": "textstyle",
+      "words": "Wanted",
+      "vars": {
+        "--font": "Rockwell, Superclarendon, serif",
+        "--weight": "700",
+        "--color": "#f4d6a0",
+        "--spacing": "0.05em",
+        "--shadow": "0.05em 0.05em 0 #5a3412",
+        "--in": "drop",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "retro"
+      ]
+    },
+    {
+      "id": "text/styles/chalk",
+      "cat": "text",
+      "group": "retro",
+      "name": {
+        "en": "Chalkboard"
+      },
+      "kind": "textstyle",
+      "words": "Lesson 1",
+      "vars": {
+        "--font": "Chalkduster, Chalkboard SE, cursive",
+        "--weight": "400",
+        "--color": "#f4f4f4",
+        "--in": "wipe",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "retro"
+      ]
+    },
+    {
+      "id": "text/styles/vapor",
+      "cat": "text",
+      "group": "retro",
+      "name": {
+        "en": "Vaporwave"
+      },
+      "kind": "textstyle",
+      "words": "AESTHETIC",
+      "vars": {
+        "--font": "Futura, Avenir Next, sans-serif",
+        "--weight": "500",
+        "--spacing": "0.12em",
+        "--shadow": "-0.05em 0 0 #ff3ea5, 0.05em 0 0 #3ef0ff",
+        "--in": "flip-in",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "retro"
+      ]
+    },
+    {
+      "id": "text/styles/eighties",
+      "cat": "text",
+      "group": "retro",
+      "name": {
+        "en": "80s"
+      },
+      "kind": "textstyle",
+      "words": "Retro mode",
+      "vars": {
+        "--font": "Futura, Avenir Next, sans-serif",
+        "--weight": "800",
+        "--italic": "italic",
+        "--color": "transparent",
+        "--fill": "linear-gradient(180deg, #22d3ee 0%, #ffffff 48%, #e11d74 52%, #fbbf24 100%)",
+        "--stroke": "0.02em",
+        "--stroke-color": "#ffffff",
+        "--in": "zoom",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "retro"
+      ]
+    },
+    {
+      "id": "text/styles/handwritten",
+      "cat": "text",
+      "group": "hand",
+      "name": {
+        "en": "Handwritten"
+      },
+      "kind": "textstyle",
+      "words": "thank you!",
+      "vars": {
+        "--font": "Bradley Hand, Noteworthy, cursive",
+        "--weight": "700",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "wipe",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "hand"
+      ]
+    },
+    {
+      "id": "text/styles/script",
+      "cat": "text",
+      "group": "hand",
+      "name": {
+        "en": "Script"
+      },
+      "kind": "textstyle",
+      "words": "Our trip",
+      "vars": {
+        "--font": "Snell Roundhand, Apple Chancery, cursive",
+        "--weight": "700",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "blur",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "hand"
+      ]
+    },
+    {
+      "id": "text/styles/sign",
+      "cat": "text",
+      "group": "hand",
+      "name": {
+        "en": "Sign painter"
+      },
+      "kind": "textstyle",
+      "words": "See you",
+      "vars": {
+        "--font": "SignPainter, Bradley Hand, cursive",
+        "--weight": "400",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "wipe",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "hand"
+      ]
+    },
+    {
+      "id": "text/styles/marker",
+      "cat": "text",
+      "group": "hand",
+      "name": {
+        "en": "Marker"
+      },
+      "kind": "textstyle",
+      "words": "Remember this",
+      "vars": {
+        "--font": "Marker Felt, Chalkboard SE, cursive",
+        "--weight": "400",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "pop",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "hand"
+      ]
+    },
+    {
+      "id": "text/styles/note",
+      "cat": "text",
+      "group": "hand",
+      "name": {
+        "en": "Notebook"
+      },
+      "kind": "textstyle",
+      "words": "oops",
+      "vars": {
+        "--font": "Noteworthy, Marker Felt, cursive",
+        "--weight": "700",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "bounce-in",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "hand"
+      ]
+    },
+    {
+      "id": "text/styles/brush",
+      "cat": "text",
+      "group": "hand",
+      "name": {
+        "en": "Brush"
+      },
+      "kind": "textstyle",
+      "words": "Summer",
+      "vars": {
+        "--font": "Brush Script MT, Snell Roundhand, cursive",
+        "--weight": "400",
+        "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
+        "--in": "rise",
+        "--out": "fade-out"
+      },
+      "tags": [
+        "title",
+        "hand"
       ]
     },
     {

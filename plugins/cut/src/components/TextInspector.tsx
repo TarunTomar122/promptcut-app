@@ -51,7 +51,7 @@ export function TextInspector({ host, boxH, commit, motion = true }: { host: Pro
   const paint = (key: string, value: string) => host.preview(ROOT, { style: { [key]: value } });
   const revert = () => host.preview(ROOT, null);
 
-  const looks = (index?.items ?? []).filter((i) => i.kind === 'textstyle' && i.group === 'wordart');
+  const looks = (index?.items ?? []).filter((i) => i.kind === 'textstyle');
   /* the text animations of the packs in the library (文字动画 and any other's), by their moment; 无 always (Promptcut's) */
   const allMotions = (index?.items ?? []).filter((i) => i.kind === 'textmotion');
   const motions = (slot: MotionSlot) => allMotions.filter((i) => (i.slot ?? i.group) === slot);
@@ -182,7 +182,7 @@ export function TextInspector({ host, boxH, commit, motion = true }: { host: Pro
           on={look?.id ?? (LOOK_VARS.every((k) => vars[k] === TEXT_DEFAULTS[k]) ? '' : null)}
           none={t('plugin.cut.textInspector.none')}
           lang={lang}
-          onPick={(item) => write(withLook(overrides, item?.vars ?? {}))}
+          onPick={(item) => write(withLook(overrides, Object.fromEntries(LOOK_VARS.flatMap((k) => (item?.vars?.[k] != null ? [[k, item.vars[k]!]] : [])))))}
         />
       </Section>
 
@@ -251,7 +251,7 @@ function Tiles({ items, on, none, lang, drawn, moving, onPick }: {
         <button key={item.id} type="button" onClick={() => onPick(item)} title={nameOf(item.name, lang)} className="min-w-0 text-left"
           onMouseEnter={() => setHover(item.id)} onMouseLeave={() => setHover(null)}>
           <span className={`relative block aspect-video overflow-hidden rounded-[5px] ${ring(on === item.id)}`}>
-            {drawn ? <TextStyleSample vars={item.vars} lang={lang} />
+            {drawn ? <TextStyleSample vars={item.vars} lang={lang} {...(item.words ? { words: item.words } : {})} />
               : moving ? <TextStyleSample lang={lang} moving={item.vars} playing={hover === item.id} />
               : <img src={posterUrl(item)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />}
           </span>
