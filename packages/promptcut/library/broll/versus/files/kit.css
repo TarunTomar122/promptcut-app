@@ -19,7 +19,7 @@
   --y: 32%;
   --w: 48%;
   --h: 10%;
-  /* the project's B-roll style (punchy, notebook, swiss, desktop, terminal): set on a shot's :root by Auto Cut */
+  /* the project's B-roll style (punchy, notebook, swiss, desktop, terminal, explainer): set on a shot's :root by Auto Cut */
   --broll-style: punchy;
 }
 * { box-sizing: border-box; }
@@ -260,4 +260,57 @@ main {
   .stat-value { color: #5cff7a; text-shadow: 0 0 .25em #5cff7a88; }
   .source { color: #a2651a; font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
   .versus-mark { color: #ffb43a; }
+}
+
+/* explainer: the news-explainer look: real photos of people as black-and-white halftone prints with torn edges on
+   off-white paper, a yellow circle or a red block behind them, heavy capitals on torn paper, a yellow highlighter, thick
+   yellow arrows, red circles drawn on, a soft shadow under every cut-out, grain */
+@container style(--broll-style: explainer) {
+  body { background: #e7e0d1 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='900' preserveAspectRatio='none'%3E%3Cfilter id='p' x='0' y='0' width='100%' height='100%'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .008' numOctaves='5' seed='11'/%3E%3CfeDiffuseLighting lighting-color='%23e9e2d3' surfaceScale='1.6' diffuseConstant='1.04'%3E%3CfeDistantLight azimuth='225' elevation='62'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='1600' height='900' filter='url(%23p)'/%3E%3C/svg%3E") center / cover no-repeat; color: #1f1d1a; }
+  body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 5; opacity: .32; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .42 0 0 0 0 .38 0 0 0 .7 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3C/svg%3E"); background-size: calc(20 * var(--unit)); }
+  main { filter: drop-shadow(0 calc(.5 * var(--unit)) calc(.8 * var(--unit)) #00000047); }
+  .sticker, .stat-value, .versus-mark { font-family: "Archivo Black", system-ui, sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: -.01em; line-height: 1; }
+  /* heavy capitals on a torn strip of white paper */
+  .sticker { --tilt: -1.5deg; --sticker: #f8f5ee; --ink: #1f1d1a; border-radius: 0; box-shadow: none; padding: .34em .55em .3em;
+    clip-path: polygon(0% calc(0.8 * .13em), 6% calc(0.1 * .13em), 12% calc(0.7 * .13em), 19% calc(0 * .13em), 26% calc(0.9 * .13em), 33% calc(0.2 * .13em), 41% calc(0.8 * .13em), 48% calc(0.1 * .13em), 56% calc(0.9 * .13em), 63% calc(0.3 * .13em), 71% calc(0.8 * .13em), 78% calc(0 * .13em), 86% calc(0.7 * .13em), 93% calc(0.2 * .13em), 100% calc(0.6 * .13em), calc(100% - 0.5 * .13em) 18%, calc(100% - 0 * .13em) 37%, calc(100% - 0.6 * .13em) 55%, calc(100% - 0.1 * .13em) 74%, calc(100% - 0.5 * .13em) 90%, 100% calc(100% - 0.7 * .13em), 92% calc(100% - 0.1 * .13em), 85% calc(100% - 0.8 * .13em), 77% calc(100% - 0.2 * .13em), 69% calc(100% - 0.9 * .13em), 61% calc(100% - 0 * .13em), 53% calc(100% - 0.7 * .13em), 45% calc(100% - 0.2 * .13em), 38% calc(100% - 0.9 * .13em), 30% calc(100% - 0.1 * .13em), 22% calc(100% - 0.8 * .13em), 14% calc(100% - 0.3 * .13em), 7% calc(100% - 0.9 * .13em), 0% calc(100% - 0.2 * .13em), calc(0.6 * .13em) 88%, calc(0 * .13em) 70%, calc(0.7 * .13em) 52%, calc(0.1 * .13em) 33%, calc(0.5 * .13em) 15%); font-size: calc(4.4 * var(--unit)); }
+  /* the highlighter: a stroke of yellow marker under the words */
+  .yellow { --tilt: -1deg; --sticker: transparent; padding: .1em .25em .12em; clip-path: none;
+    background: linear-gradient(178deg, transparent 0 12%, #d9b23e 12% 94%, transparent 94%) no-repeat; }
+  .red { --sticker: #a8382e; --ink: #fff; --tilt: 1.6deg; }
+  .green { --sticker: #1f1d1a; --ink: #d9b23e; --tilt: -.8deg; }
+  .white { --tilt: 1deg; }
+  .sticker-title .sticker { font-size: clamp(calc(4.2 * var(--unit)), calc(100vw / var(--chars, 14)), calc(5.4 * var(--unit))); }
+  /* a photo: a big black-and-white halftone print, torn out, with a colour behind it */
+  .shot { border: 0; border-radius: 0; background: #f8f5ee; padding: calc(1.1 * var(--unit)); clip-path: polygon(0% calc(0.8 * calc(1.3 * var(--unit))), 6% calc(0.1 * calc(1.3 * var(--unit))), 12% calc(0.7 * calc(1.3 * var(--unit))), 19% calc(0 * calc(1.3 * var(--unit))), 26% calc(0.9 * calc(1.3 * var(--unit))), 33% calc(0.2 * calc(1.3 * var(--unit))), 41% calc(0.8 * calc(1.3 * var(--unit))), 48% calc(0.1 * calc(1.3 * var(--unit))), 56% calc(0.9 * calc(1.3 * var(--unit))), 63% calc(0.3 * calc(1.3 * var(--unit))), 71% calc(0.8 * calc(1.3 * var(--unit))), 78% calc(0 * calc(1.3 * var(--unit))), 86% calc(0.7 * calc(1.3 * var(--unit))), 93% calc(0.2 * calc(1.3 * var(--unit))), 100% calc(0.6 * calc(1.3 * var(--unit))), calc(100% - 0.5 * calc(1.3 * var(--unit))) 18%, calc(100% - 0 * calc(1.3 * var(--unit))) 37%, calc(100% - 0.6 * calc(1.3 * var(--unit))) 55%, calc(100% - 0.1 * calc(1.3 * var(--unit))) 74%, calc(100% - 0.5 * calc(1.3 * var(--unit))) 90%, 100% calc(100% - 0.7 * calc(1.3 * var(--unit))), 92% calc(100% - 0.1 * calc(1.3 * var(--unit))), 85% calc(100% - 0.8 * calc(1.3 * var(--unit))), 77% calc(100% - 0.2 * calc(1.3 * var(--unit))), 69% calc(100% - 0.9 * calc(1.3 * var(--unit))), 61% calc(100% - 0 * calc(1.3 * var(--unit))), 53% calc(100% - 0.7 * calc(1.3 * var(--unit))), 45% calc(100% - 0.2 * calc(1.3 * var(--unit))), 38% calc(100% - 0.9 * calc(1.3 * var(--unit))), 30% calc(100% - 0.1 * calc(1.3 * var(--unit))), 22% calc(100% - 0.8 * calc(1.3 * var(--unit))), 14% calc(100% - 0.3 * calc(1.3 * var(--unit))), 7% calc(100% - 0.9 * calc(1.3 * var(--unit))), 0% calc(100% - 0.2 * calc(1.3 * var(--unit))), calc(0.6 * calc(1.3 * var(--unit))) 88%, calc(0 * calc(1.3 * var(--unit))) 70%, calc(0.7 * calc(1.3 * var(--unit))) 52%, calc(0.1 * calc(1.3 * var(--unit))) 33%, calc(0.5 * calc(1.3 * var(--unit))) 15%);
+    width: min(58vw, calc(64vh * var(--ratio, 2.15))); max-height: 64vh; transform: rotate(-1.6deg); }
+  .shot img, .shot video { filter: grayscale(1) contrast(1.35) brightness(1.04); }
+  .shot .plate::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5; mix-blend-mode: screen;
+    background: radial-gradient(circle, transparent 38%, #fff 41%) 0 0 / calc(.5 * var(--unit)) calc(.5 * var(--unit)); }
+  .tweet-highlight .shot img, .screenshot-zoom .shot img { filter: grayscale(.2) contrast(1.05); }
+  .tweet-highlight .shot .plate::after, .screenshot-zoom .shot .plate::after { opacity: .12; }
+  .screenshot-zoom .shot, .gif-reaction .shot { border: 0; border-radius: 0; box-shadow: none; }
+  .gif-reaction .shot { transform: rotate(2deg); width: min(54vw, calc(60vh * var(--ratio, 1.78))); }
+  main.asset-layout::before, main.stat::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 47%; translate: -50% -50%;
+    width: min(calc(42 * var(--unit)), 74vh); aspect-ratio: 1; border-radius: 50%; background: #d9b23e; }
+  main.gif-reaction::before, main.screenshot-zoom::before { border-radius: 0; background: #a8382e; width: calc(64 * var(--unit)); aspect-ratio: 16 / 7; rotate: 3deg; }
+  main.stat::before { width: calc(34 * var(--unit)); }
+  .asset-layout .sticker { margin: -4vh 0 0 4vw; }
+  /* footage across the whole frame stays as it was shot: bold yellow words over it */
+  main.meme-cut::before { display: none; }
+  .meme-cut .shot { clip-path: none; padding: 0; width: 100%; max-height: none; transform: none; }
+  .meme-cut .shot img, .meme-cut .shot video { filter: none; }
+  .meme-cut .shot .plate::after { opacity: 1; mix-blend-mode: normal; background: linear-gradient(transparent 50%, #000000a6); }
+  .meme-cut .sticker { --sticker: transparent; --ink: #d9b23e; clip-path: none; background: none; text-shadow: 0 .04em .2em #000a; font-size: calc(5 * var(--unit)); }
+  .icon img { border-radius: 20%; }
+  .arrow { width: calc(15 * var(--unit)); }
+  .arrow path[stroke="white"] { stroke: #1f1d1a; }
+  .arrow path[stroke="#161616"] { stroke: #d9b23e; }
+  .highlight { background: #d9b23ed0; mix-blend-mode: multiply; border-radius: .1em .4em .15em .3em; }
+  .screenshot-zoom .focus { border-color: #a8382e; border-width: calc(.45 * var(--unit)); border-radius: 50%; rotate: -3deg; }
+  .stat-value { color: #1f1d1a; font-size: calc(12 * var(--unit)); line-height: 1; }
+  .stat .sticker { font-size: calc(3 * var(--unit)); }
+  .source { color: #5b574f; font: 600 calc(1.5 * var(--unit)) "Helvetica Neue", Arial, sans-serif; letter-spacing: .02em; }
+  .versus-mark { display: grid; place-items: center; width: 2.4em; aspect-ratio: 1; border-radius: 50%; background: #a8382e; color: #fff; font-size: calc(2.6 * var(--unit)); }
+  .list .sticker, .versus-layout .sticker, .icon .sticker { font-size: calc(3.8 * var(--unit)); }
 }

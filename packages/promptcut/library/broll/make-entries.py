@@ -133,7 +133,7 @@ def main():
         folder = HERE / id
         out = folder / 'files'
         out.mkdir(parents=True, exist_ok=True)
-        for filename in ['kit.css', 'LilitaOne-Regular.ttf', 'OFL.txt']:
+        for filename in ['kit.css', 'LilitaOne-Regular.ttf', 'OFL.txt', 'Caveat.ttf', 'OFL-Caveat.txt', 'ArchivoBlack-Regular.ttf', 'OFL-ArchivoBlack.txt']:
             shutil.copyfile(KIT / filename, out / filename)
         shutil.copyfile(HERE.parent.parent / 'src' / 'still-media.mjs', out / 'still-media.mjs')
         shutil.copyfile(KIT / 'kit.js', out / 'frames.js')

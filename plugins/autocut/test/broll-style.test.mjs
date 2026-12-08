@@ -13,7 +13,7 @@ test('the style is kept in the film (an undo takes it back with the shots): Punc
   assert.equal(brollStyleOf(withBrollStyleMeta(film, picked, 'swiss')), 'swiss');
   assert.equal(withBrollStyleMeta(film, withBrollStyleMeta(film, picked, 'swiss'), 'notebook').match(/promptcut-broll-style/g).length, 1);
   assert.ok(film.readFilmFile(picked).doc, 'the film still reads');
-  assert.deepEqual(BROLL_STYLES.map((s) => s.id), ['punchy', 'notebook', 'swiss', 'desktop', 'terminal']);
+  assert.deepEqual(BROLL_STYLES.map((s) => s.id), ['punchy', 'notebook', 'swiss', 'desktop', 'terminal', 'explainer']);
 });
 
 test('a shot carries its style on its page root; switching replaces it, Punchy takes it away, other overrides stay', () => {
@@ -45,4 +45,31 @@ test('a style of the person\'s own is checked as it comes and kept as it was mad
   await writeCustomStyle(root, spec);
   assert.deepEqual(await readCustomStyle(root), spec);
   assert.match(customCss(spec), /background: #ffffff/);
+});
+
+test('a project\'s B-roll stylesheets from an older Promptcut are brought up to date (its own style kept in them); one the person changed is left', async (t) => {
+  const { mkdtemp, mkdir, readFile, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { customSpec, refreshKits, writeCustomStyle } = await import('../broll-style.mjs');
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  /* the kit as Promptcut shipped it from 4 December 2026 */
+  const shipped = await readFile(new URL('./fixtures/broll-kit-2026-12-04.css', import.meta.url), 'utf8');
+  const now = await readFile(join(repo, 'packages/promptcut/library/broll/kit/kit.css'), 'utf8');
+  const root = await mkdtemp(join(tmpdir(), 'promptcut-kits-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const kit = (name) => join(root, 'saved', 'promptcut', `broll-${name}`, 'kit.css');
+  for (const name of ['stat', 'list', 'versus']) await mkdir(join(root, 'saved', 'promptcut', `broll-${name}`), { recursive: true });
+  await writeFile(kit('stat'), shipped);
+  await writeFile(kit('list'), shipped.replace('#22c55e', '#123456'));
+  await writeCustomStyle(root, customSpec({ name: 'Clean Blue', page: { background: '#ffffff', ink: '#0b1b4d' } }));
+  await writeFile(kit('versus'), `${shipped.trimEnd()}\n\n/* custom style: made from the person's example (broll-style.mjs) */\n@container style(--broll-style: custom) {}\n/* end of the custom style */\n`);
+  const { kept } = await refreshKits(root);
+  assert.deepEqual(kept, ['broll-list']);
+  assert.match(await readFile(kit('stat'), 'utf8'), /--broll-style: explainer/);
+  assert.match(await readFile(kit('list'), 'utf8'), /#123456/);
+  const versus = await readFile(kit('versus'), 'utf8');
+  assert.ok(versus.startsWith(now.trimEnd()), 'today\'s kit');
+  assert.match(versus, /background: #ffffff/, 'its own style written back in');
 });

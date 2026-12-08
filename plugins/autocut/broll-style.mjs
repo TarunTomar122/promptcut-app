@@ -1,7 +1,7 @@
 /**
  * The project's B-roll style: one of five looks for the B-roll Promptcut makes (the stickers, the framed shots, the
  * arrows, the numbers), picked once in the Auto panel and kept for the whole project: Punchy (the default), Notebook,
- * Swiss, Desktop and Terminal. The looks live in the B-roll kit's stylesheet (library/broll/kit/kit.css), each under
+ * Swiss, Desktop, Terminal and Explainer. The looks live in the B-roll kit's stylesheet (library/broll/kit/kit.css), each under
  * `--broll-style` on a shot's page; a shot gets the project's style as an override of its page's :root, so switching
  * restyles every shot already made at once, nothing made again. The pick is kept in the film itself (a meta tag, as the
  * Sound setting is), so an undo takes the pick back with the shots.
@@ -17,6 +17,7 @@ export const BROLL_STYLES = Object.freeze([
   { id: 'swiss', name: 'Swiss', about: 'Big clean type, one accent' },
   { id: 'desktop', name: 'Desktop', about: 'Bold windows, hard shadows' },
   { id: 'terminal', name: 'Terminal', about: 'Amber screen, typed lines' },
+  { id: 'explainer', name: 'Explainer', about: 'Photo prints, torn paper, highlighter' },
 ]);
 export const DEFAULT_BROLL_STYLE = 'punchy';
 const VAR = '--broll-style';
@@ -24,9 +25,15 @@ const META = /^<meta name="promptcut-broll-style" content="([a-z]+)">$/m;
 /** The B-roll templates built on the kit (the styles reach them); the library's others keep their own look. */
 export const STYLED_TEMPLATES = Object.freeze(['app-icon-pop', 'gif-reaction', 'list', 'meme-cut', 'screenshot-zoom', 'stat', 'sticker-title', 'tweet-highlight', 'versus']);
 const STYLED = new RegExp(`^saved/promptcut/broll-(${STYLED_TEMPLATES.join('|')})/`);
-/* the kit's stylesheet as Promptcut shipped it before the styles came (sha-256): only these are replaced */
-const STOCK_KITS = new Set(['9b3c870d01471df13895f01f568ca93151a95ad1152fc0e0b3a2fd5eea400b95', 'c2bc9489f7baeeafe21577dbeb9c32a320644aac946d88ea47bb394f2b8ab3b1']);
+/* every kit stylesheet Promptcut shipped before this one (sha-256 of its text, its end trimmed and a custom style
+   taken out): only these are replaced */
+const STOCK_KITS = new Set([
+  'cf4b5179c31f8d0488d1dcbfb18b16862c11054ab1111ae02eea4ba893c8e099',
+  'e3d0cd007a65ded6dc1288043f4abb383c536fd811f74a6e9a1a62ff367971c7',
+  '1c4c9f79255a37409040cb41dd2b1b0d5f5dab82d6b7fc9d8836e425c4567d84',
+]);
 const FONTS = ['Caveat.ttf', 'ArchivoBlack-Regular.ttf', 'OFL-Caveat.txt', 'OFL-ArchivoBlack.txt'];
+const sha = (text) => createHash('sha256').update(text.trimEnd()).digest('hex');
 
 export const isBrollStyle = (id) => id === 'custom' || BROLL_STYLES.some((s) => s.id === id);
 /** A clip made from a template the styles reach. */
@@ -71,22 +78,25 @@ function kitDir() {
 }
 
 /**
- * The B-roll templates a project took before the styles came: their stylesheet, when it is still exactly as
- * Promptcut shipped it, given the one with the styles, and the styles' fonts added. A stylesheet the person changed is
- * never written over: its folder is answered in `kept`, its shots keep their own look.
+ * The B-roll templates a project took from an older Promptcut: their stylesheet, when it is still exactly as
+ * Promptcut shipped it (a style of the person's own in it aside), given today's, and the styles' fonts added. A
+ * stylesheet the person changed is never written over: its folder is answered in `kept`, its shots keep their own look.
  * @returns {Promise<{ kept: string[] }>}
  */
 export async function refreshKits(root) {
   const base = join(root, 'saved', 'promptcut');
   const folders = await readdir(base, { withFileTypes: true }).catch(() => []);
   const kit = kitDir();
+  const current = sha(await readFile(join(kit, 'kit.css'), 'utf8'));
   const kept = [];
   for (const folder of folders) {
     if (!folder.isDirectory() || !STYLED_TEMPLATES.some((t) => folder.name === `broll-${t}`)) continue;
     const dir = join(base, folder.name);
     const css = await readFile(join(dir, 'kit.css'), 'utf8').catch(() => null);
-    if (css == null || css.includes(VAR)) continue;
-    if (!STOCK_KITS.has(createHash('sha256').update(css).digest('hex'))) { kept.push(folder.name); continue; }
+    if (css == null) continue;
+    const shipped = sha(withCustomCss(css, null));
+    if (shipped === current) continue;
+    if (!STOCK_KITS.has(shipped)) { kept.push(folder.name); continue; }
     for (const font of FONTS) {
       if (await access(join(dir, font)).then(() => true, () => false)) continue;
       await copyFile(join(kit, font), join(dir, font));
