@@ -24,22 +24,38 @@ const MOTION_SECONDS = 2.6;
 
 export type TemplatePreviewState = 'failed' | null;
 
-export function LibraryTrial({ item, frame = null, target, onLetGo, onTemplateState, onDownloadFailed }: {
+export function LibraryTrial({ item, frame = null, target, onLetGo, onAdd, onTemplateState, onDownloadFailed }: {
   item: LibraryItem;
   frame?: string | null;
   target: HTMLDivElement | null;
   onLetGo: () => void;
+  /** the thing tried put in, as "+" puts it (the try then goes) */
+  onAdd?: (() => void) | undefined;
   onTemplateState: (id: string, state: TemplatePreviewState) => void;
   onDownloadFailed: () => void;
 }) {
   const lang = useLanguage();
+  /* Esc ends the try, wherever the focus is (not in a field being typed in) */
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
+      onLetGo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onLetGo]);
   if (item.kind === 'group') return <TemplateTrial item={item} target={target} onLetGo={onLetGo} onState={onTemplateState} onFailed={onDownloadFailed} />;
   const name = nameOf(item.name, lang);
   return <>
     <PictureTrial item={item} frame={frame} onLetGo={onLetGo} />
     {target ? createPortal(
-      <div className={`${PANE_BAR} px-3`} data-library-picture-bar="">
-        <span className="truncate text-[12px] text-[var(--text)]" title={name}>{name}</span>
+      <div className={`${PANE_BAR} gap-2 px-3`} data-library-picture-bar="">
+        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-muted)]" title={name}>Trying <b className="font-semibold text-[var(--text)]">{name}</b></span>
+        {onAdd ? <button type="button" data-library-trial-add="" onClick={onAdd} title="Put it in at the playhead"
+          className="h-7 shrink-0 rounded-md bg-[var(--accent)] px-3 text-[12px] font-semibold text-[var(--on-accent)] hover:brightness-110">Add</button> : null}
+        <button type="button" data-library-trial-done="" onClick={onLetGo} title="Stop trying it (Esc)"
+          className="h-7 shrink-0 rounded-md px-2.5 text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">Done</button>
       </div>, target,
     ) : null}
   </>;

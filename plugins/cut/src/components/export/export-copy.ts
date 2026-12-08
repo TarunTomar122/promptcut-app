@@ -27,7 +27,7 @@ export const EXPORT_COPY = {
   loudnessAsMixed: 'as mixed',
   subtitlesBurned: 'Burned into the picture',
   subtitlesNotBurned: 'Not burned in',
-  subtitlesDrawn: 'Caption tracks are part of the picture',
+  subtitlesDrawn: 'Captions are burned in',
   subtitlesFile: '+ {format} file',
   summaryCovers: '{n} picture{s}, saved beside the video',
   /* the disclosure */

@@ -2066,6 +2066,19 @@ export const Timeline = React.memo(function Timeline({
     onScrubCommit(at);
     return at;
   }, [clearSkim, movePlayheadAt, onScrubCommit, totalMs]);
+  /* a clip picked away from the playhead: the playhead to its first frame, so the monitor shows what the inspector
+     changes (not while playing, and not when the playhead is already in one of the picked clips) */
+  const pickSeen = React.useRef('');
+  React.useEffect(() => {
+    const key = selected.join(',');
+    if (key === pickSeen.current) return;
+    pickSeen.current = key;
+    if (!selected.length || playing) return;
+    const picked = tracks.flatMap((tr) => tr.blocks).filter((b) => selected.includes(b.id) && !b.cue);
+    const now = timeMsRef.current;
+    if (!picked.length || picked.some((b) => now >= b.startMs && now < b.endMs)) return;
+    commitPlayhead(Math.min(...picked.map((b) => b.startMs)));
+  }, [selected, playing, tracks, commitPlayhead]);
 
   /* A scrub follows the pointer from pointerdown to pointerup even outside the timeline (listeners on window). Each
      frame previews, release commits: hundreds of seeks would make the sound tear. With snapping on, the line snaps to

@@ -551,11 +551,20 @@ export default class PromptcutModules extends HTMLElement {
       clearTimeout(this.reread);
       this.reread = setTimeout(() => { if (!this.state.busy) void this.load(); }, 900);
     });
+    /* the timeline's length changed (a hand edit): the header's length drawn again */
+    this.onLength = (e) => {
+      const d = e.detail;
+      if (d?.projectId !== this.projectId || d.totalMs === this.lengthSeen) return;
+      this.lengthSeen = d.totalMs;
+      if (this.state.applied && this.state.report && !this.state.busy) this.draw();
+    };
+    window.addEventListener('promptcut:playhead', this.onLength);
     this.draw();
     void this.start();
   }
 
   disconnectedCallback() {
+    window.removeEventListener('promptcut:playhead', this.onLength);
     this.syncReading();
     clearInterval(this.ticker); clearTimeout(this.previewTimer); clearInterval(this.arrangePoll); this.arrangePoll = null;
     this.loadGen = (this.loadGen ?? 0) + 1;
@@ -1278,7 +1287,10 @@ export default class PromptcutModules extends HTMLElement {
     if (!r && s.reel) return this.reelHtml(spots);
     if (!r) return `<div class="stat idle"><p><b>Ready to cut</b>Your footage stays untouched.</p>${spots}</div>`;
     const removed = Array.isArray(r.removed) ? r.removed : [];
-    const before = num(r.duration_before), after = num(r.duration_after);
+    const before = num(r.duration_before);
+    /* the timeline's own length once it is known (hand edits since the cut move it), so this matches the monitor and Export */
+    const told = window.promptcutPlayhead;
+    const after = told?.projectId === this.projectId && told.totalMs > 0 ? told.totalMs / 1000 : num(r.duration_after);
     const v = r.verify && typeof r.verify === 'object' ? r.verify : null;
     const issues = Array.isArray(v?.remaining_issues) ? v.remaining_issues.length : 0;
     const kept = Array.isArray(r.restored_cuts) ? r.restored_cuts.length : 0;
@@ -1288,7 +1300,7 @@ export default class PromptcutModules extends HTMLElement {
     const cuts = removed.length || kept ? `<button class="link did" data-review title="See and hear every cut">${esc(plural(removed.length, 'cut'))}</button>` : '<span>No cuts</span>';
     return `<div class="stat">
       ${s.launchMade ? `<div class="reel-made">${svg('check', 15)}<b>Launch film made</b></div>` : ''}
-      <div class="big"><b>${esc(mmss(after))}</b><s>was ${esc(mmss(before))}</s></div>
+      <div class="big"><b>${esc(mmss(Math.floor(after)))}</b><s>was ${esc(mmss(before))}</s></div>
       <div class="meta">${cuts}${shorter ? `<span aria-hidden="true">·</span><span class="did">${shorter} s shorter</span>` : ''}${kept ? `<span aria-hidden="true">·</span><span>${kept} kept</span>` : ''}<button class="link read" data-transcript title="Every word, with the cuts crossed out">Read transcript${svg('chev', 12)}</button></div>
       ${checked ? `<div class="meta">${checked}</div>` : ''}
       ${spots}
@@ -1537,7 +1549,7 @@ export default class PromptcutModules extends HTMLElement {
         look: m.look?.on ? `${this.lookNames[preset] ?? 'Custom'}` : 'Off',
         captions: m.captions?.on ? `${({ quiet: 'Quiet', bold: 'Bold', boxed: 'Boxed' }[m.captions?.style] ?? 'On')}` : 'Off',
         mirror: m.mirror?.on ? 'Flipped' : 'Off',
-        sound: m.sound?.on ? `${MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium'}` : 'Off',
+        sound: m.sound?.on ? `Music ${(MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium').toLowerCase()}` : 'Off',
         sfx: m.sfx?.on ? 'A few, on the moments' : 'Off',
         broll: m.broll?.on ? (m.broll?.amount === 'lots' ? 'Lots' : 'A few') : 'Off',
         brollstyle: s.brollStyles?.find((x) => x.id === (s.brollStyle ?? 'punchy'))?.name ?? 'Punchy',
@@ -1547,7 +1559,7 @@ export default class PromptcutModules extends HTMLElement {
         ['look', 'Look', this.lookBody(m)],
         ['captions', 'Captions', this.captionsBody(m)],
         ['mirror', 'Mirror', ''],
-        ['sound', 'Sound', `<div class="label">Music volume</div><div class="seg needs-on" role="group" aria-label="Music volume">${MUSIC.map(([value, title]) => `<button data-music="${value}" aria-pressed="${m.sound?.music === value}">${title}</button>`).join('')}</div>`],
+        ['sound', 'Sound', `<p class="hint">Your voice is evened out and kept on top. Music sits under it at this level.</p><div class="label">Music volume</div><div class="seg needs-on" role="group" aria-label="Music volume">${MUSIC.map(([value, title]) => `<button data-music="${value}" aria-pressed="${m.sound?.music === value}">${title}</button>`).join('')}</div>`],
         ['sfx', 'Sound effects', ''],
         /* always on: no switch, only the look picked */
         ['brollstyle', 'B-roll style', this.brollStyleBody()],

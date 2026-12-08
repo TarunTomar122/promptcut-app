@@ -2,7 +2,7 @@
  * Track head controls shared by the timeline rows and their divider.
  */
 import * as React from 'react';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Headphones, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 
 import { useT } from 'promptcut/studio/react';
 import { clampTrackHeight } from '../lib/track-heights';
@@ -88,7 +88,7 @@ export function SoloButton({ on, onToggle }: { on: boolean; onToggle: (only: boo
           on ? 'bg-[var(--accent)] font-bold text-[var(--on-accent)] hover:bg-[color-mix(in_srgb,var(--accent)_85%,var(--text))]' : 'text-[var(--editor-control)] hover:bg-[var(--bg-hover)]'
         }`}
       >
-        S
+        <Headphones size={14} strokeWidth={on ? 2.4 : 2} aria-hidden />
       </button>
     </Tooltip>
   );

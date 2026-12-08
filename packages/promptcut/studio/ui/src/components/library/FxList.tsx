@@ -145,7 +145,6 @@ function FxTile({ item, name, on, here, hover, previewing, addTip, drag, frame, 
       <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1 pt-4">
         <span className={`block truncate text-[11.5px] font-semibold leading-tight text-white ${on ? 'text-[var(--accent)]' : ''}`}>{name}</span>
       </span>
-      {item.durationMs ? <span className="pointer-events-none absolute right-1 top-1 rounded bg-black/55 px-1 text-[10px] tabular-nums leading-4 text-white/85 group-hover:hidden group-focus-within:hidden">{lengthOf(item.durationMs)}</span> : null}
       {onAdd ? <HereButton here={here} addTip={addTip} onAdd={onAdd} onRetry={onPick} className={`${ROUND} absolute right-1 top-1 h-6 w-6 bg-black/60 text-white backdrop-blur`} show={on ? 'grid' : 'hidden group-hover:grid group-focus-within:grid'} /> : null}
     </div>
   );

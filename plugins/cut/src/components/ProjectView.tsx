@@ -104,6 +104,7 @@ import { FilmFullscreenBar, useFullscreenKeys } from './FilmFullscreenBar';
 import { ViewerBar } from './ViewerBar';
 import { AudioMeters, AUDIO_METERS_WIDTH } from './AudioMeters';
 import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
+import { ShapeChips } from './ShapeChips';
 import type { PlaybackClock } from './LiveTime';
 import { ExportCenter } from './export/ExportCenter';
 import { PasteAttrsDialog } from './PasteAttrsDialog';
@@ -3306,12 +3307,12 @@ export function ProjectView({ projectId, onProject }: {
   React.useEffect(() => { setFilmRev((r) => r + 1); }, [film.film]);
   React.useEffect(() => {
     const timer = setTimeout(() => {
-      const detail = { projectId, ms: Math.round(timeMs), rev: filmRev };
+      const detail = { projectId, ms: Math.round(timeMs), rev: filmRev, totalMs };
       (window as { promptcutPlayhead?: typeof detail }).promptcutPlayhead = detail;
       window.dispatchEvent(new CustomEvent('promptcut:playhead', { detail }));
     }, 500);
     return () => clearTimeout(timer);
-  }, [projectId, timeMs, filmRev]);
+  }, [projectId, timeMs, filmRev, totalMs]);
   const hostSelection = refChat.select;
   React.useEffect(() => {
     if (!hostSelection) return undefined;
@@ -5286,6 +5287,9 @@ export function ProjectView({ projectId, onProject }: {
   });
   const libraryPreview = useSteady({ bar: libraryPreviewBar, picture: fullscreen ? null : libraryPreviewPicture, dismissRef: dismissLibraryPreview, begin: beginLibraryPreview });
   const libraryActions = useSteady(library.actions);
+  /* the trial's own bar: Done lets it go, Add puts in what is tried (as the drawer's "+": the try goes first) */
+  const letGoTrial = React.useCallback(() => { dismissLibraryPreview.current(); }, []);
+  const addTried = (item: LibraryItem) => { dismissLibraryPreview.current(); libraryActions.add(item); };
   const shellLibrary = useSteady({
     add: (file: WorkspaceResource, saved: boolean) => { if (saved) void placeSaved(file, { atPlayhead: true }); else void addMedia(file, { atPlayhead: true }); },
     pickedPath: pickedMedia?.path ?? null, pickedSaved, pickedFrom: pickedFrom?.project ?? null,
@@ -5573,7 +5577,7 @@ export function ProjectView({ projectId, onProject }: {
                           {!fullscreen && !coverLiveOn ? <FrameMarkLayer projectId={projectId} stage={shownStage} timeMs={timeMs} playing={playing || preparingPlayback} ready={viewerReady && !empty && !filmProblem} /> : null}
                           {/* a thing of the library tried from the assets drawer: over the picture, nothing written */}
                           {libraryTrial && !fullscreen ? <LibraryTrial key={libraryTrialRound} item={libraryTrial} frame={libraryFrame}
-                            target={libraryPreviewBar} onLetGo={() => dismissLibraryPreview.current()} onTemplateState={onTemplateState}
+                            target={libraryPreviewBar} onLetGo={letGoTrial} onAdd={libraryTrial.kind === 'group' ? undefined : () => addTried(libraryTrial)} onTemplateState={onTemplateState}
                             onDownloadFailed={onLibraryDownloadFailed} /> : null}
                         </div>
                         {!viewerReady && !empty && !previewError && !filmProblem ? (
@@ -5645,6 +5649,7 @@ export function ProjectView({ projectId, onProject }: {
                     }}
                     onFullscreen={toggleFullscreen}
                     extra={<>
+                      {!empty && own.places.inspector ? <ShapeChips stage={stage} original={originalSize} onCanvas={(id) => changeCanvas(id)} /> : null}
                       <ViewerZoomButton store={viewerZoom} />
                     </>}
                     after={own.places.inspector ? (

@@ -351,6 +351,8 @@ export const enUS = {
   /* a new chat (components/ProjectStarters): one line, then ideas; `label` is on the button, `prompt` goes in the box */
   starter: {
     title: 'What should we change?',
+    noAi: 'Chat needs an AI. Cuts, captions and looks work without one.',
+    noAiConnect: 'Connect one',
     more: 'More ideas',
     fewer: 'Fewer',
     ideas: {
