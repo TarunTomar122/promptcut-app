@@ -10,7 +10,7 @@ import { readKeptValue } from 'promptcut/kernel/brand-compat';
 import { currentLibraryPath } from 'promptcut/kernel/brand-compat';
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
-import { BookmarkPlus, ClipboardCopy, ClipboardPaste, FolderOpen, Gauge, Info, Layers, LibraryBig, MessageSquarePlus, Plus, Settings2, TriangleAlert, Upload } from 'lucide-react';
+import { BookmarkPlus, ClipboardCopy, ClipboardPaste, FolderOpen, Gauge, Info, Layers, LibraryBig, Loader2, MessageSquarePlus, Plus, Settings2, TriangleAlert, Upload } from 'lucide-react';
 import { keyedBox, poseAt } from '../lib/motion-keys';
 import { CoverDesigner, type CoverLivePlace, type CoverPlayer } from './cover/CoverDesigner';
 import {
@@ -27,7 +27,8 @@ import { ApiError, appHost as studioHost, attachedBlocks, blockKey, BUILT_IN, bu
 import { emptyFilm, useFilm, type OutsideStep, type Step } from '../editor/use-film';
 import { usePreviewRenders } from '../editor/use-preview-renders';
 import { changesPicture, colorFiles } from '../lib/picture-files';
-import { STANDARD, colorFilesChanged, readColorTexts, writeColorFiles, type ColorHost } from '../lib/color-files';
+import { STANDARD, colorFilesChanged, colorWriting, readColorTexts, writeColorFiles, type ColorHost } from '../lib/color-files';
+import { trackNames } from '../lib/timeline-look';
 import { draftOf, filterWrite } from '../lib/clip-color';
 import { filterUrl } from 'promptcut/color';
 import { replaceClip, type ReplaceFamily } from '../lib/clip-replace';
@@ -3721,12 +3722,42 @@ export function ProjectView({ projectId, onProject }: {
   const editTracks = React.useMemo(() => shownTracks.map((tr) => (tr.blocks.some((b) => b.clipId) ? { ...tr, blocks: tr.blocks.map(withKeyMarks) } : tr)), [shownTracks, withKeyMarks]);
   const previewClip = React.useCallback((clipLoc: string, patch: Partial<MgTransform> | null) => clipPreviewRef.current?.(clipLoc, patch), []);
   const previewLook = React.useCallback((clipLoc: string, css: string | null) => lookPreviewRef.current?.(clipLoc, css), []);
+  /* each film track's name as the timeline shows it ("Video", "B-roll"…), by its place in the film */
+  const trackNameRef = React.useRef<Map<number, string>>(new Map());
+  trackNameRef.current = React.useMemo(() => {
+    const names = trackNames(shownTracks);
+    const byDoc = new Map<number, string>();
+    for (const tr of shownTracks) if (tr.docIndex != null && !byDoc.has(tr.docIndex)) byDoc.set(tr.docIndex, names.get(tr.lane) ?? '');
+    return byDoc;
+  }, [shownTracks]);
+  /* a color change on its way to the picture (a slider dragged, a grade written, "apply to all"): said over the picture
+     until every clip on it shows its new grade, asked of the page a few times a second meanwhile */
+  const [colorBusy, setColorBusy] = React.useState(false);
+  const colorWatch = React.useRef(0);
+  const watchColor = React.useCallback(() => {
+    const run = ++colorWatch.current;
+    const started = Date.now();
+    let quiet = 0;
+    const look = async () => {
+      if (run !== colorWatch.current) return;
+      const n = await preview.current?.stage?.<number>('grading').catch(() => 0) ?? 0;
+      if (run !== colorWatch.current) return;
+      const busy = n > 0 || colorWriting(projectId);
+      quiet = busy ? 0 : quiet + 1;
+      setColorBusy(busy);
+      if (quiet >= 2 || Date.now() - started > 60_000) { setColorBusy(false); return; }
+      window.setTimeout(() => { void look(); }, 150);
+    };
+    window.setTimeout(() => { void look(); }, 60);
+  }, [projectId]);
+  React.useEffect(() => () => { colorWatch.current++; }, []);
   /* a video clip's color (inspector-color): shown on the picture as dragged, baked there from the files as changed;
      written as the files and film.html's styles in one undo step, the draft kept on the picture until that is drawn */
   const colorHost = React.useMemo<ColorHost>(() => ({
     projectId,
     preview(write, ids) {
       for (const id of ids) void preview.current?.stage?.('grade', { id, draft: write ? draftOf(write, id) : null });
+      watchColor();
     },
     async commit(write, label) {
       const check = () => {
@@ -3758,14 +3789,22 @@ export function ProjectView({ projectId, onProject }: {
       const failed = ops.length ? await edit(ops, label, false, step) : (filmRecord(label ?? 'plugin.cut.history.stepEdit', step), null);
       if (failed) return takeBack(failed);
       for (const w of write.styles) void preview.current?.stage?.('grade', { id: w.id, draft: { written: true } });
+      watchColor();
       return null;
     },
-    /* every video clip of the film: what the inspector's "Apply to all" copies a grade to */
-    clips() {
-      return (filmRef.current?.tracks ?? []).flatMap((track) => (track.captions || track.locked ? [] : track.clips.flatMap((c) => (
+    /* the video clips on the track of the clip in hand (the main video's, not the B-roll's too): what the inspector's
+       "Apply to all" copies a grade to */
+    clips(of) {
+      const tracks = filmRef.current?.tracks ?? [];
+      const on = of ? tracks.findIndex((track) => track.clips.some((c) => c.id === of)) : -1;
+      return tracks.flatMap((track, i) => (track.captions || track.locked || (on >= 0 && i !== on) ? [] : track.clips.flatMap((c) => (
         !c.sound && filmSrcKind(c.src) === 'video' ? [{ id: c.id, style: c.style }] : []))));
     },
-  }), [projectId, edit, filmRecord, t, workModes, showWorkbench]);
+    trackName(of) {
+      const on = (filmRef.current?.tracks ?? []).findIndex((track) => track.clips.some((c) => c.id === of));
+      return on < 0 ? null : trackNameRef.current.get(on) || null;
+    },
+  }), [projectId, edit, filmRecord, t, workModes, showWorkbench, watchColor]);
   /* the inspector's Crop: crop mode on the picture, for the video or still in hand there */
   const startStageCrop = React.useCallback(() => { stageControl.current?.startCrop(); }, []);
   const editStageMask = React.useCallback((session: MaskSession | null) => { stageControl.current?.editMask(session); }, []);
@@ -5532,6 +5571,11 @@ export function ProjectView({ projectId, onProject }: {
                             <div data-playback-stats="" className="pointer-events-none absolute right-2 top-2 z-10 rounded-[4px] bg-black/75 px-2 py-1 font-mono text-[11px] tabular-nums text-white">
                               {t('plugin.cut.viewer.stats').replace('{fps}', String(Math.round((played.drawn * 1000) / Math.max(1, played.ms)))).replace('{late}', String(Math.round((played.late * 1000) / Math.max(1, played.ms))))}
                               {' · '}{t(played.rendered ? 'plugin.cut.viewer.statsRendered' : 'plugin.cut.viewer.statsLive')}
+                            </div>
+                          ) : null}
+                          {colorBusy && !coverLiveOn ? (
+                            <div data-color-busy="" role="status" className="pointer-events-none absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/75 px-2.5 py-1 text-[11.5px] text-white">
+                              <Loader2 size={12} className="animate-spin" aria-hidden />{t('plugin.cut.viewer.applyingColor')}
                             </div>
                           ) : null}
                           {missingHere && !fullscreen && !agentWorking && !coverLiveOn ? (

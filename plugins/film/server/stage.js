@@ -1811,6 +1811,8 @@
     compare({ off, split }) { hooks()?.compare?.(Boolean(off), typeof split === "number" ? split : null); return true; },
     /** Color files (film-folder paths) changed on disk: the clips they grade drawn through them again. */
     regraded({ paths }) { hooks()?.regraded?.(paths); return true; },
+    /** How many clips on the picture are still being given a new grade (0: none; the editor shows it busy meanwhile). */
+    grading() { return hooks()?.grading?.() ?? 0; },
     /**
      * Show cues of a caption track moved by (dx, dy) stage px and scaled by `k` about their middle, not kept yet (`ids`
      * null: every one; none of them: in place again).

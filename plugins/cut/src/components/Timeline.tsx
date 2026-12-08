@@ -116,7 +116,9 @@ import {
 /** Track head column: the track's name + lock + hide + original sound (each switch a 28 px target). */
 /* a head is its track's tile and name; its switches take the name's place while the head is pointed at (or holds the
    keyboard), and one that is on keeps its place */
-const HEAD_W = 112;
+/* the track's mark and four 28 px switches (lock, eye, sound, solo) side by side when its head is pointed at: narrower,
+   the switches ran over the mark and into the clips */
+const HEAD_W = 144;
 const COLLAPSED_HEAD_W = 28;
 const EMPTY_HEAD_W = 12;
 /** Side length of the square cover tile, in pixels. */
@@ -2839,7 +2841,14 @@ export const Timeline = React.memo(function Timeline({
     }
     const row = tracks[laneHitAtY(clientY).lane];
     if (row?.docIndex == null || pxPerMs <= 0) return null;
-    const cut = cutNear(modelRef.current, row.docIndex, dropMsAtClientX(clientX), 24 / pxPerMs);
+    const ms = dropMsAtClientX(clientX);
+    const near = cutNear(modelRef.current, row.docIndex, ms, 24 / pxPerMs);
+    if (near) return { cut: near };
+    /* let go on a clip's body, away from its ends: on its nearer end (the cut there, or that end's fade), shown there
+       while it is held, not refused without a word */
+    const clip = modelRef.current.find((tr) => tr.index === row.docIndex)?.clips.find((c) => ms >= c.startMs && ms < c.endMs);
+    const edge = clip ? (ms - clip.startMs <= clip.endMs - ms ? clip.startMs : clip.endMs) : null;
+    const cut = edge == null ? null : cutNear(modelRef.current, row.docIndex, edge, 1);
     return cut ? { cut } : null;
   }, [allBlocks, tracks, laneHitAtY, dropMsAtClientX, pxPerMs]);
 
@@ -2982,6 +2991,8 @@ export const Timeline = React.memo(function Timeline({
       const at = onApplyDrop ? applyTarget(file, e.clientX, e.clientY) : null;
       if (at && onApplyDrop) void onApplyDrop(file, 'cut' in at ? { cut: { a: at.cut.a, b: at.cut.b } } : at)
         .then((err) => { if (err) setDropError(err); });
+      /* nowhere it can go: said, not a drop that silently does nothing */
+      else if (onApplyDrop) setDropError(t(file.apply === 'look' ? 'plugin.cut.assetDrawer.pickClips' : 'plugin.cut.assetDrawer.noCut'));
       return;
     }
     const pointerMs = dropMsAtClientX(e.clientX);
@@ -3224,6 +3235,10 @@ export const Timeline = React.memo(function Timeline({
     const startY = e.clientY;
     let dragging = false;
     let hoverLane = laneIndex;
+    /* a head clicked, not dragged: every clip on its track picked (Shift or Cmd adds them to what is picked), so a
+       color, a speed or an effect can be set on the whole track at once */
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    const onButton = Boolean((e.target as Element | null)?.closest?.('button'));
 
     const move = (ev: PointerEvent): void => {
       if (!dragging) {
@@ -3241,7 +3256,13 @@ export const Timeline = React.memo(function Timeline({
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       setLaneOrder(null);
-      if (!dragging) return;
+      if (!dragging) {
+        const track = tracks[laneIndex];
+        if (onButton || !track || track.locked) return;
+        const ids = track.blocks.filter((b) => b.loc).map((b) => b.id);
+        if (ids.length) setSelected(additive ? [...new Set([...selectedRef.current, ...ids])] : ids);
+        return;
+      }
       let toDoc: number | undefined;
       if (hoverLane < 0) {
         toDoc = tracks.find((row) => row.docIndex != null)?.docIndex;
@@ -3261,7 +3282,7 @@ export const Timeline = React.memo(function Timeline({
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
-  }, [onEditOps, onEditBlocks, tracks, laneAtY]);
+  }, [onEditOps, onEditBlocks, tracks, laneAtY, setSelected]);
 
   const clipThumbs = React.useMemo(
     () => indexClipThumbs(thumbs ?? new Map()) as ReadonlyMap<string, ReadonlyMap<number, string>>,
@@ -3379,7 +3400,7 @@ export const Timeline = React.memo(function Timeline({
         data-lane-muted={track.muted ? '1' : '0'}
         onPointerDown={(e) => startLaneReorder(e, laneIndex)}
         onContextMenu={(e) => openHeadMenu(e, track)}
-        title={mainHead && !headsCollapsed ? t('plugin.cut.timeline.mainTrack') : undefined}
+        title={headsCollapsed ? undefined : t(mainHead ? 'plugin.cut.timeline.mainTrackPick' : 'plugin.cut.timeline.trackPick')}
         data-main-track={mainHead ? '' : undefined}
         style={{
           marginTop: GAP,
@@ -3406,7 +3427,7 @@ export const Timeline = React.memo(function Timeline({
             <Ellipsis size={15} />
           </button>
         ) : <>
-        <span className="flex min-w-0 items-center pr-1">
+        <span className="flex min-w-0 items-center overflow-hidden pr-1">
           <LaneMark track={track} name={laneNames.get(track.lane) ?? track.badge ?? ''} />
         </span>
         {onEditBlocks || onEditOps ? <>

@@ -217,6 +217,9 @@ export interface ColorHost {
   preview(write: import('./clip-color.ts').ColorWrite | null, ids: readonly string[]): void;
   /** `write` written as one step of the undo (`label` its name in the history); why not, or null. */
   commit(write: import('./clip-color.ts').ColorWrite, label?: string): Promise<string | null>;
-  /** Every video clip of the film, in its order: what the inspector's "Apply to all" copies a grade to. */
-  clips?(): import('./clip-color.ts').ColorClip[];
+  /** The video clips on the track holding clip `of` (every track's, `of` left out), in their order: what the inspector's
+      "Apply to all" copies a grade to. */
+  clips?(of?: string): import('./clip-color.ts').ColorClip[];
+  /** The name the timeline shows for the track holding clip `of` ("Video", "B-roll"…), or null. */
+  trackName?(of: string): string | null;
 }

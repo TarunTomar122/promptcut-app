@@ -10,11 +10,24 @@
 import { parseColorTransform } from './ctf.mjs';
 import { bake } from './ops.mjs';
 
+/* each file's operations as last read, by its url: a grade dragged is baked again and again from the same LUT files
+   (a big .cube takes far longer to read than to bake), so one whose text is as it was is not read again */
+/** @type {Map<string, { text: string, ops: ReturnType<typeof parseColorTransform> }>} */
+const parsed = new Map();
+function opsOf(url, text) {
+  const was = parsed.get(url);
+  if (was && was.text === text) return was.ops;
+  const ops = parseColorTransform(text, new URL(url, location.href).pathname);
+  parsed.set(url, { text, ops });
+  if (parsed.size > 64) parsed.delete(parsed.keys().next().value);
+  return ops;
+}
+
 /* `texts`: files as an editor has them and has not written yet, by their url, read in their place */
 self.onmessage = async ({ data: { id, files, size = 33, exact = 0, texts: drafts = {} } }) => {
   try {
-    const texts = await Promise.all(files.map((url) => drafts[url] ?? fetch(url, { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.text(); })));
-    const ops = texts.flatMap((text, i) => parseColorTransform(text, new URL(files[i], location.href).pathname));
+    const texts = await Promise.all(files.map((url) => drafts[url] ?? fetch(url, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.text(); })));
+    const ops = texts.flatMap((text, i) => opsOf(files[i], text));
     const own = files.length === 1 && /\.cube$/i.test(new URL(files[0], location.href).pathname) && ops.length === 1 && ops[0].type === 'lut3d' && ops[0].size <= exact ? ops[0] : null;
     if (own) {
       /* the file's grid as it is, red fastest again (ctf.mjs keeps it blue fastest, as CLF does) */

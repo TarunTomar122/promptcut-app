@@ -212,7 +212,9 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
       ? onOwn((old, clip) => withAdjust(withWheels(old, Object.fromEntries(ZONES.map((z) => [z, PLAIN_WHEEL])), idOf(clip)), { temperature: 0, tint: 0, exposure: 0 }, idOf(clip))) : null);
 
   /* the grade of the clip in hand on every other video of the film */
-  const others = (host.clips?.() ?? []).filter((c) => !ids.includes(c.id));
+  const others = (host.clips?.(first?.id) ?? []).filter((c) => !ids.includes(c.id));
+  /* the track they are on, named as the timeline names it: "Apply to all Video clips" */
+  const trackName = first ? host.trackName?.(first.id) ?? null : null;
   const applyAll = async () => {
     /* all but Auto adjust: that is what was measured of this clip's own picture, and says nothing of another's */
     /* made from the files as they are (the others' own read first: one there is written over only as it was read), the
@@ -223,7 +225,7 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
     const read = await readColorTexts(host.projectId, [...others.map(ownPath), ...Object.keys(STANDARD)]);
     const copy = copyWrite(first, others, (p) => (p === ownPath(first) ? from : read(p)), STANDARD);
     const ok = await write({ ...copy, files: copy.files.map((f) => (f.text != null && others.some((c) => ownPath(c) === f.path) && hasOp(f.text, AUTO_OP) ? { ...f, text: setOp(f.text, AUTO_OP, null) } : f)) });
-    if (ok) setSaid(t('plugin.cut.inspector.colorApplied').replace('{n}', String(others.length)));
+    if (ok) setSaid((trackName ? t('plugin.cut.inspector.colorAppliedOn').replace('{track}', trackName) : t('plugin.cut.inspector.colorApplied')).replace('{n}', String(others.length)));
   };
 
   return (
@@ -342,9 +344,10 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
 
       <div className="mt-1 flex flex-col gap-1.5 border-t border-[var(--border)] pt-2">
         {clips.length === 1 && others.length ? (
-          <button type="button" onClick={() => { void applyAll(); }} title={t('plugin.cut.inspector.colorApplyAllTip')} disabled={!ready}
+          <button type="button" onClick={() => { void applyAll(); }} disabled={!ready}
+            title={trackName ? t('plugin.cut.inspector.colorApplyAllOnTip').replace(/\{track\}/g, trackName) : t('plugin.cut.inspector.colorApplyAllTip')}
             className="flex h-[28px] w-full items-center justify-center gap-1.5 rounded-[5px] bg-[var(--bg-field)] text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">
-            <CopyCheck size={12} />{t('plugin.cut.inspector.colorApplyAll')}
+            <CopyCheck size={12} />{trackName ? t('plugin.cut.inspector.colorApplyAllOn').replace('{track}', trackName).replace('{n}', String(others.length + 1)) : t('plugin.cut.inspector.colorApplyAll')}
           </button>
         ) : null}
       </div>

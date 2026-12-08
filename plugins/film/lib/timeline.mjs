@@ -1653,13 +1653,16 @@ function playsFrom(v, from) {
  * points, as ffmpeg reads it, else its files baked into a small LUT by a worker (color/live-worker.mjs), once a grade.
  */
 const LIVE_SIZE = 33;
+/* a grade dragged in an editor: a coarser LUT, baked several times faster, so the picture follows the slider; the
+   written grade comes at LIVE_SIZE once the drag is let go */
+const DRAFT_SIZE = 17;
 /** @type {Map<string, Promise<{ size: number, data: Float32Array, key: string } | null>>} each grade's live LUT, by its ask */
 const liveGrades = new Map();
 /** @type {Map<number, (lut: { size: number, data: Float32Array } | null) => void>} */
 const liveWaiting = new Map();
 let liveWorker = null, liveAsked = 0;
 /** Files (urls) baked into one live LUT by the worker, `texts` read in place of those it names; null when it cannot be. */
-function liveBake(files, texts = {}, key = '') {
+function liveBake(files, texts = {}, key = '', size = LIVE_SIZE) {
   return new Promise((done) => {
     if (!liveWorker) {
       try { liveWorker = new Worker(new URL('./color/live-worker.mjs', import.meta.url), { type: 'module' }); } catch { done(null); return; }
@@ -1667,7 +1670,7 @@ function liveBake(files, texts = {}, key = '') {
     }
     const id = ++liveAsked;
     liveWaiting.set(id, (said) => done(said ? { size: said.size, data: said.data, key } : null));
-    liveWorker.postMessage({ id, files, size: LIVE_SIZE, exact: largestLut(), texts });
+    liveWorker.postMessage({ id, files, size, exact: largestLut(), texts });
   });
 }
 /** The files a grade's ask names, as urls. */
@@ -1713,6 +1716,31 @@ function syncGrade(c, fresh = false) {
   };
   if (!ask) { settled(null, null); return; }
   void gradeOf(ask).then(async (said) => settled(said, said.live ? await liveGrade(ask) : null));
+}
+
+/* clips off the picture whose grade changed (an editor's "apply to all", files changed on disk): given it a few at a
+   time after those on the picture, which are not kept waiting behind them. Their old LUT is let go at once, so one
+   woken before its turn draws its new grade (see wake). */
+const gradeQueue = new Set();
+let gradeTimer = 0;
+function gradeLater(c) {
+  const ask = gradeAsk(c);
+  if (ask) liveGrades.delete(ask);
+  if (c.liveLut && (!ask || c.liveLut.key === ask)) c.liveLut = null;
+  c.graded = undefined;
+  gradeQueue.add(c);
+  if (!gradeTimer) gradeTimer = setTimeout(gradeSome, 120);
+}
+function gradeSome() {
+  gradeTimer = 0;
+  let n = 0;
+  for (const c of gradeQueue) {
+    gradeQueue.delete(c);
+    if (c.kind !== 'video' || !clips.includes(c)) continue;
+    syncGrade(c, true);
+    if (++n >= 2) break;
+  }
+  if (gradeQueue.size) gradeTimer = setTimeout(gradeSome, 120);
 }
 
 /** the grades whose copies are being made, asked again until they are */
@@ -2828,7 +2856,7 @@ window.__filmEditor = {
         const bake = () => {
           if (c.drafting !== token) return;
           c.baking = true;
-          void liveBake(files, texts, `draft:${token}`).then((baked) => {
+          void liveBake(files, texts, `draft:${token}`, DRAFT_SIZE).then((baked) => {
             c.baking = false;
             if (c.drafting === token && baked) window.__filmEditor.stage.grade(id, baked);
             const next = c.nextBake;
@@ -2841,7 +2869,12 @@ window.__filmEditor = {
         return;
       }
       /* written: shown as written once that is ready, the draft until then */
-      if (lut && 'written' in lut) { c.drafting = (c.drafting ?? 0) + 1; syncGrade(c, true); return; }
+      if (lut && 'written' in lut) {
+        c.drafting = (c.drafting ?? 0) + 1;
+        if (c.shown || c.draft) syncGrade(c, true);
+        else gradeLater(c);
+        return;
+      }
       if (!lut) c.drafting = (c.drafting ?? 0) + 1;
       /* an editor's grade shown now: a change of the written one on its way is dropped (written, it comes again) */
       if (c.gradeTo !== undefined) { c.gradeGen = (c.gradeGen ?? 0) + 1; c.gradeTo = undefined; }
@@ -2894,8 +2927,19 @@ window.__filmEditor = {
       for (const c of clips) {
         if (c.kind !== 'video' || c.draft) continue;
         const ask = gradeAsk(c);
-        if (ask && askFiles(ask).some((f) => changed.has(f))) syncGrade(c, true);
+        if (ask && askFiles(ask).some((f) => changed.has(f))) {
+          if (c.shown) syncGrade(c, true);
+          else gradeLater(c);
+        }
       }
+    },
+    /** How many clips on the picture now are still being given a new grade (an editor shows it busy meanwhile). */
+    grading() {
+      let n = 0;
+      for (const c of clips) {
+        if (c.kind === 'video' && c.shown && (c.baking || c.gradeTo !== undefined || c.lutHold > 0)) n++;
+      }
+      return n;
     },
   },
   /** Set by a host (Studio's bridge) to hear of a page's own length and size learned as it first opens (see load). */

@@ -833,6 +833,9 @@
     "color": "Color",
     "colorApplied": "Applied to {n} clips",
     "colorApplyAll": "Apply to all clips",
+    "colorApplyAllOn": "Apply to all {n} {track} clips",
+    "colorApplyAllOnTip": "Copies this clip's color to every clip on the {track} track. Other tracks keep their own.",
+    "colorAppliedOn": "Applied to {n} more {track} clips",
     "colorApplyAllTip": "Copies this clip's whole adjustment to every other video clip of the video",
     "colorGroups": {
       "color": "Color",
@@ -1453,6 +1456,8 @@
     "magnetOff": "Off: clips on the main track stay where you put them",
     "magnetOn": "On: clips on the main track stay end to end, with no gaps",
     "mainTrack": "Main track",
+    "mainTrackPick": "Main track. Click to select all its clips",
+    "trackPick": "Click to select all clips on this track",
     "mediaCannotPlay": "This clip cannot play in the app. The rest of the video is unaffected.",
     "mediaMissing": "Media not found",
     "mediaMissingHint": "The file is no longer in the project. Right-click to relink it.",
@@ -1676,6 +1681,7 @@
     "warm": "Warmth"
   },
   "viewer": {
+    "applyingColor": "Applying color…",
     "frameCustom": "Custom",
     "frameCustomApply": "Use this ratio",
     "frameCustomH": "Height",
