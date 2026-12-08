@@ -137,7 +137,7 @@ const heardPieces = new Map();
  * each, with the seconds heard so far and every word so far. `key` names the take for `heardPieces` (and the files in
  * `keep`, when given).
  */
-export async function transcribe(pcm, tmp, signal, { preserveFillers = true, quiet = [], key = null, keep = null, onPiece = () => {} } = {}) {
+export async function transcribe(pcm, tmp, signal, { preserveFillers = true, quick = false, quiet = [], key = null, keep = null, onPiece = () => {} } = {}) {
   const duration = pcm.length / SAMPLE_RATE;
   const pieces = pieceEdges(duration, quiet);
   const words = [];
@@ -149,7 +149,7 @@ export async function transcribe(pcm, tmp, signal, { preserveFillers = true, qui
     let got = id ? heardPieces.get(id) ?? (file ? await readFile(file, 'utf8').then((t) => JSON.parse(t).words, () => null) : null) : null;
     if (!got) {
       const part = pcm.subarray(Math.round(a * SAMPLE_RATE), Math.round(b * SAMPLE_RATE));
-      got = (await hear(part, tmp, signal, preserveFillers)).map((w) => ({ ...w, start: w.start + a, end: w.end + a }))
+      got = (await hear(part, tmp, signal, preserveFillers, quick)).map((w) => ({ ...w, start: w.start + a, end: w.end + a }))
         .filter((w) => w.start < b);
       if (file) await mkdir(keep, { recursive: true }).then(() => writeFile(file, JSON.stringify({ id, words: got }))).catch(() => {});
       if (id) {
@@ -165,8 +165,8 @@ export async function transcribe(pcm, tmp, signal, { preserveFillers = true, qui
     .sort((a, b) => a.start - b.start);
 }
 
-/** One stretch of speech heard: its words, timed from its own start. */
-async function hear(pcm, tmp, signal, preserveFillers) {
+/** One stretch of speech heard: its words, timed from its own start (`quick`: a greedy search, not a beam of five). */
+async function hear(pcm, tmp, signal, preserveFillers, quick = false) {
   const duration = pcm.length / SAMPLE_RATE;
   const path = join(tmp, 'asr');
   const cli = await nativeWhisper();
@@ -180,6 +180,7 @@ async function hear(pcm, tmp, signal, preserveFillers) {
     if (/large-v3-turbo/i.test(model)) args.push('-dtw', 'large.v3.turbo', '-nfa');
     // The CLI uses its English model setting by default. Preserve disfluencies in the raw transcript.
     if (preserveFillers) args.push('--prompt', DISFLUENT_PROMPT, '--carry-initial-prompt');
+    if (quick) args.push('-bs', '1');
     const run = () => exec(command, args, { signal, timeout: 600_000, killSignal: 'SIGKILL', maxBuffer: 16 << 20 });
     try {
       await run();

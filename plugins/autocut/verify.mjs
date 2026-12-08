@@ -9,8 +9,23 @@ const equivalent = (text) => {
 };
 const center = ({ start, end }) => (start + end) / 2;
 const sample = (seconds) => Math.round(seconds * SAMPLE_RATE);
-const WINDOW = 2.2;
+/* the audio heard either side of a join (a clipped word shows within a second of it), and the words expected there:
+   always well inside what is heard */
+const WINDOW = 1.6;
+const NEAR = 1.3;
 const SEPARATOR = sample(0.65);
+/* the sound measured silent this far either side of both edges of a cut, and no word timed there: nothing can have been
+   clipped, so the join is not listened to */
+const EDGE = 0.12;
+
+/** Silent at both edges by the audio itself (`quiet`: the recording's own silences), no word timed at either edge. */
+export function clearCut(cut, quiet, words, duration) {
+  if (!Array.isArray(quiet) || !quiet.length) return false;
+  const silent = (a, b) => quiet.some(([from, to]) => from <= Math.max(0, a) && to >= Math.min(duration, b));
+  const wordless = (a, b) => !words.some((word) => word.end > a && word.start < b);
+  const edge = (at) => at <= 0 || at >= duration || (silent(at - EDGE, at + EDGE) && wordless(at - EDGE, at + EDGE));
+  return edge(cut.start) && edge(cut.end);
+}
 
 function joins(plan) {
   let removed = 0;
@@ -47,8 +62,8 @@ export function joinIssues(words, plan, heard, targets = joins(plan)) {
   const expected = keptWords(words, plan).filter((word) => !isFiller(word.text));
   const issues = [];
   for (const { cut, index, join } of targets) {
-    const before = cut.start > 0 ? expected.filter((word) => word.end <= join + 0.001 && center(word) >= join - 1.75).slice(-4) : [];
-    const after = cut.end < plan.duration_before ? expected.filter((word) => word.start >= join - 0.001 && center(word) <= join + 1.75).slice(0, 4) : [];
+    const before = cut.start > 0 ? expected.filter((word) => word.end <= join + 0.001 && center(word) >= join - NEAR).slice(-4) : [];
+    const after = cut.end < plan.duration_before ? expected.filter((word) => word.start >= join - 0.001 && center(word) <= join + NEAR).slice(0, 4) : [];
     const window = heard.filter((word) => Math.abs(center(word) - join) <= WINDOW);
     const matched = align([...before, ...after], window);
     for (const [side, flank] of [['left', before.slice(-2)], ['right', after.slice(0, 2)]]) {
@@ -78,7 +93,8 @@ async function listen(pcm, plan, targets, fades, recognize, tmp, signal) {
     input.set(edited.subarray(range.start, range.end), at);
     at += range.end - range.start + SEPARATOR;
   }
-  const heard = await recognize(input, tmp, signal);
+  /* only whether the words are whole is asked: the quick (greedy) search is enough */
+  const heard = await recognize(input, tmp, signal, { quick: true });
   return heard.flatMap((word) => {
     const t = sample(center(word));
     const range = ranges.find(({ at, start, end }) => t >= at && t < at + end - start);
@@ -89,14 +105,17 @@ async function listen(pcm, plan, targets, fades, recognize, tmp, signal) {
 }
 
 /** Try a wider keep on each affected flank once. Every cut without enough evidence is restored. */
-export async function verifyPlan(initial, words, { pcm, frames, fades = [0, 0] }, tmp, signal, recognize = transcribe) {
+export async function verifyPlan(initial, words, { pcm, frames, quiet, fades = [0, 0] }, tmp, signal, recognize = transcribe) {
   const checked = initial.removed.length;
-  const report = (plan, fixed) => ({ plan, verify: { checked, fixed, restored: checked - plan.removed.length, remaining_issues: [] } });
+  const report = (plan, fixed, clear = 0) => ({ plan, verify: { checked, fixed, restored: checked - plan.removed.length, clear, remaining_issues: [] } });
   if (!checked) return report(initial, 0);
   const inspect = async (plan, targets) => targets.length
     ? joinIssues(words, plan, await listen(pcm, plan, targets, fades, recognize, tmp, signal), targets) : [];
-  const issues = await inspect(initial, joins(initial));
-  if (!issues.length) return report(initial, 0);
+  /* joins silent at both edges need no listening */
+  const listened = joins(initial).filter(({ cut }) => !clearCut(cut, quiet, words, initial.duration_before));
+  const clear = checked - listened.length;
+  const issues = await inspect(initial, listened);
+  if (!issues.length) return report(initial, 0, clear);
   const repaired = new Set();
   const candidates = initial.removed.flatMap((cut, index) => {
     const sides = issues.filter((issue) => issue.index === index).map((issue) => issue.side);
@@ -118,5 +137,5 @@ export async function verifyPlan(initial, words, { pcm, frames, fades = [0, 0] }
     const start = frameAt(frames, cut.start + 0.4, 'after'), end = frameAt(frames, cut.end - 0.4, 'before');
     return end - start >= 1 ? [{ ...cut, start, end }] : [];
   });
-  return report(cutPlan(initial.duration_before, accepted), accepted.filter((cut) => repaired.has(cut)).length);
+  return report(cutPlan(initial.duration_before, accepted), accepted.filter((cut) => repaired.has(cut)).length, clear);
 }
