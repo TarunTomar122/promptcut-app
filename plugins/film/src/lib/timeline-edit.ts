@@ -24,6 +24,7 @@ import type { Clip, Op, PropEdit, PropValue } from './records.ts';
 import type { TimelineTrack } from './timeline-layout';
 import { MIN_BLOCK_MS, newTrackSide } from './timeline-drag.ts';
 import { frameMs } from './timecode.ts';
+import { filmClipKind } from './film.ts';
 
 /** Clips closer than this are touching: film.html rounds each time alone, to the millisecond. */
 export const TOUCH_MS = 1;
@@ -719,6 +720,36 @@ export function linkedIds(model: EditModel, ids: readonly string[]): string[] {
   return [...out];
 }
 
+/** What a link made by pairing (pairedLinks) starts with: it is in no file until the pair is unlinked. */
+export const PAIR_LINK = 'pair:';
+
+/**
+ * The clips' links (`data-link`, by clip id), with the pairs film.html does not link: a muted video and the sound
+ * playing the same span of the same file at the same time (what a cut writes: the picture and its voice) edit
+ * together as if linked. A clip with a `data-link` of its own is never paired.
+ */
+type PairClip = { id: string; src: string; sound?: boolean; at?: number; time?: readonly number[]; speed?: number; reverse?: boolean; volume?: number; attrs?: Readonly<Record<string, string>> };
+export function pairedLinks(tracks: readonly { clips: readonly PairClip[] }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const clips = tracks.flatMap((t) => t.clips);
+  for (const c of clips) if (c.attrs?.['data-link']) out.set(c.id, c.attrs['data-link']);
+  const keyOf = (c: PairClip) => JSON.stringify([c.src.split('#')[0], c.at ?? 0, c.time ?? null, c.speed ?? 1, c.reverse ?? false]);
+  const sounds = new Map<string, string[]>();
+  for (const c of clips) {
+    if (out.has(c.id) || filmClipKind(c) !== 'audio') continue;
+    const key = keyOf(c);
+    sounds.set(key, [...(sounds.get(key) ?? []), c.id]);
+  }
+  for (const c of clips) {
+    if (out.has(c.id) || filmClipKind(c) !== 'video' || c.volume !== 0) continue;
+    const sound = sounds.get(keyOf(c))?.shift();
+    if (!sound) continue;
+    out.set(c.id, `${PAIR_LINK}${c.id}`);
+    out.set(sound, `${PAIR_LINK}${c.id}`);
+  }
+  return out;
+}
+
 /** A link value no clip has yet, from `base`. */
 export function freshLink(model: EditModel, base: string, taken: ReadonlySet<string> = new Set()): string {
   const used = new Set([...taken, ...model.flatMap((t) => t.clips.flatMap((c) => (c.link ? [c.link] : [])))]);
@@ -752,7 +783,11 @@ export function planUnlink(model: EditModel, ids: readonly string[]): Op[] {
     const left = clips.filter((c) => c.link === link && !gone.has(c.id));
     if (left.length === 1) gone.add(left[0]!.id);
   }
-  return gone.size ? [{ op: 'props', edits: [...gone].map((clip) => ({ clip, prop: 'link', value: null })) }] : [];
+  /* a pair is linked by no attribute: each gets one of its own, so they stop pairing */
+  const linkOf = new Map(clips.map((c) => [c.id, c.link]));
+  return gone.size ? [{ op: 'props', edits: [...gone].map((clip) => ({
+    clip, prop: 'link', value: linkOf.get(clip)?.startsWith(PAIR_LINK) ? freshLink(model, `solo-${clip}`) : null,
+  })) }] : [];
 }
 
 /* ── gaps ── */

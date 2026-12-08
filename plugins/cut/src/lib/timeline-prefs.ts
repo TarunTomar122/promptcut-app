@@ -33,7 +33,12 @@ const memory: Partial<TimelinePrefs> = {};
 const listeners = new Set<() => void>();
 let current: TimelinePrefs | null = null;
 
+/** The app hides the magnet and linkage switches: there they are always on, whatever was kept before. */
+const fixed = (pref: Pref) => (pref === 'magnet' || pref === 'linkage')
+  && typeof document !== 'undefined' && document.documentElement.dataset.promptcut === 'app';
+
 function read(pref: Pref): boolean {
+  if (fixed(pref)) return DEFAULTS[pref];
   try {
     const raw = readKeptValue(localStorage, KEY[pref]);
     if (raw != null) return raw !== '0';

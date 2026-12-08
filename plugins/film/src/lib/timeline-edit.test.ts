@@ -11,6 +11,7 @@ import {
   gapsOf,
   insertPointOn,
   linkedIds,
+  pairedLinks,
   hostOf,
   mainTrackOf,
   planCloseGap,
@@ -29,6 +30,7 @@ import {
   planSpeed,
   slowestSpeed,
   planUnlink,
+  PAIR_LINK,
   ridesOn,
   soundTrackFor,
   sourceLeftMs,
@@ -441,6 +443,45 @@ test('a ripple trim of the tail moves what follows on its own track alone', () =
   assert.deepEqual(after(m, plan), [[['a', 0, 3], ['b', 3, 5]], [['vo', 5, 6]], [['bed', 4, 9]]]);
   const longer = planRippleTrim(m, ['a'], 'end', 1500);
   assert.deepEqual(after(m, longer), [[['a', 0, 5.5], ['b', 5.5, 7.5]], [['vo', 5, 6]], [['bed', 4, 9]]]);
+});
+
+test('a cut\'s picture and its voice pair: they trim together, and what follows on both tracks moves', () => {
+  const film = { tracks: [
+    { clips: [
+      { id: 'v1', src: 'assets/talk.mp4', time: [0, 4] as [number, number], volume: 0 },
+      { id: 'v2', src: 'assets/talk.mp4', at: 4, time: [6, 9] as [number, number], volume: 0 },
+      { id: 'roll', src: 'assets/roll.mp4', at: 1, time: [0, 2] as [number, number], volume: 0 },
+    ] },
+    { clips: [
+      { id: 'a1', src: 'assets/talk.mp4', time: [0, 4] as [number, number], sound: true },
+      { id: 'a2', src: 'assets/talk.mp4', at: 4, time: [6, 9] as [number, number], sound: true },
+      { id: 'music', src: 'assets/song.mp3', time: [0, 4] as [number, number] },
+    ] },
+  ] };
+  const links = pairedLinks(film.tracks as never);
+  assert.equal(links.get('v1'), `${PAIR_LINK}v1`);
+  assert.equal(links.get('a1'), links.get('v1'));
+  assert.equal(links.get('v2'), links.get('a2'));
+  assert.equal(links.has('roll'), false, 'another file');
+  assert.equal(links.has('music'), false);
+  /* a clip linked in the file keeps its own link and pairs with nothing */
+  const own = structuredClone(film);
+  (own.tracks[1]!.clips[0] as { attrs?: Record<string, string> }).attrs = { 'data-link': 'mine' };
+  assert.equal(pairedLinks(own.tracks as never).has('v1'), false);
+
+  const m = model(
+    [['v1', 0, 4, { link: links.get('v1') }], ['v2', 4, 7, { link: links.get('v2'), inMs: 6000 }]],
+    [['a1', 0, 4, { link: links.get('a1') }], ['a2', 4, 7, { link: links.get('a2'), inMs: 6000 }]],
+  );
+  const plan = planRippleTrim(m, linkedIds(m, ['v1']), 'end', 1500);
+  assert.equal(plan.deltaMs, 1500);
+  assert.deepEqual(after(m, plan), [[['v1', 0, 5.5], ['v2', 5.5, 8.5]], [['a1', 0, 5.5], ['a2', 5.5, 8.5]]]);
+  assert.deepEqual(timeOf(m, plan, 'a1'), [0, 5.5]);
+  /* unlinked, each gets a link of its own so they no longer pair */
+  const [op] = planUnlink(m, ['v1']) as [{ edits: { clip: string; value: string | null }[] }];
+  assert.deepEqual(op.edits.map((e) => e.clip).sort(), ['a1', 'v1']);
+  assert.ok(op.edits.every((e) => typeof e.value === 'string' && !e.value.startsWith(PAIR_LINK)));
+  assert.notEqual(op.edits[0]!.value, op.edits[1]!.value);
 });
 
 test('a ripple trim of the head keeps the clip where it starts', () => {
