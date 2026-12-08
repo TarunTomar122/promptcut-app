@@ -118,16 +118,24 @@ function FxTile({ item, name, on, here, hover, previewing, addTip, drag, frame, 
   const tile = React.useRef<HTMLDivElement>(null);
   const near = useInView(tile);
   const page = item.kind === 'page' && item.src ? pageUrl(item) : null;
+  /* the film's own shape (a tall one too), whole in the tile, the effect over that shape and not the tile's */
+  const [ratio, setRatio] = React.useState<number | null>(null);
+  const fitted: React.CSSProperties = ratio
+    ? { aspectRatio: String(ratio), ...(ratio < 16 / 9 ? { height: '100%' } : { width: '100%' }) }
+    : { width: '100%', height: '100%' };
   return (
-    <div ref={tile} {...drag} {...hover} draggable data-library-card={item.id} data-fx-tile="" aria-label={name} aria-busy={here === 'fetching'} title={name}
-      className={`fx-tile group relative aspect-video cursor-default select-none overflow-hidden rounded-lg bg-black ${on ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-[var(--border)] hover:ring-[var(--border-strong)]'}`}
+    <div ref={tile} {...drag} {...hover} draggable data-library-card={item.id} data-fx-tile="" aria-label={name} tabIndex={0} role="button" onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onPick(); } }} aria-busy={here === 'fetching'} title={name}
+      className={`fx-tile group relative aspect-video outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-default select-none overflow-hidden rounded-lg bg-black ${on ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-[var(--border)] hover:ring-[var(--border-strong)]'}`}
       onClick={(e) => { if (e.detail < 2) onPick(); }}
       onDoubleClick={onAdd ? (e) => { e.preventDefault(); e.stopPropagation(); onAdd(); } : undefined}>
       {frame ? (
-        <>
-          <img src={frame} alt="" draggable={false} decoding="async" className="absolute inset-0 h-full w-full object-cover" />
-          {near && page ? <iframe src={page} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" className="fx-page" /> : null}
-        </>
+        <span className="absolute inset-0 grid place-items-center">
+          <span className="relative block max-h-full max-w-full overflow-hidden" style={fitted}>
+            <img src={frame} alt="" draggable={false} decoding="async" className="absolute inset-0 h-full w-full object-cover"
+              onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) setRatio(i.naturalWidth / i.naturalHeight); }} />
+            {near && page ? <iframe src={page} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" className="fx-page" /> : null}
+          </span>
+        </span>
       ) : (
         <>
           <img src={posterUrl(item)} alt="" draggable={false} decoding="async" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
@@ -137,8 +145,8 @@ function FxTile({ item, name, on, here, hover, previewing, addTip, drag, frame, 
       <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1 pt-4">
         <span className={`block truncate text-[11.5px] font-semibold leading-tight text-white ${on ? 'text-[var(--accent)]' : ''}`}>{name}</span>
       </span>
-      {item.durationMs ? <span className="pointer-events-none absolute right-1 top-1 rounded bg-black/55 px-1 text-[10px] tabular-nums leading-4 text-white/85 group-hover:hidden">{lengthOf(item.durationMs)}</span> : null}
-      {onAdd ? <HereButton here={here} addTip={addTip} onAdd={onAdd} onRetry={onPick} className={`${ROUND} absolute right-1 top-1 h-6 w-6 bg-black/60 text-white backdrop-blur`} show={on ? 'grid' : 'hidden group-hover:grid'} /> : null}
+      {item.durationMs ? <span className="pointer-events-none absolute right-1 top-1 rounded bg-black/55 px-1 text-[10px] tabular-nums leading-4 text-white/85 group-hover:hidden group-focus-within:hidden">{lengthOf(item.durationMs)}</span> : null}
+      {onAdd ? <HereButton here={here} addTip={addTip} onAdd={onAdd} onRetry={onPick} className={`${ROUND} absolute right-1 top-1 h-6 w-6 bg-black/60 text-white backdrop-blur`} show={on ? 'grid' : 'hidden group-hover:grid group-focus-within:grid'} /> : null}
     </div>
   );
 }
@@ -149,15 +157,16 @@ function FxRow({ item, name, on, here, addTip, drag, onPick, onAdd }: {
 }) {
   const [pointed, setPointed] = React.useState(false);
   return (
-    <div {...drag} draggable data-library-card={item.id} data-fx-row="" aria-label={name} aria-busy={here === 'fetching'}
+    <div {...drag} draggable data-library-card={item.id} data-fx-row="" aria-label={name} aria-busy={here === 'fetching'} tabIndex={0} role="button" onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onPick(); } }}
       onPointerEnter={() => setPointed(true)} onPointerLeave={() => setPointed(false)}
-      className={`group relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-md pl-[26px] pr-1 ${on ? 'bg-[var(--bg-field)]' : 'hover:bg-[var(--bg-field)]'}`}
+      onFocus={() => setPointed(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPointed(false); }}
+      className={`group relative flex h-8 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-default select-none items-center gap-2.5 rounded-md pl-[26px] pr-1 ${on ? 'bg-[var(--bg-field)]' : 'hover:bg-[var(--bg-field)]'}`}
       onClick={(e) => { if (e.detail < 2) onPick(); }}
       onDoubleClick={onAdd ? (e) => { e.preventDefault(); e.stopPropagation(); onAdd(); } : undefined}>
       <TransitionMark item={item} playing={pointed} />
       <span className={`min-w-0 flex-1 truncate text-[12.5px] ${on ? 'font-medium text-[var(--accent)]' : 'text-[var(--text)]'}`}>{name}</span>
-      <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-faint)] group-hover:hidden">{lengthOf(item.durationMs || (item.kind === 'fade' ? FADE_MS : 0))}</span>
-      {onAdd ? <HereButton here={here} addTip={addTip} onAdd={onAdd} onRetry={onPick} className={`${ROUND} h-6 w-6 bg-[var(--bg-pressed)] text-[var(--text)]`} show={on ? 'grid' : 'hidden group-hover:grid'} /> : null}
+      <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-faint)] group-hover:hidden group-focus-within:hidden">{lengthOf(item.durationMs || (item.kind === 'fade' ? FADE_MS : 0))}</span>
+      {onAdd ? <HereButton here={here} addTip={addTip} onAdd={onAdd} onRetry={onPick} className={`${ROUND} h-6 w-6 bg-[var(--bg-pressed)] text-[var(--text)]`} show={on ? 'grid' : 'hidden group-hover:grid group-focus-within:grid'} /> : null}
     </div>
   );
 }

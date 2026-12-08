@@ -3301,14 +3301,17 @@ export function ProjectView({ projectId, onProject }: {
   };
   /* where the playhead rests, for the library's effects drawn on the frame the person is on (LibraryDrawer):
      told once it has stopped moving, so not while playing or scrubbing */
+  /* each change of the film counted, so a frame drawn of it before is not taken for one drawn after */
+  const [filmRev, setFilmRev] = React.useState(0);
+  React.useEffect(() => { setFilmRev((r) => r + 1); }, [film.film]);
   React.useEffect(() => {
     const timer = setTimeout(() => {
-      const detail = { projectId, ms: Math.round(timeMs) };
+      const detail = { projectId, ms: Math.round(timeMs), rev: filmRev };
       (window as { promptcutPlayhead?: typeof detail }).promptcutPlayhead = detail;
       window.dispatchEvent(new CustomEvent('promptcut:playhead', { detail }));
-    }, 350);
+    }, 500);
     return () => clearTimeout(timer);
-  }, [projectId, timeMs]);
+  }, [projectId, timeMs, filmRev]);
   const hostSelection = refChat.select;
   React.useEffect(() => {
     if (!hostSelection) return undefined;

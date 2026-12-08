@@ -284,7 +284,7 @@
       "kind": "textstyle",
       "words": "A quiet morning",
       "vars": {
-        "--font": "Didot, Bodoni 72, serif",
+        "--font": "Didot, \"Bodoni 72\", serif",
         "--weight": "400",
         "--italic": "italic",
         "--shadow": "0 0.04em 0.16em rgba(0, 0, 0, 0.5)",
@@ -752,7 +752,7 @@
       "kind": "textstyle",
       "words": "Winner",
       "vars": {
-        "--font": "Bodoni 72, Didot, serif",
+        "--font": "\"Bodoni 72\", Didot, serif",
         "--weight": "700",
         "--color": "transparent",
         "--fill": "linear-gradient(180deg, #fff3b0 0%, #f5c542 45%, #a87408 55%, #ffe08a 100%)",

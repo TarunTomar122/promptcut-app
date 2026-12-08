@@ -22,6 +22,10 @@ test('the library of Promptcut itself is what the editor is made of: the line of
     assert.ok(index.groups.text.some((g) => g.id === s.group), `${s.id} has no group`);
     assert.ok(s.words && s.id.startsWith('text/styles/'));
     for (const k of Object.keys(s.vars)) assert.match(k, /^--[a-z-]+$/);
+    /* a family CSS reads: quoted, or words none of which starts with a digit (`Bodoni 72` unquoted drops the whole list) */
+    for (const family of (s.vars['--font'] ?? '').split(',').map((f) => f.trim())) {
+      assert.ok(/^"[^"]+"$/.test(family) || family.split(/\s+/).every((word) => /^[A-Za-z-][\w-]*$/.test(word)), `${s.id}: ${family}`);
+    }
   }
   for (const item of text) for (const lang of LANGS) assert.ok(item.name?.[lang], `${item.id} has no ${lang} name`);
   /* the line of words, its page and typefaces there */

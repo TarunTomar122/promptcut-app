@@ -282,23 +282,26 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const [hoverVisual, setHoverVisual] = React.useState<string | null>(null);
   /* the effects are shown on the frame the person is on: the film drawn at the playhead (ProjectView tells where it
      rests), at a tile's size, swapped in once it has loaded */
-  const [fxFrame, setFxFrame] = React.useState<{ project: string; url: string } | null>(null);
-  const [playhead, setPlayhead] = React.useState<{ projectId: string; ms: number } | null>(
-    () => (window as { promptcutPlayhead?: { projectId: string; ms: number } }).promptcutPlayhead ?? null);
+  const [fxFrame, setFxFrame] = React.useState<{ project: string; url: string; failed?: boolean } | null>(null);
+  const [playhead, setPlayhead] = React.useState<{ projectId: string; ms: number; rev?: number } | null>(
+    () => (window as { promptcutPlayhead?: { projectId: string; ms: number; rev?: number } }).promptcutPlayhead ?? null);
   React.useEffect(() => {
-    const on = (e: Event) => setPlayhead((e as CustomEvent<{ projectId: string; ms: number }>).detail);
+    const on = (e: Event) => setPlayhead((e as CustomEvent<{ projectId: string; ms: number; rev?: number }>).detail);
     window.addEventListener('promptcut:playhead', on);
     return () => window.removeEventListener('promptcut:playhead', on);
   }, []);
   const effectTab = cat === 'effect';
   React.useEffect(() => {
     if (!effectTab || !projectId) return undefined;
-    const ms = playhead?.projectId === projectId ? playhead.ms : 0;
-    const url = `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=film.html&ms=${ms}&w=480`;
+    const here = playhead?.projectId === projectId ? playhead : null;
+    /* the film's revision in it: the same moment after an edit is drawn again */
+    const url = `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=film.html&ms=${here?.ms ?? 0}&w=480&rev=${here?.rev ?? 0}`;
     if (fxFrame?.url === url) return undefined;
     let live = true;
     const img = new Image();
     img.onload = () => { if (live) setFxFrame({ project: projectId, url }); };
+    /* not drawn: the effects' own pictures, never a frame of before */
+    img.onerror = () => { if (live) setFxFrame({ project: projectId, url, failed: true }); };
     img.src = url;
     return () => { live = false; };
   }, [effectTab, projectId, playhead, fxFrame?.url]);
@@ -1309,7 +1312,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 ) : (cat === 'transition' || cat === 'effect') && !mineItems.length ? (
                   <FxList cat={cat === 'effect' ? 'effect' : 'transition'} items={items} lang={lang} picked={picked} searching={Boolean(q)} here={cardHere} hover={hoverCard}
                     previewing={hoverVisual} addTip={(it) => addTip(it, t)} drag={dragProps} onPick={pick} onAdd={browse ? undefined : takeIn}
-                    frame={!browse && fxFrame?.project === projectId ? fxFrame.url : null} />
+                    frame={!browse && fxFrame?.project === projectId && !fxFrame.failed ? fxFrame.url : null} />
                 ) : (
                   <div className={`grid gap-x-2.5 gap-y-3 ${cat === 'sticker' ? 'grid-cols-[repeat(auto-fill,minmax(104px,1fr))]' : cat === 'template' ? 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))]' : textSquare || ON_FILM.has(cat) ? 'grid-cols-[repeat(auto-fill,minmax(84px,1fr))]' : cat === 'text' ? 'grid-cols-[repeat(auto-fill,minmax(120px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(96px,1fr))]'}`}>
                     {/* the person's own files starred (the media's 收藏), then the library's */}
