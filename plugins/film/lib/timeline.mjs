@@ -992,11 +992,11 @@ function setRenders(list) {
 
 /** Try a cached frame without waiting for the live page. The caller still schedules the live seek. */
 function showCachedSeek(t, isCurrent) {
-  const allowed = () => !ungraded && splitAt == null && !clips.some((c) => activeAt(c, t) && (c.preview || c.draft || c.pictureDraft));
-  const r = renders.find((r) => t >= r.at && t < r.end);
+  const allowed = () => !ungraded && splitAt == null && !clips.some((c) => activeAt(c, t) && (c.preview || c.draft || c.draftAsk || c.pictureDraft));
+  const r = renders.find((r) => t >= r.at && t < r.end && !r.stale);
   if (!r || !allowed()) return null;
   const before = liveDraws;
-  const current = () => isCurrent() && (liveDraws === before || liveDrawnAt !== t) && renders.includes(r) && allowed();
+  const current = () => isCurrent() && (liveDraws === before || liveDrawnAt !== t) && renders.includes(r) && !r.stale && allowed();
   return (async () => {
     if (!current()) return false;
     const v = r.el;
@@ -1017,7 +1017,7 @@ function showCachedSeek(t, isCurrent) {
  * the clips are not to be drawn this frame (a render covers them, not near its end).
  */
 function playRenders(t, play) {
-  const on = play ? renders.find((r) => play.now >= r.at && play.now < r.end) ?? null : null;
+  const on = play ? renders.find((r) => play.now >= r.at && play.now < r.end && renderFresh(r)) ?? null : null;
   for (const r of renders) {
     Object.assign(r.el.style, { width: stage.w + 'px', height: stage.h + 'px', zIndex: String(doc.tracks.length + 1) });
     if (r === on) continue;
@@ -1040,6 +1040,23 @@ function playRenders(t, play) {
   on.el.style.visibility = 'visible';
   if (cachedSeekOn) { cachedSeekOn = null; hideRenders(on); }
   return t < on.end - RENDER_HANDOVER;
+}
+/**
+ * Whether render `r` may show. Never over a clip whose color an editor is changing (that is drawn here, as dragged),
+ * nor once a grade under it changed since it was made (`stale`, staleRenders: its picture is the old color; the editor
+ * lets go of it and asks for another).
+ */
+const renderFresh = (r) => !r.stale && !clips.some((c) => c.at < r.end && c.end > r.at && (c.draft || c.draftAsk || c.pictureDraft));
+/** A render on screen that may no longer show goes at once: the film is drawn under it. */
+function dropRenders() {
+  if (cachedSeekOn && !renderFresh(cachedSeekOn.render)) cachedSeekOn = null;
+  if (renderOn && !renderFresh(renderOn)) renderOn = null;
+  hideRenders(renderOn ?? cachedSeekOn?.render);
+}
+/** The renders over clip `c` were made before its grade changed: none of them shows again. */
+function staleRenders(c) {
+  for (const r of renders) if (c.at < r.end && c.end > r.at) r.stale = true;
+  dropRenders();
 }
 /** The renders but `keep` go from the screen (the film drawn under them is all there). */
 function hideRenders(keep = null) {
@@ -1136,6 +1153,7 @@ function wake(c, from = null) {
   /* graded by LUTs: its file once the host says where its graded copy is (see gradeOf); while an editor shows a grade
      not written yet (c.draft), its own file, drawn through that grade (gradeLive) */
   const ask = c.graded = gradeAsk(c);
+  c.gradedRev = gradeRev(ask);
   /* woken with the grade its row has now: a change on its way (syncGrade) is this one, done here; what it, and this
      wake's own asks, find later is used only if nothing changed since (the same generation, the same grade) */
   if (c.gradeTo !== undefined) { c.gradeGen = (c.gradeGen ?? 0) + 1; c.gradeTo = undefined; }
@@ -1144,7 +1162,7 @@ function wake(c, from = null) {
   /* its grade's LUT, drawn at the next frame once it is here */
   const drawLive = () => void liveGrade(ask).then((lut) => { if (current()) c.liveLut = lut; window.__filmEditor.redraw?.(); });
   /* never another grade's LUT over this one's picture meanwhile (its picture held instead: gradeLive) */
-  if (c.liveLut && c.liveLut.key !== ask) c.liveLut = null;
+  if (c.liveLut && !liveNow(c, ask)) c.liveLut = null;
   /* split in two (an editor's before and after): its own file, its grade drawn over the half after the line */
   if (ask && splitAt != null && !c.draft) {
     /* its own file plays now, not the graded copy it may have played before */
@@ -1161,7 +1179,14 @@ function wake(c, from = null) {
       playsFrom(v, copy.from);
       loadSource(href ?? clipHref(c));
     }).catch((error) => { clean(); pending.reject(error); });
-  } else loadSource(clipHref(c));
+  } else {
+    /* its own file (an editor's grade drawn over it, or no grade at all): not the graded copy it may have played
+       before, and not that copy's seconds (a copy of a part starts later in the file: read by them, its own file
+       showed another moment of the clip) */
+    c.gradedSrc = null;
+    playsFrom(v, 0);
+    loadSource(clipHref(c));
+  }
   return pending.promise;
 }
 
@@ -1622,15 +1647,29 @@ const asking = new Map();
     file (`href` null) while there is none; `live`: whether its grade may be drawn here meanwhile (never a look that
     grades the person apart: its copy only). */
 function gradeOf(ask) {
-  if (!asking.has(ask)) {
-    asking.set(ask, askGrade(ask).then((said) => {
+  /* one answer for those asking at once, never one asked before its files last changed */
+  const key = `${ask}\n${gradeRev(ask)}`;
+  if (!asking.has(key)) {
+    asking.set(key, askGrade(ask).then((said) => {
       const live = !said?.src && said?.live !== false;
       if (said?.making) pollGrade(ask);
       return { href: said?.src ? new URL(said.src, location.href).href : null, from: said?.src ? Number(said.from) || 0 : 0, live };
-    }).finally(() => asking.delete(ask)));
+    }).finally(() => asking.delete(key)));
   }
-  return asking.get(ask);
+  return asking.get(key);
 }
+
+/*
+ * A grade is asked by its files' names, and a file written again keeps its name (a clip's own layer is one file,
+ * changed in place): each time a file is said to have changed (regraded), it is another revision, and whatever was
+ * made of the one before (a LUT baked here, an answer of the host) is not the grade's any more.
+ */
+/** @type {Map<string, number>} how many times each grade file (its url) changed since the page opened */
+const lutRevs = new Map();
+/** The revision of the files `ask` names, as one word ('' without a grade). */
+const gradeRev = (ask) => (ask ? askFiles(ask).map((f) => lutRevs.get(f) ?? 0).join('.') : '');
+/** Clip `c`'s live LUT when it is that of `ask` as its files are now, else null. */
+const liveNow = (c, ask) => (c.liveLut && c.liveLut.key === ask && c.liveLut.rev === gradeRev(ask) ? c.liveLut : null);
 
 /** a video's own currentTime, read once there is a window to read it from */
 let ownTime = null;
@@ -1656,13 +1695,15 @@ const LIVE_SIZE = 33;
 /* a grade dragged in an editor: a coarser LUT, baked several times faster, so the picture follows the slider; the
    written grade comes at LIVE_SIZE once the drag is let go */
 const DRAFT_SIZE = 17;
-/** @type {Map<string, Promise<{ size: number, data: Float32Array, key: string } | null>>} each grade's live LUT, by its ask */
+/** @type {Map<string, Promise<{ size: number, data: Float32Array, key: string, rev: string } | null>>} each grade's live LUT, by its ask and its files' revision */
 const liveGrades = new Map();
 /** @type {Map<number, (lut: { size: number, data: Float32Array } | null) => void>} */
 const liveWaiting = new Map();
 let liveWorker = null, liveAsked = 0;
-/** Files (urls) baked into one live LUT by the worker, `texts` read in place of those it names; null when it cannot be. */
-function liveBake(files, texts = {}, key = '', size = LIVE_SIZE) {
+/** Files (urls) baked into one live LUT by the worker, `texts` read in place of those it names; null when it cannot be.
+    `kept`: a file the worker read at its revision as it is now (lutRevs) is not fetched again (an editor's draft, baked
+    at every step of a drag); a written grade is read from the folder each time. */
+function liveBake(files, texts = {}, key = '', size = LIVE_SIZE, kept = false) {
   return new Promise((done) => {
     if (!liveWorker) {
       try { liveWorker = new Worker(new URL('./color/live-worker.mjs', import.meta.url), { type: 'module' }); } catch { done(null); return; }
@@ -1670,14 +1711,24 @@ function liveBake(files, texts = {}, key = '', size = LIVE_SIZE) {
     }
     const id = ++liveAsked;
     liveWaiting.set(id, (said) => done(said ? { size: said.size, data: said.data, key } : null));
-    liveWorker.postMessage({ id, files, size, exact: largestLut(), texts });
+    liveWorker.postMessage({ id, files, size, exact: largestLut(), texts, revs: kept ? Object.fromEntries(files.map((f) => [f, lutRevs.get(f) ?? 0])) : null });
   });
 }
 /** The files a grade's ask names, as urls. */
 const askFiles = (ask) => new URLSearchParams(ask).getAll('lut').map((lut) => new URL(lut, location.href).href);
 function liveGrade(ask) {
-  if (!liveGrades.has(ask)) liveGrades.set(ask, liveBake(askFiles(ask), {}, ask));
-  return liveGrades.get(ask);
+  const rev = gradeRev(ask), key = `${ask}\n${rev}`;
+  if (!liveGrades.has(key)) {
+    /* those of its files as they were are let go */
+    for (const k of [...liveGrades.keys()]) if (k.startsWith(`${ask}\n`)) liveGrades.delete(k);
+    const baked = liveBake(askFiles(ask), {}, ask).then((lut) => {
+      /* one that could not be made is tried again the next time it is wanted */
+      if (!lut && liveGrades.get(key) === baked) liveGrades.delete(key);
+      return lut ? { ...lut, rev } : null;
+    });
+    liveGrades.set(key, baked);
+  }
+  return liveGrades.get(key);
 }
 
 /**
@@ -1694,28 +1745,88 @@ function liveGrade(ask) {
 function syncGrade(c, fresh = false) {
   const gen = c.gradeGen = (c.gradeGen ?? 0) + 1;
   const ask = gradeAsk(c);
-  if (fresh && ask) liveGrades.delete(ask);
+  const rev = gradeRev(ask);
   /* the grade it shows already (an Undo before the new one came): the newer generation alone drops that one */
   /* (only when it shows it: a wake's LUT still on its way when a newer change came is dropped, so a grade undone back
      to it is made again) */
-  const shows = !c.awake || !ask || Boolean(c.gradedSrc) || c.liveLut?.key === ask;
-  c.gradeTo = ask === c.graded && !fresh && shows ? undefined : ask;
-  if (c.gradeTo === undefined) { window.__filmEditor.redraw?.(); return; }
+  const shows = !c.awake || !ask || Boolean(c.gradedSrc) || Boolean(liveNow(c, ask));
+  c.gradeTo = ask === c.graded && rev === c.gradedRev && !fresh && shows ? undefined : ask;
+  if (c.gradeTo === undefined) { endDrafts(c); window.__filmEditor.redraw?.(); return; }
   const settled = (/** @type {{ href: string | null, live: boolean } | null} */ said, lut) => {
     if (gen !== c.gradeGen || gradeAsk(c) !== ask) { window.__filmEditor.redraw?.(); return; }
+    /* a file of it changed again while it was asked: asked again, as it is now */
+    if (gradeRev(ask) !== rev) { syncGrade(c, true); return; }
     c.gradeTo = undefined;
-    if (fresh) c.draft = null;
+    /* the drafts an editor wrote are this grade now (those it asked since stay on the picture) */
+    endDrafts(c);
     c.lutAmount = 1;
     c.graded = ask;
+    c.gradedRev = rev;
     c.liveLut = lut;
-    if (c.awake) {
-      if (ask && lut && !said?.href && !c.gradedSrc && !c.draft && splitAt == null && partHeld(partOf(c.row), c.part)) pollGrade(ask);
-      else rest(c, true);
+    /* still shown as an editor has it: nothing changes on the picture until that ends */
+    if (c.awake && !c.draft) {
+      const href = said?.href ?? null;
+      /* playing its own file, and the part it plays: the grade drawn over it at the next frame, no change of file
+         (its copy, if one is made, taken once the film is paused: pollGrade) */
+      if (ask && lut && !href && !c.gradedSrc && splitAt == null && partHeld(partOf(c.row), c.part)) pollGrade(ask);
+      /* the copy it plays already (its files said changed, and as they were): as it is */
+      else if (!(href && href === c.gradedSrc)) rest(c, true);
     }
     window.__filmEditor.redraw?.();
   };
   if (!ask) { settled(null, null); return; }
-  void gradeOf(ask).then(async (said) => settled(said, said.live ? await liveGrade(ask) : null));
+  /* on the picture: its LUT made while the host is asked, not after */
+  const early = c.shown ? liveGrade(ask) : null;
+  void gradeOf(ask).then(async (said) => settled(said, said.live ? await (early ?? liveGrade(ask)) : null));
+}
+
+/*
+ * A grade an editor shows before it is written (stage.grade): its files and texts baked here, each ask numbered (its
+ * token). The last asked is the one shown; `written` says every draft asked so far ends once the written grade is
+ * ready (`c.draftEnds`, endDrafts), and one asked after that (the person dragging on) stays on the picture.
+ */
+/** How long the picture may stay as it is after a newer draft was asked before it is said to be late (ms). */
+const DRAFT_LATE_MS = 120;
+/** The drafts of clip `c` up to token `upTo` are over: none of them shown, nor baked, any more. */
+function closeDrafts(c, upTo) {
+  if (!(upTo > 0)) return;
+  if (c.draftAsk && c.draftAsk.token <= upTo) { c.draftAsk = null; c.draftStale = null; }
+  if (c.draft && (c.draft.token ?? 0) <= upTo) c.draft = null;
+}
+/** The drafts said written are over now that the clip shows its written grade. */
+function endDrafts(c) {
+  if (!c.draftEnds) return;
+  closeDrafts(c, c.draftEnds);
+  c.draftEnds = 0;
+}
+/** Clip `c` shown through `lut` (an editor's grade, or null: as written again). */
+function showDraft(c, lut) {
+  const had = c.draft;
+  c.draft = lut ?? null;
+  /* to its own file (from its copy), or back to its copy: woken again, its picture held meanwhile (rest's hold), so
+     no blank frame between the two */
+  if (c.awake && (Boolean(had) !== Boolean(c.draft)) && (c.draft ? c.gradedSrc : true)) rest(c, true);
+  window.__filmEditor.redraw?.();
+}
+/**
+ * The draft last asked of clip `c` baked and shown, when the clip is on the picture: first coarse (DRAFT_SIZE, several
+ * times faster, so the picture follows a slider), then, when nothing newer was asked meanwhile, at full size, so what
+ * is shown is what will be written. One bake at a time a clip: a slider dragged on asks faster than a bake.
+ */
+function bakeDraft(c) {
+  const want = c.draftAsk;
+  if (!want || c.baking || c.draftBaked === want.token) return;
+  c.baking = true;
+  const wanted = () => c.draftAsk === want;
+  const next = () => { c.baking = false; bakeDraft(c); };
+  void liveBake(want.files, want.texts, `draft:${want.token}`, DRAFT_SIZE, true).then((quick) => {
+    if (!wanted()) { next(); return; }
+    if (quick) showDraft(c, { ...quick, token: want.token });
+    void liveBake(want.files, want.texts, `draft:${want.token}`, LIVE_SIZE, true).then((exact) => {
+      if (wanted()) { c.draftBaked = want.token; if (exact) showDraft(c, { ...exact, token: want.token }); }
+      next();
+    });
+  });
 }
 
 /* clips off the picture whose grade changed (an editor's "apply to all", files changed on disk): given it a few at a
@@ -1725,9 +1836,10 @@ const gradeQueue = new Set();
 let gradeTimer = 0;
 function gradeLater(c) {
   const ask = gradeAsk(c);
-  if (ask) liveGrades.delete(ask);
   if (c.liveLut && (!ask || c.liveLut.key === ask)) c.liveLut = null;
   c.graded = undefined;
+  /* what a wake asked before the change comes too late */
+  c.gradeGen = (c.gradeGen ?? 0) + 1;
   gradeQueue.add(c);
   if (!gradeTimer) gradeTimer = setTimeout(gradeSome, 120);
 }
@@ -1755,10 +1867,11 @@ function pollGrade(ask) {
     if (!said?.src) { polling.delete(ask); return; }
     /* the clips playing their video as it is (drawn through the grade here) let go of it, and are woken with the copy at
        the next frame drawn; while the film plays they go on as they are (the same grade: a change of file mid-play
-       shows), and take the copy once it is paused */
+       shows), and take the copy once it is paused. One an editor is showing another grade on (a draft) stays on its
+       own file too, which that grade is drawn over: changed now, its picture would stand still under the slider */
     const href = new URL(said.src, location.href).href;
     const due = clips.filter((c) => c.kind === 'video' && c.awake && c.graded === ask && c.gradedSrc !== href);
-    if (due.some((c) => !c.el.paused)) { setTimeout(again, GRADE_POLL_MS); return; }
+    if (due.some((c) => !c.el.paused || c.draft || c.draftAsk)) { setTimeout(again, GRADE_POLL_MS); return; }
     polling.delete(ask);
     for (const c of due) rest(c, true);
     if (due.length) window.__filmEditor.redraw?.();
@@ -1851,17 +1964,29 @@ function showPictureGrade(c) {
  */
 function gradeLive(c) {
   const lut = ungraded ? null : c.draft ?? (c.awake && !c.gradedSrc ? c.liveLut : null);
-  if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut, c.draft ? 1 : c.lutAmount ?? 1)) { c.lutHold = 0; c.drawnLut = lut; return; }
+  if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut, c.draft ? 1 : c.lutAmount ?? 1)) {
+    /* a draft newly on the picture: the last one asked, or one before it (the picture moved, and is still behind) */
+    if (lut === c.draft && c.drawnLut !== lut) c.draftStale = c.draftAsk && lut.token !== c.draftAsk.token ? performance.now() : null;
+    c.lutHold = 0;
+    c.drawnLut = lut;
+    return;
+  }
   c.drawnLut = null;
   /* a picture held over a change of file or grade (rest's hold) stays until the new one can be shown: its file's first
-     frame, and its grade's LUT when it is drawn here (never longer than HOLD_MS) */
-  if (c.lutHold && performance.now() - c.lutHold < HOLD_MS && !renderOn
-      && (c.el.readyState < 2 || (!ungraded && !c.gradedSrc && c.graded && !lut))) return;
+     frame, and, drawn through its grade here, that grade's LUT. HOLD_MS at most; LUT_HOLD_MS for a graded clip (its
+     own file without its grade is the wrong color, and nothing at all is worse than the color it had) */
+  if (c.lutHold && !renderOn) {
+    const graded = !ungraded && Boolean(lut || c.graded);
+    const waits = c.el.readyState < 2 || (graded && !c.gradedSrc && !lut);
+    if (waits && performance.now() - c.lutHold < (graded ? LUT_HOLD_MS : HOLD_MS)) return;
+  }
   c.lutHold = 0;
   clearVideoLut(c);
 }
 /** The longest a picture is held over a change of file or grade (ms): past it, the clip shows as it can. */
 const HOLD_MS = 900;
+/** The longest it is held while its grade's LUT is made, or its own file loads to be drawn through one (ms). */
+const LUT_HOLD_MS = 5000;
 
 const cueing = new Set();
 /** how long an edit waits for what it puts on screen; then it shows anyway, the rest drawn as it comes */
@@ -2222,6 +2347,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
      read before this frame shows, hides or fades it */
   const steady = !live && on && c.follows && c.exactAt === serial - 1 && c.el.style.visibility === 'visible' && inPicture(c.el);
   c.shown = on;
+  if (on && c.draftAsk) bakeDraft(c);
   const appears = on && !c.seen;
   if (play && on && c.kind === 'video') {
     const v = c.el;
@@ -2827,9 +2953,12 @@ window.__filmEditor = {
     visionClear: clearVideoAnalysisCache,
     visionRetry: (id) => { const c = clips.find((c) => c.id === id); if (c) { retryVideoEffects(c); if (c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime); } },
     /**
-     * Show video clip `id` graded as an editor has it but has not written yet: `lut` ({ size, data, key }, a 3D LUT of
-     * its whole grade from the file's own picture), drawn in the page at once (video-lut.mjs); null, as written again.
-     * A clip playing its graded copy plays its own file meanwhile, the grade drawn over it.
+     * Show video clip `id` graded as an editor has it but has not written yet: `lut` ({ files, texts }: its grade's
+     * files and the texts the editor has of them, baked here; or { size, data, key }, a 3D LUT of its whole grade from
+     * the file's own picture), drawn in the page at once (video-lut.mjs); null, as written again. `{ written: true }`:
+     * the editor wrote it (the draft stays until the written grade is on the picture; `keep`: so do drafts asked since
+     * the write began). `{ warm: true }`: its grade may be dragged soon. A clip playing its graded copy plays its own
+     * file meanwhile, the grade drawn over it.
      */
     grade(id, lut) {
       const c = clips.find((x) => x.id === id);
@@ -2840,59 +2969,52 @@ window.__filmEditor = {
           const files = lut.files.map((f) => url(f).href);
           const texts = Object.fromEntries(Object.entries(lut.texts ?? {}).map(([f, text]) => [url(f).href, text]));
           regradePicture(c, { files, texts });
+          /* no render of the stretch over it meanwhile: that is its color as it was */
+          dropRenders();
           return;
         }
+        if (lut && 'warm' in lut) return;
         /* written: its files read again as they are on disk now */
-        if (lut && 'written' in lut) for (const href of c.pictureDraftFiles ?? []) pictureTexts.delete(href);
+        if (lut && 'written' in lut) { for (const href of c.pictureDraftFiles ?? []) pictureTexts.delete(href); staleRenders(c); }
         regradePicture(c);
         return;
       }
       if (c.kind !== 'video') return;
+      /* the Color controls opened on it: its grade read and baked once now, so the first draft asked has only what
+         changed to read */
+      if (lut && 'warm' in lut) {
+        const ask = gradeAsk(c);
+        if (ask && c.shown && !c.draftAsk) void liveBake(askFiles(ask), {}, ask, DRAFT_SIZE, true);
+        return;
+      }
       /* its files as the editor has them, baked here: the last asked is the one shown */
       if (lut && 'files' in lut) {
-        const token = c.drafting = (c.drafting ?? 0) + 1;
         const files = lut.files.map((f) => url(f).href);
         const texts = Object.fromEntries(Object.entries(lut.texts ?? {}).map(([f, text]) => [url(f).href, text]));
-        /* one bake at a time a clip: a slider dragged on asks faster than a bake, so only the last asked waits */
-        const bake = () => {
-          if (c.drafting !== token) return;
-          c.baking = true;
-          void liveBake(files, texts, `draft:${token}`, DRAFT_SIZE).then((baked) => {
-            if (c.drafting === token && baked) window.__filmEditor.stage.grade(id, baked);
-            const next = c.nextBake;
-            c.nextBake = null;
-            if (next) { c.baking = false; next(); return; }
-            /* nothing newer asked: the same grade at full size, so what is shown is what will be written */
-            if (c.drafting !== token) { c.baking = false; return; }
-            void liveBake(files, texts, `draft:${token}`, LIVE_SIZE).then((exact) => {
-              c.baking = false;
-              if (c.drafting === token && exact) window.__filmEditor.stage.grade(id, exact);
-              const after = c.nextBake;
-              c.nextBake = null;
-              after?.();
-            });
-          });
-        };
-        if (c.baking) c.nextBake = bake;
-        else bake();
+        c.draftAsk = { token: (c.draftSeq = (c.draftSeq ?? 0) + 1), files, texts };
+        /* the picture is behind from now, until this one (or one asked after it) is drawn */
+        c.draftStale ??= performance.now();
+        /* no render of the stretch over it meanwhile: that is its color as it was */
+        dropRenders();
+        /* (off the picture: baked when it comes on, see drawClip) */
+        if (c.shown) bakeDraft(c);
         return;
       }
-      /* written: shown as written once that is ready, the draft until then */
+      /* written: shown as written once that is ready, the draft until then. `keep`: a draft asked since the write
+         began (the person dragging again) stays after it */
       if (lut && 'written' in lut) {
-        c.drafting = (c.drafting ?? 0) + 1;
+        staleRenders(c);
+        if (!lut.keep) c.draftEnds = c.draftSeq ?? 0;
         if (c.shown || c.draft) syncGrade(c, true);
-        else gradeLater(c);
+        else { endDrafts(c); gradeLater(c); }
         return;
       }
-      if (!lut) c.drafting = (c.drafting ?? 0) + 1;
-      /* an editor's grade shown now: a change of the written one on its way is dropped (written, it comes again) */
-      if (c.gradeTo !== undefined) { c.gradeGen = (c.gradeGen ?? 0) + 1; c.gradeTo = undefined; }
-      const had = c.draft;
-      c.draft = lut ?? null;
-      /* to the file as it is (or back to its copy): woken again */
-      /* its picture held meanwhile (rest's hold): no blank frame between the two */
-      if (c.awake && (Boolean(had) !== Boolean(c.draft)) && (c.draft ? c.gradedSrc : true)) rest(c, true);
-      window.__filmEditor.redraw?.();
+      /* a LUT given whole, or null (as written again): every draft asked so far is over */
+      c.draftSeq = (c.draftSeq ?? 0) + 1;
+      c.draftEnds = 0;
+      c.draftAsk = null;
+      c.draftStale = null;
+      showDraft(c, lut ? { ...lut, token: c.draftSeq } : null);
     },
     /**
      * The video clips of Auto Cut's cut `owner` (its own clip, and those it made) drawn at `amount` of their grade (0: as
@@ -2929,37 +3051,55 @@ window.__filmEditor = {
     /** Color files of the film's folder (paths from it) changed on disk: the clips they grade drawn through them again. */
     regraded(paths) {
       const changed = new Set(paths.map((p) => url(p).href));
-      for (const ask of [...liveGrades.keys()]) if (askFiles(ask).some((f) => changed.has(f))) liveGrades.delete(ask);
+      /* another revision of each: what was baked or asked of the one before is let go (liveGrade, gradeOf) */
+      for (const f of changed) lutRevs.set(f, (lutRevs.get(f) ?? 0) + 1);
       /* the pages and stills they grade read them again, and are drawn through them */
       for (const href of changed) pictureTexts.delete(href);
-      for (const c of clips) if ((c.kind === 'page' || c.kind === 'still') && !c.pictureDraft && pictureFiles(c.row).some((f) => changed.has(f))) regradePicture(c);
       for (const c of clips) {
-        if (c.kind !== 'video' || c.draft) continue;
+        if ((c.kind !== 'page' && c.kind !== 'still') || !pictureFiles(c.row).some((f) => changed.has(f))) continue;
+        staleRenders(c);
+        if (!c.pictureDraft) regradePicture(c);
+      }
+      for (const c of clips) {
+        if (c.kind !== 'video') continue;
         const ask = gradeAsk(c);
-        if (ask && askFiles(ask).some((f) => changed.has(f))) {
-          if (c.shown) syncGrade(c, true);
-          else gradeLater(c);
-        }
+        if (!ask || !askFiles(ask).some((f) => changed.has(f))) continue;
+        staleRenders(c);
+        /* shown as an editor has it: its written grade is asked when that ends (as its files are then) */
+        if (c.draft || c.draftAsk) continue;
+        if (c.shown) syncGrade(c, true);
+        else gradeLater(c);
       }
     },
     /** The grade state of the video clips on the picture (for checks). */
     gradeState: () => clips.filter((c) => c.kind === 'video' && c.shown).map((c) => ({
       id: c.id, ask: gradeAsk(c), graded: c.graded, gradeTo: c.gradeTo, gradedSrc: c.gradedSrc ?? null, liveLut: c.liveLut?.key ?? null,
-      draft: c.draft ? (c.draft.key ?? 'files') : null, baking: Boolean(c.baking), lutHold: c.lutHold ?? 0, awake: Boolean(c.awake), src: c.el.currentSrc,
+      rev: gradeRev(gradeAsk(c)), liveRev: c.liveLut?.rev ?? null, drawn: c.drawnLut ? (c.drawnLut === c.draft ? 'draft' : c.drawnLut === c.liveLut ? 'live' : 'other') : null,
+      draft: c.draft ? (c.draft.key ?? 'files') : null, asked: c.draftAsk?.token ?? null, baking: Boolean(c.baking), lutHold: c.lutHold ?? 0, awake: Boolean(c.awake), src: c.el.currentSrc,
+      at: c.el.currentTime, render: Boolean(renderOn || cachedSeekOn),
     })),
-    /** How many clips on the picture now are still being given a new grade (an editor shows it busy meanwhile). */
+    /**
+     * How many clips on the picture now do not show the color chosen for them yet (an editor says so over the picture
+     * meanwhile): a draft asked whose LUT is not drawn yet, a written grade still being asked, baked or loaded.
+     */
     grading() {
       let n = 0;
       if (ungraded || renderOn) return 0;
       for (const c of clips) {
         if (c.kind !== 'video' || !c.shown) continue;
-        if (c.baking || c.gradeTo !== undefined || c.nextBake) { n++; continue; }
-        /* a grade dragged: until that very LUT is drawn over the picture */
+        /* a grade dragged: when the picture has not moved for DRAFT_LATE_MS though a newer one was asked (it follows
+           a slider a bake behind, which is not late; coarse will do, the exact one after it is the same color) */
+        if (c.draftAsk) {
+          const shown = c.draft && c.draft.token === c.draftAsk.token && c.drawnLut === c.draft;
+          if (!shown && performance.now() - (c.draftStale ?? performance.now()) > DRAFT_LATE_MS) n++;
+          continue;
+        }
         if (c.draft) { if (c.drawnLut !== c.draft) n++; continue; }
+        if (c.gradeTo !== undefined) { n++; continue; }
         const ask = gradeAsk(c);
         if (!ask) continue;
-        /* written: its graded copy playing, or its LUT drawn over its own file */
-        if (c.gradedSrc ? c.el.readyState < 2 : c.drawnLut?.key !== ask) n++;
+        /* written: its graded copy on screen, or the LUT of its files as they are now drawn over its own file */
+        if (c.gradedSrc ? c.el.readyState < 2 || Boolean(c.lutHold) : !(c.drawnLut && c.drawnLut === liveNow(c, ask))) n++;
       }
       return n;
     },

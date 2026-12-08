@@ -1911,6 +1911,44 @@ test('an exact frame is drawn when the frame duration never answers', { skip: !h
   }
 });
 
+test('a video\'s grade file written again under the same name is drawn with its new colours, and said busy until it is', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-regrade-'));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=gray:size=320x180:rate=10:duration=2', '-pix_fmt', 'yuv420p', join(dir, 'grey.mp4')]);
+  mkdirSync(join(dir, 'looks'));
+  /* every point one colour: the whole picture comes out that colour */
+  const flat = (rgb) => `LUT_3D_SIZE 2\n${Array.from({ length: 8 }, () => rgb).join('\n')}\n`;
+  writeFileSync(join(dir, 'looks', 'shot.cube'), flat('1 0 0'));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'grey.mp4', time: [0, 2], style: '--pc-lut: url(looks/shot.cube)' }] }] }));
+  /* a host whose graded copy is never ready: the clip is drawn through its grade in the page */
+  const s = await open(dir, { grade: () => ({ making: true, live: true }) });
+  try {
+    /* the picture's middle once the page says nothing is on its way (drawn again meanwhile, as an editor's bridge does) */
+    const settled = () => s.film.page.evaluate(async () => {
+      const seen = [];
+      for (let i = 0; i < 100; i++) {
+        await window.__filmEditor.watch(0.5);
+        const busy = window.__filmEditor.stage.grading();
+        const own = document.querySelector('canvas[data-film-lut="v"]');
+        const rgb = own && own.style.visibility === 'visible' ? [...own.getContext('2d').getImageData(own.width >> 1, own.height >> 1, 1, 1).data].slice(0, 3) : null;
+        seen.push({ busy, rgb });
+        if (!busy) return { rgb, seen };
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return { rgb: null, seen };
+    });
+    const first = await settled();
+    assert.ok(first.rgb && first.rgb[0] > 200 && first.rgb[2] < 50, `drawn through its grade: ${JSON.stringify(first.rgb)}`);
+    /* the same file, other colours; the page is told it changed */
+    writeFileSync(join(dir, 'looks', 'shot.cube'), flat('0 0 1'));
+    await s.film.page.evaluate(() => window.__filmEditor.stage.regraded(['looks/shot.cube']));
+    const again = await settled();
+    assert.ok(again.rgb && again.rgb[2] > 200 && again.rgb[0] < 50, `the grade as written now: ${JSON.stringify(again.rgb)}`);
+    assert.ok(again.seen[0].busy > 0, 'busy from the moment it is told');
+    /* never said ready while the old colours were still on the picture */
+    assert.ok(again.seen.every((f) => f.busy > 0 || (f.rgb && f.rgb[2] > 200)), JSON.stringify(again.seen.slice(0, 6)));
+  } finally { await s.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a frame-duration lookup given up on is not a problem: the frame is drawn from the guess', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 40_000 }, async () => {
   const dir = footage('pc-duration-held-');
   writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'a.mp4', time: [0, 4] }] }] }));

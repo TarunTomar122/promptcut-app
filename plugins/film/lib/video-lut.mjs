@@ -53,7 +53,8 @@ void main() {
 
 /** @type {{ gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, size: WebGLUniformLocation | null, amount: WebGLUniformLocation | null, picture: WebGLTexture | null } | null | undefined} */
 let chip;
-/** @type {Map<string, WebGLTexture | null>} the LUTs on the chip, by key, the last used last */
+/** @type {Map<Float32Array, WebGLTexture | null>} the LUTs on the chip, each by its own points (never by its name: a
+    grade written again under the same file names is another LUT), the last used last */
 const textures = new Map();
 /** @type {Map<object, HTMLCanvasElement>} each clip's canvas */
 const canvases = new Map();
@@ -97,9 +98,9 @@ function context() {
   return (chip = { gl, canvas, size: at('size'), amount: at('amount'), picture });
 }
 
-/** `lut` on the chip, bound to the LUT's unit; made once a key. @param {WebGL2RenderingContext} gl @param {Lut} lut */
+/** `lut` on the chip, bound to the LUT's unit; made once for its points. @param {WebGL2RenderingContext} gl @param {Lut} lut */
 function bindLut(gl, lut) {
-  let texture = textures.get(lut.key);
+  let texture = textures.get(lut.data);
   if (texture === undefined) {
     texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE1);
@@ -110,8 +111,8 @@ function bindLut(gl, lut) {
       const [oldest, old] = textures.entries().next().value ?? [];
       if (oldest !== undefined) { gl.deleteTexture(old ?? null); textures.delete(oldest); }
     }
-  } else textures.delete(lut.key);
-  textures.set(lut.key, texture);
+  } else textures.delete(lut.data);
+  textures.set(lut.data, texture);
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_3D, texture);
 }
@@ -190,9 +191,12 @@ function canvasOf(c, w, h) {
  */
 export function holdVideoLut(c) {
   const v = c.el;
-  /* the canvas as it is only when it was drawn just now (the clip drawn through its grade here); else the video's own
-     frame copied: a canvas kept hidden from an earlier grade holds an old picture */
-  let own = performance.now() - (drawnAt.get(c) ?? -1e9) < 250 ? canvases.get(c) : undefined;
+  /* the canvas as it is when it is what the screen shows now (the clip drawn through its grade here, however long ago:
+     paused, it is drawn once), or was drawn just now; else the video's own frame copied: a canvas kept hidden from an
+     earlier grade holds an old picture. Never the video's frame while the canvas is on screen: that is the clip
+     without its grade */
+  const drawn = canvases.get(c);
+  let own = drawn && ((v.hasAttribute('data-film-lut-source') && drawn.style.visibility === 'visible') || performance.now() - (drawnAt.get(c) ?? -1e9) < 250) ? drawn : undefined;
   if (!own) {
     if (v.readyState < 2 || !v.videoWidth) return false;
     const fit = Math.min(1, LIVE_SIDE / Math.max(v.videoWidth, v.videoHeight));

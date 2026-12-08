@@ -27,7 +27,7 @@ import { ApiError, appHost as studioHost, attachedBlocks, blockKey, BUILT_IN, bu
 import { emptyFilm, useFilm, type OutsideStep, type Step } from '../editor/use-film';
 import { usePreviewRenders } from '../editor/use-preview-renders';
 import { changesPicture, colorFiles } from '../lib/picture-files';
-import { STANDARD, colorFilesChanged, colorWriting, readColorTexts, writeColorFiles, type ColorHost } from '../lib/color-files';
+import { STANDARD, changedElsewhere, colorFilesChanged, colorWriting, onColorWritten, readColorTexts, useColorWriting, writeColorFiles, type ColorHost } from '../lib/color-files';
 import { trackNames } from '../lib/timeline-look';
 import { draftOf, filterWrite } from '../lib/clip-color';
 import { filterUrl } from 'promptcut/color';
@@ -281,14 +281,18 @@ export function ProjectView({ projectId, onProject }: {
          had loaded of the old file. Other media under assets/ are loaded as they are used, and what no page loads
          (an agent's notes and scripts) leaves the picture as it is (lib/picture-files) */
       const used = new Set(blocksRef.current.map((b) => b.src).filter(Boolean));
-      if (changesPicture(event.paths, used)) preview.current?.reload?.();
-      else {
-        const graded = colorFiles(event.paths);
-        if (graded.length) void preview.current?.stage?.('regraded', { paths: graded });
-      }
+      const reloads = changesPicture(event.paths, used);
+      if (reloads) preview.current?.reload?.();
       colorFilesChanged(projectId, event.paths);
+      /* color files someone else changed (an agent, another window): the clips they grade drawn through them again.
+         Those this page wrote it has said already, as each landed (onColorWritten below): said again here, the
+         picture would be given the same grade twice */
+      const graded = reloads ? [] : colorFiles(event.paths);
+      if (graded.length) void changedElsewhere(projectId, graded).then((paths) => { if (paths.length) void preview.current?.stage?.('regraded', { paths }); });
     });
-    return () => { stop(); };
+    /* a color file this page wrote (a change, its undo, its redo): the picture drawn through it again at once */
+    const heard = onColorWritten((id, paths) => { if (id === projectId) void preview.current?.stage?.('regraded', { paths }); });
+    return () => { stop(); heard(); };
   }, [projectId]);
 
   /* the last film the folder had, to tell what an outside write left out (see droppedOverrides) */
@@ -3731,9 +3735,12 @@ export function ProjectView({ projectId, onProject }: {
     return byDoc;
   }, [shownTracks]);
   /* a color change on its way to the picture (a slider dragged, a grade written, "apply to all"): said over the picture
-     until every clip on it shows its new grade, asked of the page a few times a second meanwhile */
+     for as long as a clip on it does not show the color chosen for it, asked of the page a few times a second
+     meanwhile. Not for a wait too short to see (two looks in a row, about a sixth of a second): a picture that follows
+     the slider says nothing */
   const [colorBusy, setColorBusy] = React.useState(false);
   const colorWatch = React.useRef(0);
+  const colorLate = React.useRef(0);
   const watchColor = React.useCallback(() => {
     const run = ++colorWatch.current;
     const started = Date.now();
@@ -3742,24 +3749,36 @@ export function ProjectView({ projectId, onProject }: {
       if (run !== colorWatch.current) return;
       const n = await preview.current?.stage?.<number>('grading').catch(() => 0) ?? 0;
       if (run !== colorWatch.current) return;
-      const busy = n > 0 || colorWriting(projectId);
-      quiet = busy ? 0 : quiet + 1;
-      setColorBusy(busy);
-      if (quiet >= 2 || Date.now() - started > 60_000) { setColorBusy(false); return; }
+      quiet = n > 0 ? 0 : quiet + 1;
+      colorLate.current = n > 0 ? colorLate.current + 1 : 0;
+      setColorBusy(colorLate.current >= 2);
+      /* watched until the picture has it and nothing is being written any more (a write's grade comes after it) */
+      if ((quiet >= 2 && !colorWriting(projectId)) || Date.now() - started > 60_000) { colorLate.current = 0; setColorBusy(false); return; }
       window.setTimeout(() => { void look(); }, 150);
     };
     window.setTimeout(() => { void look(); }, 60);
   }, [projectId]);
   React.useEffect(() => () => { colorWatch.current++; }, []);
+  /* a change being written (queued behind another, or slow to land) is watched from when it starts */
+  const colorWrites = useColorWriting(projectId);
+  React.useEffect(() => { if (colorWrites) watchColor(); }, [colorWrites, watchColor]);
+  /* how many drafts each clip was shown: a write tells by it whether the person dragged again since they let go */
+  const colorDrafts = React.useRef(new Map<string, number>());
   /* a video clip's color (inspector-color): shown on the picture as dragged, baked there from the files as changed;
      written as the files and film.html's styles in one undo step, the draft kept on the picture until that is drawn */
   const colorHost = React.useMemo<ColorHost>(() => ({
     projectId,
     preview(write, ids) {
-      for (const id of ids) void preview.current?.stage?.('grade', { id, draft: write ? draftOf(write, id) : null });
+      for (const id of ids) {
+        const draft = write ? draftOf(write, id) : null;
+        if (draft) colorDrafts.current.set(id, (colorDrafts.current.get(id) ?? 0) + 1);
+        void preview.current?.stage?.('grade', { id, draft });
+      }
       watchColor();
     },
-    async commit(write, label) {
+    mark: () => new Map(colorDrafts.current),
+    warm(ids) { for (const id of ids) void preview.current?.stage?.('grade', { id, draft: { warm: true } }); },
+    async commit(write, label, since) {
       const check = () => {
         const tracks = filmRef.current?.tracks ?? [];
         if (write.styles.some((w) => tracks.some((tr) => tr.locked && tr.clips.some((c) => c.id === w.id)))) return t('plugin.cut.timeline.trackLocked');
@@ -3788,7 +3807,12 @@ export function ProjectView({ projectId, onProject }: {
       const ops: Op[] = changed.length ? [{ op: 'props', edits: changed.map((w) => ({ clip: w.id, prop: 'style', value: w.style as never })) }] : [];
       const failed = ops.length ? await edit(ops, label, false, step) : (filmRecord(label ?? 'plugin.cut.history.stepEdit', step), null);
       if (failed) return takeBack(failed);
-      for (const w of write.styles) void preview.current?.stage?.('grade', { id: w.id, draft: { written: true } });
+      /* (the files it changed were said as each landed: onColorWritten) a clip shown another draft since the person let
+         go of this one keeps that on the picture */
+      for (const w of write.styles) {
+        const keep = since != null && (colorDrafts.current.get(w.id) ?? 0) !== (since.get(w.id) ?? 0);
+        void preview.current?.stage?.('grade', { id: w.id, draft: { written: true, ...(keep ? { keep: true } : {}) } });
+      }
       watchColor();
       return null;
     },

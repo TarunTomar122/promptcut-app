@@ -1802,7 +1802,9 @@
     /**
      * Clip `id` (a video, a page, a still) shown graded as the inspector has it, not written yet: `draft` its grade's files (film-folder
      * paths, in order) with `texts`, those it changed, in place of theirs; `{ written: true }` its grade as written now,
-     * the draft kept until that is ready; null as written.
+     * the draft kept until that is ready (`keep: true`: and any draft asked since the write began, the person dragging
+     * again); `{ warm: true }` its grade may be dragged soon (read once now, so the first draft shows sooner); null as
+     * written. The files a write changed are said first (`regraded`).
      */
     grade({ id, draft }) { hooks()?.grade?.(id, draft ?? null); return true; },
     /** The video clips of Auto Cut's cut `owner` drawn at `amount` of their grade while its look's strength is dragged. */
@@ -1811,7 +1813,7 @@
     compare({ off, split }) { hooks()?.compare?.(Boolean(off), typeof split === "number" ? split : null); return true; },
     /** Color files (film-folder paths) changed on disk: the clips they grade drawn through them again. */
     regraded({ paths }) { hooks()?.regraded?.(paths); return true; },
-    /** How many clips on the picture are still being given a new grade (0: none; the editor shows it busy meanwhile). */
+    /** How many clips on the picture do not show the color chosen for them yet (0: none; the editor says so over the picture meanwhile). */
     grading() { return hooks()?.grading?.() ?? 0; },
     /**
      * Show cues of a caption track moved by (dx, dy) stage px and scaled by `k` about their middle, not kept yet (`ids`

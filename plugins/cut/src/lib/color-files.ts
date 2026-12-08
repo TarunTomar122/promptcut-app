@@ -37,7 +37,40 @@ const written = new Map<string, string | null>();
  */
 export function writtenHere(projectId: string, path: string, text: string | null): boolean {
   const k = key(projectId, path);
-  return written.has(k) && written.get(k) === text;
+  return (written.has(k) && written.get(k) === text) || (writing.has(k) && writing.get(k) === text);
+}
+/** What this page is writing to each file right now: the folder may tell of the change before the write answers. */
+const writing = new Map<string, string | null>();
+
+/**
+ * Told the color files this page wrote (a change, its undo, its redo), as each lands: the picture is drawn through
+ * them again at once, not when the folder tells of the change a moment later.
+ */
+const wrote = new Set<(projectId: string, paths: string[]) => void>();
+export function onColorWritten(fn: (projectId: string, paths: string[]) => void): () => void {
+  wrote.add(fn);
+  return () => { wrote.delete(fn); };
+}
+/** the files written and not yet told of, by project (told together, once the ones written at the same moment are) */
+const landed = new Map<string, Set<string>>();
+function tellWritten(projectId: string, path: string): void {
+  if (!landed.size) queueMicrotask(() => {
+    const all = [...landed];
+    landed.clear();
+    for (const [id, paths] of all) for (const fn of wrote) fn(id, [...paths]);
+  });
+  landed.set(projectId, (landed.get(projectId) ?? new Set()).add(path));
+}
+
+/**
+ * Those of `paths` (color files the folder said changed) that someone else changed: as they are on disk now, not what
+ * this page last wrote there. Its own writes it has told the picture of already (onColorWritten).
+ */
+export async function changedElsewhere(projectId: string, paths: readonly string[]): Promise<string[]> {
+  const now = await Promise.all(paths.map(async (path) => {
+    try { return { path, text: (await read(projectId, path))?.text ?? null, ok: true }; } catch { return { path, text: null, ok: false }; }
+  }));
+  return now.filter((f) => !f.ok || !writtenHere(projectId, f.path, f.text)).map((f) => f.path);
 }
 
 function read(projectId: string, path: string): Read | Promise<Read> {
@@ -91,6 +124,10 @@ export const queuedStyle = (projectId: string, id: string): string | null | unde
 
 /** Whether a change of the project's color is being written now (or waits to be). */
 export const colorWriting = (projectId: string): boolean => queued.has(projectId);
+/** The same, for a component: drawn again when it starts and when it ends. */
+export function useColorWriting(projectId: string): boolean {
+  return React.useSyncExternalStore((fn) => { heard.add(fn); return () => { heard.delete(fn); }; }, () => queued.has(projectId));
+}
 
 /**
  * `make`'s change written by `commit` once the changes before it are: why not, or null. One that comes after a change
@@ -174,12 +211,19 @@ export async function writeColorFiles(projectId: string, writes: readonly ColorF
     files.set(k, rev && text != null ? { text, rev } : null);
     known.set(k, rev && text != null ? text : null);
     written.set(k, text);
+    tellWritten(projectId, path);
+  };
+  /* `write` while the folder may already tell of it */
+  const during = async <T,>(path: string, text: string | null, write: Promise<T>): Promise<T> => {
+    const k = key(projectId, path);
+    writing.set(k, text);
+    try { return await write; } finally { if (writing.get(k) === text) writing.delete(k); }
   };
   const got = await Promise.allSettled(writes.map(async (w, i) => {
     const was = now[i] ?? null;
     const text = w.text;
     if (text == null || was?.text === text) return;
-    set(w.path, text, await filmApi.writePage(projectId, w.path, text, was?.rev ?? null));
+    set(w.path, text, await during(w.path, text, filmApi.writePage(projectId, w.path, text, was?.rev ?? null)));
     done.push({ path: w.path, was: was?.text ?? null, text });
   }));
   /* each undo and redo puts each file as it was (or as written), file by file, as read anew (not there: only when the
@@ -192,7 +236,7 @@ export async function writeColorFiles(projectId: string, writes: readonly ColorF
       const there = await filmApi.readPage(projectId, d.path).catch((e: unknown) => { if (e instanceof ApiError && e.status === 404) return null; throw e; });
       if ((there?.text ?? null) === text) return set(d.path, text, there?.rev ?? null);
       if ((there?.text ?? null) !== from) throw new Error(CHANGED);
-      try { set(d.path, text, await filmApi.writePage(projectId, d.path, text, there?.rev ?? null, to === 'was')); }
+      try { set(d.path, text, await during(d.path, text, filmApi.writePage(projectId, d.path, text, there?.rev ?? null, to === 'was'))); }
       catch (e) { colorFilesChanged(projectId, [d.path]); throw e; }
     }));
     tell();
@@ -215,8 +259,16 @@ export interface ColorHost {
   projectId: string;
   /** The clips `ids` shown as `write` grades them, nothing written (null: as written again). */
   preview(write: import('./clip-color.ts').ColorWrite | null, ids: readonly string[]): void;
-  /** `write` written as one step of the undo (`label` its name in the history); why not, or null. */
-  commit(write: import('./clip-color.ts').ColorWrite, label?: string): Promise<string | null>;
+  /**
+   * `write` written as one step of the undo (`label` its name in the history); why not, or null. `since`: what `mark`
+   * said when the person let go: a clip shown another draft after that (dragged again before this was written) keeps
+   * it on the picture.
+   */
+  commit(write: import('./clip-color.ts').ColorWrite, label?: string, since?: ReadonlyMap<string, number>): Promise<string | null>;
+  /** How many drafts each clip was shown so far (preview), to give `commit` as `since`. */
+  mark?(): ReadonlyMap<string, number>;
+  /** The clips `ids` may have their color dragged soon (the Color controls opened on them): the picture gets ready. */
+  warm?(ids: readonly string[]): void;
   /** The video clips on the track holding clip `of` (every track's, `of` left out), in their order: what the inspector's
       "Apply to all" copies a grade to. */
   clips?(of?: string): import('./clip-color.ts').ColorClip[];

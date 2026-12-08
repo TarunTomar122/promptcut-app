@@ -82,3 +82,44 @@ test('a .cube drawn live is looked up on its own points as ffmpeg\'s lut3d does 
     '-vf', `lut3d=file=${join(root, 'white.cube')}:interp=tetrahedral`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'])[grey * 3];
   assert.ok(Math.abs(mid - 135) <= 1, `ffmpeg: ${mid}`);
 });
+
+test('a grade written again under the same name is drawn with its new points; a picture held is the graded one on screen, not the video without its grade', { timeout: 60_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'pc-video-lut-'));
+  writeFileSync(join(root, 'test.html'), '<!doctype html><body></body>');
+  const site = await serve(root);
+  const browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+  t.after(async () => { await browser.close(); await site.close(); rmSync(root, { recursive: true, force: true }); });
+  const page = await browser.newPage();
+  await page.goto(`${site.url}/test.html`);
+  const got = await page.evaluate(async () => {
+    const { drawVideoLut, holdVideoLut } = await import('/__film/video-lut.mjs');
+    /* a mid grey picture, in a video's place */
+    const picture = Object.assign(document.createElement('canvas'), { width: 4, height: 4 });
+    const ink = /** @type {CanvasRenderingContext2D} */ (picture.getContext('2d'));
+    ink.fillStyle = 'rgb(128,128,128)';
+    ink.fillRect(0, 0, 4, 4);
+    Object.assign(picture, { readyState: 4, videoWidth: 4, videoHeight: 4, currentTime: 0 });
+    picture.style.visibility = 'visible';
+    document.body.append(picture);
+    const c = { el: picture, id: 'clip', shown: true };
+    /* 2 points a side, every point one colour: the whole picture comes out that colour */
+    const flat = (r, g, b) => ({ size: 2, data: Float32Array.from({ length: 24 }, (_, i) => [r, g, b][i % 3]), key: 'of=a.mp4&lut=looks/shot.ctf' });
+    const shown = () => {
+      const own = /** @type {HTMLCanvasElement} */ (document.querySelector('canvas[data-film-lut="clip"]'));
+      return [.../** @type {CanvasRenderingContext2D} */ (own.getContext('2d')).getImageData(1, 1, 1, 1).data].slice(0, 3);
+    };
+    const out = {};
+    drawVideoLut(c, flat(1, 0, 0));
+    out.first = shown();
+    /* the file changed in place: the same name, other points */
+    drawVideoLut(c, flat(0, 0, 1));
+    out.again = shown();
+    /* held a while after it was drawn (paused, it is drawn once): still the graded picture */
+    await new Promise((done) => setTimeout(done, 400));
+    out.held = holdVideoLut(c) && shown();
+    return out;
+  });
+  assert.deepEqual(got.first, [255, 0, 0]);
+  assert.deepEqual(got.again, [0, 0, 255], 'the LUT given under the same name is the one drawn');
+  assert.deepEqual(got.held, [0, 0, 255], 'held as graded, not the grey of the video itself');
+});

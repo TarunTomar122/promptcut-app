@@ -107,12 +107,20 @@ export function ClipColorSection({ clips: given, host, t }: { clips: readonly Co
   const own = (c: ColorClip) => text(ownPath(c)) ?? null;
   const show = (w: ColorWrite) => host.preview(w, ids);
   const revert = () => host.preview(null, ids);
+  /* the picture gets ready for a drag while the controls are open on these clips */
+  React.useEffect(() => { host.warm?.(ids); }, [ids.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
   /** `w`, or what makes it (made again from the files as they are, when one was changed meanwhile) */
   const write = async (w: ColorWrite | (() => ColorWrite)) => {
     setWhy(null); setSaid(null);
+    /* a change made in one go (a button, "apply to all": no drag showed it) is on the picture at once, for every clip
+       it grades, and written after */
+    const shown = typeof w === 'function' ? ids : [...new Set([...ids, ...w.styles.map((style) => style.id)])];
+    if (typeof w !== 'function') host.preview(w, w.styles.map((style) => style.id));
+    /* what the picture was shown when the person let go: a clip dragged again before this lands keeps its newer draft */
+    const since = host.mark?.();
     /* after any change still being written, so none is written over by one made before it landed */
-    const failed = await queueColorWrite(host.projectId, w, (next) => host.commit(next, 'plugin.cut.history.stepColor'));
-    if (failed) { host.preview(null, ids); setWhy(failed); }
+    const failed = await queueColorWrite(host.projectId, w, (next) => host.commit(next, 'plugin.cut.history.stepColor', since));
+    if (failed) { host.preview(null, shown); setWhy(failed); }
     return !failed;
   };
   /** Each clip's own layer changed by `edit` (given its text as it is). */
