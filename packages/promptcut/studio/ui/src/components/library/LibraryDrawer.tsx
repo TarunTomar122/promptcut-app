@@ -34,8 +34,7 @@ import { OWN_KINDS, ownPackPath, ownPacks, packTitle, useOwnPacks, ownPacksKnown
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '../ContextMenu';
 import { clearResourceDrag, dragPicture, setResourceDragData, type ResourceKind } from '@/lib/resource-drag';
-import { FxList, type FxFrames } from './FxList';
-import { pluginApi } from '@/lib/plugin-api';
+import { FxList } from './FxList';
 import { ADD_COLOR, AudioArtwork, FOOT_ROOM, HereButton, MiniPlayer, MusicCard, ROUND, SoundRow, usePlayer, type LibraryHover } from './AudioList';
 import { Empty } from './icons';
 import { CategoryMark, useCategoryName, usePluginTabs, withTabs } from './plugin-tabs';
@@ -281,22 +280,28 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const favorites = useLibraryFavorites();
   const recording = recorder?.state === 'recording';
   const [hoverVisual, setHoverVisual] = React.useState<string | null>(null);
-  /* the transitions and effects are shown on the person's own frame (Auto Cut's look stills: the frame as shot, and
-     through a look for the shot a transition goes into) */
-  const [fxFrames, setFxFrames] = React.useState<(FxFrames & { project: string }) | null>(null);
-  const fxTab = cat === 'transition' || cat === 'effect';
+  /* the effects are shown on the frame the person is on: the film drawn at the playhead (ProjectView tells where it
+     rests), at a tile's size, swapped in once it has loaded */
+  const [fxFrame, setFxFrame] = React.useState<{ project: string; url: string } | null>(null);
+  const [playhead, setPlayhead] = React.useState<{ projectId: string; ms: number } | null>(
+    () => (window as { promptcutPlayhead?: { projectId: string; ms: number } }).promptcutPlayhead ?? null);
   React.useEffect(() => {
-    if (!fxTab || !projectId || fxFrames?.project === projectId) return undefined;
+    const on = (e: Event) => setPlayhead((e as CustomEvent<{ projectId: string; ms: number }>).detail);
+    window.addEventListener('promptcut:playhead', on);
+    return () => window.removeEventListener('promptcut:playhead', on);
+  }, []);
+  const effectTab = cat === 'effect';
+  React.useEffect(() => {
+    if (!effectTab || !projectId) return undefined;
+    const ms = playhead?.projectId === projectId ? playhead.ms : 0;
+    const url = `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=film.html&ms=${ms}&w=480`;
+    if (fxFrame?.url === url) return undefined;
     let live = true;
-    pluginApi('autocut').get<{ stills?: Record<string, string> }>(`projects/${encodeURIComponent(projectId)}/look-previews`).then((got) => {
-      const s = got?.stills ?? {};
-      const a = s.original;
-      if (!live || !a) return;
-      const b = s['golden-room'] ?? s['moody-night'] ?? Object.values(s).find((v) => v !== a) ?? a;
-      setFxFrames({ project: projectId, a, b });
-    }).catch(() => { /* no footage yet: the library's own pictures */ });
+    const img = new Image();
+    img.onload = () => { if (live) setFxFrame({ project: projectId, url }); };
+    img.src = url;
     return () => { live = false; };
-  }, [fxTab, projectId, fxFrames?.project]);
+  }, [effectTab, projectId, playhead, fxFrame?.url]);
   const hovering = React.useRef<{ id: string; timer: number } | null>(null);
   const stopHover = React.useCallback(() => {
     if (hovering.current) window.clearTimeout(hovering.current.timer);
@@ -1285,7 +1290,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                 ) : (cat === 'transition' || cat === 'effect') && !mineItems.length ? (
                   <FxList cat={cat === 'effect' ? 'effect' : 'transition'} items={items} lang={lang} picked={picked} searching={Boolean(q)} here={cardHere} hover={hoverCard}
                     previewing={hoverVisual} addTip={(it) => addTip(it, t)} drag={dragProps} onPick={pick} onAdd={browse ? undefined : takeIn}
-                    frames={!browse && fxFrames?.project === projectId ? fxFrames : null} />
+                    frame={!browse && fxFrame?.project === projectId ? fxFrame.url : null} />
                 ) : (
                   <div className={`grid gap-x-2.5 gap-y-3 ${cat === 'sticker' ? 'grid-cols-[repeat(auto-fill,minmax(104px,1fr))]' : cat === 'template' ? 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))]' : textSquare || ON_FILM.has(cat) ? 'grid-cols-[repeat(auto-fill,minmax(84px,1fr))]' : cat === 'text' ? 'grid-cols-[repeat(auto-fill,minmax(120px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(96px,1fr))]'}`}>
                     {/* the person's own files starred (the media's 收藏), then the library's */}

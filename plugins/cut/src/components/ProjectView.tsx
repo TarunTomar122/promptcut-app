@@ -3299,6 +3299,16 @@ export function ProjectView({ projectId, onProject }: {
     if (refs.length) return refs;
     return [momentRef(projectId, timeRef.current)];
   };
+  /* where the playhead rests, for the library's effects drawn on the frame the person is on (LibraryDrawer):
+     told once it has stopped moving, so not while playing or scrubbing */
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      const detail = { projectId, ms: Math.round(timeMs) };
+      (window as { promptcutPlayhead?: typeof detail }).promptcutPlayhead = detail;
+      window.dispatchEvent(new CustomEvent('promptcut:playhead', { detail }));
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [projectId, timeMs]);
   const hostSelection = refChat.select;
   React.useEffect(() => {
     if (!hostSelection) return undefined;

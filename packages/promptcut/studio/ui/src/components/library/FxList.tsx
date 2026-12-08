@@ -1,9 +1,11 @@
 /**
- * The Transitions and Effects tabs: folders by what they do, each folding open to tiles of the person's own frame
- * with the thing on it. An effect plays over their frame (its page, live, while the tile is in view); a transition
- * shows their shot going into the next one (the same frame through a look) when pointed at. With no project open (or
- * its frame not made yet) a tile shows the library's own poster and plays its preview when pointed at.
- * A click picks it, its "+" (or a double click) puts it in, a tile drags onto the timeline.
+ * The Transitions and Effects tabs: folders by what they do, one open at a time.
+ *
+ * Effects open to tiles of the frame the person is on (the film drawn at the playhead), each effect playing live over
+ * it while the tile is in view. Transitions are a list, one line a transition, its name and length, and a small mark
+ * that does the transition (one shot going into the next) when the line is pointed at.
+ * With no project open (or its frame not drawn yet) an effect tile shows the library's own poster and plays its preview
+ * when pointed at. A click picks a thing, its "+" (or a double click) puts it in, it drags onto the timeline.
  */
 import React from 'react';
 import {
@@ -28,14 +30,11 @@ const SECTIONS: Record<'transition' | 'effect', readonly { id: string; icon: Luc
   ],
 };
 
-/** The person's frame (`a`), and the same frame through a look (`b`): the shot a transition goes into. */
-export interface FxFrames { a: string; b: string }
-
 /** A fade transition's length when put on (plugins/film lib/transitions TRANSITION_MS): the library gives it none. */
 const FADE_MS = 500;
 const lengthOf = (ms: number | undefined) => (ms ? `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)}s` : '');
 
-export function FxList({ cat, items, lang, picked, searching, here, hover, previewing, addTip, drag, frames, onPick, onAdd }: {
+export function FxList({ cat, items, lang, picked, searching, here, hover, previewing, addTip, drag, frame, onPick, onAdd }: {
   cat: 'transition' | 'effect';
   items: readonly LibraryItem[];
   lang: ReturnType<typeof useLanguage>;
@@ -47,7 +46,8 @@ export function FxList({ cat, items, lang, picked, searching, here, hover, previ
   previewing: string | null;
   addTip: (item: LibraryItem) => string;
   drag: (item: LibraryItem) => React.HTMLAttributes<HTMLDivElement>;
-  frames: FxFrames | null;
+  /** the frame the person is on (a picture's address), for the effects' tiles; null: the library's own pictures */
+  frame: string | null;
   onPick: (item: LibraryItem) => void;
   onAdd?: ((item: LibraryItem) => void) | undefined;
 }) {
@@ -56,18 +56,17 @@ export function FxList({ cat, items, lang, picked, searching, here, hover, previ
   const known = new Set(sections.map((s) => s.id));
   const folders = sections.map((s) => ({ ...s, items: items.filter((it) => (known.has(it.section ?? '') ? it.section : 'variety') === s.id) }))
     .filter((f) => f.items.length);
-  /* the first folder starts open, so the tab opens on pictures */
-  const [open, setOpen] = React.useState<ReadonlySet<string>>(() => new Set(folders[0] ? [folders[0].id] : []));
-  const toggle = (id: string) => setOpen((was) => { const next = new Set(was); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  /* one folder open at a time; the first to start with, so the tab opens on its things */
+  const [open, setOpen] = React.useState<string | null>(() => folders[0]?.id ?? null);
   return (
     <div className="flex flex-col pb-2" data-fx-list={cat}>
       <style>{FX_CSS}</style>
       {folders.map((f) => {
-        const shown = searching || open.has(f.id);
+        const shown = searching || open === f.id;
         const Icon = f.icon;
         return (
           <div key={f.id} data-fx-folder={f.id}>
-            <button type="button" aria-expanded={shown} onClick={() => toggle(f.id)}
+            <button type="button" aria-expanded={shown} onClick={() => setOpen((was) => (was === f.id ? null : f.id))}
               className="flex h-8 w-full select-none items-center gap-2 rounded-md px-1.5 text-left text-[12.5px] font-semibold text-[var(--text)] hover:bg-[var(--bg-field)]">
               <ChevronRight size={13} aria-hidden className={`shrink-0 text-[var(--text-muted)] transition-transform ${shown ? 'rotate-90' : ''}`} />
               <Icon size={14} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
@@ -75,13 +74,22 @@ export function FxList({ cat, items, lang, picked, searching, here, hover, previ
               <span className="shrink-0 text-[12px] font-normal tabular-nums text-[var(--text-faint)]">{f.items.length}</span>
             </button>
             {shown ? (
-              <div className="mb-2 mt-0.5 grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-1.5 px-0.5">
-                {f.items.map((it) => (
-                  <FxTile key={it.id} cat={cat} item={it} name={nameOf(it.name, lang)} on={picked === it.id} here={here(it)} hover={hover(it)}
-                    previewing={previewing === it.id} addTip={addTip(it)} drag={drag(it)} frames={frames} onPick={() => onPick(it)}
-                    onAdd={onAdd ? () => onAdd(it) : undefined} />
-                ))}
-              </div>
+              cat === 'effect' ? (
+                <div className="mb-2 mt-0.5 grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-1.5 px-0.5">
+                  {f.items.map((it) => (
+                    <FxTile key={it.id} item={it} name={nameOf(it.name, lang)} on={picked === it.id} here={here(it)} hover={hover(it)}
+                      previewing={previewing === it.id} addTip={addTip(it)} drag={drag(it)} frame={frame} onPick={() => onPick(it)}
+                      onAdd={onAdd ? () => onAdd(it) : undefined} />
+                  ))}
+                </div>
+              ) : (
+                <div className="mb-1 flex flex-col">
+                  {f.items.map((it) => (
+                    <FxRow key={it.id} item={it} name={nameOf(it.name, lang)} on={picked === it.id} here={here(it)}
+                      addTip={addTip(it)} drag={drag(it)} onPick={() => onPick(it)} onAdd={onAdd ? () => onAdd(it) : undefined} />
+                  ))}
+                </div>
+              )
             ) : null}
           </div>
         );
@@ -103,75 +111,23 @@ function useInView<T extends Element>(ref: React.RefObject<T | null>): boolean {
   return seen;
 }
 
-/* a motion's keyframes sized to the tile: a page's 100vw is the tile's width here */
-const tileBody = (body: string) => body.replace(/(-?\d+(?:\.\d+)?)v[wh]\b/g, '$1%');
-
-function FxTile({ cat, item, name, on, here, hover, previewing, addTip, drag, frames, onPick, onAdd }: {
-  cat: 'transition' | 'effect'; item: LibraryItem; name: string; on: boolean; here: HereState; hover: LibraryHover; previewing: boolean;
-  addTip: string; drag: React.HTMLAttributes<HTMLDivElement>; frames: FxFrames | null; onPick: () => void; onAdd?: (() => void) | undefined;
+function FxTile({ item, name, on, here, hover, previewing, addTip, drag, frame, onPick, onAdd }: {
+  item: LibraryItem; name: string; on: boolean; here: HereState; hover: LibraryHover; previewing: boolean;
+  addTip: string; drag: React.HTMLAttributes<HTMLDivElement>; frame: string | null; onPick: () => void; onAdd?: (() => void) | undefined;
 }) {
   const tile = React.useRef<HTMLDivElement>(null);
   const near = useInView(tile);
-  const [pointed, setPointed] = React.useState(false);
   const page = item.kind === 'page' && item.src ? pageUrl(item) : null;
-  const ms = item.durationMs || (item.kind === 'fade' ? FADE_MS : 0);
-  const uid = React.useId().replace(/[^a-z0-9]/gi, '');
-  /* an effect runs over the frame while in view; a transition plays when pointed at */
-  const live = frames && (cat === 'effect' ? near : pointed);
-  const motion = cat === 'transition' && item.kind === 'motion' ? item.motion : undefined;
-  /* a transition pointed at: their shot for a beat, then into the next one, over and over (each round mounted afresh) */
-  const play = Math.max(0.5, ms / 1000);
-  const [round, setRound] = React.useState(0);
-  React.useEffect(() => {
-    if (!live || cat !== 'transition') { setRound(0); return undefined; }
-    let timer = 0, r = 1;
-    const next = () => {
-      setRound(r);
-      timer = window.setTimeout(() => { r = r === 1 ? 2 : 1; next(); }, r === 1 ? 600 : play * 1000 + 1000);
-    };
-    next();
-    return () => window.clearTimeout(timer);
-  }, [live, cat, play]);
-  const kf = motion ? [motion.in && `@keyframes i${uid} { ${tileBody(motion.in.body)} }`, motion.out && `@keyframes o${uid} { ${tileBody(motion.out.body)} }`].filter(Boolean).join('\n') : '';
   return (
     <div ref={tile} {...drag} {...hover} draggable data-library-card={item.id} data-fx-tile="" aria-label={name} aria-busy={here === 'fetching'} title={name}
-      onPointerEnter={(e) => { setPointed(true); hover.onPointerEnter?.(e); }}
-      onPointerLeave={(e) => { setPointed(false); hover.onPointerLeave?.(e); }}
       className={`fx-tile group relative aspect-video cursor-default select-none overflow-hidden rounded-lg bg-black ${on ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-[var(--border)] hover:ring-[var(--border-strong)]'}`}
       onClick={(e) => { if (e.detail < 2) onPick(); }}
       onDoubleClick={onAdd ? (e) => { e.preventDefault(); e.stopPropagation(); onAdd(); } : undefined}>
-      {frames ? (
-        cat === 'effect' ? (
-          <>
-            <img src={frames.a} alt="" draggable={false} decoding="async" className="absolute inset-0 h-full w-full object-cover" />
-            {live && page ? <iframe src={page} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" className="fx-page" /> : null}
-          </>
-        ) : live ? (
-          /* round 1: their shot; round 2: the transition into the next one */
-          <div key={round} className="absolute inset-0" style={{ ['--fx-ms' as string]: `${Math.round(play * 1000)}ms` }}>
-            {kf ? <style>{kf}</style> : null}
-            <img src={frames.a} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover"
-              style={round === 2 && motion?.out ? { animation: `o${uid} ${motion.out.secs}s ${motion.out.ease} both` } : undefined} />
-            {round === 2 ? (
-              <>
-                <img src={frames.b} alt="" draggable={false}
-                  className={`absolute inset-0 h-full w-full object-cover ${motion?.in ? '' : item.kind === 'page' ? 'fx-late' : item.fade === 'dissolve' || !item.fade ? 'fx-fade' : 'fx-late'}`}
-                  style={motion?.in ? { animation: `i${uid} ${motion.in.secs}s ${motion.in.ease} both` } : undefined} />
-                {item.kind === 'fade' && item.fade && item.fade !== 'dissolve' ? <div className={`fx-dip ${item.fade === 'dip-white' ? 'bg-white' : 'bg-black'}`} /> : null}
-                {page ? <iframe src={page} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" className="fx-page" /> : null}
-              </>
-            ) : null}
-          </div>
-        ) : (
-          /* at rest: the two shots side by side, the seam between them */
-          <>
-            <img src={frames.a} alt="" draggable={false} decoding="async" className="absolute inset-0 h-full w-full object-cover" />
-            <img src={frames.b} alt="" draggable={false} decoding="async" className="fx-half absolute inset-0 h-full w-full object-cover" />
-            <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full">
-              <line x1="58" y1="0" x2="42" y2="100" stroke="white" strokeOpacity="0.9" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-            </svg>
-          </>
-        )
+      {frame ? (
+        <>
+          <img src={frame} alt="" draggable={false} decoding="async" className="absolute inset-0 h-full w-full object-cover" />
+          {near && page ? <iframe src={page} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" className="fx-page" /> : null}
+        </>
       ) : (
         <>
           <img src={posterUrl(item)} alt="" draggable={false} decoding="async" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
@@ -181,20 +137,97 @@ function FxTile({ cat, item, name, on, here, hover, previewing, addTip, drag, fr
       <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1 pt-4">
         <span className={`block truncate text-[11.5px] font-semibold leading-tight text-white ${on ? 'text-[var(--accent)]' : ''}`}>{name}</span>
       </span>
-      {ms ? <span className="pointer-events-none absolute right-1 top-1 rounded bg-black/55 px-1 text-[10px] tabular-nums leading-4 text-white/85 group-hover:hidden">{lengthOf(ms)}</span> : null}
+      {item.durationMs ? <span className="pointer-events-none absolute right-1 top-1 rounded bg-black/55 px-1 text-[10px] tabular-nums leading-4 text-white/85 group-hover:hidden">{lengthOf(item.durationMs)}</span> : null}
       {onAdd ? <HereButton here={here} addTip={addTip} onAdd={onAdd} onRetry={onPick} className={`${ROUND} absolute right-1 top-1 h-6 w-6 bg-black/60 text-white backdrop-blur`} show={on ? 'grid' : 'hidden group-hover:grid'} /> : null}
     </div>
   );
 }
 
+function FxRow({ item, name, on, here, addTip, drag, onPick, onAdd }: {
+  item: LibraryItem; name: string; on: boolean; here: HereState; addTip: string;
+  drag: React.HTMLAttributes<HTMLDivElement>; onPick: () => void; onAdd?: (() => void) | undefined;
+}) {
+  const [pointed, setPointed] = React.useState(false);
+  return (
+    <div {...drag} draggable data-library-card={item.id} data-fx-row="" aria-label={name} aria-busy={here === 'fetching'}
+      onPointerEnter={() => setPointed(true)} onPointerLeave={() => setPointed(false)}
+      className={`group relative flex h-8 cursor-default select-none items-center gap-2.5 rounded-md pl-[26px] pr-1 ${on ? 'bg-[var(--bg-field)]' : 'hover:bg-[var(--bg-field)]'}`}
+      onClick={(e) => { if (e.detail < 2) onPick(); }}
+      onDoubleClick={onAdd ? (e) => { e.preventDefault(); e.stopPropagation(); onAdd(); } : undefined}>
+      <TransitionMark item={item} playing={pointed} />
+      <span className={`min-w-0 flex-1 truncate text-[12.5px] ${on ? 'font-medium text-[var(--accent)]' : 'text-[var(--text)]'}`}>{name}</span>
+      <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-faint)] group-hover:hidden">{lengthOf(item.durationMs || (item.kind === 'fade' ? FADE_MS : 0))}</span>
+      {onAdd ? <HereButton here={here} addTip={addTip} onAdd={onAdd} onRetry={onPick} className={`${ROUND} h-6 w-6 bg-[var(--bg-pressed)] text-[var(--text)]`} show={on ? 'grid' : 'hidden group-hover:grid'} /> : null}
+    </div>
+  );
+}
+
+/* a motion's keyframes sized to the mark: a page's 100vw is the mark's width here */
+const markBody = (body: string) => body.replace(/(-?\d+(?:\.\d+)?)v[wh]\b/g, '$1%');
+
+/**
+ * A transition's mark: two shots, the first (light) going into the next (the accent), over and over while `playing`:
+ * a motion moves them as it moves the clips, a fade fades or dips, a page plays over them, small. At rest, the cut
+ * between them.
+ */
+function TransitionMark({ item, playing }: { item: LibraryItem; playing: boolean }) {
+  const uid = React.useId().replace(/[^a-z0-9]/gi, '');
+  const ms = item.durationMs || (item.kind === 'fade' ? FADE_MS : 0);
+  const play = Math.max(0.45, ms / 1000);
+  const motion = item.kind === 'motion' ? item.motion : undefined;
+  const page = item.kind === 'page' && item.src ? pageUrl(item) : null;
+  /* round 2: the transition into the next shot; round 1: the first shot for a beat; each round mounted afresh */
+  const [round, setRound] = React.useState(0);
+  React.useEffect(() => {
+    if (!playing) { setRound(0); return undefined; }
+    let timer = 0, r = 2;
+    const next = () => {
+      setRound(r);
+      timer = window.setTimeout(() => { r = r === 1 ? 2 : 1; next(); }, r === 1 ? 450 : play * 1000 + 700);
+    };
+    next();
+    return () => window.clearTimeout(timer);
+  }, [playing, play]);
+  const kf = motion ? [motion.in && `@keyframes i${uid} { ${markBody(motion.in.body)} }`, motion.out && `@keyframes o${uid} { ${markBody(motion.out.body)} }`].filter(Boolean).join('\n') : '';
+  return (
+    <span aria-hidden className="fx-mark" style={{ ['--fx-ms' as string]: `${Math.round(play * 1000)}ms` }}>
+      {round === 0 ? (
+        <>
+          <span className="fx-a" />
+          <span className="fx-b fx-rest" />
+        </>
+      ) : (
+        <span key={round} className="absolute inset-0">
+          {kf ? <style>{kf}</style> : null}
+          <span className="fx-a" style={round === 2 && motion?.out ? { animation: `o${uid} ${motion.out.secs}s ${motion.out.ease} both` } : undefined} />
+          {round === 2 ? (
+            <>
+              <span className={`fx-b ${motion?.in ? '' : page || (item.fade && item.fade !== 'dissolve') ? 'fx-late' : 'fx-fade'}`}
+                style={motion?.in ? { animation: `i${uid} ${motion.in.secs}s ${motion.in.ease} both` } : undefined} />
+              {item.fade && item.fade !== 'dissolve' ? <span className={`fx-dip ${item.fade === 'dip-white' ? 'bg-white' : 'bg-black'}`} /> : null}
+              {page ? <iframe src={page} title="" tabIndex={-1} sandbox="allow-scripts" className="fx-page" /> : null}
+            </>
+          ) : null}
+        </span>
+      )}
+    </span>
+  );
+}
+
 const FX_CSS = `
-.fx-tile .fx-page { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; background: transparent; color-scheme: light; }
-.fx-tile .fx-half { clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%); }
-.fx-tile .fx-fade { animation: fx-fade var(--fx-ms) ease-in-out both; }
+.fx-tile .fx-page, .fx-mark .fx-page { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; background: transparent; color-scheme: light; }
+.fx-mark { position: relative; flex: none; width: 34px; height: 21px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px var(--border-strong); background: var(--bg-pressed); }
+.fx-mark .fx-a, .fx-mark .fx-b { position: absolute; inset: 0; }
+.fx-mark .fx-a { background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--text) 55%, transparent) 0 3px, transparent 3.5px),
+  linear-gradient(160deg, color-mix(in srgb, var(--text) 30%, var(--bg-raised)), color-mix(in srgb, var(--text) 12%, var(--bg-raised))); }
+.fx-mark .fx-b { background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.75) 0 3px, transparent 3.5px),
+  linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000)); }
+.fx-mark .fx-rest { clip-path: polygon(60% 0, 100% 0, 100% 100%, 40% 100%); }
+.fx-mark .fx-fade { animation: fx-fade var(--fx-ms) ease-in-out both; }
 @keyframes fx-fade { from { opacity: 0 } }
-.fx-tile .fx-late { animation: fx-late var(--fx-ms) linear both; }
+.fx-mark .fx-late { animation: fx-late var(--fx-ms) linear both; }
 @keyframes fx-late { 0%, 49% { opacity: 0 } 51%, 100% { opacity: 1 } }
-.fx-tile .fx-dip { position: absolute; inset: 0; animation: fx-dip var(--fx-ms) ease-in-out both; }
+.fx-mark .fx-dip { position: absolute; inset: 0; animation: fx-dip var(--fx-ms) ease-in-out both; }
 @keyframes fx-dip { 0% { opacity: 0 } 50% { opacity: 1 } 100% { opacity: 0 } }
-@media (prefers-reduced-motion: reduce) { .fx-tile * { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .fx-mark *, .fx-tile * { animation: none !important; } }
 `;
