@@ -5,7 +5,7 @@
 import { MEDIA_RATE_MAX, MEDIA_RATE_MIN, registerEffects, clipSounds, clipFade, clipOutsideRanges, clipSpan, clipTag, declarations, fadeGain, filmHead, fittedFade, keyframeBlocks, kindOf, lutsOf, mediaPlays, pictureLutsOf, parseFilm, pictureRect, readFilmFile, sourceAt, srcHref, voiceEdits, sliceAudioCurve } from './film-doc.mjs';
 import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, readVtt, regionBox } from './captions.mjs';
-import { clearVideoEffects, drawVideoEffects, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
+import { clearVideoEffects, drawVideoEffects, effectsGradeShown, hideVideoEffects, holdVideoEffects, setEffectsGrade, suspendVideoEffects, retryVideoEffects, videoEffectsOn, videoEffectsState, setVideoPreview, clearVideoAnalysisCache } from './video-effects.mjs';
 import { clearVideoLut, drawVideoLut, holdVideoLut, largestLut, setVideoSplit, hideVideoLut } from './video-lut.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
@@ -1210,9 +1210,13 @@ function rest(c, hold = false) {
   c.awake = null;
   c.wakeAbort?.abort();
   c.wakeAbort = null;
-  clearVideoEffects(c);
-  if (hold && !renderOn && c.shown && holdVideoLut(c)) c.lutHold = performance.now();
-  else { c.lutHold = 0; clearVideoLut(c); }
+  /* effects drawn from the video: what they show is held (the video under them is hidden, its frame has none) */
+  if (hold && !renderOn && c.shown && holdVideoEffects(c)) { clearVideoLut(c); c.lutHold = performance.now(); }
+  else {
+    clearVideoEffects(c);
+    if (hold && !renderOn && c.shown && holdVideoLut(c)) c.lutHold = performance.now();
+    else { c.lutHold = 0; clearVideoLut(c); }
+  }
   const v = c.el;
   if (!v.paused) v.pause();
   v.preload = 'none';
@@ -1960,10 +1964,21 @@ function showPictureGrade(c) {
 /**
  * Clip `c` drawn through its grade in the page (video-lut.mjs) while it plays its video as it is: an editor's grade not
  * written yet (`c.draft`), else its grade's own LUT while its graded copy is made (`c.liveLut`). Never in an export,
- * which waits for every copy, nor over effects drawn from the video (those show the copy once it is made).
+ * which waits for every copy. Effects drawn from the video take the graded frame instead (video-effects.mjs).
  */
 function gradeLive(c) {
-  const lut = ungraded ? null : c.draft ?? (c.awake && !c.gradedSrc ? c.liveLut : null);
+  const lut = liveLutOf(c);
+  /* effects drawn from the video: graded before them (video-effects, setEffectsGrade); the picture shows the grade
+     once the effects are drawn from it */
+  if (lut && !renderOn && videoEffectsOn(c)) {
+    c.lutHold = 0;
+    clearVideoLut(c);
+    const shown = effectsGradeShown(c);
+    if (shown !== c.drawnLut && lut === c.draft && shown === lut) c.draftStale = c.draftAsk && lut.token !== c.draftAsk.token ? performance.now() : null;
+    c.drawnLut = shown;
+    if (shown !== lut && c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime);
+    return;
+  }
   if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut, c.draft ? 1 : c.lutAmount ?? 1)) {
     /* a draft newly on the picture: the last one asked, or one before it (the picture moved, and is still behind) */
     if (lut === c.draft && c.drawnLut !== lut) c.draftStale = c.draftAsk && lut.token !== c.draftAsk.token ? performance.now() : null;
@@ -1983,6 +1998,11 @@ function gradeLive(c) {
   c.lutHold = 0;
   clearVideoLut(c);
 }
+/** The LUT clip `c` is drawn through here now: an editor's draft, else its grade's own while its copy is made. */
+function liveLutOf(c) {
+  return ungraded || renderOn ? null : c.draft ?? (c.awake && !c.gradedSrc ? c.liveLut : null);
+}
+setEffectsGrade(liveLutOf);
 /** The longest a picture is held over a change of file or grade (ms): past it, the clip shows as it can. */
 const HOLD_MS = 900;
 /** The longest it is held while its grade's LUT is made, or its own file loads to be drawn through one (ms). */
@@ -3073,7 +3093,7 @@ window.__filmEditor = {
     },
     /** The grade state of the video clips on the picture (for checks). */
     gradeState: () => clips.filter((c) => c.kind === 'video' && c.shown).map((c) => ({
-      id: c.id, ask: gradeAsk(c), graded: c.graded, gradeTo: c.gradeTo, gradedSrc: c.gradedSrc ?? null, liveLut: c.liveLut?.key ?? null,
+      id: c.id, ask: gradeAsk(c), graded: c.graded, gradeTo: c.gradeTo, gradedSrc: c.gradedSrc ?? null, liveLut: c.liveLut?.key ?? null, fxGrade: effectsGradeShown(c) ? (effectsGradeShown(c) === liveLutOf(c) ? 'now' : 'old') : null, want: liveLutOf(c) ? 'lut' : null, fx: videoEffectsState(c),
       rev: gradeRev(gradeAsk(c)), liveRev: c.liveLut?.rev ?? null, drawn: c.drawnLut ? (c.drawnLut === c.draft ? 'draft' : c.drawnLut === c.liveLut ? 'live' : 'other') : null,
       draft: c.draft ? (c.draft.key ?? 'files') : null, asked: c.draftAsk?.token ?? null, baking: Boolean(c.baking), lutHold: c.lutHold ?? 0, awake: Boolean(c.awake), src: c.el.currentSrc,
       at: c.el.currentTime, render: Boolean(renderOn || cachedSeekOn),

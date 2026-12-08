@@ -1,6 +1,18 @@
 import { legacyHeader, readStyleProperty } from './brand-compat.mjs';
 import { hasVideoEffects, videoEffects, hasBeauty } from './vision-config.mjs';
 import { adaptiveSide, PREVIEW_MODES, previewPlan } from './vision-preview.mjs';
+import { gradedFrame } from './video-lut.mjs';
+
+/* the grade a clip's effects are drawn from while the page grades it itself (an editor's draft, or its grade's LUT
+   while its graded copy is made): the frame graded here first, then given to the effects, as its copy would be. Set by
+   the player (timeline.mjs); null: the video's frame as it plays (its graded copy, or no grade) */
+let lutOf = (_c) => null;
+export function setEffectsGrade(of) { lutOf = of; }
+const lutIds = new WeakMap();
+let lutCount = 0;
+const lutId = (lut) => { if (!lut) return ''; if (!lutIds.has(lut)) lutIds.set(lut, `lut${++lutCount}`); return lutIds.get(lut); };
+/** The grade the effects shown for clip `c` were drawn from (null: none drawn yet, or none was asked). */
+export function effectsGradeShown(c) { const s = states.get(c); return s?.canvas && s.canvas.style.visibility !== 'hidden' ? s.gradeShown ?? null : null; }
 
 const states = new Map(), lanes = new Map(), pending = new Map(), identities = new Map();
 let nextId = 0, previewMode = 'auto', editorPreview = false;
@@ -101,6 +113,18 @@ export function suspendVideoEffects(c) {
   s.suspended = true; s.generation++; s.desired = null; s.refining = false;
   clearTimeout(s.stillTimer); s.requestKey = ''; s.lastPaused = '';
 }
+/**
+ * Clip `c` given another file at once (its graded copy, or its own file for a new grade): the effects it shows stay on
+ * screen as they are until it draws them from the new one, and the models stay loaded (clearing them would load them
+ * again, seconds). Work asked of the old file is dropped. False: nothing shown to hold.
+ */
+export function holdVideoEffects(c) {
+  const s = states.get(c);
+  if (!s?.canvas || s.canvas.style.visibility === 'hidden') return false;
+  s.generation++; s.desired = null; s.refining = false; s.suspended = true;
+  clearTimeout(s.stillTimer); s.requestKey = ''; s.lastPaused = ''; s.captureStamp = '';
+  return true;
+}
 export function clearVideoEffects(c) {
   const s = states.get(c);
   if (s) { s.active = false; s.generation++; clearTimeout(s.stillTimer); s.canvas?.remove(); states.delete(c); }
@@ -124,7 +148,7 @@ function ensureState(c) {
 }
 async function run(c, s, request) {
   let bitmap;
-  const { settings, config, generation, exact, policy, draft } = request;
+  const { settings, config, generation, exact, policy, draft, lut } = request;
   const lane = exact ? 'export' : draft ? 'interactive' : 'precise';
   s.lane = lane;
   try {
@@ -138,14 +162,16 @@ async function run(c, s, request) {
     s.captureStamp = captureStamp;
     const plan = previewPlan(settings, { playing, exact, mode: policy, side: s.side });
     const ratio = Math.min(1, plan.side / Math.max(c.el.videoWidth, c.el.videoHeight));
-    let snapshot;
-    try { if (globalThis.VideoFrame) snapshot = new VideoFrame(c.el, { timestamp: Math.round(pts * 1e6) }); } catch {}
+    let snapshot, graded;
+    /* graded here first (never in an export, which takes the graded copy) */
+    if (lut && !exact) { try { graded = await gradedFrame(c.el, lut, lut === c.draft ? 1 : c.lutAmount ?? 1); } catch {} }
+    if (!graded) { try { if (globalThis.VideoFrame) snapshot = new VideoFrame(c.el, { timestamp: Math.round(pts * 1e6) }); } catch {} }
     let frame;
-    try { frame = await createImageBitmap(snapshot ?? c.el, { resizeWidth: Math.max(1, Math.round(c.el.videoWidth * ratio)), resizeHeight: Math.max(1, Math.round(c.el.videoHeight * ratio)) }); }
-    finally { snapshot?.close(); }
+    try { frame = await createImageBitmap(graded ?? snapshot ?? c.el, { resizeWidth: Math.max(1, Math.round(c.el.videoWidth * ratio)), resizeHeight: Math.max(1, Math.round(c.el.videoHeight * ratio)) }); }
+    finally { snapshot?.close(); graded?.close(); }
     const started = now();
     const result = await processFrame(frame, {
-      src: c.src, time: pts, settings, exact, playing, policy, sourceVersion,
+      src: c.src, time: pts, settings, exact, playing, policy, sourceVersion: lut && !exact ? `${sourceVersion ?? ''}|${lutId(lut)}` : sourceVersion,
       sourceSize: `${c.el.videoWidth}x${c.el.videoHeight}`, analysisSide: s.side,
     }, (status) => { if (s.active && s.generation === generation) { s.phase = status.phase; s.download = status.download; } }, lane);
     bitmap = result.bitmap;
@@ -168,6 +194,7 @@ async function run(c, s, request) {
     const completed = now();
     if (s.completed && s.playing) { const fps = 1000 / Math.max(1, completed - s.completed); s.fps = s.fps == null ? fps : s.fps * .8 + fps * .2; }
     s.completed = completed; s.frames++; s.time = pts; s.phase = 'ready'; s.error = null; s.download = null;
+    s.gradeShown = exact ? null : lut ?? null;
     s.profile = result.meta?.profile ?? (exact ? 'export' : draft ? 'draft' : 'quality'); s.backend = result.meta?.backend; s.cache = result.meta?.cache; s.ms = Math.round(elapsed);
     sync(c, s);
   } catch (error) {
@@ -200,6 +227,8 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
   }
   if (s.playing !== playing) { if (playing && s.lane === 'precise') s.job = null; s.generation++; s.playing = playing; s.requestKey = ''; s.lastPaused = ''; s.fps = null; s.completed = null; }
   s.bypassed = false;
+  const lut = exact ? null : lutOf(c);
+  if ((s.lut ?? null) !== lut) { s.lut = lut; s.generation++; s.requestKey = ''; s.lastPaused = ''; if (s.lane === 'precise') s.job = null; }
   if (playing) clearTimeout(s.stillTimer);
   // Seeks/cuts invalidate pending results. Continuous playback itself does not cancel every in-flight frame.
   const pts = playing && c.presented != null && Math.abs(c.el.currentTime - c.presented) < .15 ? c.presented : time;
@@ -210,7 +239,7 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
   sync(c, s);
   if (!exact && s.canvas && Math.abs(time - (s.time ?? time)) > .18) { hideVideoEffects(c); restoreVideo(c); }
   if (c.el.readyState < 2 || c.el.seeking) { if (exact) throw new Error(`clip "${c.id}": its video frame is not decoded for processing`); return; }
-  const request = { settings, config, generation: s.generation, time: pts, exact, policy: previewMode, draft: playing && previewMode !== 'quality' };
+  const request = { settings, config, generation: s.generation, time: pts, exact, policy: previewMode, draft: playing && previewMode !== 'quality', lut };
   if (exact) {
     s.exactActive = true; clearTimeout(s.stillTimer); s.desired = null; s.generation++;
     try { if (s.job) await s.job; s.desired = null; await run(c, s, { ...request, generation: s.generation }); }

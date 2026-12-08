@@ -3736,27 +3736,24 @@ export function ProjectView({ projectId, onProject }: {
   }, [shownTracks]);
   /* a color change on its way to the picture (a slider dragged, a grade written, "apply to all"): said over the picture
      for as long as a clip on it does not show the color chosen for it, asked of the page a few times a second
-     meanwhile. Not for a wait too short to see (two looks in a row, about a sixth of a second): a picture that follows
-     the slider says nothing */
+     meanwhile. Said at once, from the moment the change is made, until two looks in a row find every clip showing it */
   const [colorBusy, setColorBusy] = React.useState(false);
   const colorWatch = React.useRef(0);
-  const colorLate = React.useRef(0);
   const watchColor = React.useCallback(() => {
     const run = ++colorWatch.current;
     const started = Date.now();
     let quiet = 0;
+    setColorBusy(true);
     const look = async () => {
       if (run !== colorWatch.current) return;
       const n = await preview.current?.stage?.<number>('grading').catch(() => 0) ?? 0;
       if (run !== colorWatch.current) return;
       quiet = n > 0 ? 0 : quiet + 1;
-      colorLate.current = n > 0 ? colorLate.current + 1 : 0;
-      setColorBusy(colorLate.current >= 2);
       /* watched until the picture has it and nothing is being written any more (a write's grade comes after it) */
-      if ((quiet >= 2 && !colorWriting(projectId)) || Date.now() - started > 60_000) { colorLate.current = 0; setColorBusy(false); return; }
-      window.setTimeout(() => { void look(); }, 150);
+      if ((quiet >= 2 && !colorWriting(projectId)) || Date.now() - started > 60_000) { setColorBusy(false); return; }
+      window.setTimeout(() => { void look(); }, 80);
     };
-    window.setTimeout(() => { void look(); }, 60);
+    window.setTimeout(() => { void look(); }, 40);
   }, [projectId]);
   React.useEffect(() => () => { colorWatch.current++; }, []);
   /* a change being written (queued behind another, or slow to land) is watched from when it starts */

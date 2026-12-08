@@ -136,20 +136,9 @@ export function setVideoSplit(x) { split = x; }
  */
 export function drawVideoLut(c, lut, amount = 1) {
   const v = c.el;
-  const at = context();
-  if (!at || v.readyState < 2 || !v.videoWidth) return false;
-  const { gl, canvas } = at;
-  const fit = Math.min(1, LIVE_SIDE / Math.max(v.videoWidth, v.videoHeight));
-  const w = Math.max(1, Math.round(v.videoWidth * fit)), h = Math.max(1, Math.round(v.videoHeight * fit));
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  gl.viewport(0, 0, w, h);
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, at.picture);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v);
-  bindLut(gl, lut);
-  gl.uniform1f(at.size, lut.size);
-  gl.uniform1f(at.amount, amount);
-  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  const done = throughLut(v, lut, amount);
+  if (!done) return false;
+  const { canvas, w, h } = done;
   const own = canvasOf(c, w, h);
   const draw = /** @type {CanvasRenderingContext2D} */ (own.getContext('2d'));
   draw.globalCompositeOperation = 'copy';
@@ -166,6 +155,36 @@ export function drawVideoLut(c, lut, amount = 1) {
   followVideo(c, own);
   drawnAt.set(c, performance.now());
   return true;
+}
+
+/** Video `v`'s current frame drawn through `lut` on the chip's canvas (LIVE_SIDE at most); null when it can't be. */
+function throughLut(v, lut, amount = 1) {
+  const at = context();
+  if (!at || v.readyState < 2 || !v.videoWidth) return null;
+  const { gl, canvas } = at;
+  const fit = Math.min(1, LIVE_SIDE / Math.max(v.videoWidth, v.videoHeight));
+  const w = Math.max(1, Math.round(v.videoWidth * fit)), h = Math.max(1, Math.round(v.videoHeight * fit));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, at.picture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v);
+  bindLut(gl, lut);
+  gl.uniform1f(at.size, lut.size);
+  gl.uniform1f(at.amount, amount);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  return { canvas, w, h };
+}
+
+/**
+ * Video `v`'s current frame graded by `lut`, as a picture of its own (for effects drawn from the video, which take the
+ * graded frame as a graded copy would give it them); null when it can't be graded here.
+ * @param {HTMLVideoElement} v @param {Lut} lut
+ */
+export async function gradedFrame(v, lut, amount = 1) {
+  const done = throughLut(v, lut, amount);
+  /* taken at once, in the same task as the draw: the chip's canvas is drawn again for the next clip */
+  return done ? createImageBitmap(done.canvas) : null;
 }
 
 /** Clip `c`'s canvas, `w` × `h`, made the first time. @param {{ id: string }} c @param {number} w @param {number} h */
