@@ -213,3 +213,42 @@ test('a look that grades the person apart is never drawn in the page: the clip p
   assert.equal(live, 0, 'never drawn by its LUT alone in the page');
   void page;
 });
+
+test('a look that grades the person apart, undone back to a plain look: the clip is drawn through the plain look at once, never black between', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async (t) => {
+  const HALF = `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r / 2} ${g / 2} ${b / 2}`))).join('\n')}\n`;
+  const name = `${'ce'.repeat(12)}.mp4`;
+  const { root, filmFrame, until, settled } = await opened(t, '--pc-lut: url(swap.cube)');
+  await mkdir(join(root, '.promptcut/cache/matte'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:size=64x36:rate=2:d=2', '-vf', "geq=lum='if(lt(X,32),255,0)'", '-c:v', 'libx264', '-g', '1', '-pix_fmt', 'yuvj420p', join(root, '.promptcut/cache/matte', name)]);
+  const { size, mtimeMs } = await stat(join(root, 'flat.mp4'));
+  await writeFile(join(root, 'blue.cube'), `# promptcut-mix matte=".promptcut/cache/matte/${name}" source="${size}:${mtimeMs}" mixer="0 0 0 0 0 0 0 0 1"\n${HALF}`);
+  const plain = film('--pc-lut: url(swap.cube)');
+  await until((s) => s.live && s.rgb[0] > 150 && s.rgb[2] < 70, 'the plain look');
+  await settled();
+  await writeFile(join(root, 'film.html'), film('--pc-lut: url(blue.cube)'));
+  await until((s) => /pc-grade=/.test(s.src), 'its graded copy');
+  await new Promise((r) => setTimeout(r, 1000));
+  /* undone: the film's text as it was before */
+  await writeFile(join(root, 'film.html'), plain);
+  const seen = [];
+  const end = Date.now() + 6000;
+  while (Date.now() < end) {
+    const s = await filmFrame()?.evaluate(() => {
+      const v = /** @type {HTMLVideoElement | null} */ (document.querySelector('video'));
+      const live = v?.hasAttribute('data-film-lut-source') ? /** @type {HTMLCanvasElement | null} */ (document.querySelector('canvas[data-film-lut]')) : null;
+      const shown = live ?? v;
+      if (!shown || !v || v.readyState < 2) return { none: true };
+      const visible = getComputedStyle(shown).visibility !== 'hidden' && getComputedStyle(shown).opacity !== '0' && getComputedStyle(shown).display !== 'none';
+      const c = Object.assign(document.createElement('canvas'), { width: 32, height: 18 });
+      const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+      g.drawImage(shown, 0, 0, 32, 18);
+      return { visible, live: Boolean(live), rgb: [...g.getImageData(16, 9, 1, 1).data.slice(0, 3)] };
+    }).catch(() => null);
+    seen.push(s);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const last = seen.at(-1);
+  assert.ok(last?.live && last.rgb[0] > 150 && last.rgb[2] < 70, `drawn through the plain look: ${JSON.stringify(last)}`);
+  const dark = seen.filter((s) => s && !s.none && s.visible && Math.max(...s.rgb) < 12);
+  assert.deepEqual(dark, [], 'never black');
+});
