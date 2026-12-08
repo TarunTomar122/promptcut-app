@@ -582,10 +582,11 @@ export function gradeRange(time) {
  * The name of `file`'s copy graded by `luts` (LUT files, in order), by the file's version, the LUTs' contents,
  * `fine` (a master export's) and the part of the file it holds (`range`, gradeRange; null: all of it): a LUT
  * changed in place makes a new copy. Null when one of them can't be read. A copy without LUTs is named as ever
- * (copyBase).
- * @param {string} file @param {string[]} luts @param {boolean} [fine] @param {{ from: number, to: number } | null} [range]
+ * (copyBase). The file is named by its path in the project (`root`), the matte a look mixes by by its own name in the
+ * project's cache: a project moved, or copied with its cache, finds its copies where they are.
+ * @param {string} root @param {string} file @param {string[]} luts @param {boolean} [fine] @param {{ from: number, to: number } | null} [range]
  */
-export function gradeKey(file, luts, fine = false, range = null) {
+export function gradeKey(root, file, luts, fine = false, range = null) {
   let stat;
   try { stat = statSync(file); } catch { return null; }
   const contents = [];
@@ -595,7 +596,8 @@ export function gradeKey(file, luts, fine = false, range = null) {
     contents.push(facts.content);
   }
   /* and the matte its look mixes by, as it is now (or not there): a matte made again, gone or back is another copy */
-  return hash(Buffer.from(`${VERSION}\0${file}\0${stat.size}\0${stat.mtimeMs}\0graded${fine ? ' fine' : ''}${range ? ` ${range.from}-${range.to}` : ''}\0${contents.join('\0')}\0${mixOf(file, luts)?.id ?? ''}`));
+  const mix = mixOf(file, luts), matte = mix ? statSync(mix.matte) : null;
+  return hash(Buffer.from(`${VERSION}\0${relative(root, file).split(sep).join('/')}\0${stat.size}\0${stat.mtimeMs}\0graded${fine ? ' fine' : ''}${range ? ` ${range.from}-${range.to}` : ''}\0${contents.join('\0')}\0${mix && matte ? `${basename(mix.matte)}\0${matte.size}\0${matte.mtimeMs}` : ''}`));
 }
 
 /** The graded copy named `key` (gradeKey) in `root`'s cache, or null; nothing is said of its use. @param {string} root @param {string} key */
@@ -764,7 +766,7 @@ function makeGraded(grade, root, key, fine, signal) {
         try { if (!place(readFileSync(found.matte), mix.matte)) mix = undefined; } catch { mix = undefined; }
       }
       /* a LUT changed while it was read: this key's copy would be of other contents */
-      if (gradeKey(grade.file, grade.luts, fine, grade.range ?? null) !== key) return /** @type {const} */ ('failed');
+      if (gradeKey(root, grade.file, grade.luts, fine, grade.range ?? null) !== key) return /** @type {const} */ ('failed');
       return makeCopy(grade.file, join(dir, `${key}${need.alpha ? '.webm' : '.mp4'}`), { ...need, luts, ...(mix ? { mix } : {}), ...(grade.range ? { range: grade.range } : {}) }, signal, fine && !need.alpha);
     })().finally(() => grading.delete(id));
     grading.set(id, job);
@@ -787,7 +789,7 @@ export async function gradedCopies(grades, root, { signal, fine = false, failed 
   const worker = async () => {
     for (let grade = queue.shift(); grade; grade = queue.shift()) {
       if (signal?.aborted) return;
-      const key = gradeKey(grade.file, grade.luts, fine, grade.range ?? null);
+      const key = gradeKey(root, grade.file, grade.luts, fine, grade.range ?? null);
       if (!key) { failed?.(grade); continue; }
       /* found or made, it is used now, and says the file and the LUTs it was graded from */
       const use = (/** @type {string} */ copy) => { markUsed(copy, () => gradeNote(grade)); copies.set(key, copy); };
@@ -861,7 +863,7 @@ export async function gradeSoon(file, luts, root, time = null, effects = false) 
   const take = takeGraded(file, luts, root, time);
   if (take) return take;
   const range = gradeRange(time);
-  const key = gradeKey(file, luts, false, range);
+  const key = gradeKey(root, file, luts, false, range);
   if (!key) return null;
   const made = gradedFile(root, key);
   if (made) { markUsed(made, () => gradeNote({ file, luts })); return { key, from: range?.from ?? 0 }; }
@@ -900,7 +902,7 @@ const takeNote = (/** @type {string} */ root, /** @type {string} */ whole) => jo
  * @returns {{ key: string, from: number } | null}
  */
 export function takeGraded(file, luts, root, time) {
-  const whole = gradeKey(file, luts, false, null);
+  const whole = gradeKey(root, file, luts, false, null);
   if (!whole) return null;
   const all = gradedFile(root, whole);
   if (all) { markUsed(all, () => gradeNote({ file, luts })); return { key: whole, from: 0 }; }
@@ -924,7 +926,7 @@ export function takeGraded(file, luts, root, time) {
  */
 export async function takeCopy(file, luts, root, { range = null, signal } = {}) {
   if (takeGraded(file, luts, root, range ? [range.from, range.to] : null)) return 'made';
-  const whole = gradeKey(file, luts, false, null), key = gradeKey(file, luts, false, range);
+  const whole = gradeKey(root, file, luts, false, null), key = gradeKey(root, file, luts, false, range);
   if (!whole || !key) return 'failed';
   const copies = await gradedCopies([{ file, luts, range }], root, { signal });
   if (!copies.get(key)) return signal?.aborted ? 'cancelled' : 'failed';

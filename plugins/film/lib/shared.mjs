@@ -117,7 +117,7 @@ export async function open(target, opts = {}) {
     swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('pc-grade') ?? '') ?? copies.get(file) ?? null,
     missed: opts.missed,
     grade: opts.grade ?? ((file, luts, time) => {
-      const range = keyOf?.range(time) ?? null, key = keyOf?.key(file, luts, false, range);
+      const range = keyOf?.range(time) ?? null, key = keyOf?.key(loc.root, file, luts, false, range);
       return key && graded.has(key) ? { key, from: range?.from ?? 0 } : null;
     }),
   });

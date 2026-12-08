@@ -554,7 +554,7 @@ test('a video clip graded by a LUT is drawn through a copy graded at its own bit
     const done = await render([dir], { out: join(dir, 'out.mp4'), workers: 1, silent: true, onProgress() {} });
     const seek = join(dir, '.promptcut/cache/seek');
     /* each clip plays its file's first half second: its copy is of that part (and a second after it) */
-    const copyOf = (/** @type {string} */ file, /** @type {string} */ lut) => join(seek, `${gradeKey(file, [join(dir, 'looks', lut)], false, gradeRange([0, 0.5]))}.mp4`);
+    const copyOf = (/** @type {string} */ file, /** @type {string} */ lut) => join(seek, `${gradeKey(dir, file, [join(dir, 'looks', lut)], false, gradeRange([0, 0.5]))}.mp4`);
     assert.ok(existsSync(copyOf(flat, 'swap.cube')) && existsSync(copyOf(ramp, 'push.cube')), 'each graded clip has its graded copy');
     assert.deepEqual(readdirSync(seek).filter((f) => f.endsWith('.mp4')).length, 2, `and no other: ProRes graded needs no copy as it is: ${readdirSync(seek).join(', ')}`);
     const tags = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt,color_space,color_transfer,color_primaries', '-of', 'csv=p=0', copyOf(ramp, 'push.cube')]).toString().trim();
@@ -599,7 +599,7 @@ test('a clip playing a part of a long file gets a graded copy of that part only,
       assert.ok(early[2] > 200 && early[0] < 60, `${straight ? 'read straight' : 'drawn'}: at 5.7 s of the file, red graded blue: ${early}`);
       assert.ok(late[0] > 200 && late[2] < 60, `${straight ? 'read straight' : 'drawn'}: at 6.3 s of the file, blue graded red: ${late}`);
     }
-    const key = /** @type {string} */ (gradeKey(join(dir, 'long.mp4'), [join(dir, 'swap.cube')], false, gradeRange([5.5, 6.5])));
+    const key = /** @type {string} */ (gradeKey(dir, join(dir, 'long.mp4'), [join(dir, 'swap.cube')], false, gradeRange([5.5, 6.5])));
     const copy = join(dir, '.promptcut/cache/seek', `${key}.mp4`);
     const length = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', copy]).toString());
     assert.ok(Math.abs(length - 4) < 0.1, `a copy of 4.5 to 7.5 s rounded out to whole seconds (4 to 8), not of all ten: ${length}`);
@@ -619,7 +619,7 @@ test('a list naming a color transform file is evaluated whole into one LUT: the 
 `;
     writeFileSync(join(dir, 'warm.ctf'), ctf(1.25));
     const file = join(dir, 'grey.mp4'), luts = [join(dir, 'warm.ctf')];
-    const key = /** @type {string} */ (gradeKey(file, luts));
+    const key = /** @type {string} */ (gradeKey(dir, file, luts));
     const copy = (await gradedCopies([{ file, luts }], dir)).get(key);
     assert.ok(copy, 'made');
     const [r, g, b] = rgbAt(/** @type {string} */ (copy), 0.5, 320, 180)(160, 90);
@@ -627,7 +627,7 @@ test('a list naming a color transform file is evaluated whole into one LUT: the 
     assert.ok(Math.abs(r - 160) < 6 && Math.abs(g - 128) < 6 && Math.abs(b - 64) < 6, `graded by the file: ${r},${g},${b}`);
     assert.ok(readdirSync(join(dir, '.promptcut/cache/seek')).some((f) => /^grade-[0-9a-f]{16}\.cube$/.test(f)), 'the list baked into one LUT');
     writeFileSync(join(dir, 'warm.ctf'), ctf(1));
-    assert.notEqual(gradeKey(file, luts), key, 'a file changed in place makes another copy');
+    assert.notEqual(gradeKey(dir, file, luts), key, 'a file changed in place makes another copy');
     writeFileSync(join(dir, 'bad.ctf'), '<ProcessList><Nonsense/></ProcessList>');
     const failed = [];
     await gradedCopies([{ file, luts: [join(dir, 'bad.ctf')] }], dir, { failed: (grade) => failed.push(grade.file) });
@@ -643,19 +643,19 @@ test('a graded copy is named by its LUTs\' contents: a LUT changed in place make
     const file = join(dir, 'a.mp4');
     clip(file, 5);
     const lut = cube(join(dir, 'a.cube'), 2, (r, g, b) => [b, g, r]);
-    const before = gradeKey(file, [lut]);
+    const before = gradeKey(dir, file, [lut]);
     assert.match(String(before), /^[0-9a-f]{12}$/);
-    assert.notEqual(gradeKey(file, [lut], true), before, 'a master export\'s is another');
-    assert.notEqual(gradeKey(file, [lut, lut]), before, 'twice is another grade');
+    assert.notEqual(gradeKey(dir, file, [lut], true), before, 'a master export\'s is another');
+    assert.notEqual(gradeKey(dir, file, [lut, lut]), before, 'twice is another grade');
     const copies = await gradedCopies([{ file, luts: [lut] }], dir);
     assert.equal(copies.get(/** @type {string} */ (before)), join(dir, '.promptcut/cache/seek', `${before}.mp4`));
     assert.deepEqual(times(/** @type {string} */ (copies.get(/** @type {string} */ (before)))), times(file), 'the same frames at the same times');
     /* a master export's, on the processor near lossless (as a copy on a computer without the chip's encoder) */
     const fine = await gradedCopies([{ file, luts: [lut] }], dir, { fine: true });
-    assert.deepEqual(times(/** @type {string} */ (fine.get(/** @type {string} */ (gradeKey(file, [lut], true))))), times(file));
+    assert.deepEqual(times(/** @type {string} */ (fine.get(/** @type {string} */ (gradeKey(dir, file, [lut], true))))), times(file));
     cube(lut, 2, (r, g, b) => [g, b, r]);
-    assert.notEqual(gradeKey(file, [lut]), before);
-    assert.equal(gradeKey(file, [join(dir, 'gone.cube')]), null);
+    assert.notEqual(gradeKey(dir, file, [lut]), before);
+    assert.equal(gradeKey(dir, file, [join(dir, 'gone.cube')]), null);
     writeFileSync(join(dir, 'bad.cube'), 'not a LUT\n');
     const failed = [];
     const none = await gradedCopies([{ file, luts: [join(dir, 'bad.cube')] }], dir, { failed: (grade) => failed.push(grade.file) });
@@ -697,7 +697,7 @@ function mixProject(dir, { src = 'grey.mp4', size = '320x180', turn = false, w =
 }
 const grey = (/** @type {number[]} */ c) => c[0] > 90 && c[2] > 90, blue = (/** @type {number[]} */ c) => c[2] > 90 && c[0] < 40;
 /** The copy of `file` graded by `lut` (all of it, or `range`), made in `dir`. */
-const mixCopy = async (dir, file, lut, range = null) => /** @type {string} */ ((await gradedCopies([{ file, luts: [lut], range }], dir)).get(/** @type {string} */ (gradeKey(file, [lut], false, range))));
+const mixCopy = async (dir, file, lut, range = null) => /** @type {string} */ ((await gradedCopies([{ file, luts: [lut], range }], dir)).get(/** @type {string} */ (gradeKey(dir, file, [lut], false, range))));
 
 test('a look that grades a person and the background apart: the background changed before the one LUT where the matte says, at each second, in a copy of all of it or of a part, of a phone\'s turned video too', { ...ffmpeg, timeout: 240_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-mix-'));
@@ -752,7 +752,7 @@ test('a preview\'s graded copy is made while it is asked for, and stopped once n
     const file = join(dir, 'long.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:d=40', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', file]);
     const lut = cube(join(dir, 'a.cube'), 2, (r, g, b) => [b, g, r]), other = cube(join(dir, 'b.cube'), 2, (r, g, b) => [g, r, b]);
-    const made = (luts) => existsSync(join(dir, '.promptcut/cache/seek', `${gradeKey(file, luts, false, null)}.mp4`));
+    const made = (luts) => existsSync(join(dir, '.promptcut/cache/seek', `${gradeKey(dir, file, luts, false, null)}.mp4`));
     const seek = join(dir, '.promptcut/cache/seek');
     /* `fx`: a copy wanted (as for a clip with effects); without it, one .cube on an 8-bit video is drawn live: none */
     assert.equal(await gradeSoon(file, [lut], dir), null, 'drawn live: no copy');
@@ -780,7 +780,7 @@ test('a look\'s matte is only one of its project\'s, of the footage as it is: el
     const seek = join(dir, 'project/.promptcut/cache/seek');
     /** whether the copy of `file` by the look's LUT, as it is now, is graded by the LUT alone */
     const single = async () => { const at = rgbAt(await mixCopy(join(dir, 'project'), file, lut), 1, 320, 180); return grey(at(40, 90)) && grey(at(280, 90)); };
-    const mixed = gradeKey(file, [lut]);
+    const mixed = gradeKey(join(dir, 'project'), file, [lut]);
     /* outside the project, inside it but not where its mattes are, or not an MP4: never read into the cache */
     writeFileSync(join(dir, 'outside.mp4'), readFileSync(matte));
     writeFileSync(join(dir, 'project/inside.mp4'), readFileSync(matte));
@@ -798,11 +798,11 @@ test('a look\'s matte is only one of its project\'s, of the footage as it is: el
     writeFileSync(inner, readFileSync(lut, 'utf8').replace('../../.promptcut', '../.promptcut'));
     const at = rgbAt(await mixCopy(join(dir, 'project/inner'), file, inner), 1, 320, 180);
     assert.ok(grey(at(40, 90)) && grey(at(280, 90)), 'an outer project\'s matte');
-    assert.equal(gradeKey(file, [lut]), mixed);
+    assert.equal(gradeKey(join(dir, 'project'), file, [lut]), mixed);
     assert.equal(await single(), false);
     const body = readFileSync(matte);
     rmSync(matte);
-    assert.notEqual(gradeKey(file, [lut]), mixed);
+    assert.notEqual(gradeKey(join(dir, 'project'), file, [lut]), mixed);
     assert.ok(await single(), 'the matte gone');
     writeFileSync(matte, body);
     assert.equal(await single(), false, 'the matte back');
@@ -877,7 +877,7 @@ test('a graded copy says its file and its LUTs: the one of a LUT changed in plac
     clip(file, 5);
     const lut = cube(join(dir, 'a.cube'), 2, (r, g, b) => [b, g, r]);
     const seek = join(dir, '.promptcut/cache/seek');
-    const before = /** @type {string} */ (gradeKey(file, [lut]));
+    const before = /** @type {string} */ (gradeKey(dir, file, [lut]));
     const first = /** @type {string} */ ((await gradedCopies([{ file, luts: [lut] }], dir)).get(before));
     const source = statSync(file), look = statSync(lut);
     assert.deepEqual(JSON.parse(readFileSync(`${first}.used`, 'utf8')),
@@ -888,7 +888,7 @@ test('a graded copy says its file and its LUTs: the one of a LUT changed in plac
 
     /* the LUT changed in place: another copy, and the one before can't be used again */
     cube(lut, 3, (r, g, b) => [g, b, r]);
-    const after = /** @type {string} */ (gradeKey(file, [lut]));
+    const after = /** @type {string} */ (gradeKey(dir, file, [lut]));
     const second = /** @type {string} */ ((await gradedCopies([{ file, luts: [lut] }], dir)).get(after));
     assert.notEqual(second, first);
     assert.equal(kept(seek).filter((f) => /^lut-[0-9a-f]{16}\.cube$/.test(f)).length, 2, 'each LUT as the grade read it');
@@ -900,6 +900,28 @@ test('a graded copy says its file and its LUTs: the one of a LUT changed in plac
     /* a month after anything here was last used, all of it goes */
     assert.equal((await sweepSeek(dir, { force: true, now: Date.now() + 32 * DAY })).files, 3);
     assert.deepEqual(kept(seek), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a project copied elsewhere (its cache with it, its files\' times kept) plays the copies it made: nothing graded again', { ...ffmpeg, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-moved-'));
+  try {
+    mkdirSync(join(dir, 'here'));
+    const { file, lut } = mixProject(join(dir, 'here'));
+    const plain = cube(join(dir, 'here', 'plain.cube'), 2, (r, g, b) => [b, g, r]);
+    /* two grades the page does not draw itself: a list, and a mixed look */
+    const made = await gradedCopies([{ file, luts: [plain, plain] }, { file, luts: [lut] }], join(dir, 'here'));
+    assert.equal(made.size, 2, 'a list and a mixed look');
+    /* copied as Finder copies (times to the sub-millisecond) */
+    execFileSync('cp', ['-pR', join(dir, 'here'), join(dir, 'there')]);
+    const there = (/** @type {string} */ path) => join(dir, 'there', relative(join(dir, 'here'), path));
+    for (const luts of [[plain, plain], [lut]]) {
+      const key = gradeKey(join(dir, 'here'), file, luts);
+      assert.equal(gradeKey(join(dir, 'there'), there(file), luts.map(there)), key, 'the same name there');
+      assert.deepEqual(await gradeSoon(there(file), luts.map(there), join(dir, 'there')), { key, from: 0 }, 'its copy there, at once');
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

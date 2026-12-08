@@ -147,7 +147,8 @@ export async function render(args, opts = {}) {
   const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null) => {
     for (const lut of luts) if (!used.has(lut)) used.set(lut, signature(lut));
     const range = gradeRange(time);
-    const key = gradeKey(file, luts, !!opts.fine, range);
+    /* (asked before the film is open: no copy made yet) */
+    const key = probe ? gradeKey(probe.root, file, luts, !!opts.fine, range) : null;
     return key && graded.has(key) ? { key, from: range?.from ?? 0 } : null;
   };
   /* `browsers` (a BrowserPool): the render borrows `workers` of its browsers, draws in a tab of its own in each, and
@@ -224,7 +225,7 @@ export async function render(args, opts = {}) {
       /* a graded clip's footage is its graded copy, made above */
       const film = await layersOf(probe.film, root, entry, (file, luts, time) => {
         const range = gradeRange(time);
-        const key = gradeKey(file, luts, !!opts.fine, range);
+        const key = gradeKey(root, file, luts, !!opts.fine, range);
         const copy = key ? graded.get(key) : null;
         return copy ? { file: copy, from: range?.from ?? 0 } : null;
       });
@@ -320,7 +321,7 @@ export async function render(args, opts = {}) {
       workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0, each)),
       graded: (file, luts, time) => {
         const range = gradeRange(time);
-        const key = gradeKey(file, luts, !!opts.fine, range);
+        const key = gradeKey(root, file, luts, !!opts.fine, range);
         const copy = key ? graded.get(key) : null;
         return copy ? { file: copy, from: range?.from ?? 0 } : null;
       } }).catch(() => null)
