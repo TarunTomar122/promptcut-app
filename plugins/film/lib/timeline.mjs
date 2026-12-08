@@ -1119,6 +1119,9 @@ function wake(c, from = null) {
   const failed = () => {
     finish();
     if (v.error && v.error.code !== v.error.MEDIA_ERR_NETWORK) undecoded(c.row.src);
+    /* its own file can't be decoded here (HEVC where this browser has no decoder for it): a graded clip asks for its
+       copy instead, made by ffmpeg as an export draws it (gradeAsk), and plays that once it is made */
+    if (cantDecode(v) && gradeAsk(c) !== c.graded) syncGrade(c);
   };
   signal.addEventListener('abort', finish, { once: true });
   const loadSource = (href) => {
@@ -1163,6 +1166,8 @@ function wake(c, from = null) {
 
 /** The videos this browser could not play (each src once), told to an editor (see __filmEditor.undecoded). */
 const notPlayed = new Set();
+/** Whether `v` failed for its file's picture, not its network: one this browser does not decode, or not at all. */
+const cantDecode = (/** @type {HTMLVideoElement} */ v) => v.error?.code === v.error?.MEDIA_ERR_DECODE || v.error?.code === v.error?.MEDIA_ERR_SRC_NOT_SUPPORTED;
 function undecoded(src) {
   if (notPlayed.has(src)) return;
   notPlayed.add(src);
@@ -1602,8 +1607,9 @@ function gradeAsk(c) {
   /* the part of its file the clip plays: its copy holds only that (seekable.mjs gradeRange) */
   if (row.time?.length === 2) ask.set('t', row.time.join(','));
   /* effects drawn from its video (its style as the page has it, rules and all) show its graded copy, never drawn
-     through the grade here; so does every clip where the grade can't be drawn here (no WebGL2): one is made for it */
-  if (videoEffectsOn(c) || !largestLut()) ask.set('fx', '1');
+     through the grade here; so does every clip where the grade can't be drawn here (no WebGL2), and every clip whose
+     file this browser could not decode: one is made for it */
+  if (videoEffectsOn(c) || !largestLut() || notPlayed.has(row.src)) ask.set('fx', '1');
   return ask.toString();
 }
 /** What the host says of a grade: `{ src }` (its copy's address, from the film's folder, or null), `from` (the source

@@ -252,3 +252,17 @@ test('a look that grades the person apart, undone back to a plain look: the clip
   const dark = seen.filter((s) => s && !s.none && s.visible && Math.max(...s.rgb) < 12);
   assert.deepEqual(dark, [], 'never black');
 });
+
+test('a graded clip whose video this browser can\'t decode plays its graded copy instead: never black for good', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 120_000 }, async (t) => {
+  const { root, page, filmFrame, until } = await opened(t, '', {}, { text: filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [] }] }) });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x2060c0:size=320x180:rate=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'own.mp4')]);
+  /* its own file, as this browser gets it, can't be decoded (as HEVC where the browser has no decoder for it); ffmpeg
+     reads it as ever, and so does its copy, which plays */
+  let refused = 0;
+  await page.context().route(/\/own\.mp4(?![^?]*\?[^#]*pc-grade=)/, async (route) => { refused++; await route.fulfill({ status: 200, contentType: 'video/mp4', body: Buffer.alloc(4096, 7) }); });
+  await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'v', src: 'own.mp4', at: 0, time: [0, 2], style: '--pc-lut: url(swap.cube)' }] }] }));
+  const copy = await until((s) => /pc-grade=/.test(s.src) && s.rgb[0] > 150 && s.rgb[2] < 70, 'its graded copy, in place of the file it can\'t decode');
+  assert.equal(copy.live, false);
+  assert.ok(refused, 'its own file was asked for, and failed');
+  assert.deepEqual(await filmFrame()?.evaluate(() => /** @type {any} */ (window).__filmEditor.unplayed()), ['own.mp4'], 'told to the editor too');
+});
