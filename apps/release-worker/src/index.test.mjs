@@ -117,9 +117,31 @@ test('Dodo down or busy is 503 (the app tries again later), not a refusal; no re
   const token = await tokenFor(env);
   assert.equal((await post('/latest', env, fakeDodo({ down: true }), { key: 'GOOD', instance: 'lki_1', token })).status, 503);
   assert.equal((await post('/latest', envWith(fakeBucket({ release: null })), fakeDodo(), { key: 'GOOD', instance: 'lki_1', token })).status, 404);
-  for (const [method, path] of [['GET', '/download?key=GOOD'], ['GET', '/latest'], ['POST', '/kill']]) {
+  for (const [method, path] of [['POST', '/download'], ['GET', '/latest'], ['POST', '/kill'], ['GET', '/download/x']]) {
     assert.equal((await handle(new Request(`https://releases.example${path}`, { method }), env, { fetch: fakeDodo().fetch, cache: {} })).status, 404, path);
   }
+});
+
+const get = (path, env, cache = {}) => handle(new Request(`https://releases.example${path}`), env, { fetch: fakeDodo().fetch, now: () => NOW, cache });
+
+test('GET /download: anyone is sent to a fresh 15-minute link to the newest .dmg, no license asked', async () => {
+  const dodo = fakeDodo();
+  const res = await handle(new Request('https://releases.example/download'), envWith(), { fetch: dodo.fetch, now: () => NOW, cache: {} });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const link = new URL(res.headers.get('location'));
+  assert.equal(link.pathname, '/promptcut-releases/desktop/0.6.0/Promptcut-arm64.dmg');
+  assert.equal(link.searchParams.get('X-Amz-Expires'), '900');
+  assert.ok(!res.headers.get('location').includes('shh-secret'), 'the secret never leaves');
+  assert.deepEqual(dodo.calls, [], 'no license check');
+});
+
+test('GET /download: no dmg for the chip is 404; paused is 503; the bucket failing is 503', async () => {
+  assert.equal((await get('/download?arch=x64', envWith())).status, 404);
+  assert.equal((await get('/download', envWith(fakeBucket({ release: null })))).status, 404);
+  assert.equal((await get('/download', envWith(fakeBucket({ paused: { hard: true } })))).status, 503);
+  const broken = { ...fakeBucket(), get: async () => { throw new Error('r2'); } };
+  assert.equal((await get('/download', envWith(broken))).status, 503);
 });
 
 test('presigned URLs match AWS’s own example (Signature Version 4, query string)', async () => {

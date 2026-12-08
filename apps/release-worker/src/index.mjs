@@ -55,6 +55,7 @@ async function cached(cache, key, now, read) {
  */
 export async function handle(request, env, { fetch: get = fetch, now = Date.now, cache = memory } = {}) {
   const url = new URL(request.url);
+  if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download') return download(env, url, now, cache);
   if (request.method !== 'POST' || !['/activate', '/latest'].includes(url.pathname)) return new Response('Not found', { status: 404 });
   try {
     const body = await request.json().catch(() => ({}));
@@ -69,6 +70,24 @@ export async function handle(request, env, { fetch: get = fetch, now = Date.now,
     return json({ version: release.version, notes: release.notes ?? '', url: await link(env, file.key, now), sha512: file.sha512, size: file.size });
   } catch {
     return json({ error: 'unavailable' }, 503);
+  }
+}
+
+/**
+ * GET /download (?arch=x64): the newest release's .dmg for anyone, a link that never changes (promptcut.pro/download
+ * points here). The app is locked without a license, so the installer needs none; it is sent on to a fresh 15-minute
+ * link, never one that a release can break. Paused by the spending guard: no download either.
+ */
+async function download(env, url, now, cache) {
+  const text = (body, status) => new Response(body, { status, headers: { 'content-type': 'text/plain;charset=UTF-8', 'cache-control': 'no-store' } });
+  try {
+    if (await cached(cache, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) return text('Downloads are paused for a little while. Please try again later.', 503);
+    const release = await cached(cache, 'latest.json', now(), async () => (await env.RELEASES.get('latest.json'))?.json() ?? null);
+    const file = release?.files?.[url.searchParams.get('arch') === 'x64' ? 'x64' : 'arm64']?.dmg;
+    if (!file) return text('There is no download for this Mac yet.', 404);
+    return new Response(null, { status: 302, headers: { location: await link(env, file.key, now), 'cache-control': 'no-store' } });
+  } catch {
+    return text('Downloads are unavailable right now. Please try again in a minute.', 503);
   }
 }
 
