@@ -1,7 +1,7 @@
 import { appEnv } from 'promptcut/kernel/brand-compat';
 import { constants as fsConstants } from 'node:fs';
 import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withoutLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
 import { fittedLook, hash, lookStyle, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
@@ -40,12 +40,15 @@ const takeOf = async (root, film, clip, signal, build = false, onProgress) => {
 };
 /* a kept grade whose matte is gone (the footage still the version it was made of): the matte made again, nothing refitted */
 /* (said as it goes, the run's Stop stopping it: never made quietly) */
+const MATTE_NAME = /^[0-9a-f]{24}\.mp4$/;
 const keptMatte = async (root, film, clip, chain, signal, progress) => {
   for (const name of chain) {
     const mix = /^# promptcut-mix matte="([^"\n]+)" source="([^"\n]+)"/.exec(await readFile(join(root, name), 'utf8').catch(() => ''));
     /* the matte the LUT names (from its folder), in the project */
     const target = mix && resolve(root, name, '..', mix[1]);
-    if (!target || relative(root, target).startsWith('..') || await stat(target).then(() => true, () => false)) continue;
+    /* only a matte's own name, in the project's own matte folder (never a link out of it) */
+    if (!target || relative(join(root, '.promptcut', 'cache', 'matte'), target) !== basename(target) || !MATTE_NAME.test(basename(target))
+      || await stat(target).then(() => true, () => false)) continue;
     const file = readable(root, clip.src);
     if (!await stat(file).then((s) => `${s.size}:${s.mtimeMs}` === mix[2], () => false)) continue;
     /* not made: graded as one */
@@ -54,8 +57,13 @@ const keptMatte = async (root, film, clip, chain, signal, progress) => {
     /* made where the LUT looks for it (a matte kept under another name, by an older version of its key, is copied there) */
     const at = made && resolve(root, made.path);
     if (at && at !== target) {
-      await mkdir(dirname(target), { recursive: true });
-      await copyFile(at, target, fsConstants.COPYFILE_FICLONE).catch(() => {});
+      const folder = join(root, '.promptcut', 'cache', 'matte');
+      await mkdir(folder, { recursive: true });
+      const [real, rootReal] = await Promise.all([realpath(folder), realpath(root)]).catch(() => []);
+      /* never written through a link, never over a file made meanwhile */
+      if (real && real === join(rootReal, '.promptcut', 'cache', 'matte')) {
+        await copyFile(at, target, fsConstants.COPYFILE_FICLONE | fsConstants.COPYFILE_EXCL).catch(() => {});
+      }
     }
     if (await stat(target).then((s) => s.isFile(), () => false)) progress({ step: 'matte', status: 'done' });
     else progress({ step: 'matte', status: 'error', message: 'The face color matte was not made: the look is shown as one.' });

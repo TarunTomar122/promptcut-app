@@ -14,7 +14,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { compile, cubeText } from 'promptcut/color';
 import { hasAlpha } from 'promptcut/kernel/seekable';
 import { looksLikeInterface } from './edit-vision.mjs';
@@ -156,8 +156,10 @@ async function measuredTake(film, root, file, signal, span) {
   /* by where the file is in the project (a project moved, or opened from a copy, keeps what it measured) */
   const key = createHash('sha256').update(JSON.stringify([VERSION, relative(root, file), info.size, info.mtimeMs, span])).digest('hex').slice(0, 24);
   const kept = join(root, '.promptcut', 'cache', 'grade-fit', `${key}.json`);
-  if (!measured.has(key)) {
-    measured.set(key, (async () => {
+  /* in this run, by the project too (two projects with the same file name, size and time are two takes) */
+  const running = `${resolve(root)}\0${key}`;
+  if (!measured.has(running)) {
+    measured.set(running, (async () => {
       const there = await readFile(kept, 'utf8').then(JSON.parse, () => undefined);
       if (there !== undefined) return there && { ...there, key };
       const { withFaceTracking } = await film.drawing();
@@ -168,13 +170,13 @@ async function measuredTake(film, root, file, signal, span) {
       await writeFile(kept, JSON.stringify(result));
       return result && { ...result, key };
     })().catch((error) => {
-      measured.delete(key);
+      measured.delete(running);
       /* stopped by its asker: said so (whoever else waits on it begins it again: takeLook) */
       if (signal?.aborted) throw Object.assign(new Error('The take\'s measure was stopped.', { cause: error }), { measureStopped: true });
       return null;
     }));
   }
-  return measured.get(key);
+  return measured.get(running);
 }
 
 /** Pictures of the person's matte a second, and the most a take gets (a long one fewer a second). */
@@ -198,8 +200,9 @@ export async function takeMatte(film, root, file, { signal, duration = 0, build 
   const path = `.promptcut/cache/matte/${key}.mp4`, out = join(root, path), found = { path, source: `${info.size}:${info.mtimeMs}` };
   if (await stat(out).then((s) => s.isFile(), () => false)) return found;
   if (!build) return null;
-  if (!matted.has(key)) {
-    matted.set(key, withScratch(async (dir) => {
+  const running = `${resolve(root)}\0${key}`;
+  if (!matted.has(running)) {
+    matted.set(running, withScratch(async (dir) => {
       duration ||= Number((await probeJson(file, signal)).format?.duration) || 0;
       const fps = Math.min(MATTE_FPS, Math.max(0.2, MATTE_FRAMES / Math.max(1, duration)));
       onProgress(0);
@@ -242,9 +245,9 @@ export async function takeMatte(film, root, file, { signal, duration = 0, build 
         await rename(part, out);
       } finally { await rm(part, { force: true }); }
       return found;
-    }).catch(() => null).finally(() => matted.delete(key)));
+    }).catch(() => null).finally(() => matted.delete(running)));
   }
-  return matted.get(key);
+  return matted.get(running);
 }
 
 /**

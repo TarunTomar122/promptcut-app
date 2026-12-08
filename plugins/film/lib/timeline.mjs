@@ -1102,9 +1102,10 @@ function wake(c, from = null) {
   const { signal } = c.wakeAbort = new AbortController();
   const pending = Promise.withResolvers();
   c.awake = pending.promise;
+  /* (its error heard until it rests: a file that fails once playing, past its first frame, is still a file this
+     browser can't decode) */
   const clean = () => {
     v.removeEventListener('loadeddata', finish);
-    v.removeEventListener('error', failed);
     signal.removeEventListener('abort', finish);
   };
   const finish = () => {
@@ -1126,7 +1127,7 @@ function wake(c, from = null) {
   signal.addEventListener('abort', finish, { once: true });
   const loadSource = (href) => {
     v.addEventListener('loadeddata', finish);
-    v.addEventListener('error', failed);
+    v.addEventListener('error', failed, { signal, once: true });
     /* No fragment: the film controls the clip's end. Chromium loads at the requested time: for an exact frame, a seek
        immediately after loading can leave its first frame visible. */
     v.src = href;
@@ -1692,7 +1693,10 @@ function syncGrade(c, fresh = false) {
   const ask = gradeAsk(c);
   if (fresh && ask) liveGrades.delete(ask);
   /* the grade it shows already (an Undo before the new one came): the newer generation alone drops that one */
-  c.gradeTo = ask === c.graded && !fresh ? undefined : ask;
+  /* (only when it shows it: a wake's LUT still on its way when a newer change came is dropped, so a grade undone back
+     to it is made again) */
+  const shows = !c.awake || !ask || Boolean(c.gradedSrc) || c.liveLut?.key === ask;
+  c.gradeTo = ask === c.graded && !fresh && shows ? undefined : ask;
   if (c.gradeTo === undefined) { window.__filmEditor.redraw?.(); return; }
   const settled = (/** @type {{ href: string | null, live: boolean } | null} */ said, lut) => {
     if (gen !== c.gradeGen || gradeAsk(c) !== ask) { window.__filmEditor.redraw?.(); return; }

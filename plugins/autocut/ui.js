@@ -1493,17 +1493,20 @@ export default class PromptcutModules extends HTMLElement {
     this.readTimer = null;
     const was = this.readingFor;
     this.readingFor = want;
+    /* each opening its own: what an earlier one is told late never touches this one */
+    const opening = this.readingOpening = (this.readingOpening ?? 0) + 1;
+    const mine = () => this.readingOpening === opening;
     if (s.reading) { s.reading = false; queueMicrotask(() => this.draw()); }
     if (want == null) {
       if (was != null) void this.api.post(`projects/${encodeURIComponent(this.projectId)}/look-read`, { stop: true }).catch(() => {});
       return;
     }
     const ask = () => void this.api.post(`projects/${encodeURIComponent(this.projectId)}/look-read`, want ? { clipId: want } : {}).then((got) => {
-      if (this.readingFor !== want) return;
+      if (!mine()) return;
       const now = Boolean(got?.reading);
       if (!now) { clearInterval(this.readTimer); this.readTimer = null; }
       if (now !== Boolean(s.reading)) { s.reading = now; this.draw(); }
-    }, () => { clearInterval(this.readTimer); this.readTimer = null; });
+    }, () => { if (mine()) { clearInterval(this.readTimer); this.readTimer = null; } });
     ask();
     this.readTimer = setInterval(ask, 1000);
   }
