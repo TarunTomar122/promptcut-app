@@ -329,6 +329,7 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .drill small { display: block; color: var(--text-2); font-size: 12px; }
 .drill .chev { color: var(--text-2); flex: none; }
 .hint { color: var(--text-2); font-size: 12.5px; margin: 0; }
+.hint.reading { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; }
 .bstyles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .bstyle { display: grid; gap: 5px; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
 .bstyle img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent); transition: box-shadow .12s; }
@@ -555,6 +556,7 @@ export default class PromptcutModules extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this.syncReading();
     clearInterval(this.ticker); clearTimeout(this.previewTimer); clearInterval(this.arrangePoll); this.arrangePoll = null;
     this.loadGen = (this.loadGen ?? 0) + 1;
     this.stopEvents?.(); this.stopProject?.(); clearTimeout(this.timer); clearTimeout(this.reread);
@@ -1456,6 +1458,7 @@ export default class PromptcutModules extends HTMLElement {
       return `<button class="look" data-look="${esc(id)}" aria-pressed="${on}"${pending ? ' data-pending aria-busy="true"' : ''} title="${esc(name)}">${img ? `<img src="${img}" alt="" decoding="async">` : (s.stillsError ? '' : '<div class="shimmer"></div>')}<span>${esc(name)}</span><b class="tick">${svg('check', 11)}</b></button>`;
     }).join('');
     return `<div class="label">On your footage</div>
+      ${s.reading ? '<p class="hint reading" role="status"><span class="spin"></span>Reading your footage…</p>' : ''}
       <div class="looks">${tiles}</div>
       ${s.stillsError ? '<p class="hint">Couldn\u2019t show the looks on your footage.</p>' : ''}
       <label class="strength needs-on">Strength <input type="range" min="0" max="100" step="5" value="${strength}" data-strength aria-label="Look strength"><output>${strength}%</output></label>
@@ -1479,7 +1482,34 @@ export default class PromptcutModules extends HTMLElement {
       <button class="ask" data-ask>${svg('spark', 14)} Add B-roll now</button>`;
   }
 
+  /* the Look panel open: the takes its looks are fitted to measured meanwhile (POST look-read, asked every second while
+     it stays open; the server stops it once it is not asked, or at once when the panel closes), so a look picked is
+     only fitted; said in the panel while it reads */
+  syncReading() {
+    const s = this.state;
+    const want = this.isConnected && s.opened === 'look' && Boolean(s.draft) && !s.review && !s.transcript ? s.clipId ?? '' : null;
+    if (want === this.readingFor) return;
+    clearInterval(this.readTimer);
+    this.readTimer = null;
+    const was = this.readingFor;
+    this.readingFor = want;
+    if (s.reading) { s.reading = false; queueMicrotask(() => this.draw()); }
+    if (want == null) {
+      if (was != null) void this.api.post(`projects/${encodeURIComponent(this.projectId)}/look-read`, { stop: true }).catch(() => {});
+      return;
+    }
+    const ask = () => void this.api.post(`projects/${encodeURIComponent(this.projectId)}/look-read`, want ? { clipId: want } : {}).then((got) => {
+      if (this.readingFor !== want) return;
+      const now = Boolean(got?.reading);
+      if (!now) { clearInterval(this.readTimer); this.readTimer = null; }
+      if (now !== Boolean(s.reading)) { s.reading = now; this.draw(); }
+    }, () => { clearInterval(this.readTimer); this.readTimer = null; });
+    ask();
+    this.readTimer = setInterval(ask, 1000);
+  }
+
   draw() {
+    this.syncReading();
     const s = this.state, m = s.draft, r = s.applied ? s.report : null;
     /* a reel that was not made says so, even with nothing on the timeline */
     const reelFailed = ['reel', 'launch'].includes(s.operation) && Boolean(s.error) && !s.busy;

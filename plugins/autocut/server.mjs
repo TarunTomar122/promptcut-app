@@ -12,7 +12,7 @@ import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
 import { probeVideo } from './speech.mjs';
 import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
-import { applyModules, getModules, inspectPlan, placeSource, previewLayers } from './edit.mjs';
+import { applyModules, getModules, inspectPlan, placeSource, previewLayers, readTakes } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
 import { customPrompt, customSpec, isBrollStyle, readBrollStyle, readCustomStyle, refreshKits, styledClip, stylesOf, withBrollStyle, withBrollStyleMeta, writeCustomStyle } from './broll-style.mjs';
 import { getReference } from './reel/reference.mjs';
@@ -286,6 +286,18 @@ export default function routes(studio) {
   };
   /* a run going on: what it is, its stop (`controller`), and each step as last told (so a page opened mid-run, or
      reopened, shows where it is: what it is on, the words it heard last, how far through) */
+  /** @type {Map<string, { controller: AbortController, lastAsked: number, done: Promise<void> }>} takes measured for an open Look panel, by project and clip */
+  const reading = new Map();
+  const READ_UNASKED_MS = 2500;
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let readWatch = null;
+  const watchReading = () => {
+    readWatch ??= setInterval(() => {
+      for (const [id, job] of reading) if (Date.now() - job.lastAsked > READ_UNASKED_MS) { job.controller.abort(new Error('The Look panel closed.')); reading.delete(id); }
+      if (!reading.size && readWatch) { clearInterval(readWatch); readWatch = null; }
+    }, 500);
+    readWatch.unref?.();
+  };
   const begin = (root, requestId, operation, controller) => {
     rejectWhileRunning(root, 'starting another edit');
     for (const controller of sounds.get(root)?.controllers ?? []) controller.abort(new Error('An Auto edit began.'));
@@ -776,6 +788,32 @@ export default function routes(studio) {
         studio.emit(project.path, { type: 'edit-state' });
         return { revision };
       });
+    },
+    /* the Look panel open: its takes measured meanwhile (readTakes), so a look picked is only fitted. Asked again every
+       second while the panel is open (`reading`: still measuring); stopped once it is not asked for READ_UNASKED_MS,
+       or at once with `stop` (the panel closed) */
+    'POST /projects/:id/look-read': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = await readJson(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
+      const clipId = typeof body.clipId === 'string' && body.clipId.length <= 200 ? body.clipId : undefined;
+      const id = `${project.path}\0${clipId ?? ''}`;
+      if (body.stop === true) {
+        for (const [at, job] of reading) if (at.startsWith(`${project.path}\0`)) { job.controller.abort(new Error('The Look panel closed.')); reading.delete(at); }
+        return { reading: false };
+      }
+      let job = reading.get(id);
+      if (!job) {
+        const controller = new AbortController();
+        const made = { controller, lastAsked: Date.now(), done: /** @type {Promise<void>} */ (Promise.resolve()) };
+        made.done = readTakes(project.path, { clipId }, { signal: controller.signal }).then(() => {}, () => {}).finally(() => { if (reading.get(id) === made) reading.delete(id); });
+        reading.set(id, job = made);
+        watchReading();
+      }
+      job.lastAsked = Date.now();
+      /* done at once (measured before): said so now, nothing shown */
+      const finished = await Promise.race([job.done.then(() => true), new Promise((r) => setTimeout(() => r(false), 150))]);
+      return { reading: !finished };
     },
     /* one of Promptcut's bundled looks, put in the project as the Look module reads it (looks/luts/<id>.cube, at full
        strength: the module mixes its strength itself) */

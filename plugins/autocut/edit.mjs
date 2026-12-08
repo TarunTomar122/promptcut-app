@@ -280,6 +280,32 @@ export async function previewLayers(root, input = {}, { onHistory } = {}) {
   return { clipId: anchor.id, revision: change?.rev ?? current.rev };
 }
 
+/**
+ * The takes the Look panel's looks are fitted to measured now (takeLook: read only, kept in the project's cache; no look
+ * fitted, nothing written to the film), so a look picked then is only fitted: the take of the clip asked for first,
+ * then those of the film's other Auto Cut clips. Stopped by `signal` (a measure stopped is never kept). Says how many
+ * it measured.
+ * @param {string} root @param {{ clipId?: string, source?: string }} [input] @param {{ signal?: AbortSignal }} [options]
+ */
+export async function readTakes(root, input = {}, { signal } = {}) {
+  const film = await library('film');
+  const { original, current } = await sourceOf(root, input);
+  const others = (current.value?.tracks ?? []).flatMap((track) => track.clips).filter((clip) => clip.attrs?.[STATE] && clip.id !== original.id);
+  const takes = [original];
+  for (const clip of others) takes.push(await sourceOf(root, { clipId: clip.id }).then((s) => s.original, () => null));
+  const seen = new Set();
+  let read = 0;
+  for (const take of takes) {
+    const id = JSON.stringify([take?.src, take?.time ?? null]);
+    if (!take?.src || seen.has(id)) continue;
+    seen.add(id);
+    signal?.throwIfAborted();
+    await takeLook(film, root, readable(root, take.src), signal, take.time ?? null);
+    read++;
+  }
+  return { read };
+}
+
 export async function getModules(root, input = {}) {
   const { anchor, original, saved, current } = await sourceOf(root, input);
   const modules = { ...(saved?.modules ?? DEFAULT_MODULES), sound: soundSetting(current) ?? DEFAULT_SOUND };

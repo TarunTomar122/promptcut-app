@@ -142,6 +142,15 @@ const measured = new Map();
  * be (its look is then used as it is).
  */
 export async function takeLook(film, root, file, signal, span = null) {
+  /* one measure a take at a time, whoever asks: one stopped by its own asker (the Look panel closed) is begun again for
+     another who is still waiting for it (a look clicked meanwhile) */
+  for (;;) {
+    try { return await measuredTake(film, root, file, signal, span); }
+    catch (error) { if (signal?.aborted || !(/** @type {any} */ (error))?.measureStopped) throw error; }
+  }
+}
+/** @param {any} film @param {string} root @param {string} file @param {AbortSignal | undefined} signal @param {[number, number] | null} span */
+async function measuredTake(film, root, file, signal, span) {
   let info;
   try { info = await stat(file); } catch { return null; }
   /* by where the file is in the project (a project moved, or opened from a copy, keeps what it measured) */
@@ -158,7 +167,12 @@ export async function takeLook(film, root, file, signal, span = null) {
       await mkdir(join(root, '.promptcut', 'cache', 'grade-fit'), { recursive: true });
       await writeFile(kept, JSON.stringify(result));
       return result && { ...result, key };
-    })().catch((error) => { measured.delete(key); if (signal?.aborted) throw error; return null; }));
+    })().catch((error) => {
+      measured.delete(key);
+      /* stopped by its asker: said so (whoever else waits on it begins it again: takeLook) */
+      if (signal?.aborted) throw Object.assign(new Error('The take\'s measure was stopped.', { cause: error }), { measureStopped: true });
+      return null;
+    }));
   }
   return measured.get(key);
 }

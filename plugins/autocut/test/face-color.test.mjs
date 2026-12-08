@@ -243,3 +243,50 @@ test('a recut whose face color matte is gone makes it again where its LUT looks 
   });
   assert.equal((await getModules(root, { clipId: 'host' })).modules.look.faceColor, false);
 });
+
+test('a take measured for an open Look panel and stopped as it closes: a look clicked meanwhile still gets it, measured once more', async (t) => {
+  const root = await project(t);
+  const file = readable(root, 'assets/source.mp4');
+  /* a finder that takes its time, counting its runs */
+  let runs = 0;
+  const slow = { drawing: async () => ({ withFaceTracking: async (dir, use, signal) => { runs++; await new Promise((r) => setTimeout(r, 600)); signal?.throwIfAborted(); return finder.drawing().then((f) => f.withFaceTracking(dir, use)); } }) };
+  const panel = new AbortController();
+  const reading = takeLook(slow, root, file, panel.signal, [0.5, 3.5]);
+  await new Promise((r) => setTimeout(r, 100));
+  const clicked = takeLook(slow, root, file, undefined, [0.5, 3.5]);
+  setTimeout(() => panel.abort(new Error('The Look panel closed.')), 200);
+  await assert.rejects(reading, /stopped/);
+  const take = await clicked;
+  assert.ok(take?.skin, 'the click has its take');
+  assert.equal(runs, 2, 'begun again once for the click');
+});
+
+test('the Look panel open reads the takes its looks are fitted to (no film written); closed, it stops and keeps nothing', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'promptcut-look-read-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'assets'));
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0xd1ad80:size=320x180:rate=30,format=yuv420p,noise=c0s=24:c0f=t',
+    '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'assets/source.mp4')]);
+  await writeFile(join(root, 'film.html'), '<!doctype html><meta name="viewport" content="width=320,height=180"><section><video id="host" src="assets/source.mp4#t=0,4"></video></section>');
+  await applyModules(root, { clipId: 'host', modules: off });
+  const before = (await film.readProjectFilm(root)).text;
+  const { default: routes } = await import('../server.mjs');
+  const endpoints = routes({ project: async () => ({ path: root }), emit: () => {} });
+  const read = (body) => endpoints['POST /projects/:id/look-read']({ params: { id: 'project' }, url: new URL('http://localhost/'), res: new EventEmitter(), req: [Buffer.from(JSON.stringify(body))] });
+  const kept = () => readdir(join(root, '.promptcut/cache/grade-fit')).then((names) => names.filter((n) => n.endsWith('.json')), () => []);
+  /* opened and closed at once: stopped, nothing kept */
+  assert.deepEqual(await read({ clipId: 'host' }), { reading: true });
+  assert.deepEqual(await read({ stop: true }), { reading: false });
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual(await kept(), [], 'a stopped measure is never kept');
+  /* open, asked every second as the panel does, until it is read */
+  let said;
+  for (let i = 0; i < 60 && (said = await read({ clipId: 'host' })).reading; i++) await new Promise((r) => setTimeout(r, 1000));
+  assert.deepEqual(said, { reading: false });
+  assert.equal((await kept()).length, 1, 'its take measured');
+  assert.equal((await film.readProjectFilm(root)).text, before, 'nothing written');
+  /* asked again (the panel opened again): read already, said at once */
+  const at = Date.now();
+  assert.deepEqual(await read({ clipId: 'host' }), { reading: false });
+  assert.ok(Date.now() - at < 150);
+});
