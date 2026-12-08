@@ -341,13 +341,23 @@ const notifications = {
   onChange: (listener: Listener<boolean>) => native.prefs.onChange((prefs) => listener(prefs.notify === true)),
 };
 
-/* ── the app's update, for Studio's top bar: a version downloaded and ready (src/updates.mjs), Restart to install it ── */
-const WAITING = ['agent-busy', 'exporting', 'install-failed'] as const;
+/* ── the app's update, for Studio's top bar: a version downloaded and ready (src/updates.mjs), Restart to install it;
+      or, from the release server (src/updates.mjs `updatesUrl`, `ask`), one available, Update to download and install it ── */
+const WAITING = ['agent-busy', 'exporting', 'install-failed', 'unsure'] as const;
 function shownUpdate(state: unknown): HostUpdate | null {
-  const s = state as { status?: string; availableVersion?: string | null; error?: string | null } | null;
-  if (!s || (s.status !== 'ready' && s.status !== 'installing')) return null;
+  const s = state as { status?: string; availableVersion?: string | null; error?: string | null; progress?: number; ask?: boolean; failed?: boolean } | null;
+  if (!s) return null;
+  const version = s.availableVersion ?? '';
   const waiting = WAITING.find((w) => w === s.error) ?? null;
-  return { status: s.status, version: s.availableVersion ?? '', waiting };
+  if (s.ask && version) {
+    if (s.failed || waiting === 'install-failed' || waiting === 'unsure') return { status: 'available', version, waiting: s.error === 'paused' ? 'paused' : waiting === 'unsure' ? 'unsure' : 'failed' }; // paused: the server's free allowance
+    if (s.status === 'available') return { status: 'available', version };
+    if (s.status === 'downloading') return { status: 'downloading', version, progress: s.progress ?? 0 };
+    if (s.status === 'ready' || s.status === 'installing') return { status: 'installing', version, waiting };
+    return null;
+  }
+  if (s.status !== 'ready' && s.status !== 'installing') return null;
+  return { status: s.status, version, waiting };
 }
 const update: NonNullable<StudioHost['update']> = {
   onChange(listener) {
