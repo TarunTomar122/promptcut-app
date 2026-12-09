@@ -36,3 +36,23 @@ test('a clip cut shorter: the words gone lose their captions; a caption the pers
   const fresh = vtt([{ id: 'v1', src: 'a.mp4', time: [4, 6], at: 4 }]);
   assert.deepEqual(plain(mergeCaptionVtt(there, fresh, words)).map((c) => c[1]), ['Subscribe!', 'Then', 'more.']);
 });
+
+test('pulled longer, then shorter again: the captions of the part cut away go, none left over the words after', () => {
+  const short = [{ id: 'v1', src: 'a.mp4', time: [0, 2] }, { id: 'v2', src: 'a.mp4', at: 2, time: [4, 6] }];
+  const long = [{ id: 'v1', src: 'a.mp4', time: [0, 3] }, { id: 'v2', src: 'a.mp4', at: 3, time: [4, 6] }];
+  const pulled = mergeCaptionVtt(vtt(short), vtt(long), words);
+  /* pulled back: the timeline moved the captions after it back by 1 s and left "Hidden." where it was, over "Then" */
+  const moved = readVtt(pulled);
+  const back = writeVtt({ ...moved, cues: moved.cues.map((c) => (c.start >= 3 ? { ...c, start: c.start - 1, end: c.end - 1 } : c)) });
+  const merged = readVtt(mergeCaptionVtt(back, vtt(short), words));
+  assert.deepEqual(merged.cues.map((c) => c.text), ['Hello cloud.', 'Then', 'more.']);
+  for (let i = 1; i < merged.cues.length; i++) assert.ok(merged.cues[i].start >= merged.cues[i - 1].end - 0.001, 'no two overlap');
+});
+
+test('the same words said twice (a retake): each caption matches one fresh one, a copy left over goes', () => {
+  const twice = [{ start: 0.1, end: 1, text: 'Say it.' }, { start: 2, end: 2.9, text: 'Say it.' }];
+  const one = timelineCaptionVtt(film, [{ id: 'v', src: 'a.mp4', time: [2, 3] }], twice, 0, 3, 'quiet');
+  const there = readVtt(one);
+  const doubled = writeVtt({ ...there, cues: [...there.cues, { ...there.cues[0], id: 'c9', start: there.cues[0].start + 0.1 }] });
+  assert.equal(readVtt(mergeCaptionVtt(doubled, one, twice)).cues.length, 1);
+});

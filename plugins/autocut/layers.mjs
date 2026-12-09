@@ -204,8 +204,8 @@ export function timelineCaptionVtt(film, clips, words, sourceFrom, sourceLength,
 
 /**
  * Captions on the timeline (`there`) brought in step with the same captions made again from the words and the clips
- * as they are now (`fresh`): a cue there stays (its words, any the person fixed, its look and place) while fresh
- * captions are said over it; one over words no longer in the film goes; fresh ones over footage with no caption (a
+ * as they are now (`fresh`): a cue there stays (its words, any the person fixed, its look and place) while a fresh
+ * caption says the same words over it; one over words no longer in the film goes; fresh ones over footage with no caption (a
  * clip pulled longer) come in, placed and looking like the rest. A cue of words the take never said (typed in by the
  * person: most of its words never said) always stays. The text as it was when nothing changes; null when either is not captions.
  */
@@ -219,7 +219,20 @@ export function mergeCaptionVtt(there, fresh, words) {
   const covers = (a, b) => overlap(a, b) > 0.5 * Math.min(a.end - a.start, b.end - b.start);
   /* typed in: most of its words never said (a fixed word or two leaves it the take's) */
   const typed = (cue) => { const list = said(cue.text); return list.filter((word) => heard.has(word)).length * 2 < list.length; };
-  const kept = was.cues.filter((cue) => typed(cue) || now.cues.some((f) => covers(cue, f)));
+  /* the same words (a fixed word or two aside) */
+  const alike = (a, b) => {
+    const x = new Set(said(a.text)), y = said(b.text);
+    return x.size > 0 && y.length > 0 && y.filter((word) => x.has(word)).length * 2 >= Math.max(x.size, y.length);
+  };
+  /* each fresh caption is the one there saying it, where it is: one each, the most overlapping (a cue left over a
+     part cut away says other words, or the same words a second time, and goes) */
+  const matched = new Set();
+  for (const f of now.cues) {
+    const best = was.cues.filter((cue) => !matched.has(cue) && covers(cue, f) && alike(cue, f))
+      .sort((a, b) => overlap(b, f) - overlap(a, f))[0];
+    if (best) matched.add(best);
+  }
+  const kept = was.cues.filter((cue) => matched.has(cue) || typed(cue));
   const added = now.cues.filter((f) => !kept.some((cue) => overlap(cue, f) > 0.05));
   if (!added.length && kept.length === was.cues.length) return there;
   const used = new Set(kept.map((cue) => cue.id));
