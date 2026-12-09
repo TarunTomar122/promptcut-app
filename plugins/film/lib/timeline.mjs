@@ -1967,7 +1967,10 @@ function showPictureGrade(c) {
  * which waits for every copy. Effects drawn from the video take the graded frame instead (video-effects.mjs).
  */
 function gradeLive(c) {
-  const lut = liveLutOf(c);
+  /* under a render it is drawn through its grade too: drawn here, it is in the last moment before the render ends
+     (EFFECT_HANDOVER), and when the render goes its graded picture must already be there. Let go, its own file showed
+     for the frames its grade took to draw again: a flash of other colors where every render ends */
+  const lut = liveLutOf(c, true);
   /* effects drawn from the video: graded before them (video-effects, setEffectsGrade); the picture shows the grade
      once the effects are drawn from it */
   if (lut && !renderOn && videoEffectsOn(c)) {
@@ -1979,13 +1982,24 @@ function gradeLive(c) {
     if (shown !== lut && c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime);
     return;
   }
-  if (lut && !renderOn && !videoEffectsOn(c) && drawVideoLut(c, lut, c.draft ? 1 : c.lutAmount ?? 1)) {
+  if (lut && !videoEffectsOn(c) && drawVideoLut(c, lut, c.draft ? 1 : c.lutAmount ?? 1)) {
     /* a draft newly on the picture: the last one asked, or one before it (the picture moved, and is still behind) */
     if (lut === c.draft && c.drawnLut !== lut) c.draftStale = c.draftAsk && lut.token !== c.draftAsk.token ? performance.now() : null;
     c.lutHold = 0;
     c.drawnLut = lut;
+    c.keptSince = undefined;
     return;
   }
+  /* a clip with a grade, drawn through it here a moment ago, whose next frame can't be drawn yet (the end of the part
+     it streams reached, a seek, its grade's LUT read again for the next part): its last graded frame stays,
+     LUT_HOLD_MS at most. Let go, its own file showed for those frames without its grade: a flash of other colors at
+     every cut */
+  if (!ungraded && !videoEffectsOn(c) && c.drawnLut && !c.gradedSrc && (lut || c.graded)
+    && c.el.hasAttribute('data-film-lut-source')) {
+    c.keptSince ??= performance.now();
+    if (performance.now() - c.keptSince < LUT_HOLD_MS) return;
+  }
+  c.keptSince = undefined;
   c.drawnLut = null;
   /* a picture held over a change of file or grade (rest's hold) stays until the new one can be shown: its file's first
      frame, and, drawn through its grade here, that grade's LUT. HOLD_MS at most; LUT_HOLD_MS for a graded clip (its
@@ -1998,9 +2012,12 @@ function gradeLive(c) {
   c.lutHold = 0;
   clearVideoLut(c);
 }
-/** The LUT clip `c` is drawn through here now: an editor's draft, else its grade's own while its copy is made. */
-function liveLutOf(c) {
-  return ungraded || renderOn ? null : c.draft ?? (c.awake && !c.gradedSrc ? c.liveLut : null);
+/**
+ * The LUT clip `c` is drawn through here now: an editor's draft, else its grade's own while its copy is made. None
+ * under a render playing, unless `underRender` (gradeLive: the render's last moment, see there).
+ */
+function liveLutOf(c, underRender = false) {
+  return ungraded || (renderOn && !underRender) ? null : c.draft ?? (c.awake && !c.gradedSrc ? c.liveLut : null);
 }
 setEffectsGrade(liveLutOf);
 /** The longest a picture is held over a change of file or grade (ms): past it, the clip shows as it can. */
@@ -2393,6 +2410,9 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     hideVideoEffects(c);
     if (c.kind !== 'video') return;
     hideVideoLut(c);
+    /* off, its last graded frame is no picture to hold when it comes on again (gradeLive) */
+    c.drawnLut = null;
+    c.keptSince = undefined;
     if (play && c.awake && c.at > t && c.at - play.now < CUE_AHEAD * play.rate) getReady(c, c.at - play.now, play.rate);
     else { if (!c.el.paused) c.el.pause(); c.lastWant = c.cued = undefined; }
     return;
