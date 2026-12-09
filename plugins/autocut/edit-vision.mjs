@@ -38,9 +38,13 @@ export async function faceTracks(film, batches, signal) {
       const prefix = `face-${i}-`;
       const size = 'scale=384:384:force_original_aspect_ratio=decrease';
       if (times) {
-        for (const [j, time] of times.entries()) {
-          await ffmpegRun(['-ss', String(time), '-i', file, '-vf', size, '-frames:v', '1', join(dir, `${prefix}${j}.jpg`)], { signal });
-        }
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(4, times.length) }, async () => {
+          while (next < times.length) {
+            const j = next++;
+            await ffmpegRun(['-ss', String(times[j]), '-i', file, '-vf', size, '-frames:v', '1', join(dir, `${prefix}${String(j).padStart(6, '0')}.jpg`)], { signal });
+          }
+        }));
       } else {
         await ffmpegRun(['-ss', String(from), '-i', file, '-an', '-t', String(to - from), '-vf', `fps=2:start_time=0,${size}`,
           '-q:v', '4', join(dir, `${prefix}%06d.jpg`)], { signal });

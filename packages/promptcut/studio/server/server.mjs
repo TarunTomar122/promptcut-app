@@ -1502,15 +1502,19 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        on or off */
     if (rest === 'proxies' && req.method === 'POST') {
       const { proxies } = readPrefs();
-      const { undecoded } = /** @type {{ undecoded?: unknown }} */ (await readJson(req));
-      const paths = new Set((await listFiles(project.path)).files.filter((f) => f.kind === 'video').map((f) => f.path));
+      const [{ undecoded }, listed, playedList] = await Promise.all([
+        /** @type {Promise<{ undecoded?: unknown }>} */ (readJson(req)),
+        listFiles(project.path),
+        playedByPlugins(project.path),
+      ]);
+      const paths = new Set(listed.files.filter((f) => f.kind === 'video').map((f) => f.path));
       /* the footage the project's plugins play most first (plugin-hooks.mjs `played`: the film's clips): its proxy is
          made first, the one a scrub needs most. What they play of each (a long video gets a proxy of those parts,
          proxies.mjs): the stretches played, null for all */
       const uses = new Map();
       /** @type {Map<string, [number, number][] | null>} */
       const played = new Map();
-      for (const { path, time } of await playedByPlugins(project.path)) {
+      for (const { path, time } of playedList) {
         if (clipKind(path) !== 'video' || !servable(project.path, path)) continue;
         paths.add(path);
         uses.set(path, (uses.get(path) ?? 0) + 1);
@@ -1518,8 +1522,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       const videos = [...paths].sort((a, b) => (uses.get(b) ?? 0) - (uses.get(a) ?? 0));
       const told = Array.isArray(undecoded) ? undecoded.filter((rel) => typeof rel === 'string' && paths.has(rel)) : [];
-      const states = await ensureProxies(project.path, videos, proxies.height, { on: proxies.on, undecoded: told, played });
-      return json(res, 200, { on: proxies.on, height: proxies.height, states, checks: await playChecks(project.path, videos) });
+      const [states, checks] = await Promise.all([
+        ensureProxies(project.path, videos, proxies.height, { on: proxies.on, undecoded: told, played }),
+        playChecks(project.path, videos),
+      ]);
+      return json(res, 200, { on: proxies.on, height: proxies.height, states, checks });
     }
     if (rest === 'playback' && (req.method === 'GET' || req.method === 'POST')) {
       return sendPlayback(req, res, project.path, url.searchParams.get('path') ?? '', url);
@@ -1698,11 +1705,20 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         res.writeHead(200, { 'content-type': pictureType(picture), 'cache-control': made.changing ? 'private, no-cache' : 'private, max-age=86400', etag: tag, 'content-length': picture.length });
         return res.end(picture);
       }
-      if (what === 'probe') return json(res, 200, await probe(project.path, at));
+      const versioned = url.searchParams.has('v');
+      if (what === 'probe') {
+        const body = Buffer.from(JSON.stringify(await probe(project.path, at)));
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': versioned ? 'private, max-age=86400' : 'no-store', 'content-length': body.length });
+        return res.end(body);
+      }
       /* `track`: which of its sounds (film.html's #track=), the first without one */
       const track = Number(url.searchParams.get('track') ?? 1);
       const stream = Number.isInteger(track) && track > 1 ? track : 1;
-      if (what === 'wave') return json(res, 200, await waveform(project.path, at, stream));
+      if (what === 'wave') {
+        const body = Buffer.from(JSON.stringify(await waveform(project.path, at, stream)));
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': versioned ? 'private, max-age=86400' : 'no-store', 'content-length': body.length });
+        return res.end(body);
+      }
       /* a video's strip (derived.mjs): its index, and its picture. The address names the file's version (the page adds
          its mtime), so the browser keeps both */
       if (what === 'strip' || what === 'strip-picture') {
@@ -1867,11 +1883,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       refuse('404 Not Found');
     })().catch(() => refuse('500 Internal Server Error'));
   });
-  /* a project's page that connects as Studio starts finds its plugins' files followed */
-  await followsRead;
-  /* the services, from their plugins, before anything asks for them */
-  await servicesReady();
-  await listenLocal(editor, port);
+  /* Run independent startup tasks concurrently instead of sequentially. */
+  await Promise.all([followsRead, servicesReady(), listenLocal(editor, port)]);
   /* the examples index is asked for as Studio starts, so the Examples tab has GitHub's newest when it opens */
   /* and what each service offers (Promptcut's models are its service's to say), so Settings → Services opens with them */
   void freshProviders().catch(() => {});
@@ -1883,18 +1896,18 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   const historyPreviews = createHistoryPreviews();
   /* what the plugins on serve of the projects there beside their files (their server code's `pages`) */
   const pageSources = async () => (await fromPlugins('pages')).flatMap(({ value }) => (typeof value === 'string' ? [value] : []));
-  const pages = await startPages({ port: port ? address.port + 1 : 0, editorOrigin: () => origin, secret: key, projects: listProjects, sources: pageSources }).catch(async (e) => {
-    watchers.closeAll();
-    await new Promise((done) => editor.close(() => done(undefined)));
-    throw e;
-  });
+  const pluginOptions = { secret: key, editorOrigin: () => origin, mayWrite: (/** @type {{ uid: string, source: string }} */ plugin, /** @type {{ id: string }} */ project) => pluginWrites(plugin, project) || pluginRuns(plugin, project) };
+  /* Start pages server and plugin pages server in parallel. */
+  const [pages, pluginPages] = await Promise.all([
+    startPages({ port: port ? address.port + 1 : 0, editorOrigin: () => origin, secret: key, projects: listProjects, sources: pageSources }).catch(async (e) => {
+      watchers.closeAll();
+      await new Promise((done) => editor.close(() => done(undefined)));
+      throw e;
+    }),
+    startPluginPages({ port: port ? address.port + 2 : 0, ...pluginOptions }).catch(() => startPluginPages({ port: 0, ...pluginOptions })),
+  ]);
   pagesOrigin = pages.origin;
   pagesTold = () => { void pages.sourcesChanged(); };
-  /* the plugins' origin, on the port after the film's when that one is free (a page's own storage is kept by its
-     origin), else on any */
-  /* one let run (a program, or an element in the editor's own page) can do all the person's agent can: it writes too */
-  const pluginOptions = { secret: key, editorOrigin: () => origin, mayWrite: (/** @type {{ uid: string, source: string }} */ plugin, /** @type {{ id: string }} */ project) => pluginWrites(plugin, project) || pluginRuns(plugin, project) };
-  const pluginPages = await startPluginPages({ port: port ? address.port + 2 : 0, ...pluginOptions }).catch(() => startPluginPages({ port: 0, ...pluginOptions }));
   /**
    * Promptcut's plugins as the editor is told them: each with whether it is on, where the module of its element is
    * (its package.json's `browser`, src/skills.mjs elementIn), on the plugins' origin as anyone's is, and the commands it

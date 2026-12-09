@@ -1162,7 +1162,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       /** @param {string | null} chip */
       const how = (chip) => {
         const { encoder, format } = ask.bitrate ? targetEncoding(codec, ask.bitrate, ask.maxrate, have) : encoding(codec, quality, size, fps ?? 30, have, chip, held);
-        const pixOf = (/** @type {Record<string, unknown> & { pix?: string }} */ f) => `${place.vf},${f.pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le')}`;
+        const pixOf = (/** @type {Record<string, unknown> & { pix?: string }} */ f) => {
+          const pix = f.pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le');
+          /* Coalesce adjacent scale filters (`scale=W:H:flags=lanczos` + `scale=out_color_matrix=...,format=...`) into one swscale pass. */
+          if (/^scale=[^,]+$/.test(place.vf) && /^scale=/.test(pix)) {
+            const comma = pix.indexOf(',');
+            const pixScale = comma === -1 ? pix.slice(6) : pix.slice(6, comma);
+            const rest = comma === -1 ? '' : pix.slice(comma);
+            return `${place.vf}:${pixScale}${rest}`;
+          }
+          return `${place.vf},${pix}`;
+        };
         /* master on the chip: x264's or x265's master beside it, for a film whose picture the chip would not keep (a
            grain or a dither changing by a level from frame to frame, which the chip's encoder holds still: render's
            `keepsChange` tells, and encodes with this one instead) */
@@ -1423,22 +1433,32 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       }
       update(job, { phase: 'rendering', framesTotal: moments.length });
       const film = await FilmPage.open(probe.browser, probe.site.url, probe.entry, { scale: place.scale });
-      const directPng = ext === '.png' && (frame === 'native' || Math.abs(stage.w / stage.h - size.w / size.h) < 0.01);
+      const isNative = frame === 'native' || Math.abs(stage.w / stage.h - size.w / size.h) < 0.01;
+      const directPng = ext === '.png' && isNative;
+      const directJpg = ext === '.jpg' && isNative;
       /** @type {{ name: string, file: string, label: string }[]} */
       const files = [];
+      /** @type {Promise<void>[]} */
+      const writes = [];
       try {
         for (const [i, m] of moments.entries()) {
           if (signal.aborted) throw new Error('cancelled');
           await film.seek(m.t);
-          const png = await film.capture({ format: 'png' });
           const name = `${String(i + 1).padStart(2, '0')}${m.label ? ` ${safeName(m.label)}` : ''}${ext}`;
           const file = join(scratch, name);
-          /* Chromium has already written the final PNG when there is nothing to crop, pad or resize. */
-          if (directPng && png.readUInt32BE(16) === size.w && png.readUInt32BE(20) === size.h) await writeFile(file, png);
-          else await run(['-f', 'png_pipe', '-i', '-', '-vf', place.vf, '-frames:v', '1', ...(ext === '.jpg' ? ['-q:v', '2'] : []), file], signal, png);
+          if (directJpg) {
+            const jpg = await film.capture({ format: 'jpeg', quality: 92 });
+            writes.push(writeFile(file, jpg));
+          } else {
+            const png = await film.capture({ format: 'png' });
+            /* Chromium has already written the final PNG when there is nothing to crop, pad or resize. */
+            if (directPng && png.readUInt32BE(16) === size.w && png.readUInt32BE(20) === size.h) writes.push(writeFile(file, png));
+            else writes.push(run(['-f', 'png_pipe', '-i', '-', '-vf', place.vf, '-frames:v', '1', ...(ext === '.jpg' ? ['-q:v', '2'] : []), file], signal, png).then(() => {}));
+          }
           files.push({ name, file, label: m.label });
           update(job, { framesDone: i + 1, phaseProgress: (i + 1) / moments.length, progress: Math.floor(((i + 1) / moments.length) * 0.9 * 100) / 100 });
         }
+        await Promise.all(writes);
       } finally {
         await film.close();
       }

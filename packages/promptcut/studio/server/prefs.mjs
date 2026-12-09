@@ -21,7 +21,7 @@
  */
 import { currentBrandId } from '../../src/brand-compat.mjs';
 import { VERSION as RULED_VERSION } from '../../src/plugin-rules.mjs';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { studioHome } from './projects.mjs';
 import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
@@ -126,12 +126,27 @@ export function prefsOf(raw) {
 }
 
 const file = () => join(studioHome(), 'prefs.json');
+/** In-memory mtime/size cache for `readPrefs()` (called on every video range request during playback). */
+let prefsCache = /** @type {{ path: string, mtimeMs: number, size: number, parsed: Prefs } | null} */ (null);
 
 /** @returns {Prefs} */
 export function readPrefs() {
-  let own = null;
-  try { own = JSON.parse(readFileSync(file(), 'utf8')); } catch { /* none yet */ }
-  return { ...prefsOf(own), projectsFolder: chosenFolder('projectsFolder') };
+  const at = file();
+  let parsed = null;
+  try {
+    const s = statSync(at);
+    if (prefsCache && prefsCache.path === at && prefsCache.mtimeMs === s.mtimeMs && prefsCache.size === s.size) {
+      parsed = prefsCache.parsed;
+    } else {
+      const own = JSON.parse(readFileSync(at, 'utf8'));
+      parsed = { ...prefsOf(own), projectsFolder: chosenFolder('projectsFolder') };
+      prefsCache = { path: at, mtimeMs: s.mtimeMs, size: s.size, parsed };
+    }
+  } catch {
+    prefsCache = null;
+    parsed = { ...prefsOf(null), projectsFolder: chosenFolder('projectsFolder') };
+  }
+  return parsed;
 }
 
 /**
@@ -150,6 +165,7 @@ export function writePrefs(patch) {
   mkdirSync(studioHome(), { recursive: true });
   writeFileSync(`${at}.${process.pid}.tmp`, `${JSON.stringify({ ...kept, ...own, proxies: { ...(/** @type {{ proxies?: object }} */ (kept).proxies ?? {}), ...next.proxies } }, null, 2)}\n`);
   renameSync(`${at}.${process.pid}.tmp`, at);
+  prefsCache = null;
   /* where the library is: in the home that holds it (src/locations.mjs) */
   if ('projectsFolder' in asked) chooseFolder('projectsFolder', projectsFolder);
   return next;

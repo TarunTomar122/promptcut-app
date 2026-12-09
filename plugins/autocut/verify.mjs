@@ -18,11 +18,63 @@ const SEPARATOR = sample(0.65);
    clipped, so the join is not listened to */
 const EDGE = 0.12;
 
+/** Binary search: first index in sorted spans where `span[1] >= t`. */
+function firstSpanEnd(spans, t) {
+  let lo = 0, hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (spans[mid][1] < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Binary search: first index in sorted words where `word.start >= t`. */
+function firstWordStart(words, t) {
+  let lo = 0, hi = words.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (words[mid].start < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+const sortedWordsCache = new WeakMap();
+function wordsByStart(words) {
+  if (words.length <= 64) return null;
+  let cached = sortedWordsCache.get(words);
+  if (!cached) {
+    let ordered = true;
+    for (let i = 1; i < words.length; i++) {
+      if (words[i].start < words[i - 1].start) { ordered = false; break; }
+    }
+    cached = ordered ? words : words.slice().sort((a, b) => a.start - b.start);
+    sortedWordsCache.set(words, cached);
+  }
+  return cached;
+}
+
 /** Silent at both edges by the audio itself (`quiet`: the recording's own silences), no word timed at either edge. */
 export function clearCut(cut, quiet, words, duration) {
   if (!Array.isArray(quiet) || !quiet.length) return false;
-  const silent = (a, b) => quiet.some(([from, to]) => from <= Math.max(0, a) && to >= Math.min(duration, b));
-  const wordless = (a, b) => !words.some((word) => word.end > a && word.start < b);
+  const silent = (a, b) => {
+    const lo = Math.max(0, a), hi = Math.min(duration, b);
+    for (let i = firstSpanEnd(quiet, hi); i < quiet.length; i++) {
+      if (quiet[i][0] > lo) return false;
+      if (quiet[i][1] >= hi) return true;
+    }
+    return false;
+  };
+  const indexed = wordsByStart(words);
+  const wordless = (a, b) => {
+    if (!indexed) return !words.some((word) => word.end > a && word.start < b);
+    const startIdx = firstWordStart(indexed, a - 10);
+    for (let i = startIdx; i < indexed.length && indexed[i].start < b; i++) {
+      if (indexed[i].end > a) return false;
+    }
+    return true;
+  };
   const edge = (at) => at <= 0 || at >= duration || (silent(at - EDGE, at + EDGE) && wordless(at - EDGE, at + EDGE));
   return edge(cut.start) && edge(cut.end);
 }
@@ -62,9 +114,32 @@ export function joinIssues(words, plan, heard, targets = joins(plan)) {
   const expected = keptWords(words, plan).filter((word) => !isFiller(word.text));
   const issues = [];
   for (const { cut, index, join } of targets) {
-    const before = cut.start > 0 ? expected.filter((word) => word.end <= join + 0.001 && center(word) >= join - NEAR).slice(-4) : [];
-    const after = cut.end < plan.duration_before ? expected.filter((word) => word.start >= join - 0.001 && center(word) <= join + NEAR).slice(0, 4) : [];
-    const window = heard.filter((word) => Math.abs(center(word) - join) <= WINDOW);
+    const before = [];
+    if (cut.start > 0) {
+      const startIdx = firstWordStart(expected, join - NEAR - 5);
+      for (let i = startIdx; i < expected.length; i++) {
+        const w = expected[i];
+        if (w.start > join + 0.001) break;
+        if (w.end <= join + 0.001 && center(w) >= join - NEAR) before.push(w);
+      }
+      if (before.length > 4) before.splice(0, before.length - 4);
+    }
+    const after = [];
+    if (cut.end < plan.duration_before) {
+      const startIdx = firstWordStart(expected, join - 0.001);
+      for (let i = startIdx; i < expected.length && after.length < 4; i++) {
+        const w = expected[i];
+        if (center(w) > join + NEAR) break;
+        if (w.start >= join - 0.001) after.push(w);
+      }
+    }
+    const window = [];
+    const hStart = firstWordStart(heard, join - WINDOW - 5);
+    for (let i = hStart; i < heard.length; i++) {
+      const w = heard[i];
+      if (center(w) > join + WINDOW) break;
+      if (Math.abs(center(w) - join) <= WINDOW) window.push(w);
+    }
     const matched = align([...before, ...after], window);
     for (const [side, flank] of [['left', before.slice(-2)], ['right', after.slice(0, 2)]]) {
       const missing = flank.filter((word) => !matched.has(word));

@@ -228,36 +228,56 @@ function reasonOf(/** @type {unknown} */ error) {
   return (lines.at(-1) ?? 'ffmpeg failed').slice(0, 300);
 }
 
-/** Make the proxies waiting, one at a time. One stopped (stopLightening) waits its turn again. */
+const PROXY_CONCURRENCY = 2;
+let activeWorkers = 0;
+
+/** Make the proxies waiting, up to PROXY_CONCURRENCY at a time. One stopped (stopLightening) waits its turn again. */
 async function drain() {
-  if (running) return;
-  running = true;
-  try {
-    for (;;) {
-      const next = nextJob();
-      if (!next) return;
-      const [out, job] = next;
-      job.state = 'making';
-      job.ratio = 0;
-      const stop = new AbortController();
-      job.stop = stop;
-      try { await job.make?.(stop.signal); job.state = 'ready'; } catch (e) {
-        if (stop.signal.aborted) { job.state = 'waiting'; delete job.ratio; delete job.stop; continue; }
-        job.state = 'failed';
-        job.reason = reasonOf(e);
+  while (activeWorkers < PROXY_CONCURRENCY) {
+    const next = nextJob();
+    if (!next) return;
+    activeWorkers += 1;
+    const [out, job] = next;
+    job.state = 'making';
+    job.ratio = 0;
+    const stop = new AbortController();
+    job.stop = stop;
+    void (async () => {
+      try {
+        await job.make?.(stop.signal);
+        job.state = 'ready';
+      } catch (e) {
+        if (stop.signal.aborted) {
+          job.state = 'waiting';
+          delete job.ratio;
+          delete job.stop;
+        } else {
+          job.state = 'failed';
+          job.reason = reasonOf(e);
+          delete job.make;
+          delete job.stop;
+        }
+      } finally {
+        if (job.state === 'ready') {
+          delete job.make;
+          delete job.stop;
+          jobs.delete(out);
+        }
+        activeWorkers -= 1;
+        void drain();
       }
-      delete job.make;
-      delete job.stop;
-      if (job.state === 'ready') jobs.delete(out);
-    }
-  } finally { running = false; }
+    })();
+  }
 }
 
 /** A proxy that only lightens footage, being made while a needed one waits (or proxies are off), is stopped: it is made
     again later. */
 function stopLightening() {
-  const making = [...jobs.values()].find((job) => job.state === 'making');
-  if (making && !making.needed && (!lighten || [...jobs.values()].some((job) => job.needed && job.state === 'waiting'))) making.stop?.abort();
+  const hasNeededWaiting = !lighten || [...jobs.values()].some((job) => job.needed && job.state === 'waiting');
+  if (!hasNeededWaiting) return;
+  for (const job of jobs.values()) {
+    if (job.state === 'making' && !job.needed) job.stop?.abort();
+  }
 }
 
 /** Who hears of each file the editor's browser does not decode, as it is said (the film's origin, in a thread of its
@@ -294,13 +314,13 @@ export function undecodable(/** @type {string} */ root, /** @type {string} */ re
 export async function playChecks(root, rels) {
   /** @type {Record<string, { type: string, width: number, height: number, fps: number }>} */
   const checks = {};
-  for (const rel of rels) {
-    if (clipKind(rel) !== 'video') continue;
+  const videos = rels.filter((rel) => clipKind(rel) === 'video');
+  await Promise.all(videos.map(async (rel) => {
     let facts;
-    try { facts = await probe(root, rel); } catch { continue; }
+    try { facts = await probe(root, rel); } catch { return; }
     const type = playType(facts);
     if (type != null) checks[rel] = { type, width: Number(facts.width) || 0, height: Number(facts.height) || 0, fps: Number(facts.fps) > 0 ? Number(facts.fps) : 30 };
-  }
+  }));
   return checks;
 }
 
@@ -329,19 +349,25 @@ export async function ensurePlayback(/** @type {string} */ root, /** @type {stri
 async function queueProxies(root, rels, height, on, told, played) {
   /** @type {Record<string, ProxyState>} */
   const states = Object.create(null);
-  for (const rel of rels) {
-    if (clipKind(rel) !== 'video') continue;
+  const videos = rels.filter((rel) => clipKind(rel) === 'video');
+  /* Probe and slowToScrub checks run concurrently (bounded by derived.mjs's SLOTS pool). */
+  const inspected = await Promise.all(videos.map(async (rel) => {
     let facts;
-    try { facts = await probe(root, rel); } catch { continue; }
-    if (!(Number(facts.width) > 0 && Number(facts.height) > 0)) continue;
+    try { facts = await probe(root, rel); } catch { return null; }
+    if (!(Number(facts.width) > 0 && Number(facts.height) > 0)) return null;
     let file;
-    try { file = proxyFile(root, rel, height); } catch { continue; }
+    try { file = proxyFile(root, rel, height); } catch { return null; }
+    if (told.includes(rel)) needsCopy(file.abs);
+    const needed = undecoded.has(file.abs);
+    if (!needed && !(on && (heavy(facts) || await slowToScrub(root, rel, facts)))) return null;
+    return { rel, facts, file, needed };
+  }));
+  for (const item of inspected) {
+    if (!item) continue;
+    const { rel, facts, file, needed } = item;
     const { abs, base, note } = file;
     const alpha = facts.alpha === true;
     const out = `${base}.${alpha ? 'webm' : 'mp4'}`;
-    if (told.includes(rel)) needsCopy(abs);
-    const needed = undecoded.has(abs);
-    if (!needed && !(on && (heavy(facts) || await slowToScrub(root, rel, facts)))) continue;
     const mark = needed ? { needed: /** @type {const} */ (true) } : {};
     if (existsSync(out)) { markUsed(out, note); states[rel] = { state: 'ready', ...mark }; continue; }
     const seconds = Number(facts.duration) > 0 ? Number(facts.duration) : 0;

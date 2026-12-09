@@ -1821,15 +1821,22 @@ function bakeDraft(c) {
   const want = c.draftAsk;
   if (!want || c.baking || c.draftBaked === want.token) return;
   c.baking = true;
+  if (c.exactTimer) { clearTimeout(c.exactTimer); c.exactTimer = 0; }
   const wanted = () => c.draftAsk === want;
-  const next = () => { c.baking = false; bakeDraft(c); };
+  const finishQuick = () => { c.baking = false; if (c.draftAsk && c.draftAsk !== want) bakeDraft(c); };
   void liveBake(want.files, want.texts, `draft:${want.token}`, DRAFT_SIZE, true).then((quick) => {
-    if (!wanted()) { next(); return; }
+    if (!wanted()) { finishQuick(); return; }
     if (quick) showDraft(c, { ...quick, token: want.token });
-    void liveBake(want.files, want.texts, `draft:${want.token}`, LIVE_SIZE, true).then((exact) => {
-      if (wanted()) { c.draftBaked = want.token; if (exact) showDraft(c, { ...exact, token: want.token }); }
-      next();
-    });
+    /* Release `c.baking` right after the fast 17^3 draft so live slider drags stay fluid,
+       and schedule the exact 33^3 bake once the drag pauses briefly. */
+    finishQuick();
+    c.exactTimer = setTimeout(() => {
+      c.exactTimer = 0;
+      if (!wanted() || c.draftBaked === want.token) return;
+      void liveBake(want.files, want.texts, `draft:${want.token}`, LIVE_SIZE, true).then((exact) => {
+        if (wanted()) { c.draftBaked = want.token; if (exact) showDraft(c, { ...exact, token: want.token }); }
+      });
+    }, 120);
   });
 }
 

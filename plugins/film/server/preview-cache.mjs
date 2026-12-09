@@ -213,40 +213,100 @@ async function drain(make) {
 /** A number as render's range takes it: plain digits, no exponent. @param {number} n */
 const num = (n) => String(Number(n.toFixed(6)));
 
+/** Persistent warm `render-worker --pool` for preview renders so Chromium isn't cold-started on every range. */
+/** @type {{ child: ReturnType<typeof startRenderWorker>, pending: Map<string, { progress: (r: number) => void, done: () => void, fail: (e: Error) => void }>, idle: ReturnType<typeof setTimeout> | null } | null} */
+let previewPool = null;
+let previewReqSeq = 0;
+
+function closePreviewPool() {
+  const pool = previewPool;
+  if (!pool) return;
+  previewPool = null;
+  if (pool.idle) { clearTimeout(pool.idle); pool.idle = null; }
+  if (pool.child.connected) {
+    try { pool.child.send({ type: 'close' }); } catch { /* gone */ }
+  }
+  const killTimer = setTimeout(() => {
+    if (pool.child.exitCode == null && pool.child.signalCode == null) pool.child.kill('SIGKILL');
+  }, 5000);
+  killTimer.unref();
+}
+
+function getPreviewPool() {
+  if (previewPool && previewPool.child.connected && previewPool.child.exitCode == null) {
+    if (previewPool.idle) { clearTimeout(previewPool.idle); previewPool.idle = null; }
+    return previewPool;
+  }
+  const child = startRenderWorker(['--pool'], ['ignore', 'ignore', 'ignore', 'ipc']);
+  child.unref();
+  try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
+  const pool = { child, pending: new Map(), idle: null };
+  child.on('message', (/** @type {any} */ m) => {
+    const entry = m?.id ? pool.pending.get(m.id) : null;
+    if (!entry) return;
+    if (m.type === 'progress') entry.progress(m.total > 0 ? Math.min(0.99, m.done / m.total) : 0);
+    else if (m.type === 'done') { pool.pending.delete(m.id); entry.done(); }
+    else if (m.type === 'failed') { pool.pending.delete(m.id); entry.fail(new Error(m.error)); }
+  });
+  const died = (/** @type {Error} */ err) => {
+    if (previewPool === pool) previewPool = null;
+    if (pool.idle) { clearTimeout(pool.idle); pool.idle = null; }
+    for (const entry of pool.pending.values()) entry.fail(err);
+    pool.pending.clear();
+  };
+  child.on('error', (e) => died(e));
+  child.on('exit', (code) => died(new Error(`the renderer stopped (exit ${code})`)));
+  previewPool = pool;
+  return pool;
+}
+
+function schedulePoolIdle() {
+  if (!previewPool || previewPool.pending.size > 0) return;
+  if (previewPool.idle) clearTimeout(previewPool.idle);
+  previewPool.idle = setTimeout(() => closePreviewPool(), 45_000);
+  previewPool.idle.unref();
+}
+
 /**
- * One stretch rendered by plugins/film/lib/render.mjs in a process of its own (render-worker.mjs), at low priority so the editor
- * and the person's other apps come first, with one page; its picture only.
+ * One stretch rendered by plugins/film/lib/render.mjs in a pooled worker process (render-worker.mjs --pool), at low
+ * priority so the editor and the person's other apps come first, with one page; its picture only.
  * @type {Parameters<typeof ensurePreviews>[4] & {}}
  */
 function renderApart(root, a, b, fps, height, out, signal, progress) {
   return new Promise((done, fail) => {
     if (signal.aborted) { fail(new Error('cancelled')); return; }
-    const child = startRenderWorker([], ['ignore', 'ignore', 'ignore', 'ipc']);
-    try { if (child.pid) setPriority(child.pid, 10); } catch { /* left as it is */ }
+    const pool = getPreviewPool();
+    const id = `p${++previewReqSeq}`;
+    let settled = false;
     const cancel = () => {
-      if (child.connected) child.send({ type: 'cancel' });
-      setTimeout(() => { if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL'); }, 5000).unref();
+      if (pool.child.connected) {
+        try { pool.child.send({ type: 'cancel', id }); } catch { /* gone */ }
+      }
     };
     signal.addEventListener('abort', cancel, { once: true });
-    let settled = false;
     /** @param {() => void} end */
-    const settle = (end) => { if (settled) return; settled = true; signal.removeEventListener('abort', cancel); end(); };
-    child.on('message', (/** @type {any} */ m) => {
-      if (m?.type === 'progress') progress(m.total > 0 ? Math.min(0.99, m.done / m.total) : 0);
-      else if (m?.type === 'done') settle(() => done(undefined));
-      else if (m?.type === 'failed') settle(() => fail(new Error(m.error)));
+    const settle = (end) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', cancel);
+      pool.pending.delete(id);
+      schedulePoolIdle();
+      end();
+    };
+    pool.pending.set(id, {
+      progress,
+      done: () => settle(() => done(undefined)),
+      fail: (e) => settle(() => fail(e)),
     });
-    child.on('error', (e) => settle(() => fail(e)));
-    child.on('exit', (code) => settle(() => fail(new Error(`the renderer stopped (exit ${code})`))));
     const stage = filmStage(root);
     const scale = height / Math.max(1, Math.min(stage.w, stage.h));
-    child.send({ args: [root, `${num(a)}-${num(b)}`], opts: { fps, scale: Math.min(1, scale), workers: 1, silent: true, out } });
+    pool.child.send({ type: 'render', id, args: [root, `${num(a)}-${num(b)}`], opts: { fps, scale: Math.min(1, scale), workers: 1, silent: true, out } });
   });
 }
 
 /** The film's stage, as film.html says it. @param {string} root */
 function filmStage(root) {
-  try { return readFilmFile(readFileSync(join(root, FILM_FILE), 'utf8')).doc?.stage ?? DEFAULT_STAGE; } catch { return DEFAULT_STAGE; }
+  return filmOf(root).doc?.stage ?? DEFAULT_STAGE;
 }
 
 /** Pause active GPU work as playback starts; cancellation leaves completed cache files available. */

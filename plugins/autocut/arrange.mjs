@@ -68,14 +68,11 @@ async function sheetOf(root, clip, n, dir, signal) {
     return { ...clip, n, sheet: out, still: true, duration: 0, shape, line: `c${n}.jpg — C${n}: a still picture, ${shape}` };
   }
   const times = [0.1, 0.37, 0.63, 0.9].map((f) => round(info.duration * f));
-  const frames = [];
-  for (const [i, t] of times.entries()) {
-    const frame = join(dir, `c${n}-${i}.jpg`);
-    await exec('ffmpeg', ['-v', 'error', '-y', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'scale=-2:200', frame], { signal });
-    frames.push(frame);
-  }
-  await exec('ffmpeg', ['-v', 'error', '-y', ...frames.flatMap((f) => ['-i', f]), '-filter_complex',
-    `${frames.map((_, i) => `[${i}:v]`).join('')}hstack=inputs=${frames.length}`, out], { signal });
+  /* Single ffmpeg invocation for all 4 seeks + scale + hstack instead of 5 sequential spawns. */
+  const inputs = times.flatMap((t) => ['-ss', String(t), '-i', file]);
+  const scales = times.map((_, i) => `[${i}:v]scale=-2:200[v${i}]`).join(';');
+  const stack = `${times.map((_, i) => `[v${i}]`).join('')}hstack=inputs=${times.length}`;
+  await exec('ffmpeg', ['-v', 'error', '-y', ...inputs, '-filter_complex', `${scales};${stack}`, '-frames:v', '1', out], { signal });
   return { ...clip, n, sheet: out, still: false, duration: info.duration, shape,
     line: `c${n}.jpg — C${n}: a video ${round(info.duration)} s, ${shape}; its frames left to right at ${times.map((t) => `${t} s`).join(', ')}` };
 }
@@ -303,12 +300,17 @@ export async function arrangeBroll(root, { signal, ask = askAgent, fresh = false
     const spots = (await film.readMarkers(root)).filter((m) => m.spot);
     const answer = await withScratch(async (dir) => {
       await mkdir(dir, { recursive: true });
-      const sheets = [];
-      for (const [i, clip] of clips.entries()) {
-        signal?.throwIfAborted();
-        try { sheets.push(await sheetOf(root, clip, i + 1, dir, signal)); }
-        catch (error) { if (signal?.aborted) throw error; /* unreadable: left out */ }
-      }
+      const results = new Array(clips.length).fill(null);
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(4, clips.length) }, async () => {
+        while (next < clips.length) {
+          const i = next++;
+          signal?.throwIfAborted();
+          try { results[i] = await sheetOf(root, clips[i], i + 1, dir, signal); }
+          catch (error) { if (signal?.aborted) throw error; /* unreadable: left out */ }
+        }
+      }));
+      const sheets = results.filter(Boolean);
       if (!sheets.length) return { value: { placed: [], skipped: [] }, by: null };
       return ask(arrangePrompt(sentences, spots, sheets), (text) => parseArrangement(text, sheets, sentences.length),
         { signal, images: sheets.map((c) => c.sheet) });

@@ -29,6 +29,20 @@ import { publishBrollAssets } from './broll-assets.mjs';
 import { balanceStage, DEFAULT_SOUND, soundSetting, soundSignature, withSoundSetting } from './sound.mjs';
 export { STORE } from './state.mjs';
 const sessionCache = new Map();
+const frameTimesCache = new Map();
+
+function cachedFrameTimes(key, file, from, duration, origin, signal) {
+  if (key && frameTimesCache.has(key)) return Promise.resolve(frameTimesCache.get(key));
+  const p = frameTimes(file, from, duration, origin, signal).then((frames) => {
+    if (key) {
+      frameTimesCache.set(key, frames);
+      if (frameTimesCache.size > 64) frameTimesCache.delete(frameTimesCache.keys().next().value);
+    }
+    return frames;
+  });
+  p.catch(() => {});
+  return p;
+}
 /** The take a clip plays, measured for its look to be fitted to it (grade-fit.mjs); null when it can't be. */
 /* measured within the part of it the clip plays; with a face, `matte()` finds where its person is (takeMatte, asked
    once, only for a look with face color fixed), made when `build` (else only one made before), telling `onProgress` */
@@ -409,6 +423,9 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
     ...(cache?.words?.length ? { words: liveWords(cache.words.slice(0, WORDS_AT_ONCE)) } : {}) });
   return withScratch(async (tmp) => {
     const read = () => readSpeech(file, from, duration, tmp, signal);
+    /* Start packet-timestamp probing immediately so it overlaps with transcription and retake detection. */
+    const framesKey = signature ? `${signature}:${from}:${duration}:${media.start}` : null;
+    const framesTask = canCut && !reuse ? cachedFrameTimes(framesKey, file, from, duration, media.start, signal) : null;
     let speech;
     const words = analyzeAudio ? await stage(progress, 'transcribe', async () => {
       progress({ step: 'transcribe', status: 'running', length: duration, fraction: 0, message: `Getting the sound of your ${clock(duration)} take`, ...live });
@@ -447,7 +464,7 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
     } else {
       let frames;
       await stage(progress, 'plan', async () => {
-        const work = await Promise.all([speech ?? read(), frameTimes(file, from, duration, media.start, signal)]);
+        const work = await Promise.all([speech ?? read(), framesTask ?? cachedFrameTimes(framesKey, file, from, duration, media.start, signal)]);
         [speech, frames] = work;
         plan = force && cachedPlan ? cachedPlan.plan : planCuts(words, duration, { pace, quiet: speech.quiet, hush: speech.hush, energy: verify || preview ? speech.energy : undefined, frames,
           retakeRanges: retakesOn ? [...retakeRanges, ...restartRanges(words, { agent: retakeRanges })] : [] });

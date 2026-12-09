@@ -584,7 +584,12 @@ export function sampleBaked({ size, lut, shaper }, r, g, b, out) {
  */
 export function cubeText({ size, lut, shaper }, title = 'Promptcut grade') {
   if (shaper) throw new Error('cubeText: a LUT baked with a shaper needs its 1D shaper too');
-  const lines = [`TITLE "${title.replace(/"/g, "'")}"`, `LUT_3D_SIZE ${size}`];
-  for (let i = 0; i < lut.length; i += 3) lines.push(`${lut[i].toFixed(6)} ${lut[i + 1].toFixed(6)} ${lut[i + 2].toFixed(6)}`);
+  const count = lut.length / 3;
+  const lines = new Array(count + 2);
+  lines[0] = `TITLE "${title.replace(/"/g, "'")}"`;
+  lines[1] = `LUT_3D_SIZE ${size}`;
+  for (let i = 0, j = 2; i < lut.length; i += 3, j++) {
+    lines[j] = `${lut[i].toFixed(6)} ${lut[i + 1].toFixed(6)} ${lut[i + 2].toFixed(6)}`;
+  }
   return `${lines.join('\n')}\n`;
 }

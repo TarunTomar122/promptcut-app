@@ -1656,6 +1656,12 @@ export const Timeline = React.memo(function Timeline({
     return () => window.removeEventListener('pointerdown', onDown, true);
   }, []);
 
+  /* Coalesce horizontal scroll React view updates: ruler and labels already sync at 120fps via DOM transforms above,
+     so React only needs to re-render when crossing a virtualization step or when scrolling settles. */
+  const scrollSettleRef = React.useRef<number | null>(null);
+  const committedLeftRef = React.useRef(0);
+  React.useEffect(() => () => { if (scrollSettleRef.current != null) window.clearTimeout(scrollSettleRef.current); }, []);
+
   /* ruler and heads follow at once, and the view is written back at once (a frame late shows a gap at the top); React
      hears of a scroll only when what it draws changes: the rows drawn (vertical) or the view's left edge */
   const onScroll = React.useCallback(() => {
@@ -1682,7 +1688,19 @@ export const Timeline = React.memo(function Timeline({
     syncRulerScroll(left);
     pinLabels(left);
     if (p) drawZoom();
-    setView((cur) => (cur.left === left ? cur : { ...cur, left }));
+    if (Math.abs(left - committedLeftRef.current) >= 120) {
+      committedLeftRef.current = left;
+      if (scrollSettleRef.current != null) { window.clearTimeout(scrollSettleRef.current); scrollSettleRef.current = null; }
+      setView((cur) => (cur.left === left ? cur : { ...cur, left }));
+    } else {
+      if (scrollSettleRef.current != null) window.clearTimeout(scrollSettleRef.current);
+      scrollSettleRef.current = window.setTimeout(() => {
+        scrollSettleRef.current = null;
+        const now = scrollLeftRef.current;
+        committedLeftRef.current = now;
+        setView((cur) => (cur.left === now ? cur : { ...cur, left: now }));
+      }, 60);
+    }
   }, [drawZoom, pinLabels, syncRulerScroll]);
 
   /* Resize around the main track. At the minimum, the padding and the other tracks are outside the viewport. */

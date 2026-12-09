@@ -245,11 +245,26 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
     addKeys(keys);
     prepared.push({ shot, template, motionAllowed, records, keys });
   }
-  for (const { shot, template, motionAllowed, records, keys } of prepared) {
+  /* Acquire external assets across all shots concurrently (bounded to 4) instead of serially. */
+  const fetchJobs = prepared.flatMap((item, shotIdx) => (item.shot.fetch ?? []).map((request, reqIdx) => ({ shotIdx, reqIdx, item, request })));
+  const fetchedByShot = prepared.map(() => []);
+  if (fetchJobs.length) {
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(4, fetchJobs.length) }, async () => {
+      while (next < fetchJobs.length) {
+        const job = fetchJobs[next++];
+        signal?.throwIfAborted();
+        const acquired = await acquire(staged, job.request, signal, get);
+        const record = await inspectAsset(acquired.asset.folder, acquired.asset.path, job.item.motionAllowed);
+        fetchedByShot[job.shotIdx][job.reqIdx] = { acquired, record };
+      }
+    }));
+  }
+  for (const [shotIdx, { shot, template, records, keys }] of prepared.entries()) {
     signal?.throwIfAborted();
-    for (const request of shot.fetch ?? []) {
-      const { asset, pending: files, warning } = await acquire(staged, request, signal, get);
-      const record = await inspectAsset(asset.folder, asset.path, motionAllowed);
+    for (const entry of fetchedByShot[shotIdx]) {
+      if (!entry) continue;
+      const { acquired: { pending: files, warning }, record } = entry;
       keys.push(...addKeys(record.keys));
       records.push(record);
       pending.push(...files);

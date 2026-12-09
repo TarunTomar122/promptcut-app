@@ -83,12 +83,17 @@ const APPEARANCE = [
 ];
 /** A canvas drawn in a video clip's place: its look as the video's (APPEARANCE), shown while the clip is, just after it. */
 export function followVideo(c, canvas) {
-  const css = getComputedStyle(c.el);
-  for (const key of APPEARANCE) {
-    const value = readStyleProperty(css, key);
-    if (canvas.style.getPropertyValue(key) !== value) canvas.style.setProperty(key, value);
+  const vis = c.shown && c.el.style.visibility === 'visible' ? 'visible' : 'hidden';
+  const key = `${c.el.className}\0${c.el.style.cssText}`;
+  if (canvas.__pcSyncKey !== key) {
+    canvas.__pcSyncKey = key;
+    const css = getComputedStyle(c.el);
+    for (const prop of APPEARANCE) {
+      const value = readStyleProperty(css, prop);
+      if (canvas.style.getPropertyValue(prop) !== value) canvas.style.setProperty(prop, value);
+    }
   }
-  canvas.style.visibility = c.shown && c.el.style.visibility === 'visible' ? 'visible' : 'hidden';
+  if (canvas.style.visibility !== vis) canvas.style.visibility = vis;
   if (canvas.previousElementSibling !== c.el) c.el.after(canvas);
 }
 function sync(c, state) {

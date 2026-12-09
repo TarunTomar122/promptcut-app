@@ -106,14 +106,32 @@ function decodeIndex(/** @type {string | null} */ text) {
 
 const readIndex = (/** @type {string} */ path) => readFile(path, 'utf8').then(decodeIndex, () => null);
 
+/** In-memory mtime/size cache for `readState()` (called on every `/api/projects/:id/*` request). */
+let stateCache = /** @type {{ path: string, mtimeMs: number, size: number, state: StudioState } | null} */ (null);
+
 /** The registered projects, including external folders which cannot be rediscovered in the projects directory. */
 export async function readState() {
   const path = statePath();
-  const raw = await readIndex(path) ?? await readIndex(`${path}.backup`);
-  return /** @type {StudioState} */ ({
-    recent: Array.isArray(raw?.recent) ? raw.recent : [],
-    folders: Array.isArray(raw?.folders) ? raw.folders.filter((/** @type {any} */ f) => f && typeof f.id === 'string' && typeof f.name === 'string') : [],
-  });
+  try {
+    const s = await stat(path);
+    if (stateCache && stateCache.path === path && stateCache.mtimeMs === s.mtimeMs && stateCache.size === s.size) {
+      return stateCache.state;
+    }
+    const raw = await readIndex(path) ?? await readIndex(`${path}.backup`);
+    const state = /** @type {StudioState} */ ({
+      recent: Array.isArray(raw?.recent) ? raw.recent : [],
+      folders: Array.isArray(raw?.folders) ? raw.folders.filter((/** @type {any} */ f) => f && typeof f.id === 'string' && typeof f.name === 'string') : [],
+    });
+    stateCache = { path, mtimeMs: s.mtimeMs, size: s.size, state };
+    return state;
+  } catch {
+    stateCache = null;
+    const raw = await readIndex(path) ?? await readIndex(`${path}.backup`);
+    return /** @type {StudioState} */ ({
+      recent: Array.isArray(raw?.recent) ? raw.recent : [],
+      folders: Array.isArray(raw?.folders) ? raw.folders.filter((/** @type {any} */ f) => f && typeof f.id === 'string' && typeof f.name === 'string') : [],
+    });
+  }
 }
 
 /* the file is shared with every Promptcut on this computer (`npx promptcut`, the app), older or newer: what this one does
@@ -131,6 +149,7 @@ async function writeState(/** @type {StudioState} */ state) {
   const kept = primary ?? await readIndex(backup);
   const contents = `${JSON.stringify({ ...kept, ...state }, null, 2)}\n`;
   await writeAtomic(path, contents);
+  stateCache = null;
   await writeAtomic(backup, contents).catch(() => {});
 }
 

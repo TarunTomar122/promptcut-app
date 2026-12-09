@@ -101,6 +101,7 @@ export function LayersPanel(p: LayersPanelProps) {
     return next != null;
   }, []);
   React.useEffect(() => {
+    if (p.playing) return undefined;
     let live = true;
     let timer = 0;
     const again = async () => {
@@ -110,7 +111,7 @@ export function LayersPanel(p: LayersPanelProps) {
     };
     timer = window.setTimeout(() => void again(), 60);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [read, p.timeMs, p.filmKey]);
+  }, [read, p.timeMs, p.filmKey, p.playing]);
   React.useEffect(() => {
     if (!p.playing) return undefined;
     const id = window.setInterval(() => void read(), PLAYING_EVERY_MS);

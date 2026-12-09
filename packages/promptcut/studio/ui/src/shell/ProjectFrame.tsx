@@ -63,10 +63,17 @@ export function useProjectFrame(projectId: string) {
   }, 250), []);
   React.useEffect(() => () => factsIn.cancel(), [factsIn]);
   const probeMedia = React.useCallback((sources: readonly string[]) => {
+    const byPath = new Map((rawListing?.files ?? []).map((f) => [f.path, f as typeof f & { probe?: Record<string, unknown> }]));
     for (const { path, page, version } of mediaProbeTargets(rawListing, sources, filesTick)) {
       const key = `${path}@${version}`;
       if (probed.current.has(key)) continue;
       probed.current.add(key);
+      /* Hydrate directly from cached probe data bundled with `/files` to avoid N+1 HTTP probe requests on open. */
+      const inline = !page ? byPath.get(path)?.probe : undefined;
+      if (inline) {
+        factsIn.set(path, { ...factsOfProbe(inline as Parameters<typeof factsOfProbe>[0]), audio: Boolean(inline.audio) });
+        continue;
+      }
       void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, undefined, 'background')
         .then((r) => (r.ok ? r.json() : null))
         .then((probe) => {

@@ -217,46 +217,40 @@ export async function render(args, opts = {}) {
       throw e;
     }
   }
-  /* a film's footage that is its whole picture is read straight from its files, not drawn here (direct.mjs): which
-     clips are plain footage is read from the film's page while it is open, and a frame of each file drawn both ways
-     has to be the same picture. Not for a picture with alpha, frames mixed for motion blur, or a film in pieces */
-  const footage = opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && !(Number(opts.samples ?? (opts.blur ? 8 : 1)) > 1)
-    ? await (async () => {
-      /* a graded clip's footage is its graded copy, made above */
-      const film = await layersOf(probe.film, root, entry, (file, luts, time) => {
-        const range = gradeRange(time);
-        const key = gradeKey(root, file, luts, !!opts.fine, range);
-        const copy = key ? graded.get(key) : null;
-        return copy ? { file: copy, from: range?.from ?? 0 } : null;
-      });
-      if (film?.layers.some((l) => l.footage)) await settle(probe.film, film, rate, meta.duration);
-      if (!film?.layers.some((l) => l.footage)) return null;
-      /* its captions, drawn alone and laid over the footage, have to come to the picture the page draws: told on
-         the first frame that has both. When they do not, the frames with a cue on are drawn */
-      if (film.captions.tracks.length && film.captions.still) {
-        let same = false;
-        const total = Math.round(meta.duration * fps);
-        for (let f = 0; f < total; f++) {
-          const plan = straightPlan(film, f, f + 1, fps, meta.duration);
-          if (!plan?.overlays.length || !plan.files.length) continue;
-          const t = Math.min(f / fps, meta.duration - 1e-4);
-          const alone = await captionPage(1);
-          await alone.seek(t);
-          const picture = join(outDir(dir, 'render'), `.captions-check-${process.pid}.png`);
-          mkdirSync(dirname(picture), { recursive: true });
-          writeFileSync(picture, await alone.capture({ format: 'png' }));
-          await probe.film.seek(t);
-          same = await alike(plan, await probe.film.capture({ format: 'png' }), { stage: film.stage, rate, ground: film.ground, pictures: new Map([[plan.overlays[0].key, picture]]) });
-          rmSync(picture, { force: true });
-          break;
-        }
-        film.captions.still = same;
-        await closeCaptionPages();
+  /* Defer direct.mjs analysis until after composeFilm: when composeFilm handles the timeline (the common case),
+     direct.mjs's layersOf/settle/caption-check work is completely unused. */
+  const canDirect = opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && !(Number(opts.samples ?? (opts.blur ? 8 : 1)) > 1);
+  const runDirect = async () => {
+    const film = await layersOf(probe.film, root, entry, (file, luts, time) => {
+      const range = gradeRange(time);
+      const key = gradeKey(root, file, luts, !!opts.fine, range);
+      const copy = key ? graded.get(key) : null;
+      return copy ? { file: copy, from: range?.from ?? 0 } : null;
+    });
+    if (film?.layers.some((l) => l.footage)) await settle(probe.film, film, rate, meta.duration);
+    if (!film?.layers.some((l) => l.footage)) return null;
+    if (film.captions.tracks.length && film.captions.still) {
+      let same = false;
+      const total = Math.round(meta.duration * fps);
+      for (let f = 0; f < total; f++) {
+        const plan = straightPlan(film, f, f + 1, fps, meta.duration);
+        if (!plan?.overlays.length || !plan.files.length) continue;
+        const t = Math.min(f / fps, meta.duration - 1e-4);
+        const alone = await captionPage(1);
+        await alone.seek(t);
+        const picture = join(outDir(dir, 'render'), `.captions-check-${process.pid}.png`);
+        mkdirSync(dirname(picture), { recursive: true });
+        writeFileSync(picture, await alone.capture({ format: 'png' }));
+        await probe.film.seek(t);
+        same = await alike(plan, await probe.film.capture({ format: 'png' }), { stage: film.stage, rate, ground: film.ground, pictures: new Map([[plan.overlays[0].key, picture]]) });
+        rmSync(picture, { force: true });
+        break;
       }
-      return film;
-    })().catch(() => null)
-    : null;
-  await probe.film.close();
+      film.captions.still = same;
+      await closeCaptionPages();
+    }
+    return film;
+  };
 
   /* a page without a duration has no end: it is rendered by a range */
   const end = meta.duration ?? Infinity;
@@ -326,6 +320,8 @@ export async function render(args, opts = {}) {
         return copy ? { file: copy, from: range?.from ?? 0 } : null;
       } }).catch(() => null)
     : null;
+  const footage = !composing && canDirect ? await runDirect().catch(() => null) : null;
+  await probe.film.close().catch(() => {});
   prepared(0.5);
   const inChunks = (/** @type {{ a: number, b: number }} */ run) => Array.from({ length: Math.ceil((run.b - run.a) / (CHUNK_SECONDS * second)) }, (_, i) => ({ a: run.a + i * CHUNK_SECONDS * second, b: Math.min(run.b, run.a + (i + 1) * CHUNK_SECONDS * second) }));
   /** @type {Set<{ a: number, b: number }>} the chunks composed here */
@@ -348,7 +344,9 @@ export async function render(args, opts = {}) {
   /* the browsers draw the rest: as many as those frames are worth. (Named apart from keeps-change's drawnFrames, which
      the check below calls: a count of this name hid it, and every master drawn by the tabs went to the processor's
      encoder, its check failing at once) */
-  const framesToDraw = Math.max(1, chunks.reduce((n, c) => n + (plans.has(c) || composedPlans.has(c) ? 0 : c.b - c.a), 0));
+  const rawFramesToDraw = chunks.reduce((n, c) => n + (plans.has(c) || composedPlans.has(c) ? 0 : c.b - c.a), 0);
+  const framesToDraw = Math.max(1, rawFramesToDraw);
+  const needPagesNow = rawFramesToDraw > 0 || Boolean(opts.keepsChange && !clearFormat);
   const workers = Math.max(1, Math.min(pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), framesToDraw, each)), framesToDraw, chunks.length));
   /** @type {string[]} videos whose copy could not be made: drawn as they are, said as it happens and in the result */
   const uncopied = [];
@@ -509,14 +507,16 @@ export async function render(args, opts = {}) {
   };
   const unlessCancelled = (/** @type {Promise<any>} */ step) => { step.catch(() => {}); return Promise.race([step, cancelled, crashed]); };
   try {
-    /* a browser each: pages sharing one browser share its GPU process, and stop getting faster after three or four */
-    const more = pool ? lent.slice(1, workers) : await unlessCancelled(Promise.all(Array.from({ length: workers - 1 }, () => launch().then((b) => { browsers.push(b); return b; }))));
+    /* Skip opening render tabs when 100% of chunks are composed/straight and no keepsChange check is needed. */
+    const more = !needPagesNow ? [] : pool ? lent.slice(1, workers) : await unlessCancelled(Promise.all(Array.from({ length: workers - 1 }, () => launch().then((b) => { browsers.push(b); return b; }))));
     for (const b of [browser, ...more]) watch(b);
-    const opening = [browser, ...more].map((b) => FilmPage.open(b, site.url, entry, { scale, transparent: alpha }).then((p) => { tabs.push(p); return p; }));
-    const pages = await unlessCancelled(Promise.all(opening));
+    /** @type {FilmPage[]} */
+    let pages = needPagesNow
+      ? await unlessCancelled(Promise.all([browser, ...more].map((b) => FilmPage.open(b, site.url, entry, { scale, transparent: alpha }).then((p) => { tabs.push(p); return p; }))))
+      : [];
     prepared(0.75);
     /* a film paints its stage behind its clips (black, or its own background): with alpha, only what the clips draw is kept */
-    if (alpha && isFilm) await Promise.all(pages.map((p) => p.page.addStyleTag({ content: 'html, body { background: transparent !important; }' })));
+    if (alpha && isFilm && pages.length) await Promise.all(pages.map((p) => p.page.addStyleTag({ content: 'html, body { background: transparent !important; }' })));
     /* master on the graphics chip (a host's `keepsChange`: the processor's master format beside it): the chip's
        encoder holds still a change of a level or two where the picture is flat (a grain, a dither), and a film that
        has one would not be the picture its preview shows. A few moments of it, encoded and compared, tell: such a
@@ -648,7 +648,7 @@ export async function render(args, opts = {}) {
          and two at once come to less than one (a 4K master: 11 frames a second against 13) */
       const readQueue = [...read];
       /* (footage read straight draws its captions' pictures in one page as it goes: one at a time) */
-      const together = composing && /videotoolbox|nvenc|qsv|amf|mf$/.test(encoderOf(f.video)) ? Math.max(1, Math.min(3, Math.floor(machine().cores / 2))) : 1;
+      const together = composing && /videotoolbox|nvenc|qsv|amf|mf$/.test(encoderOf(f.video)) ? Math.max(1, Math.min(6, Math.floor(machine().cores / 2))) : 1;
       const readOne = async () => {
         for (let c = readQueue.shift(); c; c = readQueue.shift()) {
           if (stop.signal.aborted) return;
@@ -714,6 +714,11 @@ export async function render(args, opts = {}) {
             copies = new Map([...copies, ...await browserCopies(browser, site.url, root, late, { signal: opts.signal, slow: true, fine: !!opts.fine, failed: () => {} })]);
           }
           left.push(...refused);
+          if (!pages.length) {
+            const fallbackPage = await unlessCancelled(FilmPage.open(browser, site.url, entry, { scale, transparent: alpha }).then((p) => { tabs.push(p); return p; }));
+            if (alpha && isFilm) await fallbackPage.page.addStyleTag({ content: 'html, body { background: transparent !important; }' });
+            pages = [fallbackPage];
+          }
           await unlessCancelled(Promise.all(pages.map((film) => draw(film)())));
         }
       } catch (e) {
@@ -974,6 +979,9 @@ function alphaWatch() {
   return watch;
 }
 
+/** Browser tabs that have already completed their 2-frame warmup capture. */
+const warmedTabs = new WeakSet();
+
 /**
  * Frames [a, b) of one page into one file; sub-frames are averaged by ffmpeg (tmix) and every n-th kept. `drawn` is
  * told once the last frame is in, while the encoder finishes (the page is free for the next part); `failed`, a
@@ -1018,14 +1026,13 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
   let previous = null, held = 0;
   const wait = (pending) => encoderWait(pending, { signal, timeoutMs: encoderTimeoutMs, alive });
   try {
-    /* a tab's first two pictures come out a little off the rest (a transparent page's soft edges, by a level or two):
-       two are taken and thrown away first, of the two frames before this part (of its first frame for the render's
-       first part), so a frame is the same however many browsers share the render. They warm the tab, not the
-       picture: each is drawn as a preview (SPEC §2), so a page that takes many samples of its own takes one. Drawn
-       whole, the two frames of a path-traced shot before a part took 32 s before 60 frames of a title that took 2 */
-    for (const f of [a - 2, a - 1].map((n) => Math.max(first, n))) {
-      await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4), { preview: true });
-      await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
+    /* Warm up each browser tab once (not 2 wasted captures on every single 10s chunk). */
+    if (!warmedTabs.has(film)) {
+      warmedTabs.add(film);
+      for (const f of [a - 2, a - 1].map((n) => Math.max(first, n))) {
+        await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4), { preview: true });
+        await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
+      }
     }
     for (let f = a; f < b; f++) {
       if (signal?.aborted) {

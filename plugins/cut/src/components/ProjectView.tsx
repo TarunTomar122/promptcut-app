@@ -5456,6 +5456,22 @@ export function ProjectView({ projectId, onProject }: {
     </>)}
     <ExportTray ref={exportTrayRef} projectId={projectId} onError={showError} />
   </>), [barDoes, exportAway, exportOpen, projectId, showError, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Stable callbacks & props for React.memo(Timeline) so playback ticks don't re-render the 6,100-line timeline. */
+  const onTimelineRelink = React.useCallback((block: TimelineBlock, path: string | null) => { void relinkBlock(block, path); }, [relinkBlock]);
+  const onTimelineSeek = React.useCallback((ms: number) => { seek(ms); }, [seek]);
+  const onTimelineCompound = React.useCallback((blocks: readonly TimelineBlock[]) => { void makeCompound(blocks).then((err) => { if (err) toast.showError(err); }); }, [makeCompound, toast]);
+  const onTimelineUncompound = React.useCallback((block: TimelineBlock) => { void breakCompound(block).then((err) => { if (err) toast.showError(err); }); }, [breakCompound, toast]);
+  const outerId = loaded?.outer?.id;
+  const outerName = loaded?.outer?.name;
+  const outerFolder = loaded?.outer?.folder;
+  const timelineCrumb = React.useMemo(
+    () => (outerId && outerName != null && outerFolder != null ? { outer: outerName, name: outerFolder, onBack: () => onProject(outerId) } : null),
+    [outerId, outerName, outerFolder, onProject],
+  );
+  const frozenTimeRef = React.useRef(timeMs);
+  if (!playing) frozenTimeRef.current = timeMs;
+  const timelineTimeMs = playing ? frozenTimeRef.current : timeMs;
+
   const stageW = stage.w, stageH = stage.h, filmClips = filmSummary.clips;
   /* what the edit knows of the film, said on the project's card: its length, its picture's size, its rate, its clips */
   const topBarAbout = React.useMemo(() => ({
@@ -5933,15 +5949,15 @@ export function ProjectView({ projectId, onProject }: {
                     lens={lensSource}
                     mediaTrouble={timelineTrouble}
                     relinkCandidates={relinkCandidates}
-                    onRelink={(block, path) => void relinkBlock(block, path)}
+                    onRelink={onTimelineRelink}
                     onViewChange={setThumbView}
                     tracks={editTracks}
                     clipLanes={clipLanes}
                     totalMs={totalMs}
-                    timeMs={timeMs}
+                    timeMs={timelineTimeMs}
                     clock={playing ? clock : null}
                     playing={playing}
-                    onSeek={(ms) => seek(ms)}
+                    onSeek={onTimelineSeek}
                     onScrubPreview={scrubPreview}
                     onScrubCommit={scrubCommit}
                     onSkimPreview={pickedMedia ? undefined : skimPreview}
@@ -5951,10 +5967,10 @@ export function ProjectView({ projectId, onProject }: {
                     onAddCaption={addCaption}
                     onDetachAudio={detachAudio}
                     onAddStreams={addStreams}
-                    onCompound={(blocks) => { void makeCompound(blocks).then((err) => { if (err) toast.showError(err); }); }}
-                    onUncompound={(block) => { void breakCompound(block).then((err) => { if (err) toast.showError(err); }); }}
+                    onCompound={onTimelineCompound}
+                    onUncompound={onTimelineUncompound}
                     onEnterCompound={enterCompound}
-                    crumb={loaded?.outer ? { outer: loaded.outer.name, name: loaded.outer.folder, onBack: () => onProject(loaded.outer!.id) } : null}
+                    crumb={timelineCrumb}
                     cover={APP ? undefined : coverTile}
                     onEditBlocks={editBlocks}
                     onEditOps={editOps}
