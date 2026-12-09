@@ -21,8 +21,8 @@ export const RECIPES = Object.freeze({
     name: 'My X edit',
     loudness: -14,
     voice: true,
-    about: 'Cut ums · mirror back · soft film · quiet captions',
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'portra-film', strength: 50 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] } },
+    about: 'Cut ums · mirror back · clean look · quiet captions',
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'clean-natural', strength: 90 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] } },
   },
   'dev-explainer': {
     name: 'Dev explainer',

@@ -19,7 +19,8 @@ import { LITE_EDIT, liteOverrides } from '../lib/lite-edit';
 export { LITE_EDIT };
 
 type Recipe = { name: string; about?: string; modules?: unknown };
-const RECIPE_KEY = 'promptcut.recipe';
+/* the recipe last picked (plugins/autocut ui.js PICKED: v2 since the default became Clean natural, mirrored) */
+const RECIPE_KEY = 'promptcut.recipe.v2';
 const OWN_KEY = 'promptcut.recipes.v1';
 const VIDEO = /\.(mp4|mov|m4v|mkv|webm|avi|mts|m2ts|hevc|3gp)$/i;
 

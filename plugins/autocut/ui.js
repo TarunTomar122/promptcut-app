@@ -36,7 +36,8 @@ const presetOfFile = (look) => look?.preset ?? (/\/promptcut-([a-z0-9-]+)-[0-9a-
 
 /* recipes: the server's (recipes.mjs), then the person's own, kept in this browser */
 const KEEP = 'promptcut.recipes.v1';
-const PICKED = 'promptcut.recipe';
+/* v2 (12-09): the default became Clean natural, mirrored, quiet captions; a recipe picked before starts there again */
+const PICKED = 'promptcut.recipe.v2';
 const OPENED = 'promptcut.modules.open';
 const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key, value) => { try { localStorage.setItem(key, value); return true; } catch { return false; } };
