@@ -43,6 +43,13 @@ test('a page in a page\'s place loses the old page\'s tweaks', () => {
   assert.deepEqual(clip, { id: 'card', src: 'scenes/b.html', time: [0, 3] });
 });
 
+test('an effect swapped for another keeps the length it was given, not the new one\'s own', () => {
+  const fx: Clip = { id: 'fx', src: 'effects/phone-frame/film.html', at: 2, time: [0, 9.5] };
+  const { clip, shortMs } = replaced(fx, 9500, { path: 'effects/comic-panel/film.html', kind: 'page', durationMs: 4000 });
+  assert.deepEqual(clip, { id: 'fx', src: 'effects/comic-panel/film.html', at: 2, time: [0, 9.5] });
+  assert.equal(shortMs, 0);
+});
+
 test('a sound takes a sound, or a video\'s own sound; never a picture', () => {
   const bed: Clip = { id: 'bed', src: 'assets/bed.mp3', time: [0, 10], volume: 0.4 };
   assert.deepEqual(replaced(bed, 10_000, { path: 'assets/other.wav', kind: 'audio', durationMs: 30_000 }).clip, { ...bed, src: 'assets/other.wav' });

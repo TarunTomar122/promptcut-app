@@ -1,8 +1,8 @@
 /**
  * Replace a clip: another file in its place. The clip keeps its id, its place, its length
- * and its look (box, class, style); the new file plays from its start for that long, at the clip's speed. A file
- * shorter than that makes the clip shorter (`shortMs` says by how much); a still or a page without an end lasts the
- * clip's length. A picture is replaced by a picture (a video, a still, a page), a sound by a sound (a sound file, or a
+ * and its look (box, class, style); the new file plays from its start for that long, at the clip's speed. A video or
+ * sound file shorter than that makes the clip shorter (`shortMs` says by how much); a still or a page (an effect, a
+ * title: it holds its last frame) lasts the clip's length, whatever length it came with. A picture is replaced by a picture (a video, a still, a page), a sound by a sound (a sound file, or a
  * video's own sound).
  */
 import { filmSrcIsPage, filmSrcIsStill, filmSrcKind } from '@promptcut/film/page';
@@ -33,7 +33,8 @@ export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile): Repla
   if (!canReplace(clip, file)) return { error: 'kind' };
   const sound = familyOfClip(clip) === 'sound';
   const page = filmSrcIsPage(file.path);
-  const endless = filmSrcIsStill(file.path) || file.kind === 'image' || (page && (file.endless || !(file.durationMs! > 0)));
+  /* a page keeps the length the clip was given: an effect swapped for another keeps the stretch it was set to cover */
+  const endless = filmSrcIsStill(file.path) || file.kind === 'image' || page;
   const edits: { prop: string; value: PropValue }[] = [{ prop: 'src', value: file.path }];
   const secs = (ms: number) => Math.round(ms) / 1000;
   let shortMs = 0;
