@@ -12,7 +12,7 @@ import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
 import { probeVideo } from './speech.mjs';
 import { findSpots } from './spots.mjs';
 import { bundledLook } from 'promptcut/kernel/server/library';
-import { applyModules, getModules, inspectPlan, placeSource, previewLayers, readTakes } from './edit.mjs';
+import { applyModules, captionsNow, getModules, inspectPlan, placeSource, previewLayers, readTakes } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
 import { customPrompt, customSpec, isBrollStyle, readBrollStyle, readCustomStyle, refreshKits, styledClip, stylesOf, withBrollStyle, withBrollStyleMeta, writeCustomStyle } from './broll-style.mjs';
 import { getReference } from './reel/reference.mjs';
@@ -519,6 +519,12 @@ export default function routes(studio) {
     return name === 'apply' || name === 'modules' ? runEdit(project.path, requestId, name, perform, controller) : perform();
   };
   return {
+    /* an Auto Cut caption track in step with the timeline (edit.mjs captionsNow): the cut plugin asks after an edit */
+    'GET /projects/:id/captions-now': async ({ params, url }) => {
+      const src = url.searchParams.get('src') ?? '';
+      if (!src) throw new HttpError(400, 'Which caption track?');
+      return captionsNow((await studio.project(params.id)).path, src);
+    },
     'GET /projects/:id/modules': async ({ params, url }) => {
       const project = await studio.project(params.id);
       const input = Object.fromEntries(url.searchParams);

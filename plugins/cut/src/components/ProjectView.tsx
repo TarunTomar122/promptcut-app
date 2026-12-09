@@ -2669,6 +2669,34 @@ export function ProjectView({ projectId, onProject }: {
     }, 300);
     return () => { gone = true; window.clearTimeout(timer); };
   }, [projectId, saidKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* Auto Cut's captions in step with its clips (plugins/autocut captionsNow): after a clip is pulled longer or cut
+     shorter, the words now shown get captions and the words gone lose theirs, a fixed word kept. Only after an edit
+     here, never as the project opens; one step of the history */
+  const autoCaptionSrcs = React.useMemo(() => (film.film?.tracks ?? []).flatMap((tr) => (
+    tr.captions && tr.attrs?.['data-promptcut-owner'] ? [tr.captions.src] : []
+  )), [film.film]);
+  const clipsKey = React.useMemo(() => (autoCaptionSrcs.length ? JSON.stringify((film.film?.tracks ?? []).flatMap((tr) => (
+    tr.captions ? [] : tr.clips.map((c) => [c.id, c.at ?? 0, c.time ?? null, c.speed ?? 1])
+  ))) : null), [film.film, autoCaptionSrcs]);
+  const clipsKeyWas = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const was = clipsKeyWas.current;
+    clipsKeyWas.current = clipsKey;
+    if (clipsKey == null || was == null || was === clipsKey) return undefined;
+    let gone = false;
+    const timer = window.setTimeout(() => {
+      for (const src of autoCaptionSrcs) {
+        void fetch(`/api/plugins/autocut/projects/${encodeURIComponent(projectId)}/captions-now?src=${encodeURIComponent(src)}`)
+          .then((r) => (r.ok ? r.json() : null), () => null)
+          .then(async (body: { text?: string | null } | null) => {
+            if (gone || typeof body?.text !== 'string') return;
+            const why = await writeCaptionTrack(projectId, src, readVtt(body.text), 'plugin.cut.captionTrack.stepFollow');
+            if (why) toast.show(why);
+          });
+      }
+    }, 600);
+    return () => { gone = true; window.clearTimeout(timer); };
+  }, [projectId, clipsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const relinkInputRef = React.useRef<HTMLInputElement>(null);
   const relinkTarget = React.useRef<TimelineBlock | null>(null);
   const relinkBlock = React.useCallback(async (block: TimelineBlock, path: string | null) => {

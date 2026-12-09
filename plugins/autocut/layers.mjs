@@ -202,6 +202,34 @@ export function timelineCaptionVtt(film, clips, words, sourceFrom, sourceLength,
   return placedCaptionVtt(placed, duration, preset, 0);
 }
 
+/**
+ * Captions on the timeline (`there`) brought in step with the same captions made again from the words and the clips
+ * as they are now (`fresh`): a cue there stays (its words, any the person fixed, its look and place) while fresh
+ * captions are said over it; one over words no longer in the film goes; fresh ones over footage with no caption (a
+ * clip pulled longer) come in, placed and looking like the rest. A cue of words the take never said (typed in by the
+ * person: most of its words never said) always stays. The text as it was when nothing changes; null when either is not captions.
+ */
+export function mergeCaptionVtt(there, fresh, words) {
+  let was, now;
+  try { was = readVtt(there); now = readVtt(fresh); } catch { return null; }
+  if (!was || !now) return null;
+  const said = (text) => cuePlain(text).toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+  const heard = new Set(words.flatMap((word) => said(word.text)));
+  const overlap = (a, b) => Math.min(a.end, b.end) - Math.max(a.start, b.start);
+  const covers = (a, b) => overlap(a, b) > 0.5 * Math.min(a.end - a.start, b.end - b.start);
+  /* typed in: most of its words never said (a fixed word or two leaves it the take's) */
+  const typed = (cue) => { const list = said(cue.text); return list.filter((word) => heard.has(word)).length * 2 < list.length; };
+  const kept = was.cues.filter((cue) => typed(cue) || now.cues.some((f) => covers(cue, f)));
+  const added = now.cues.filter((f) => !kept.some((cue) => overlap(cue, f) > 0.05));
+  if (!added.length && kept.length === was.cues.length) return there;
+  const used = new Set(kept.map((cue) => cue.id));
+  let n = 0;
+  const free = () => { do n += 1; while (used.has(`c${n}`)); used.add(`c${n}`); return `c${n}`; };
+  const settings = was.cues[0]?.settings;
+  const cues = [...kept, ...added.map((f) => ({ ...f, id: free(), ...(settings ? { settings } : {}) }))].sort((a, b) => a.start - b.start);
+  return writeVtt({ ...was, cues });
+}
+
 function placedCaptionVtt(words, duration, preset, offset) {
   const kept = words.filter((word) => !isFiller(word.text));
   if (!kept.length) return null;

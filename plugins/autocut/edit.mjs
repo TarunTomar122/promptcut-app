@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
 import { chainOf, isImportedLut, partsOf, roleOf, withChain, withLayer, withoutLayer, withScreen } from 'promptcut/color';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
-import { fittedLook, hash, lookStyle, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
+import { fittedLook, hash, lookStyle, mergeCaptionVtt, readLook, restyleVtt, timelineCaptionVtt, writeProjectAsset } from './layers.mjs';
 import { cutPlan, PACES, planCuts, round } from './planner.mjs';
 import { fitFades, frameTimes, joinFades, probeVideo, readSpeech, recoverSkipped, transcribe, withScratch } from './speech.mjs';
 import { verifyPlan } from './verify.mjs';
@@ -312,6 +312,27 @@ export async function readTakes(root, input = {}, { signal } = {}) {
     read++;
   }
   return { read };
+}
+
+/**
+ * An Auto Cut caption track (`src`) in step with its clips as the timeline has them now (mergeCaptionVtt): made again
+ * from the take's words and merged into the file there. `text` is null when the track is not Auto Cut's or nothing
+ * would change; the timeline writes it, one step of its history.
+ */
+export async function captionsNow(root, src) {
+  const film = await library('film');
+  const current = await film.readProjectFilm(root);
+  const track = current.value?.tracks.find((t) => t.captions?.src === src && t.attrs?.[OWNER]);
+  if (!track) return { text: null };
+  const { anchor, original, saved } = await sourceOf(root, { clipId: track.attrs[OWNER] }).catch(() => ({}));
+  const words = saved?.analysis?.words;
+  const style = saved?.modules?.captions?.style ?? 'quiet';
+  if (!anchor || !words?.length || !saved.report?.duration_before) return { text: null };
+  const fresh = timelineCaptionVtt(film, ownedVideo(film, current.value, anchor.id, original.src), words,
+    original.time?.[0] ?? 0, saved.report.duration_before, style);
+  const there = await readFile(readable(root, src), 'utf8').catch(() => null);
+  const merged = there && fresh ? mergeCaptionVtt(there, fresh, words) : null;
+  return { text: merged && merged !== there ? merged : null };
 }
 
 export async function getModules(root, input = {}) {

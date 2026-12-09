@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readVtt, writeVtt } from 'promptcut/kernel/webvtt';
+import { library } from 'promptcut/plugin-server';
+import { mergeCaptionVtt, timelineCaptionVtt } from '../layers.mjs';
+
+const film = await library('film');
+/* three sentences, a pause between: 0–1.5, 2.2–2.8 (cut out at first), 4.2–5.6 */
+const words = [
+  { start: 0.1, end: 0.6, text: 'Hello' }, { start: 0.7, end: 1.4, text: 'cloud.' },
+  { start: 2.2, end: 2.8, text: 'Hidden.' },
+  { start: 4.2, end: 4.8, text: 'Then' }, { start: 4.9, end: 5.6, text: 'more.' },
+];
+const vtt = (clips) => timelineCaptionVtt(film, clips, words, 0, 6, 'quiet');
+const plain = (text) => readVtt(text).cues.map((c) => [c.id, c.text, Math.round(c.start * 100) / 100]);
+
+test('a clip pulled longer: the words it shows now get captions, the others keep theirs and their fixes', () => {
+  const before = readVtt(vtt([{ id: 'v1', src: 'a.mp4', time: [0, 2] }, { id: 'v2', src: 'a.mp4', at: 2, time: [4, 6] }]));
+  assert.deepEqual(before.cues.map((c) => c.text), ['Hello cloud.', 'Then', 'more.']);
+  /* the person fixed a word; the edit pulled v1 to 3 s and moved what follows (its captions too) 1 s on */
+  const there = writeVtt({ ...before, cues: before.cues.map((c, i) => (i === 0 ? { ...c, text: 'Hello Claude.' } : { ...c, start: c.start + 1, end: c.end + 1 })) });
+  const fresh = vtt([{ id: 'v1', src: 'a.mp4', time: [0, 3] }, { id: 'v2', src: 'a.mp4', at: 3, time: [4, 6] }]);
+  const merged = mergeCaptionVtt(there, fresh, words);
+  assert.deepEqual(plain(merged), [['c1', 'Hello Claude.', 0.1], ['c4', 'Hidden.', 2.2], ['c2', 'Then', 3.2], ['c3', 'more.', 3.9]]);
+  assert.equal(readVtt(merged).cues[1].settings, before.cues[0].settings);
+  /* nothing changes: the same text back */
+  assert.equal(mergeCaptionVtt(merged, fresh, words), merged);
+});
+
+test('a clip cut shorter: the words gone lose their captions; a caption the person typed stays', () => {
+  const full = readVtt(vtt([{ id: 'v1', src: 'a.mp4', time: [0, 6] }]));
+  const typed = { id: 'c9', start: 3, end: 3.5, settings: '', text: 'Subscribe!' };
+  /* a fixed word does not make a caption typed: it goes with its footage */
+  const fixed = full.cues.map((c) => (c.text === 'Hello cloud.' ? { ...c, text: 'Hallo cloud.' } : c));
+  const there = writeVtt({ ...full, cues: [...fixed, typed].sort((a, b) => a.start - b.start) });
+  const fresh = vtt([{ id: 'v1', src: 'a.mp4', time: [4, 6], at: 4 }]);
+  assert.deepEqual(plain(mergeCaptionVtt(there, fresh, words)).map((c) => c[1]), ['Subscribe!', 'Then', 'more.']);
+});

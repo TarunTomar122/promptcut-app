@@ -90,6 +90,7 @@
     "stepNew": "New caption track",
     "stepPlace": "Moved the captions on the picture",
     "stepRemake": "Make captions again",
+    "stepFollow": "Captions follow the cut",
     "stepRemove": "Deleted captions",
     "stepSplit": "Split a caption",
     "stepText": "Edited a caption",
