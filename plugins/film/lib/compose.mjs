@@ -207,6 +207,20 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
   const rows = new Map(doc.tracks.flatMap((t) => t.clips.map((c) => [c.id, c])));
   /** @type {Map<string, Promise<Record<string, any> | null>>} */
   const streams = new Map();
+  /* Kick off all unique media ffprobes in parallel instead of awaiting each layer sequentially. */
+  for (const f of facts.layers) {
+    if (f.kind === 'page') continue;
+    const row = rows.get(f.id);
+    if (!row) continue;
+    try {
+      const file = fileOf(root, entry, srcHref(row.src));
+      if (!/^[a-z][a-z0-9+.-]*:|^\/\//i.test(row.src) && existsSync(file) && !streams.has(file)) {
+        const p = probed(file);
+        p.catch(() => {});
+        streams.set(file, p);
+      }
+    } catch { /* handled per-layer below */ }
+  }
   /** @type {Layer[]} */
   const layers = [];
   for (const f of facts.layers) {
@@ -365,9 +379,9 @@ export async function pageStates(pages, f0, f1, fps, duration) {
   /** @type {Map<number, number>} */
   const seen = new Map([[0, 0]]);
   let next = 1;
-  for (let a = f0; a < f1; a += 240) {
+  for (let a = f0; a < f1; a += 960) {
     const times = [];
-    for (let f = a; f < Math.min(f1, a + 240); f++) times.push(secondOf(f, fps, duration));
+    for (let f = a; f < Math.min(f1, a + 960); f++) times.push(secondOf(f, fps, duration));
     const got = await pages.page.evaluate(pagesAt, times);
     got.forEach((d, i) => {
       if (d == null) { states[a - f0 + i] = next++; return; }
@@ -568,12 +582,17 @@ export async function compose(plan, film, file, { size, scale, rate, format, pic
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = composeGraph(plan, film, { size, scale, rate, decoding, pictures });
-    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', cwd: looksDir(), onFrames });
+    let encodedFrames = 0;
+    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], {
+      what: 'ffmpeg',
+      cwd: looksDir(),
+      onFrames: (n) => { encodedFrames = n; onFrames?.(n); },
+    });
     const stop = () => run.proc.kill('SIGKILL');
     signal?.addEventListener('abort', stop, { once: true });
     try {
       await run.done;
-      const frames = await framesIn(file);
+      const frames = encodedFrames === plan.frames ? encodedFrames : await framesIn(file);
       if (frames !== plan.frames) throw new Error(`ffmpeg: ${frames} frames composed, ${plan.frames} wanted`);
       return;
     } catch (e) {

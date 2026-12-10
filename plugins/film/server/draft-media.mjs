@@ -40,7 +40,7 @@ export async function compactDraftPng(file, { fps, signal }) {
   const rate = exactRate(fps), before = (await stat(file)).size;
   const probe = async (/** @type {string} */ path) => JSON.parse((await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
     '-show_entries', 'stream=codec_name,width,height:packet=pts_time,duration_time', '-of', 'json', path], { signal, maxBuffer: 32 << 20, windowsHide: true })).stdout);
-  const pixels = async (/** @type {string} */ path) => (await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-threads', '2', '-i', path,
+  const pixels = async (/** @type {string} */ path) => (await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-i', path,
     '-map', '0:v:0', '-vf', `fps=${ffmpegRate(rate)},format=rgba`, '-f', 'hash', '-hash', 'sha256', '-'], { signal, windowsHide: true })).stdout.trim();
   try {
     const original = await probe(file);
@@ -51,15 +51,15 @@ export async function compactDraftPng(file, { fps, signal }) {
       // Estimate PNG on a short middle sample before spending a full second encode on photographic frames.
       // The full candidate still has to earn its bytes and pass every pixel and timestamp below.
       const n = original.packets.length, take = Math.min(12, n), from = Math.floor((n - take) / 2);
-      await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '2', '-i', file,
+      await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-i', file,
         '-an', '-vf', `trim=start_frame=${from}:end_frame=${from + take},setpts=PTS-STARTPTS,format=rgba`,
-        '-frames:v', String(take), '-fps_mode', 'passthrough', '-c:v', 'png', '-compression_level', '3', '-pred', 'sub', '-threads', '2', sample], { signal, windowsHide: true });
+        '-frames:v', String(take), '-fps_mode', 'passthrough', '-c:v', 'png', '-compression_level', '3', '-pred', 'sub', sample], { signal, windowsHide: true });
       if ((await stat(sample)).size * n / take < before * 0.9) codec = 'png';
     }
-    await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '2', '-i', file,
+    await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-i', file,
       '-map', '0:v:0', '-map', '0:a?', '-vf', codec === 'png' ? 'format=rgba' : 'format=argb', '-fps_mode', 'passthrough', '-c:v', codec,
       ...(codec === 'png' ? ['-compression_level', '3', '-pred', 'sub'] : ['-g', String(Math.max(1, Math.round(fps * 10)))]),
-      '-threads', '2', '-enc_time_base', `${rate.den}:${rate.num}`,
+      '-enc_time_base', `${rate.den}:${rate.num}`,
       '-bsf:v', `setts=duration=1/((${ffmpegRate(rate)})*TB)`, '-c:a', 'copy', temporary], { signal, windowsHide: true });
     const after = (await stat(temporary)).size;
     if (after >= before * 0.9) return null;
@@ -67,8 +67,9 @@ export async function compactDraftPng(file, { fps, signal }) {
     const clock = (/** @type {any} */ p) => [Number(p.pts_time), Number(p.duration_time)].map((v) => Math.round(v * 1e6));
     if (made.streams?.[0]?.width !== original.streams[0].width || made.streams?.[0]?.height !== original.streams[0].height
       || made.packets?.length !== original.packets.length
-      || made.packets.some((/** @type {any} */ p, /** @type {number} */ i) => JSON.stringify(clock(p)) !== JSON.stringify(clock(original.packets[i])))
-      || await pixels(file) !== await pixels(temporary)) return null;
+      || made.packets.some((/** @type {any} */ p, /** @type {number} */ i) => JSON.stringify(clock(p)) !== JSON.stringify(clock(original.packets[i])))) return null;
+    const [origHash, madeHash] = await Promise.all([pixels(file), pixels(temporary)]);
+    if (origHash !== madeHash) return null;
     await replace(temporary, file, signal);
     return { codec, before, after };
   } catch (e) {
@@ -105,15 +106,21 @@ export async function premultiplyDraftPng(file, { fps, signal }) {
   const filter = await premultiplyFilter();
   const packets = async (/** @type {string} */ path) => JSON.stringify(JSON.parse((await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
     '-show_entries', 'packet=pts_time,duration_time', '-of', 'json', path], { signal, maxBuffer: 32 << 20, windowsHide: true })).stdout).packets ?? []);
-  const pixels = async (/** @type {string} */ path, /** @type {string} */ vf) => (await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-threads', '2', '-i', path,
+  const pixels = async (/** @type {string} */ path, /** @type {string} */ vf) => (await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-i', path,
     '-map', '0:v:0', '-vf', vf, '-fps_mode', 'passthrough', '-f', 'hash', '-hash', 'sha256', '-'], { signal, windowsHide: true })).stdout.trim();
   try {
-    await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '2', '-i', file,
+    await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-i', file,
       '-map', '0:v:0', '-map', '0:a?', '-vf', filter, '-fps_mode', 'passthrough',
-      '-c:v', 'png', '-compression_level', '3', '-pred', 'sub', '-threads', '2', '-enc_time_base', `${rate.den}:${rate.num}`,
+      '-c:v', 'png', '-compression_level', '3', '-pred', 'sub', '-enc_time_base', `${rate.den}:${rate.num}`,
       '-bsf:v', `setts=duration=1/((${ffmpegRate(rate)})*TB)`, '-c:a', 'copy', temporary], { signal, windowsHide: true });
-    if (await packets(temporary) !== await packets(file)) throw new Error('draft premultiply changed the frames\' timing');
-    if (await pixels(temporary, 'format=rgba') !== await pixels(file, filter)) throw new Error('draft premultiply did not keep the multiplied colors');
+    const [tempPkt, filePkt, tempPx, filePx] = await Promise.all([
+      packets(temporary),
+      packets(file),
+      pixels(temporary, 'format=rgba'),
+      pixels(file, filter),
+    ]);
+    if (tempPkt !== filePkt) throw new Error('draft premultiply changed the frames\' timing');
+    if (tempPx !== filePx) throw new Error('draft premultiply did not keep the multiplied colors');
     await replace(temporary, file, signal);
   } finally { await rm(temporary, { force: true }); }
 }
@@ -143,21 +150,33 @@ export async function splitDraftPng(file, analysis, { fps, frames, signal }) {
   const rate = ffmpegRate(exactRate(fps));
   const temps = parts.map((_, i) => `${file}.split-${i}.mov`);
   const graph = (/** @type {DraftPart} */ p) => `fps=${rate},trim=start_frame=${p.from}:end_frame=${p.to},setpts=PTS-STARTPTS`;
-  const pixels = async (/** @type {string} */ path, /** @type {string} */ filter, /** @type {number} */ count) => (await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-threads', '2', '-i', path,
+  const pixels = async (/** @type {string} */ path, /** @type {string} */ filter, /** @type {number} */ count) => (await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-i', path,
     '-map', '0:v:0', '-vf', `${filter},format=rgba`, '-frames:v', String(count), '-f', 'hash', '-hash', 'sha256', '-'], { signal, windowsHide: true })).stdout.trim();
   let accepted = false;
   try {
-    for (const [i, part] of parts.entries()) {
-      const count = part.to - part.from;
-      // This editor build contracts RGB tagged full-range a second time. Its tested TV flag retains the RGB
-      // samples (verified below) and avoids that decode bug. Never apply this profile to unverified editors.
-      const codec = part.opaque ? ['-vf', `${graph(part)},format=rgb24`, '-c:v', 'libx264rgb', '-preset', 'veryfast', '-crf', '0', '-colorspace', 'rgb', '-color_range', 'tv']
-        : ['-vf', `${graph(part)},format=rgba`, '-c:v', 'png', '-compression_level', '3', '-pred', 'sub'];
-      await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '2', '-i', file, '-an', ...codec,
-        '-threads', '2', '-frames:v', String(count), '-r', rate, temps[i]], { signal, windowsHide: true });
-      const { stdout } = await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', temps[i]], { signal, windowsHide: true });
-      if (Number(stdout.trim()) !== count || await pixels(file, graph(part), count) !== await pixels(temps[i], 'setpts=PTS-STARTPTS', count)) return null;
-    }
+    let failed = false;
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(3, parts.length) }, async () => {
+      while (next < parts.length && !failed) {
+        const i = next++;
+        const part = parts[i];
+        const count = part.to - part.from;
+        // This editor build contracts RGB tagged full-range a second time. Its tested TV flag retains the RGB
+        // samples (verified below) and avoids that decode bug. Never apply this profile to unverified editors.
+        const codec = part.opaque ? ['-vf', `${graph(part)},format=rgb24`, '-c:v', 'libx264rgb', '-preset', 'veryfast', '-crf', '0', '-colorspace', 'rgb', '-color_range', 'tv']
+          : ['-vf', `${graph(part)},format=rgba`, '-c:v', 'png', '-compression_level', '3', '-pred', 'sub'];
+        // Three parts are made at once, each encoder on two threads as before.
+        await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '2', '-i', file, '-an', ...codec,
+          '-threads', '2', '-frames:v', String(count), '-r', rate, temps[i]], { signal, windowsHide: true });
+        const [{ stdout }, srcHash, dstHash] = await Promise.all([
+          exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', temps[i]], { signal, windowsHide: true }),
+          pixels(file, graph(part), count),
+          pixels(temps[i], 'setpts=PTS-STARTPTS', count),
+        ]);
+        if (Number(stdout.trim()) !== count || srcHash !== dstHash) { failed = true; return; }
+      }
+    }));
+    if (failed) return null;
     const sizes = await Promise.all(temps.map((p) => stat(p)));
     if (sizes.reduce((n, s) => n + s.size, 0) >= (await stat(file)).size * 0.9) return null;
     // Retain the full original until all parts pass. Export staging owns these names and is swept on cancellation.
@@ -178,7 +197,7 @@ export async function splitDraftPng(file, analysis, { fps, frames, signal }) {
 /** Scan exact alpha, never a downscaled estimate. @param {string} file @param {AbortSignal} signal @param {number} [fps] */
 export async function draftAlpha(file, signal, fps = 30) {
   const clock = exactRate(fps).fps;
-  const { stdout } = await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-threads', '2', '-i', file, '-map', '0:v:0',
+  const { stdout } = await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-i', file, '-map', '0:v:0',
     '-vf', 'format=rgba,alphaextract,signalstats,bbox=min_val=0,metadata=print:file=-', '-f', 'null', '-'], { signal, maxBuffer: 256 << 20, windowsHide: true });
   /** @type {{ opaque: boolean, from: number, to: number }[]} */
   const spans = [];

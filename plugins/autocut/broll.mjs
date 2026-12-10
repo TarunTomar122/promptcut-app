@@ -1,7 +1,7 @@
 import { currentLibraryPath } from 'promptcut/kernel/brand-compat';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
 import { readAssetSource, restrictions } from 'promptcut/kernel/server/asset-sources';
@@ -51,6 +51,57 @@ async function acquire(staged, request, signal, get) {
   if (!item?.src) throw new HttpError(422, `${request.verb} returned no usable asset.`);
   const asset = { folder, path: item.src };
   return { asset, warning, pending: [asset, ...(item.poster ? [{ folder, path: item.poster }] : [])] };
+}
+
+/**
+ * Searches begun before the shot that wants one is made (`begin(request)`, each given its own `limit`), so several
+ * are under way at once while shots are still made one after another. The `get` it gives makeBrollClips takes the
+ * search begun for the same request (the files it got moved into the folder asked for, its error thrown) or searches
+ * then: what is placed is what searching then finds. `end()` stops and throws away the ones never taken.
+ */
+export function searchAhead(staged, { signal, get = runGet, limit = 8_000 } = {}) {
+  const begun = new Map();
+  const done = new AbortController();
+  const keyOf = (verb, args, via) => JSON.stringify([verb, args, via]);
+  const drop = async (job) => {
+    const { folder } = await job;
+    if (folder) await rm(folder, { recursive: true, force: true });
+  };
+  return {
+    begin(request) {
+      const { args, via } = optionsFor(request);
+      const key = keyOf(request.verb, args, via);
+      if (begun.has(key)) return;
+      const stop = AbortSignal.any([AbortSignal.timeout(limit), done.signal, ...(signal ? [signal] : [])]);
+      begun.set(key, (async () => {
+        let folder;
+        try {
+          folder = await mkdtemp(join(staged, 'asset-'));
+          return { folder, reply: await get(folder, request.verb, args, { via, signal: stop }) };
+        } catch (error) { return { folder, error }; }
+      })());
+    },
+    async get(folder, verb, args, options) {
+      const key = keyOf(verb, args, options?.via);
+      const job = begun.get(key);
+      if (!job) return get(folder, verb, args, options);
+      begun.delete(key);
+      const found = await job;
+      if (found.error) {
+        await drop(job);
+        throw found.error;
+      }
+      for (const name of await readdir(found.folder)) await rename(join(found.folder, name), join(folder, name));
+      await drop(job);
+      return found.reply;
+    },
+    async end() {
+      const left = [...begun.values()];
+      begun.clear();
+      done.abort();
+      await Promise.all(left.map(drop));
+    },
+  };
 }
 
 async function inspectAsset(root, path, motionAllowed) {
@@ -245,11 +296,29 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
     addKeys(keys);
     prepared.push({ shot, template, motionAllowed, records, keys });
   }
-  for (const { shot, template, motionAllowed, records, keys } of prepared) {
+  /* every shot's assets fetched at once (four at a time), each run to its end; then taken shot by shot, request by
+     request, so the first error thrown is the one fetching them one after another would have thrown */
+  const fetchJobs = prepared.flatMap((item, shotIdx) => (item.shot.fetch ?? []).map((request, reqIdx) => ({ shotIdx, reqIdx, item, request })));
+  const fetchedByShot = prepared.map(() => []);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, fetchJobs.length) }, async () => {
+    while (next < fetchJobs.length) {
+      const job = fetchJobs[next++];
+      try {
+        signal?.throwIfAborted();
+        const acquired = await acquire(staged, job.request, signal, get);
+        const record = await inspectAsset(acquired.asset.folder, acquired.asset.path, job.item.motionAllowed);
+        fetchedByShot[job.shotIdx][job.reqIdx] = { acquired, record };
+      } catch (error) {
+        fetchedByShot[job.shotIdx][job.reqIdx] = { error };
+      }
+    }
+  }));
+  for (const [shotIdx, { shot, template, records, keys }] of prepared.entries()) {
     signal?.throwIfAborted();
-    for (const request of shot.fetch ?? []) {
-      const { asset, pending: files, warning } = await acquire(staged, request, signal, get);
-      const record = await inspectAsset(asset.folder, asset.path, motionAllowed);
+    for (const entry of fetchedByShot[shotIdx]) {
+      if (entry.error) throw entry.error;
+      const { acquired: { pending: files, warning }, record } = entry;
       keys.push(...addKeys(record.keys));
       records.push(record);
       pending.push(...files);

@@ -31,8 +31,11 @@ export function App() {
   /* the address is told by `popstate`, the browser's own and lib/navigate's `go` */
   const [path, setPath] = useState(location.pathname);
 
-  /* the examples and skills, read as Studio opens: a gallery opened later shows them at once */
-  useEffect(() => { sourcesApi.preload(); }, []);
+  /* Defer skills/examples preload slightly so initial project open isn't contested on boot. */
+  useEffect(() => {
+    const timer = window.setTimeout(() => { sourcesApi.preload(); }, 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
   /* the libraries on (what plugins build on: the film's): each one's page module activated as the page opens, so what
      it fills of the editor (studio/parts: a film's version played in the history, the player's settings…) is there */
   const libraries = useLibraries();

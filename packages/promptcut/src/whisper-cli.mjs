@@ -31,11 +31,16 @@ export function whisperModel() {
   });
 }
 
+let cachedCli = { env: undefined, command: null };
+
 export async function findWhisperCli() {
-  for (const command of [appEnv.PROMPTCUT_WHISPER_CLI, 'whisper-cli', '/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli']) {
+  const env = appEnv.PROMPTCUT_WHISPER_CLI;
+  if (cachedCli.command && cachedCli.env === env) return cachedCli.command;
+  for (const command of [env, 'whisper-cli', '/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli']) {
     if (!command) continue;
     try {
       await exec(command, ['--help'], { timeout: 3000, windowsHide: true });
+      cachedCli = { env, command };
       return command;
     } catch { /* another installation or Studio's Local services can still work */ }
   }

@@ -736,6 +736,13 @@ test('scene stills: the middle of each picture clip, zipped; a poster: one frame
   const jpg = readFileSync(poster.out);
   assert.equal(jpg[0], 0xff);
   assert.equal(probe(poster.out, 'stream=width,height'), '100,100');
+  /* in the film's own shape, Chromium's JPEG is taken as it is, only when it is the size asked: at a size its pixel
+     ratio rounds (67 of 90), the picture is scaled to it */
+  for (const shortEdge of [90, 67]) {
+    const own = await exported({ kind: 'poster', format: 'jpg', at: 0.25, shortEdge }, `Own ${shortEdge}`);
+    const { w, h } = dimsForShortEdge(frameBox({ w: 320, h: 180 }, 'native', 'contain'), shortEdge);
+    assert.equal(probe(own.out, 'stream=width,height'), `${w},${h}`);
+  }
 });
 
 test('picked frames export as separate images or an explicit zip, including a one-frame zip', ffmpeg, async () => {

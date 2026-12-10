@@ -59,15 +59,14 @@ const clean = (s) => String(s ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' 
 
 async function fromArchive(query, { want, fetch, signal }) {
   const items = await searchArchive([query, ...wordsOf(query)], { want, fetch, signal });
-  const out = [];
-  for (const item of items) {
+  const results = await Promise.all(items.map(async (item) => {
     const files = await itemFiles(item.identifier, { fetch, signal }).catch(() => null);
-    if (!files) continue;
-    out.push({ provider: 'archive', id: item.identifier, title: item.title, year: item.year, creator: item.creator, license: item.license,
+    if (!files) return null;
+    return { provider: 'archive', id: item.identifier, title: item.title, year: item.year, creator: item.creator, license: item.license,
       licenseUrl: item.licenseUrl, page: item.page, url: fileUrl(item.identifier, files.best.name), peek: fileUrl(item.identifier, files.small.name),
-      item: { ...item, files } });
-  }
-  return out;
+      item: { ...item, files } };
+  }));
+  return results.filter(Boolean);
 }
 
 /** NASA's videos about `query`: their mobile copy to look through and cut from (720p or so), the small one else. */
@@ -78,20 +77,29 @@ export async function fromNasa(query, { want, fetch, signal }) {
     const got = await getJson(`${NASA}/search?${new URLSearchParams({ q, media_type: 'video', page_size: String(Math.max(6, want * 2)) })}`, { fetch, signal });
     for (const it of got?.collection?.items ?? []) if (!items.some((x) => x?.data?.[0]?.nasa_id === it?.data?.[0]?.nasa_id)) items.push(it);
   }
-  const out = [];
-  for (const it of items) {
-    if (out.length >= want) break;
+  const candidates = items.filter((it) => {
     const m = it?.data?.[0];
-    if (!m?.nasa_id || UNFIT.test(`${m.title} ${(m.keywords ?? []).join(' ')} ${m.description ?? ''}`) || BORING.test(String(m.title))) continue;
+    return m?.nasa_id && !UNFIT.test(`${m.title} ${(m.keywords ?? []).join(' ')} ${m.description ?? ''}`) && !BORING.test(String(m.title));
+  });
+  const usable = async (it) => {
+    const m = it.data[0];
     const assets = await getJson(it.href, { fetch, signal }).catch(() => null);
     const files = (Array.isArray(assets) ? assets : []).map((h) => String(h).replace(/^http:/, 'https:')).filter((h) => /\.mp4$/i.test(h));
     const pick = (...kinds) => kinds.map((k) => files.find((f) => f.includes(`~${k}.mp4`))).find(Boolean);
     const url = pick('mobile', 'medium', 'small', 'orig'), peek = pick('small', 'mobile', 'preview', 'medium') ?? url;
-    if (!url) continue;
-    out.push({ provider: 'nasa', id: m.nasa_id, title: clean(m.title) || m.nasa_id, year: Number(String(m.date_created ?? '').slice(0, 4)) || null,
+    if (!url) return null;
+    return { provider: 'nasa', id: m.nasa_id, title: clean(m.title) || m.nasa_id, year: Number(String(m.date_created ?? '').slice(0, 4)) || null,
       creator: clean(m.photographer || m.center) || 'NASA', license: NASA_LICENSE, licenseUrl: 'https://www.nasa.gov/nasa-brand-center/images-and-media/',
       page: `https://images.nasa.gov/details/${encodeURIComponent(m.nasa_id)}`, url, peek,
-      warning: 'NASA media are generally not under copyright in the US, but may show people, logos or material of others: check before publishing, and imply no NASA endorsement.' });
+      warning: 'NASA media are generally not under copyright in the US, but may show people, logos or material of others: check before publishing, and imply no NASA endorsement.' };
+  };
+  /* the first `want` with a usable copy, in order: looked up twice as many at a time, then the next ones while short */
+  const out = [];
+  const step = Math.max(2, want * 2);
+  for (let i = 0; i < candidates.length && out.length < want; i += step) {
+    for (const found of await Promise.all(candidates.slice(i, i + step).map(usable))) {
+      if (found && out.length < want) out.push(found);
+    }
   }
   return out;
 }

@@ -423,12 +423,16 @@ export async function straight(plan, file, { size, rate, ground, format, picture
   let failure = null;
   for (const decoding of chip.length ? [chip, []] : [[]]) {
     const { inputs, graph } = straightGraph(plan, { size, rate, ground, decoding, pictures });
-    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], { what: 'ffmpeg', onFrames });
+    let encodedFrames = 0;
+    const run = ffmpeg([...inputs, '-filter_complex', `${graph};[film]${format.pix}[out]`, '-map', '[out]', '-r', ffmpegRate(rate), ...format.video, file], {
+      what: 'ffmpeg',
+      onFrames: (n) => { encodedFrames = n; onFrames?.(n); },
+    });
     const stop = () => run.proc.kill('SIGKILL');
     signal?.addEventListener('abort', stop, { once: true });
     try {
       await run.done;
-      const frames = await framesIn(file);
+      const frames = encodedFrames === plan.frames ? encodedFrames : await framesIn(file);
       if (frames !== plan.frames) throw new Error(`ffmpeg: ${frames} frames read straight from the footage, ${plan.frames} wanted`);
       return;
     } catch (e) {

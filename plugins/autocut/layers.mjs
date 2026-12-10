@@ -5,7 +5,7 @@ import { chainOf, compile, cubeText, isImportedLut, parseCube, withChain, withLa
 import { HttpError, inside, readable, writeAtomic } from 'promptcut/plugin-server';
 import { segmentLine, SUBTITLE_SEGMENT_RULES } from 'promptcut/kernel/server/subtitle-segments';
 import { cueEscape, cuePlain, readVtt, writeVtt } from 'promptcut/kernel/webvtt';
-import { isFiller, keptWords } from './planner.mjs';
+import { isFiller, keptWords, spanIndex } from './planner.mjs';
 import { backgroundMixer, fitLook, fittedCube } from './grade-fit.mjs';
 
 export const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 24);
@@ -187,18 +187,25 @@ export function captionVtt(words, plan, preset, offset) {
 
 export function timelineCaptionVtt(film, clips, words, sourceFrom, sourceLength, preset) {
   let duration = 0;
-  const placed = clips.filter((clip) => !clip.disabled).flatMap((clip) => {
+  const placed = [];
+  /* each clip looks only at the words near the part of the take it plays (a word's middle is inside its own span; a
+     millisecond to spare for the times taken from the take's start) */
+  const index = spanIndex(words);
+  for (const clip of clips) {
+    if (clip.disabled) continue;
     const { from, to, speed, length } = film.clipSpan(clip, clip.time?.length === 2 ? undefined : sourceFrom + sourceLength, clip.id);
     const at = clip.at ?? 0;
     duration = Math.max(duration, at + length);
-    return words.flatMap((word) => {
+    for (const i of index.near(from - sourceFrom - 0.001, to - sourceFrom + 0.001)) {
+      const word = words[i];
       const start = sourceFrom + word.start, end = sourceFrom + word.end;
       const mid = (start + end) / 2;
-      if (mid < from || mid >= to) return [];
+      if (mid < from || mid >= to) continue;
       const a = Math.max(from, start), b = Math.min(to, end);
-      return [{ ...word, start: at + (clip.reverse ? to - b : a - from) / speed, end: at + (clip.reverse ? to - a : b - from) / speed }];
-    });
-  }).sort((a, b) => a.start - b.start);
+      placed.push({ ...word, start: at + (clip.reverse ? to - b : a - from) / speed, end: at + (clip.reverse ? to - a : b - from) / speed });
+    }
+  }
+  placed.sort((a, b) => a.start - b.start);
   return placedCaptionVtt(placed, duration, preset, 0);
 }
 
@@ -214,26 +221,51 @@ export function mergeCaptionVtt(there, fresh, words) {
   try { was = readVtt(there); now = readVtt(fresh); } catch { return null; }
   if (!was || !now) return null;
   const said = (text) => cuePlain(text).toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
-  const heard = new Set(words.flatMap((word) => said(word.text)));
+  const heard = new Set();
+  for (const word of words) for (const tok of said(word.text)) heard.add(tok);
   const overlap = (a, b) => Math.min(a.end, b.end) - Math.max(a.start, b.start);
   const covers = (a, b) => overlap(a, b) > 0.5 * Math.min(a.end - a.start, b.end - b.start);
-  /* typed in: most of its words never said (a fixed word or two leaves it the take's) */
-  const typed = (cue) => { const list = said(cue.text); return list.filter((word) => heard.has(word)).length * 2 < list.length; };
-  /* the same words (a fixed word or two aside) */
-  const alike = (a, b) => {
-    const x = new Set(said(a.text)), y = said(b.text);
-    return x.size > 0 && y.length > 0 && y.filter((word) => x.has(word)).length * 2 >= Math.max(x.size, y.length);
+  /* Pre-tokenize cues once and index by start time for O(N log N) matching. */
+  const wasToks = was.cues.map((cue) => {
+    const list = said(cue.text);
+    return { cue, list, set: new Set(list) };
+  });
+  const nowToks = now.cues.map((cue) => ({ cue, list: said(cue.text) }));
+  /* only cues that share some time can cover each other, when every cue ends after it starts (else each is looked at) */
+  const timed = [...was.cues, ...now.cues].every((cue) => cue.start <= cue.end);
+  const wasIndex = spanIndex(was.cues);
+  const alike = (wasEntry, nowEntry) => {
+    const x = wasEntry.set, y = nowEntry.list;
+    if (x.size === 0 || y.length === 0) return false;
+    let hits = 0;
+    for (let i = 0; i < y.length; i++) if (x.has(y[i])) hits++;
+    return hits * 2 >= Math.max(x.size, y.length);
   };
   /* each fresh caption is the one there saying it, where it is: one each, the most overlapping (a cue left over a
      part cut away says other words, or the same words a second time, and goes) */
   const matched = new Set();
-  for (const f of now.cues) {
-    const best = was.cues.filter((cue) => !matched.has(cue) && covers(cue, f) && alike(cue, f))
-      .sort((a, b) => overlap(b, f) - overlap(a, f))[0];
+  for (const f of nowToks) {
+    /* the most overlapping, the first of those that overlap as much */
+    let best = null;
+    let bestOv = -Infinity;
+    for (const k of timed ? wasIndex.near(f.cue.start, f.cue.end) : wasToks.keys()) {
+      const entry = wasToks[k];
+      if (matched.has(entry.cue) || !covers(entry.cue, f.cue) || !alike(entry, f)) continue;
+      const ov = overlap(entry.cue, f.cue);
+      if (ov > bestOv) { bestOv = ov; best = entry.cue; }
+    }
     if (best) matched.add(best);
   }
-  const kept = was.cues.filter((cue) => matched.has(cue) || typed(cue));
-  const added = now.cues.filter((f) => !kept.some((cue) => overlap(cue, f) > 0.05));
+  const kept = [];
+  for (const entry of wasToks) {
+    if (matched.has(entry.cue)) { kept.push(entry.cue); continue; }
+    let known = 0;
+    for (let i = 0; i < entry.list.length; i++) if (heard.has(entry.list[i])) known++;
+    if (known * 2 < entry.list.length) kept.push(entry.cue);
+  }
+  /* overlapping by more than 0.05 s: some of each cue's span inside the other's */
+  const keptIndex = spanIndex(kept);
+  const added = now.cues.filter((f) => !keptIndex.near(f.start, f.end).some((k) => overlap(kept[k], f) > 0.05));
   if (!added.length && kept.length === was.cues.length) return there;
   const used = new Set(kept.map((cue) => cue.id));
   let n = 0;

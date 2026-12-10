@@ -20,7 +20,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from './encoders.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
@@ -98,11 +98,13 @@ export async function keyFrameGap(file) {
  * whole copy is made of is told too (its `seconds` say so), for a copy of some parts of it.
  * @param {string} file @param {{ long?: boolean }} [options]
  */
-export async function slowSeeking(file, { long = false } = {}) {
-  let info;
-  try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json']));
-  } catch { return null; }
+export async function slowSeeking(file, { long = false, info: given = null } = {}) {
+  let info = given;
+  if (!info) {
+    try {
+      info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json']));
+    } catch { return null; }
+  }
   const stream = info.streams?.[0];
   const seconds = Number(info.format?.duration);
   if (!stream || !['yuv420p', 'yuvj420p'].includes(String(stream.pix_fmt)) || hasAlpha(stream)) return null;
@@ -157,7 +159,7 @@ function joinSpans(spans) {
 export async function copyNeed(file, { plays, slow = true, played = null } = {}) {
   let info;
   try {
-    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=codec_name,width,height,avg_frame_rate,${ALPHA_ENTRIES}`, '-of', 'json']));
+    info = JSON.parse(await probe(file, ['-select_streams', 'v:0', '-show_entries', `stream=codec_name,width,height,avg_frame_rate,${ALPHA_ENTRIES}:format=duration`, '-of', 'json']));
   } catch { return null; }
   const stream = info.streams?.[0];
   if (!stream) return null;
@@ -174,7 +176,7 @@ export async function copyNeed(file, { plays, slow = true, played = null } = {})
     return { ...need, w: even(w), h: even(h), scaled: /** @type {const} */ (true) };
   }
   if (w > MAX_SIDE || h > MAX_SIDE) return null;
-  const slowly = slow ? await slowSeeking(file, { long: Boolean(played?.length) }) : null;
+  const slowly = slow ? await slowSeeking(file, { long: Boolean(played?.length), info }) : null;
   if (!slowly) return null;
   const need = { why: /** @type {const} */ ('slow'), fps: slowly.fps, w: slowly.w, h: slowly.h, alpha: false };
   if (slowly.seconds <= MAX_SECONDS) return need;
@@ -315,7 +317,8 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       else if (result === 'failed') failed?.(file);
     }
   };
-  await Promise.all([worker(), worker()]);
+  const workerCount = Math.min(3, Math.max(2, Math.floor(cpus().length / 2)));
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return copies;
 }
 
@@ -1048,7 +1051,8 @@ export async function gradedCopies(grades, root, { signal, fine = false, failed 
       else if (result !== 'cancelled') for (const one of all) failed?.(one);
     }
   };
-  await Promise.all([worker(), worker()]);
+  const workerCount = Math.min(3, Math.max(2, Math.floor(cpus().length / 2)));
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return copies;
 }
 

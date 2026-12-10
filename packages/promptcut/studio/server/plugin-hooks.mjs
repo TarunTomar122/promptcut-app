@@ -150,13 +150,9 @@ const hooksIn = async (/** @type {string} */ folder) => {
  * @param {string} [home] where the person's switches are (src/plugins.mjs) @returns {Promise<(HistoryHooks & { id: string })[]>}
  */
 export async function historyHooks(home) {
-  const out = [];
-  for (const p of pluginStates(home)) {
-    if (!p.on) continue;
-    const hooks = await hooksIn(join(pluginsDir(), p.id));
-    if (hooks) out.push({ id: p.id, ...hooks });
-  }
-  return out;
+  const active = pluginStates(home).filter((p) => p.on);
+  const loaded = await Promise.all(active.map((p) => hooksIn(join(pluginsDir(), p.id)).then((hooks) => (hooks ? { id: p.id, ...hooks } : null))));
+  return loaded.filter(/** @returns {x is HistoryHooks & { id: string }} */ (x) => x !== null);
 }
 
 /**
@@ -166,11 +162,12 @@ export async function historyHooks(home) {
  * @param {string} [home] @returns {Promise<import('./watch.mjs').Follow[]>}
  */
 export async function watchedByPlugins(home) {
+  const active = pluginStates(home).filter((p) => p.on);
+  const loaded = await Promise.all(active.map((p) => serverOf(join(pluginsDir(), p.id))));
   /** @type {import('./watch.mjs').Follow[]} */
   const out = [];
-  for (const p of pluginStates(home)) {
-    if (!p.on) continue;
-    const watch = /** @type {any} */ ((await serverOf(join(pluginsDir(), p.id)))?.watch);
+  for (const mod of loaded) {
+    const watch = /** @type {any} */ (mod?.watch);
     if (watch && typeof watch === 'object' && typeof watch.file === 'string' && typeof watch.read === 'function'
       && typeof watch.settle === 'function') out.push(/** @type {import('./watch.mjs').Follow} */ (watch));
   }
@@ -184,13 +181,12 @@ export async function watchedByPlugins(home) {
  * @param {string} root @param {{ folder: string }} context @param {string} [home] @returns {Promise<Record<string, unknown>>}
  */
 export async function openedByPlugins(root, context, home) {
+  const active = pluginStates(home).filter((p) => p.on);
+  const loaded = await Promise.all(active.map((p) => serverOf(join(pluginsDir(), p.id))));
+  const results = await Promise.all(loaded.map((mod) => (typeof mod?.opened === 'function' ? mod.opened(root, context) : null)));
   /** @type {Record<string, unknown>} */
   const out = {};
-  for (const p of pluginStates(home)) {
-    if (!p.on) continue;
-    const opened = (await serverOf(join(pluginsDir(), p.id)))?.opened;
-    if (typeof opened !== 'function') continue;
-    const said = await opened(root, context);
+  for (const said of results) {
     if (said && typeof said === 'object') Object.assign(out, said);
   }
   return out;

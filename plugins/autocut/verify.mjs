@@ -1,4 +1,4 @@
-import { cutPlan, frameAt, isFiller, keptWords, round, wordKey } from './planner.mjs';
+import { cutPlan, frameAt, isFiller, keptWords, round, spanIndex, wordKey } from './planner.mjs';
 import { SAMPLE_RATE, spliceSpeech, transcribe } from './speech.mjs';
 
 const numberWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -18,11 +18,30 @@ const SEPARATOR = sample(0.65);
    clipped, so the join is not listened to */
 const EDGE = 0.12;
 
-/** Silent at both edges by the audio itself (`quiet`: the recording's own silences), no word timed at either edge. */
-export function clearCut(cut, quiet, words, duration) {
+/** Binary search: first index in sorted spans where `span[1] >= t` (`quiet` is in order and apart: its ends are too). */
+function firstSpanEnd(spans, t) {
+  let lo = 0, hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (spans[mid][1] < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Silent at both edges by the audio itself (`quiet`: the recording's own silences), no word timed at either edge
+    (`index`: spanIndex of the words, made once for every cut checked). */
+export function clearCut(cut, quiet, words, duration, index = spanIndex(words)) {
   if (!Array.isArray(quiet) || !quiet.length) return false;
-  const silent = (a, b) => quiet.some(([from, to]) => from <= Math.max(0, a) && to >= Math.min(duration, b));
-  const wordless = (a, b) => !words.some((word) => word.end > a && word.start < b);
+  const silent = (a, b) => {
+    const lo = Math.max(0, a), hi = Math.min(duration, b);
+    for (let i = firstSpanEnd(quiet, hi); i < quiet.length; i++) {
+      if (quiet[i][0] > lo) return false;
+      if (quiet[i][1] >= hi) return true;
+    }
+    return false;
+  };
+  const wordless = (a, b) => !index.near(a, b).some((k) => words[k].end > a && words[k].start < b);
   const edge = (at) => at <= 0 || at >= duration || (silent(at - EDGE, at + EDGE) && wordless(at - EDGE, at + EDGE));
   return edge(cut.start) && edge(cut.end);
 }
@@ -60,11 +79,16 @@ function align(expected, heard) {
 
 export function joinIssues(words, plan, heard, targets = joins(plan)) {
   const expected = keptWords(words, plan).filter((word) => !isFiller(word.text));
+  const expectedIndex = spanIndex(expected), heardIndex = spanIndex(heard);
+  const near = (list, index, a, b) => index.near(a, b).map((k) => list[k]);
   const issues = [];
   for (const { cut, index, join } of targets) {
-    const before = cut.start > 0 ? expected.filter((word) => word.end <= join + 0.001 && center(word) >= join - NEAR).slice(-4) : [];
-    const after = cut.end < plan.duration_before ? expected.filter((word) => word.start >= join - 0.001 && center(word) <= join + NEAR).slice(0, 4) : [];
-    const window = heard.filter((word) => Math.abs(center(word) - join) <= WINDOW);
+    /* a word's center is inside its own span, so the words near each stretch are all the ones that can pass */
+    const before = cut.start > 0 ? near(expected, expectedIndex, join - NEAR, join + 0.001)
+      .filter((word) => word.end <= join + 0.001 && center(word) >= join - NEAR).slice(-4) : [];
+    const after = cut.end < plan.duration_before ? near(expected, expectedIndex, join - 0.001, join + NEAR)
+      .filter((word) => word.start >= join - 0.001 && center(word) <= join + NEAR).slice(0, 4) : [];
+    const window = near(heard, heardIndex, join - WINDOW, join + WINDOW).filter((word) => Math.abs(center(word) - join) <= WINDOW);
     const matched = align([...before, ...after], window);
     for (const [side, flank] of [['left', before.slice(-2)], ['right', after.slice(0, 2)]]) {
       const missing = flank.filter((word) => !matched.has(word));
@@ -112,7 +136,8 @@ export async function verifyPlan(initial, words, { pcm, frames, quiet, fades = [
   const inspect = async (plan, targets) => targets.length
     ? joinIssues(words, plan, await listen(pcm, plan, targets, fades, recognize, tmp, signal), targets) : [];
   /* joins silent at both edges need no listening */
-  const listened = joins(initial).filter(({ cut }) => !clearCut(cut, quiet, words, initial.duration_before));
+  const index = spanIndex(words);
+  const listened = joins(initial).filter(({ cut }) => !clearCut(cut, quiet, words, initial.duration_before, index));
   const clear = checked - listened.length;
   const issues = await inspect(initial, listened);
   if (!issues.length) return report(initial, 0, clear);

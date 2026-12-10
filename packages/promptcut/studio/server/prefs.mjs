@@ -21,10 +21,10 @@
  */
 import { currentBrandId } from '../../src/brand-compat.mjs';
 import { VERSION as RULED_VERSION } from '../../src/plugin-rules.mjs';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { studioHome } from './projects.mjs';
-import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
+import { chooseFolder, chosenFolder, sharedHome } from '../../src/locations.mjs';
 
 /** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
@@ -126,12 +126,25 @@ export function prefsOf(raw) {
 }
 
 const file = () => join(studioHome(), 'prefs.json');
+/** In-memory cache for `readPrefs()` (called on every video range request during playback), kept while neither
+    Studio's prefs.json nor the shared one that says where the library is (src/locations.mjs, changed by `npx promptcut`
+    too) has changed since. */
+let prefsCache = /** @type {{ key: string, parsed: Prefs } | null} */ (null);
+
+const stamp = (/** @type {string} */ path) => {
+  try { const s = statSync(path); return `${path}:${s.mtimeMs}:${s.size}`; } catch { return `${path}:none`; }
+};
 
 /** @returns {Prefs} */
 export function readPrefs() {
-  let own = null;
-  try { own = JSON.parse(readFileSync(file(), 'utf8')); } catch { /* none yet */ }
-  return { ...prefsOf(own), projectsFolder: chosenFolder('projectsFolder') };
+  const at = file();
+  const key = `${stamp(at)}|${stamp(join(sharedHome(), 'prefs.json'))}`;
+  if (prefsCache?.key !== key) {
+    let own = null;
+    try { own = JSON.parse(readFileSync(at, 'utf8')); } catch { /* none yet */ }
+    prefsCache = { key, parsed: { ...prefsOf(own), projectsFolder: chosenFolder('projectsFolder') } };
+  }
+  return structuredClone(prefsCache.parsed);
 }
 
 /**
@@ -152,5 +165,6 @@ export function writePrefs(patch) {
   renameSync(`${at}.${process.pid}.tmp`, at);
   /* where the library is: in the home that holds it (src/locations.mjs) */
   if ('projectsFolder' in asked) chooseFolder('projectsFolder', projectsFolder);
+  prefsCache = null;
   return next;
 }

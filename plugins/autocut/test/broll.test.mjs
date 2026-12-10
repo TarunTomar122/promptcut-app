@@ -122,6 +122,42 @@ test('Auto Cut uses kept words and the same kit for both B-roll densities', asyn
   assert.deepEqual(free.clips.map(({ at }) => at), [11, 19]);
 });
 
+test('Auto Cut stock searches run ahead together, yet one asset is placed once and each word used once', async (t) => {
+  const root = await project(t);
+  const { value } = await film.readProjectFilm(root);
+  const staged = await mkdtemp(join(tmpdir(), 'promptcut-staged-test-'));
+  t.after(() => rm(staged, { recursive: true, force: true }));
+  const prepared = {
+    analysis: { words: [{ text: 'Umbrella', start: 1, end: 1.4 }, { text: 'Raincoat', start: 9, end: 9.4 },
+      { text: 'Weather', start: 17, end: 17.3 }, { text: 'Thunder', start: 25, end: 25.3 }] },
+    plan: { kept: [{ start: 0, end: 30 }] },
+  };
+  const searched = [];
+  let running = 0, most = 0;
+  /* every search finds the same picture: only the first slot may place it */
+  const get = async (folder, verb, args) => {
+    searched.push(args.prompt);
+    most = Math.max(most, ++running);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    running--;
+    const art = 'assets/found.svg';
+    await mkdir(join(folder, 'assets'));
+    await writeFile(join(folder, art), '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="white"/></svg>');
+    await writeFile(join(folder, art + '.source.json'), JSON.stringify({ provider: 'openverse', kind: 'image', title: args.prompt,
+      source_url: `https://example.com/${args.prompt}.svg`, license: 'CC0' }));
+    return JSON.stringify({ images: [{ src: art }] });
+  };
+  const reasons = [];
+  const result = await autoBroll(root, value, { at: 0 }, prepared, { amount: 'lots', sources: ['web'] },
+    { get, staged, report: (message) => reasons.push(message) });
+  assert.deepEqual(result.clips.map(({ at }) => at), [1]);
+  assert.ok(most > 1);
+  assert.deepEqual([...new Set(searched)].sort(), ['raincoat', 'thunder', 'umbrella', 'weather']);
+  assert.ok(reasons.length >= 3 && reasons.every((reason) => /already appears/.test(reason)));
+  /* the searches begun ahead leave no folders behind but the one placed */
+  assert.equal(result.pending.length, 1);
+});
+
 test('an eight-second reaction keeps looping past library-preview length and seeks both directions', async (t) => {
   const root = await project(t);
   const installed = join(root, 'saved/promptcut/broll-gif-reaction');

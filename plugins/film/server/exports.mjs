@@ -742,6 +742,22 @@ const X265_CRF = { standard: 28, high: 23, master: 14 };
 const VP9_CRF = { standard: 36, high: 30, master: 20 };
 /** Bits per pixel per frame by quality, for encoders that take a bitrate (the same scale as the dialog's estimate). */
 const BPP = { standard: 0.07, high: 0.11, master: 0.2 };
+/** A still export's frames being encoded and written at once, beside the next one's capture. */
+const STILL_WRITES = 4;
+
+/** A JPEG's size, from its frame header, or null. @param {Buffer} jpg */
+function jpegSize(jpg) {
+  if (jpg.length < 4 || jpg[0] !== 0xff || jpg[1] !== 0xd8) return null;
+  for (let i = 2; i + 9 <= jpg.length;) {
+    if (jpg[i] !== 0xff) return null;
+    const marker = jpg[i + 1];
+    if (marker === 0xff) { i++; continue; }
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { h: jpg.readUInt16BE(i + 5), w: jpg.readUInt16BE(i + 7) };
+    i += 2 + jpg.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
 const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 const TO_709 = 'scale=out_color_matrix=bt709:out_range=tv';
 /** The browser's frames as YUV in `format` for an encoder: BT.709 limited range (swscale's own default is BT.601), said on the frames. */
@@ -1423,25 +1439,48 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       }
       update(job, { phase: 'rendering', framesTotal: moments.length });
       const film = await FilmPage.open(probe.browser, probe.site.url, probe.entry, { scale: place.scale });
-      const directPng = ext === '.png' && (frame === 'native' || Math.abs(stage.w / stage.h - size.w / size.h) < 0.01);
+      const isNative = frame === 'native' || Math.abs(stage.w / stage.h - size.w / size.h) < 0.01;
+      const directPng = ext === '.png' && isNative;
+      const directJpg = ext === '.jpg' && isNative;
       /** @type {{ name: string, file: string, label: string }[]} */
       const files = [];
+      /* a frame's encode and write go on beside the next frame's capture, a few at a time; a failure is kept and said
+         once every one has ended, so none escapes the job and none is still writing when its scratch folder goes */
+      /** @type {Set<Promise<void>>} */
+      const writing = new Set();
+      /** @type {unknown} */
+      let failure = null;
+      const write = async (/** @type {Promise<unknown>} */ work) => {
+        const done = work.then(() => {}, (e) => { failure ??= e; }).then(() => { writing.delete(done); });
+        writing.add(done);
+        if (writing.size >= STILL_WRITES) await Promise.race(writing);
+      };
       try {
         for (const [i, m] of moments.entries()) {
+          if (failure) throw failure;
           if (signal.aborted) throw new Error('cancelled');
           await film.seek(m.t);
-          const png = await film.capture({ format: 'png' });
           const name = `${String(i + 1).padStart(2, '0')}${m.label ? ` ${safeName(m.label)}` : ''}${ext}`;
           const file = join(scratch, name);
-          /* Chromium has already written the final PNG when there is nothing to crop, pad or resize. */
-          if (directPng && png.readUInt32BE(16) === size.w && png.readUInt32BE(20) === size.h) await writeFile(file, png);
-          else await run(['-f', 'png_pipe', '-i', '-', '-vf', place.vf, '-frames:v', '1', ...(ext === '.jpg' ? ['-q:v', '2'] : []), file], signal, png);
+          /* Chromium's own JPEG, when it is already at the size asked (its pixel ratio can round a side by a few
+             pixels): else the PNG, scaled to it */
+          const jpg = directJpg ? await film.capture({ format: 'jpeg', quality: 92 }) : null;
+          const jpgSize = jpg && jpegSize(jpg);
+          if (jpg && jpgSize?.w === size.w && jpgSize.h === size.h) await write(writeFile(file, jpg));
+          else {
+            const png = await film.capture({ format: 'png' });
+            /* Chromium has already written the final PNG when there is nothing to crop, pad or resize. */
+            if (directPng && png.readUInt32BE(16) === size.w && png.readUInt32BE(20) === size.h) await write(writeFile(file, png));
+            else await write(run(['-f', 'png_pipe', '-i', '-', '-vf', place.vf, '-frames:v', '1', ...(ext === '.jpg' ? ['-q:v', '2'] : []), file], signal, png));
+          }
           files.push({ name, file, label: m.label });
           update(job, { framesDone: i + 1, phaseProgress: (i + 1) / moments.length, progress: Math.floor(((i + 1) / moments.length) * 0.9 * 100) / 100 });
         }
       } finally {
+        await Promise.all(writing);
         await film.close();
       }
+      if (failure) throw failure;
       return { files, size };
     } finally {
       await probe.close();

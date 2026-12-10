@@ -24,7 +24,7 @@
  * keys are sealed in providers.json with the vault (the `promptcut` package's keys.mjs).
  */
 import { appEnv } from 'promptcut/kernel/brand-compat';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createRequire, enableCompileCache } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -141,21 +141,27 @@ try {
   process.exit(1);
 }
 
-send({ type: 'ffmpeg', found: ['ffmpeg', 'ffprobe'].every((bin) => !spawnSync(bin, ['-version'], { stdio: 'ignore', windowsHide: true }).error) });
+/* Check ffmpeg/ffprobe asynchronously so Studio's event loop isn't blocked during initial renderer requests. */
+const hasBin = (bin) => new Promise((resolve) => {
+  execFile(bin, ['-version'], { windowsHide: true }, (err) => resolve(!err));
+});
+void Promise.all([hasBin('ffmpeg'), hasBin('ffprobe')]).then(([a, b]) => send({ type: 'ffmpeg', found: a && b }));
 
-/* Studio draws pages' pictures in Playwright's headless browser: download it once, the first time (about 100 MB) */
-try {
-  await (await launch()).close();
-  send({ type: 'browser', state: 'ready' });
-} catch (e) {
-  if (!/Executable doesn't exist/.test(e?.message ?? '')) send({ type: 'browser', state: 'failed', message: e?.message ?? String(e) });
-  else {
-    send({ type: 'browser', state: 'downloading' });
-    const promptcut = dirname(createRequire(import.meta.url).resolve('promptcut/package.json'));
-    const cli = join(dirname(createRequire(join(promptcut, 'package.json')).resolve('playwright-core/package.json')), 'cli.js');
-    const node = nodeProgram();
-    const child = spawn(node.command, [node.file(cli), 'install', 'chromium-headless-shell'], { env: node.env, stdio: 'ignore', windowsHide: true });
-    child.once('exit', (code) => send(code === 0 ? { type: 'browser', state: 'ready' } : { type: 'browser', state: 'failed', message: `the download stopped (${code})` }));
-    child.once('error', (error) => send({ type: 'browser', state: 'failed', message: error.message }));
+/* Defer headless Chromium check slightly so it doesn't compete for CPU/disk during initial project open. */
+setTimeout(async () => {
+  try {
+    await (await launch()).close();
+    send({ type: 'browser', state: 'ready' });
+  } catch (e) {
+    if (!/Executable doesn't exist/.test(e?.message ?? '')) send({ type: 'browser', state: 'failed', message: e?.message ?? String(e) });
+    else {
+      send({ type: 'browser', state: 'downloading' });
+      const promptcut = dirname(createRequire(import.meta.url).resolve('promptcut/package.json'));
+      const cli = join(dirname(createRequire(join(promptcut, 'package.json')).resolve('playwright-core/package.json')), 'cli.js');
+      const node = nodeProgram();
+      const child = spawn(node.command, [node.file(cli), 'install', 'chromium-headless-shell'], { env: node.env, stdio: 'ignore', windowsHide: true });
+      child.once('exit', (code) => send(code === 0 ? { type: 'browser', state: 'ready' } : { type: 'browser', state: 'failed', message: `the download stopped (${code})` }));
+      child.once('error', (error) => send({ type: 'browser', state: 'failed', message: error.message }));
+    }
   }
-}
+}, 1500).unref();

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { ffmpeg, sourceAudioClock } from 'promptcut/kernel/media-tools';
 import { localSpeech } from 'promptcut/kernel/server/providers/local';
-import { measureSpeech, round, wordKey } from './planner.mjs';
+import { measureSpeech, round, spanIndex, wordKey } from './planner.mjs';
 
 const exec = promisify(execFile);
 export const SAMPLE_RATE = 16_000;
@@ -141,34 +141,53 @@ export async function transcribe(pcm, tmp, signal, { preserveFillers = true, qui
   const duration = pcm.length / SAMPLE_RATE;
   const pieces = pieceEdges(duration, quiet);
   const words = [];
-  for (const [a, b] of pieces) {
-    signal?.throwIfAborted();
-    const id = key ? `${key}:${a}:${b}` : null;
-    /* kept in memory, and in `keep` (a folder of the project) so a stopped edit picks up after a restart too */
-    const file = id && keep ? join(keep, `${createHash('sha1').update(id).digest('hex').slice(0, 20)}.json`) : null;
-    let got = id ? heardPieces.get(id) ?? (file ? await readFile(file, 'utf8').then((t) => JSON.parse(t).words, () => null) : null) : null;
-    if (!got) {
-      const part = pcm.subarray(Math.round(a * SAMPLE_RATE), Math.round(b * SAMPLE_RATE));
-      got = (await hear(part, tmp, signal, preserveFillers, quick)).map((w) => ({ ...w, start: w.start + a, end: w.end + a }))
-        .filter((w) => w.start < b);
-      if (file) await mkdir(keep, { recursive: true }).then(() => writeFile(file, JSON.stringify({ id, words: got }))).catch(() => {});
-      if (id) {
-        heardPieces.set(id, got);
-        if (heardPieces.size > 400) heardPieces.delete(heardPieces.keys().next().value);
+  /* each piece's `onPiece` runs while the next piece is heard, one after another; a failed one stops the run as soon
+     as it is seen, and a run that stops waits for the one still going (its draft never lands after the put-back) */
+  let pieceTask = Promise.resolve();
+  let pieceFailed = null;
+  try {
+    for (let idx = 0; idx < pieces.length; idx++) {
+      const [a, b] = pieces[idx];
+      signal?.throwIfAborted();
+      if (pieceFailed) throw pieceFailed.error;
+      const id = key ? `${key}:${a}:${b}` : null;
+      /* kept in memory, and in `keep` (a folder of the project) so a stopped edit picks up after a restart too */
+      const file = id && keep ? join(keep, `${createHash('sha1').update(id).digest('hex').slice(0, 20)}.json`) : null;
+      let got = id ? heardPieces.get(id) ?? (file ? await readFile(file, 'utf8').then((t) => JSON.parse(t).words, () => null) : null) : null;
+      if (!got) {
+        const part = pcm.subarray(Math.round(a * SAMPLE_RATE), Math.round(b * SAMPLE_RATE));
+        got = (await hear(part, tmp, signal, preserveFillers, quick)).map((w) => ({ ...w, start: w.start + a, end: w.end + a }))
+          .filter((w) => w.start < b);
+        if (file) mkdir(keep, { recursive: true }).then(() => writeFile(file, JSON.stringify({ id, words: got }))).catch(() => {});
+        if (id) {
+          heardPieces.set(id, got);
+          if (heardPieces.size > 400) heardPieces.delete(heardPieces.keys().next().value);
+        }
       }
+      words.push(...got);
+      const snapshot = words.slice();
+      const heard = round(b);
+      const length = round(duration);
+      pieceTask = pieceTask.then(() => (signal?.aborted || pieceFailed ? undefined : onPiece({ heard, length, words: snapshot })))
+        .catch((error) => { pieceFailed ??= { error }; });
     }
-    words.push(...got);
-    await onPiece({ heard: round(b), length: round(duration), words });
+  } catch (error) {
+    await pieceTask;
+    throw error;
   }
+  await pieceTask;
+  if (pieceFailed) throw pieceFailed.error;
   return words.filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.start < duration)
     .map((w) => ({ ...w, start: round(Math.max(0, w.start)), end: round(Math.min(duration, Math.max(w.start, w.end))) }))
     .sort((a, b) => a.start - b.start);
 }
 
+let asrSeq = 0;
+
 /** One stretch of speech heard: its words, timed from its own start (`quick`: a greedy search, not a beam of five). */
 async function hear(pcm, tmp, signal, preserveFillers, quick = false) {
   const duration = pcm.length / SAMPLE_RATE;
-  const path = join(tmp, 'asr');
+  const path = join(tmp, `asr-${++asrSeq}`);
   const cli = await nativeWhisper();
   let words;
   if (cli) {
@@ -216,6 +235,49 @@ export function untranscribed(words, quiet, duration, { min = 0.9, join = 0.6 } 
     at = Math.max(at, b);
   }
   if (at < duration) voiced.push([at, duration]);
+  /* the words in order of their starts (as transcribe gives them), each padded, the padding of overlapping ones joined:
+     a sweep then cuts each voiced stretch where the old cut of it word by word did; a word not timed, or padded to end
+     before it starts, falls back to that */
+  if (!words.every((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.end + 0.3 >= w.start - 0.3)) {
+    return untranscribedEach(words, voiced, join, min);
+  }
+  const byStart = words.every((w, i) => !i || words[i - 1].start <= w.start) ? words : words.slice().sort((p, q) => p.start - q.start);
+  const spoken = [];
+  for (const w of byStart) {
+    const x = w.start - 0.3, y = w.end + 0.3;
+    const last = spoken.at(-1);
+    if (last && x <= last[1]) last[1] = Math.max(last[1], y);
+    else spoken.push([x, y]);
+  }
+  const index = spanIndex(words);
+  const holes = [];
+  let si = 0;
+  for (const [a, b] of voiced) {
+    while (si < spoken.length && spoken[si][1] <= a) si++;
+    /* a stretch no word reaches is whole, however short; one a word reaches keeps only its pieces longer than 0.05 s */
+    const pieces = [];
+    let cur = a, touched = false;
+    for (let k = si; k < spoken.length && spoken[k][0] < b; k++) {
+      touched = true;
+      const [x, y] = spoken[k];
+      if (x - cur > 0.05) pieces.push([cur, x]);
+      cur = Math.max(cur, y);
+    }
+    if (!touched) pieces.push([a, b]);
+    else if (b - cur > 0.05) pieces.push([cur, b]);
+    for (const piece of pieces) {
+      const last = holes.at(-1);
+      if (last && piece[0] - last.end < join && !index.near(last.end, piece[0]).some((k) => words[k].start < piece[0] && words[k].end > last.end)) {
+        last.end = piece[1];
+        last.voiced += piece[1] - piece[0];
+      } else holes.push({ start: piece[0], end: piece[1], voiced: piece[1] - piece[0] });
+    }
+  }
+  return holes.filter((hole) => hole.voiced >= min).map(({ start, end }) => [round(start), round(end)]);
+}
+
+/** untranscribed as it was first written, word by word: for words whose times are not all numbers. */
+function untranscribedEach(words, voiced, join, min) {
   const spoken = words.map((w) => [w.start - 0.3, w.end + 0.3]);
   const holes = [];
   for (const [a, b] of voiced) {
@@ -240,6 +302,11 @@ export async function recoverSkipped(pcm, words, quiet, tmp, signal, listen = tr
   const duration = pcm.length / SAMPLE_RATE;
   const holes = untranscribed(words, quiet, duration).slice(0, 24);
   if (!holes.length) return words;
+  /* each hole heard on its own, as before: heard together, Whisper times the words across the joins differently and
+     passes over short bursts it finds alone. Only the check against the words already there is faster (spanIndex) */
+  const index = spanIndex(words);
+  const overlapsExisting = (start, end) => index.near(start + 0.05, end - 0.05)
+    .some((k) => words[k].end > start + 0.05 && words[k].start < end - 0.05);
   const found = [];
   for (const [a, b] of holes) {
     const from = Math.max(0, a - 0.2);
@@ -254,7 +321,7 @@ export async function recoverSkipped(pcm, words, quiet, tmp, signal, listen = tr
     for (const w of heard) {
       const start = round(w.start + from), end = round(w.end + from);
       const mid = (start + end) / 2;
-      if (mid < a - 0.1 || mid > b + 0.1 || words.some((o) => o.end > start + 0.05 && o.start < end - 0.05)) continue;
+      if (mid < a - 0.1 || mid > b + 0.1 || overlapsExisting(start, end)) continue;
       found.push({ ...w, start, end });
     }
   }

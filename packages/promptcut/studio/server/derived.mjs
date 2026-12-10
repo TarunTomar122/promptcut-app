@@ -171,7 +171,16 @@ export function probedBefore(root, rel, size, mtimeMs) {
  * @template {{ files: { path: string, kind: string, size: number, mtime: number }[] }} L @param {string} root @param {L} listing @returns {L}
  */
 export function soundsOfVideoFiles(root, listing) {
-  return { ...listing, files: listing.files.map((f) => (f.kind === 'video' && soundOnly(f.path, probedBefore(root, f.path, f.size, f.mtime)) ? { ...f, kind: 'audio' } : f)) };
+  return {
+    ...listing,
+    files: listing.files.map((f) => {
+      if (f.kind !== 'video' && f.kind !== 'audio' && f.kind !== 'image') return f;
+      const cachedProbe = probedBefore(root, f.path, f.size, f.mtime);
+      if (!cachedProbe) return f;
+      const kind = f.kind === 'video' && soundOnly(f.path, cachedProbe) ? 'audio' : f.kind;
+      return { ...f, kind, probe: cachedProbe };
+    }),
+  };
 }
 
 /**

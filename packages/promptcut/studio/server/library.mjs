@@ -126,17 +126,24 @@ export function bundledLook(id) {
 /** Absolute path of a shipped .cube, or null for an unknown look. @param {string} id */
 export const bundledLut = (id) => bundledLook(id)?.path ?? null;
 
+/** Memoized `libraryVoices()` keyed by the cached `voices.json` object reference. */
+let voicesCache = /** @type {{ catalog: unknown, root: string, result: { version: number, providers: { id: string }[], voices: { provider: string, id: string, sample?: string }[] } } | null} */ (null);
+
 /** The voices as library/voices.json has them: the services (each with its voice-over models) and their voices. */
 export function libraryVoices() {
   const catalog = /** @type {{ version: number, providers: { id: string }[], voices: { provider: string, id: string, sample?: string }[] }} */ (
     read('voices.json', { version: 1, providers: [], voices: [] })
   );
+  const root = builtInRoot();
+  if (voicesCache && voicesCache.catalog === catalog && voicesCache.root === root) return voicesCache.result;
   const voices = catalog.voices.filter((voice) => {
     if (!voice.sample) return false;
-    try { return statSync(inside(builtInRoot(), voice.sample), { throwIfNoEntry: false })?.isFile() === true; } catch { return false; }
+    try { return statSync(inside(root, voice.sample), { throwIfNoEntry: false })?.isFile() === true; } catch { return false; }
   });
   const providers = new Set(voices.map((voice) => voice.provider));
-  return { ...catalog, voices, providers: catalog.providers.filter((provider) => providers.has(provider.id)) };
+  const result = { ...catalog, voices, providers: catalog.providers.filter((provider) => providers.has(provider.id)) };
+  voicesCache = { catalog, root, result };
+  return result;
 }
 
 /**
