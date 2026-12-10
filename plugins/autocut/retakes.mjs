@@ -246,17 +246,18 @@ export async function findRetakes(words, { quiet = [], signal, ask = askAgent, f
     retakeStarts.push(from);
     if (from + CHUNK >= sentences.length) break;
   }
-  /* Run retake chunks and false-start chunks concurrently (falseStarts has no input dependency on retakes). */
-  const falseStartsPromise = withFalseStarts
-    ? findFalseStarts(sentences, { unreliable, signal, ask })
-    : Promise.resolve([]);
-  const retakeAnswers = await mapLimit(retakeStarts, 4, async (from) => {
-    signal?.throwIfAborted();
-    const chunk = sentences.slice(from, from + CHUNK)
-      .map((sentence, i) => unreliable.has(from + i) ? { ...sentence, text: '[unclear audio or timing]' } : sentence);
-    const answer = await ask(retakePrompt(chunk, from), (text) => parseRetakeGroups(text, from, chunk.length, unreliable), { signal });
-    return { from, len: chunk.length, answer };
-  });
+  /* retakes and false starts asked at once (neither needs the other's answer); awaited together, so a stop that
+     fails one never leaves the other's rejection unhandled */
+  const [retakeAnswers, foundFalseStarts] = await Promise.all([
+    mapLimit(retakeStarts, 4, async (from) => {
+      signal?.throwIfAborted();
+      const chunk = sentences.slice(from, from + CHUNK)
+        .map((sentence, i) => unreliable.has(from + i) ? { ...sentence, text: '[unclear audio or timing]' } : sentence);
+      const answer = await ask(retakePrompt(chunk, from), (text) => parseRetakeGroups(text, from, chunk.length, unreliable), { signal });
+      return { from, len: chunk.length, answer };
+    }),
+    withFalseStarts ? findFalseStarts(sentences, { unreliable, signal, ask }) : [],
+  ]);
   for (const { from, len, answer } of retakeAnswers) {
     if (answer.value) {
       answered.push([from, from + len]);
@@ -285,7 +286,7 @@ export async function findRetakes(words, { quiet = [], signal, ask = askAgent, f
   });
   /* within lines: false starts and self-corrections, outside the retakes already cut */
   const cutWords = new Set(ranges.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i)));
-  const falseStarts = (await falseStartsPromise)
+  const falseStarts = foundFalseStarts
     .filter(([a, b]) => !Array.from({ length: b - a + 1 }, (_, i) => a + i).some((i) => cutWords.has(i)));
   return { groups, ranges: [...ranges, ...falseStarts], falseStarts, by: [...by] };
 }

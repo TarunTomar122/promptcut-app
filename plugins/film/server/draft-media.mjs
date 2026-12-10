@@ -161,10 +161,13 @@ export async function splitDraftPng(file, analysis, { fps, frames, signal }) {
         const i = next++;
         const part = parts[i];
         const count = part.to - part.from;
+        // This editor build contracts RGB tagged full-range a second time. Its tested TV flag retains the RGB
+        // samples (verified below) and avoids that decode bug. Never apply this profile to unverified editors.
         const codec = part.opaque ? ['-vf', `${graph(part)},format=rgb24`, '-c:v', 'libx264rgb', '-preset', 'veryfast', '-crf', '0', '-colorspace', 'rgb', '-color_range', 'tv']
           : ['-vf', `${graph(part)},format=rgba`, '-c:v', 'png', '-compression_level', '3', '-pred', 'sub'];
-        await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-i', file, '-an', ...codec,
-          '-frames:v', String(count), '-r', rate, temps[i]], { signal, windowsHide: true });
+        // Three parts are made at once, each encoder on two threads as before.
+        await exec('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '2', '-i', file, '-an', ...codec,
+          '-threads', '2', '-frames:v', String(count), '-r', rate, temps[i]], { signal, windowsHide: true });
         const [{ stdout }, srcHash, dstHash] = await Promise.all([
           exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', temps[i]], { signal, windowsHide: true }),
           pixels(file, graph(part), count),

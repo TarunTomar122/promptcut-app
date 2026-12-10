@@ -110,6 +110,8 @@ export function frameAt(frames, t, side) {
   return frames[side === 'before' && frames[i] !== t ? i - 1 : i];
 }
 
+/* `quiet` and `hush` (measureSpeech) are in order and apart, so their ends are in order too: searched by either */
+
 /** First index in sorted `[a, b]` spans where `span[1] >= t`. */
 function firstSpanEndingAtOrAfter(spans, t) {
   let lo = 0, hi = spans.length;
@@ -144,24 +146,45 @@ function spanCover(spans, a, b) {
   return sum;
 }
 
-/** First index in sorted cut objects where `cut.end >= t`. */
-function firstCutEndingAtOrAfter(cuts, t) {
-  let lo = 0, hi = cuts.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (cuts[mid].end < t) lo = mid + 1;
-    else hi = mid;
+/**
+ * Timed things (words, cuts, cues) found by the stretch they reach, the same ones a look at every one of them finds.
+ * Whisper's words overlap, so their ends are out of order even where their starts are in order: the spans are put
+ * in order of their starts once, with the running max of their ends, so a search passes over only spans that end
+ * before a stretch and stops only at one that starts after it. `near(a, b)`: the indexes of every span with some part
+ * in [a, b] (its larger time >= a, its smaller <= b), in the spans' own order; a span not timed (NaN) is always in it.
+ */
+export function spanIndex(spans) {
+  const n = spans.length;
+  const lo = new Float64Array(n), hi = new Float64Array(n);
+  let ordered = true;
+  for (let i = 0; i < n; i++) {
+    const { start, end } = spans[i];
+    lo[i] = Math.min(start, end);
+    hi[i] = Math.max(start, end);
+    if (Number.isNaN(lo[i])) return { near: () => Array.from({ length: n }, (_, k) => k) };
+    if (i && lo[i] < lo[i - 1]) ordered = false;
   }
-  return lo;
-}
-
-/** Check if sorted cuts overlap `[a, b]`. */
-function hasCutOverlap(cuts, a, b) {
-  for (let i = firstCutEndingAtOrAfter(cuts, a); i < cuts.length; i++) {
-    if (cuts[i].start > b) return false;
-    if (cuts[i].end >= a) return true;
-  }
-  return false;
+  const order = ordered ? null : Array.from({ length: n }, (_, i) => i).sort((x, y) => lo[x] - lo[y]);
+  const reach = new Float64Array(n);
+  let max = -Infinity;
+  for (let k = 0; k < n; k++) reach[k] = max = Math.max(max, hi[order ? order[k] : k]);
+  return {
+    near(a, b) {
+      let l = 0, h = n;
+      while (l < h) {
+        const mid = (l + h) >> 1;
+        if (reach[mid] < a) l = mid + 1;
+        else h = mid;
+      }
+      const found = [];
+      for (let k = l; k < n; k++) {
+        const i = order ? order[k] : k;
+        if (!(lo[i] <= b)) break;
+        if (hi[i] >= a) found.push(i);
+      }
+      return order ? found.sort((x, y) => x - y) : found;
+    },
+  };
 }
 
 // Only use a frame inside the quiet window. Rounding cannot move a cut into voiced audio.
@@ -256,17 +279,21 @@ export function planCuts(words, duration, { pace = 'natural', quiet, hush, energ
     for (let i = from; i <= to; i++) marked.delete(i);
   }
   const longCuts = removed.slice();
+  const longIndex = spanIndex(longCuts);
   for (let i = 0; i < words.length; i++) {
     if (!marked.has(i)) continue;
     let j = i;
     while (marked.has(j + 1)) j++;
     const reasons = [...new Set(words.slice(i, j + 1).map((_, k) => marked.get(i + k)))];
     const cut = placeWordCut(words, i, j, duration, bounds, reasons);
-    if (cut && !hasCutOverlap(longCuts, cut.start, cut.end)) removed.push(cut);
+    if (cut && !longIndex.near(cut.start, cut.end).some((k) => longCuts[k].start <= cut.end && longCuts[k].end >= cut.start)) {
+      removed.push(cut);
+    }
     i = j;
   }
-  /* Keep sorted cuts for O(log C) overlap checks during pause compression. */
+  /* kept in order of their starts from here (as the sort at the end had them), each pause put in its place */
   removed.sort((a, b) => a.start - b.start);
+  let removedIndex = spanIndex(removed);
 
   // Compress the interior of sustained silence. Keep more air at sentence boundaries.
   for (let i = 1; i < words.length; i++) {
@@ -288,12 +315,13 @@ export function planCuts(words, duration, { pace = 'natural', quiet, hush, energ
       const target = SENTENCE.test(prev.text) ? preset.sentence : preset.pause;
       const start = frameAt(frames, a + target * 0.55, 'after');
       const end = frameAt(frames, b - target * 0.45, 'before');
-      if (!(end - start >= MIN_CUT) || hasCutOverlap(removed, start - PAD, end + PAD)) continue;
+      if (!(end - start >= MIN_CUT) || removedIndex.near(start - PAD, end + PAD)
+        .some((k) => removed[k].start <= end + PAD && removed[k].end >= start - PAD)) continue;
       const cut = { start, end, text: '', reason: 'pause' };
-      /* Insert in sorted order by start. */
       let ins = removed.length;
       while (ins > 0 && removed[ins - 1].start > cut.start) ins--;
       removed.splice(ins, 0, cut);
+      removedIndex = spanIndex(removed);
     }
   }
   const ordered = [];
@@ -320,38 +348,28 @@ const TAIL_AIR = 0.45;
  * missed) is never removed this way.
  */
 export function tidyCuts(words, cuts, duration, preset = PACES.natural, quiet, frames) {
-  const kept = [];
-  let ci = 0;
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
-    const t = (w.start + w.end) / 2;
-    while (ci < cuts.length && cuts[ci].end < t) ci++;
-    if (ci < cuts.length && cuts[ci].start <= t) continue;
-    kept.push(w);
-  }
+  const cutIndex = spanIndex(cuts);
+  const inCut = (t) => cutIndex.near(t, t).some((k) => cuts[k].start <= t && cuts[k].end >= t);
+  const kept = words.filter((w) => !inCut((w.start + w.end) / 2));
   if (!kept.length) return cuts;
-  const out = cuts.slice();
+  const keptIndex = spanIndex(kept);
+  let out = cuts.slice();
+  /* the cuts so far that reach [a, b] (and maybe more), in their order: searched again after each `take` */
+  let outIndex = null;
+  const outNear = (a, b) => (outIndex ??= spanIndex(out)).near(a, b).map((k) => out[k]);
   const take = (start, end, reason) => {
     start = round(Math.max(0, start));
     end = round(Math.min(duration, end));
     if (end - start < MIN_CUT) return;
-    const first = firstCutEndingAtOrAfter(out, start);
-    let last = first;
-    while (last < out.length && out[last].start <= end) last++;
-    let lo = start, hi = end;
-    const texts = [];
-    const whySet = new Set();
-    if (reason) whySet.add(reason);
-    for (let k = first; k < last; k++) {
-      const cut = out[k];
-      if (cut.start < lo) lo = cut.start;
-      if (cut.end > hi) hi = cut.end;
-      if (cut.text) texts.push(cut.text);
-      if (cut.reason) whySet.add(cut.reason);
-    }
-    const why = [...whySet];
-    const merged = { start: lo, end: hi, text: texts.join(' '), reason: why.length > 1 ? why.filter((r) => r !== 'pause').join('+') || 'pause' : why[0] };
-    out.splice(first, last - first, merged);
+    const inside = outNear(start, end).filter((cut) => cut.end >= start && cut.start <= end);
+    out = out.filter((cut) => !inside.includes(cut));
+    const lo = Math.min(start, ...inside.map((cut) => cut.start));
+    const hi = Math.max(end, ...inside.map((cut) => cut.end));
+    const text = inside.map((cut) => cut.text).filter(Boolean).join(' ');
+    const why = [...new Set([reason, ...inside.map((cut) => cut.reason)])].filter(Boolean);
+    out.push({ start: lo, end: hi, text, reason: why.length > 1 ? why.filter((r) => r !== 'pause').join('+') || 'pause' : why[0] });
+    out.sort((a, b) => a.start - b.start);
+    outIndex = null;
   };
   /* where the sound of a kept word really begins and ends: the edge of the quiet next to it */
   const onset = (word) => {
@@ -381,17 +399,9 @@ export function tidyCuts(words, cuts, duration, preset = PACES.natural, quiet, f
   const tail = frameAt(frames, Math.min(duration, offset(last) + TAIL_AIR), 'after');
   if (duration - tail > MIN_CUT && keptSilent(tail, duration)) take(tail, duration, 'pause');
   /* between two kept words with cuts between them: one cut, leaving the pace's air */
-  let scan = 0;
   for (let i = 1; i < kept.length; i++) {
     const prev = kept[i - 1], next = kept[i];
-    const lo = prev.end - 0.1;
-    const hi = next.start + 0.1;
-    while (scan > 0 && out[scan - 1].start >= lo) scan--;
-    while (scan < out.length && out[scan].start < lo) scan++;
-    const between = [];
-    for (let k = scan; k < out.length && out[k].start <= hi; k++) {
-      if (out[k].end <= hi) between.push(out[k]);
-    }
+    const between = outNear(prev.end - 0.1, next.start + 0.1).filter((cut) => cut.start >= prev.end - 0.1 && cut.end <= next.start + 0.1);
     if (!between.length) continue;
     const pieces = [];
     let at = prev.end;
@@ -414,21 +424,11 @@ export function tidyCuts(words, cuts, duration, preset = PACES.natural, quiet, f
   function keptSilent(a, b) {
     /* only what is still kept there counts: sound already cut (a retake) is going anyway */
     let voiced = 0, length = 0, at = a;
-    for (let k = firstCutEndingAtOrAfter(out, a); k < out.length && out[k].start <= b; k++) {
-      const cut = out[k];
-      if (cut.end <= a) continue;
+    for (const cut of [...outNear(a, b), { start: b, end: b }].filter((c) => c.end > a && c.start <= b)) {
       if (cut.start > at) { voiced += voicedIn(quiet, at, cut.start); length += cut.start - at; }
       at = Math.max(at, cut.end);
     }
-    if (b > at) { voiced += voicedIn(quiet, at, b); length += b - at; }
-    if (voiced > Math.max(0.35, length * 0.12)) return false;
-    let lo = 0, hi = kept.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (kept[mid].end <= a) lo = mid + 1;
-      else hi = mid;
-    }
-    return !(lo < kept.length && kept[lo].start < b);
+    return voiced <= Math.max(0.35, length * 0.12) && !keptIndex.near(a, b).some((k) => kept[k].end > a && kept[k].start < b);
   }
 }
 

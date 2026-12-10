@@ -278,10 +278,17 @@ function renderApart(root, a, b, fps, height, out, signal, progress) {
     const pool = getPreviewPool();
     const id = `p${++previewReqSeq}`;
     let settled = false;
+    /* a render that does not stop within 5 s is stuck: the worker goes, with its browsers, and the next render starts
+       a new one, so it holds up no other */
     const cancel = () => {
       if (pool.child.connected) {
         try { pool.child.send({ type: 'cancel', id }); } catch { /* gone */ }
       }
+      setTimeout(() => {
+        if (settled || pool.child.exitCode != null || pool.child.signalCode != null) return;
+        if (previewPool === pool) previewPool = null;
+        pool.child.kill('SIGKILL');
+      }, 5000).unref();
     };
     signal.addEventListener('abort', cancel, { once: true });
     /** @param {() => void} end */

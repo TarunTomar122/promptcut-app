@@ -1887,11 +1887,14 @@ export const Timeline = React.memo(function Timeline({
     const targets = snap ? snapTargetsFor(allBlocks, null, timeMsRef.current) : [];
     return (ms: number) => Math.min(totalMs, Math.round(snapToFrame(snapMs(ms, targets, pxPerMs).ms, fps)));
   }, [snap, allBlocks, pxPerMs, totalMs, fps]);
+  /* while playing, timeMs stays at the time playback started: snapping reads the clock */
+  const playheadNow = React.useCallback(() => (clock ? clock.get() : timeMsRef.current), [clock]);
   const drag = useBlockDrag({
     allBlocks,
     lanes: tracks,
     model,
     playheadMs: timeMs,
+    playheadNow,
     ...(snapPointsMs ? { snapPointsMs } : {}),
     pxPerMs,
     prefs,

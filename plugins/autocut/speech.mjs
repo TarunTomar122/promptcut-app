@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { ffmpeg, sourceAudioClock } from 'promptcut/kernel/media-tools';
 import { localSpeech } from 'promptcut/kernel/server/providers/local';
-import { measureSpeech, round, wordKey } from './planner.mjs';
+import { measureSpeech, round, spanIndex, wordKey } from './planner.mjs';
 
 const exec = promisify(execFile);
 export const SAMPLE_RATE = 16_000;
@@ -141,32 +141,42 @@ export async function transcribe(pcm, tmp, signal, { preserveFillers = true, qui
   const duration = pcm.length / SAMPLE_RATE;
   const pieces = pieceEdges(duration, quiet);
   const words = [];
+  /* each piece's `onPiece` runs while the next piece is heard, one after another; a failed one stops the run as soon
+     as it is seen, and a run that stops waits for the one still going (its draft never lands after the put-back) */
   let pieceTask = Promise.resolve();
-  for (let idx = 0; idx < pieces.length; idx++) {
-    const [a, b] = pieces[idx];
-    signal?.throwIfAborted();
-    const id = key ? `${key}:${a}:${b}` : null;
-    /* kept in memory, and in `keep` (a folder of the project) so a stopped edit picks up after a restart too */
-    const file = id && keep ? join(keep, `${createHash('sha1').update(id).digest('hex').slice(0, 20)}.json`) : null;
-    let got = id ? heardPieces.get(id) ?? (file ? await readFile(file, 'utf8').then((t) => JSON.parse(t).words, () => null) : null) : null;
-    if (!got) {
-      const part = pcm.subarray(Math.round(a * SAMPLE_RATE), Math.round(b * SAMPLE_RATE));
-      got = (await hear(part, tmp, signal, preserveFillers, quick)).map((w) => ({ ...w, start: w.start + a, end: w.end + a }))
-        .filter((w) => w.start < b);
-      if (file) mkdir(keep, { recursive: true }).then(() => writeFile(file, JSON.stringify({ id, words: got }))).catch(() => {});
-      if (id) {
-        heardPieces.set(id, got);
-        if (heardPieces.size > 400) heardPieces.delete(heardPieces.keys().next().value);
+  let pieceFailed = null;
+  try {
+    for (let idx = 0; idx < pieces.length; idx++) {
+      const [a, b] = pieces[idx];
+      signal?.throwIfAborted();
+      if (pieceFailed) throw pieceFailed.error;
+      const id = key ? `${key}:${a}:${b}` : null;
+      /* kept in memory, and in `keep` (a folder of the project) so a stopped edit picks up after a restart too */
+      const file = id && keep ? join(keep, `${createHash('sha1').update(id).digest('hex').slice(0, 20)}.json`) : null;
+      let got = id ? heardPieces.get(id) ?? (file ? await readFile(file, 'utf8').then((t) => JSON.parse(t).words, () => null) : null) : null;
+      if (!got) {
+        const part = pcm.subarray(Math.round(a * SAMPLE_RATE), Math.round(b * SAMPLE_RATE));
+        got = (await hear(part, tmp, signal, preserveFillers, quick)).map((w) => ({ ...w, start: w.start + a, end: w.end + a }))
+          .filter((w) => w.start < b);
+        if (file) mkdir(keep, { recursive: true }).then(() => writeFile(file, JSON.stringify({ id, words: got }))).catch(() => {});
+        if (id) {
+          heardPieces.set(id, got);
+          if (heardPieces.size > 400) heardPieces.delete(heardPieces.keys().next().value);
+        }
       }
+      words.push(...got);
+      const snapshot = words.slice();
+      const heard = round(b);
+      const length = round(duration);
+      pieceTask = pieceTask.then(() => (signal?.aborted || pieceFailed ? undefined : onPiece({ heard, length, words: snapshot })))
+        .catch((error) => { pieceFailed ??= { error }; });
     }
-    words.push(...got);
-    const snapshot = words.slice();
-    const heard = round(b);
-    const length = round(duration);
-    /* Overlap draft film updates with the next Whisper piece so transcription never stalls on disk/UI I/O. */
-    pieceTask = pieceTask.then(() => (signal?.aborted ? undefined : onPiece({ heard, length, words: snapshot })));
+  } catch (error) {
+    await pieceTask;
+    throw error;
   }
   await pieceTask;
+  if (pieceFailed) throw pieceFailed.error;
   return words.filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.start < duration)
     .map((w) => ({ ...w, start: round(Math.max(0, w.start)), end: round(Math.min(duration, Math.max(w.start, w.end))) }))
     .sort((a, b) => a.start - b.start);
@@ -225,118 +235,79 @@ export function untranscribed(words, quiet, duration, { min = 0.9, join = 0.6 } 
     at = Math.max(at, b);
   }
   if (at < duration) voiced.push([at, duration]);
-  /* Merge padded spoken intervals in O(W) so we can sweep voiced stretches in O(V + W). */
-  const spoken = [];
-  for (let i = 0; i < words.length; i++) {
-    const x = words[i].start - 0.3;
-    const y = words[i].end + 0.3;
-    const last = spoken.at(-1);
-    if (last && x <= last[1]) {
-      if (y > last[1]) last[1] = y;
-    } else {
-      spoken.push([x, y]);
-    }
+  /* the words in order of their starts (as transcribe gives them), each padded, the padding of overlapping ones joined:
+     a sweep then cuts each voiced stretch where the old cut of it word by word did; a word not timed, or padded to end
+     before it starts, falls back to that */
+  if (!words.every((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.end + 0.3 >= w.start - 0.3)) {
+    return untranscribedEach(words, voiced, join, min);
   }
+  const byStart = words.every((w, i) => !i || words[i - 1].start <= w.start) ? words : words.slice().sort((p, q) => p.start - q.start);
+  const spoken = [];
+  for (const w of byStart) {
+    const x = w.start - 0.3, y = w.end + 0.3;
+    const last = spoken.at(-1);
+    if (last && x <= last[1]) last[1] = Math.max(last[1], y);
+    else spoken.push([x, y]);
+  }
+  const index = spanIndex(words);
   const holes = [];
   let si = 0;
-  let wi = 0;
   for (const [a, b] of voiced) {
     while (si < spoken.length && spoken[si][1] <= a) si++;
-    let cur = a;
-    let k = si;
+    /* a stretch no word reaches is whole, however short; one a word reaches keeps only its pieces longer than 0.05 s */
     const pieces = [];
-    while (k < spoken.length && spoken[k][0] < b) {
+    let cur = a, touched = false;
+    for (let k = si; k < spoken.length && spoken[k][0] < b; k++) {
+      touched = true;
       const [x, y] = spoken[k];
       if (x - cur > 0.05) pieces.push([cur, x]);
-      if (y > cur) cur = y;
-      if (cur >= b) break;
-      k++;
+      cur = Math.max(cur, y);
     }
-    if (b - cur > 0.05) pieces.push([cur, b]);
+    if (!touched) pieces.push([a, b]);
+    else if (b - cur > 0.05) pieces.push([cur, b]);
     for (const piece of pieces) {
       const last = holes.at(-1);
-      if (last && piece[0] - last.end < join) {
-        while (wi < words.length && words[wi].end <= last.end) wi++;
-        let hasWordBetween = false;
-        for (let j = wi; j < words.length && words[j].start < piece[0]; j++) {
-          if (words[j].end > last.end) { hasWordBetween = true; break; }
-        }
-        if (!hasWordBetween) {
-          last.end = piece[1];
-          last.voiced += piece[1] - piece[0];
-          continue;
-        }
-      }
-      holes.push({ start: piece[0], end: piece[1], voiced: piece[1] - piece[0] });
+      if (last && piece[0] - last.end < join && !index.near(last.end, piece[0]).some((k) => words[k].start < piece[0] && words[k].end > last.end)) {
+        last.end = piece[1];
+        last.voiced += piece[1] - piece[0];
+      } else holes.push({ start: piece[0], end: piece[1], voiced: piece[1] - piece[0] });
     }
   }
   return holes.filter((hole) => hole.voiced >= min).map(({ start, end }) => [round(start), round(end)]);
 }
 
-const SKIP_GAP_SEC = 0.65;
+/** untranscribed as it was first written, word by word: for words whose times are not all numbers. */
+function untranscribedEach(words, voiced, join, min) {
+  const spoken = words.map((w) => [w.start - 0.3, w.end + 0.3]);
+  const holes = [];
+  for (const [a, b] of voiced) {
+    let pieces = [[a, b]];
+    for (const [x, y] of spoken) {
+      if (y <= a || x >= b) continue;
+      pieces = pieces.flatMap(([p, q]) => (y <= p || x >= q ? [[p, q]] : [[p, x], [y, q]].filter(([u, v]) => v - u > 0.05)));
+    }
+    for (const piece of pieces) {
+      const last = holes.at(-1);
+      if (last && piece[0] - last.end < join && !words.some((w) => w.start < piece[0] && w.end > last.end)) {
+        last.end = piece[1];
+        last.voiced += piece[1] - piece[0];
+      } else holes.push({ start: piece[0], end: piece[1], voiced: piece[1] - piece[0] });
+    }
+  }
+  return holes.filter((hole) => hole.voiced >= min).map(({ start, end }) => [round(start), round(end)]);
+}
 
 /** The transcript with the speech it skipped (see `untranscribed`) transcribed on its own and put in place. */
 export async function recoverSkipped(pcm, words, quiet, tmp, signal, listen = transcribe) {
   const duration = pcm.length / SAMPLE_RATE;
   const holes = untranscribed(words, quiet, duration).slice(0, 24);
   if (!holes.length) return words;
-  /* Binary-search helper for overlap check against sorted `words`. */
-  const overlapsExisting = (start, end) => {
-    let lo = 0, hi = words.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (words[mid].end <= start + 0.05) lo = mid + 1;
-      else hi = mid;
-    }
-    for (let i = lo; i < words.length && words[i].start < end - 0.05; i++) {
-      if (words[i].end > start + 0.05) return true;
-    }
-    return false;
-  };
+  /* each hole heard on its own, as before: heard together, Whisper times the words across the joins differently and
+     passes over short bursts it finds alone. Only the check against the words already there is faster (spanIndex) */
+  const index = spanIndex(words);
+  const overlapsExisting = (start, end) => index.near(start + 0.05, end - 0.05)
+    .some((k) => words[k].end > start + 0.05 && words[k].start < end - 0.05);
   const found = [];
-  if (holes.length > 1) {
-    /* Batch all holes into one concatenated PCM buffer separated by silence so Whisper loads its model once, not 24x. */
-    const gapSamples = Math.round(SKIP_GAP_SEC * SAMPLE_RATE);
-    const spans = holes.map(([a, b]) => {
-      const from = Math.max(0, a - 0.2);
-      const to = Math.min(duration, b + 0.2);
-      const s0 = Math.round(from * SAMPLE_RATE);
-      const s1 = Math.round(to * SAMPLE_RATE);
-      return { a, b, from, to, s0, s1, len: Math.max(0, s1 - s0) };
-    });
-    const total = spans.reduce((sum, s, i) => sum + s.len + (i > 0 ? gapSamples : 0), 0);
-    const batch = new Int16Array(total);
-    let offsetSamples = 0;
-    for (let i = 0; i < spans.length; i++) {
-      if (i > 0) offsetSamples += gapSamples;
-      const s = spans[i];
-      s.batchStart = offsetSamples / SAMPLE_RATE;
-      s.batchEnd = (offsetSamples + s.len) / SAMPLE_RATE;
-      batch.set(pcm.subarray(s.s0, s.s1), offsetSamples);
-      offsetSamples += s.len;
-    }
-    try {
-      const heard = await listen(batch, tmp, signal);
-      let si = 0;
-      for (const w of heard) {
-        const wMid = (w.start + w.end) / 2;
-        while (si < spans.length && wMid > spans[si].batchEnd + SKIP_GAP_SEC / 2) si++;
-        const s = spans[si];
-        if (!s || wMid < s.batchStart - SKIP_GAP_SEC / 2) continue;
-        const localStart = Math.max(0, w.start - s.batchStart);
-        const localEnd = Math.min(s.to - s.from, Math.max(localStart, w.end - s.batchStart));
-        const start = round(localStart + s.from);
-        const end = round(localEnd + s.from);
-        const mid = (start + end) / 2;
-        if (mid < s.a - 0.1 || mid > s.b + 0.1 || overlapsExisting(start, end)) continue;
-        found.push({ ...w, start, end });
-      }
-      return found.length ? [...words, ...found].sort((x, y) => x.start - y.start) : words;
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      /* Fall back to per-hole transcription if the batched call failed. */
-    }
-  }
   for (const [a, b] of holes) {
     const from = Math.max(0, a - 0.2);
     const to = Math.min(duration, b + 0.2);

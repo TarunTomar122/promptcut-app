@@ -1883,8 +1883,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       refuse('404 Not Found');
     })().catch(() => refuse('500 Internal Server Error'));
   });
-  /* Run independent startup tasks concurrently instead of sequentially. */
-  await Promise.all([followsRead, servicesReady(), listenLocal(editor, port)]);
+  /* a project's page that connects as Studio starts finds its plugins' files followed, and the services, from their
+     plugins, are there before anything asks for them: both read at once, then Studio listens */
+  await Promise.all([followsRead, servicesReady()]);
+  await listenLocal(editor, port);
   /* the examples index is asked for as Studio starts, so the Examples tab has GitHub's newest when it opens */
   /* and what each service offers (Promptcut's models are its service's to say), so Settings → Services opens with them */
   void freshProviders().catch(() => {});
@@ -1896,15 +1898,19 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   const historyPreviews = createHistoryPreviews();
   /* what the plugins on serve of the projects there beside their files (their server code's `pages`) */
   const pageSources = async () => (await fromPlugins('pages')).flatMap(({ value }) => (typeof value === 'string' ? [value] : []));
+  /* one let run (a program, or an element in the editor's own page) can do all the person's agent can: it writes too */
   const pluginOptions = { secret: key, editorOrigin: () => origin, mayWrite: (/** @type {{ uid: string, source: string }} */ plugin, /** @type {{ id: string }} */ project) => pluginWrites(plugin, project) || pluginRuns(plugin, project) };
-  /* Start pages server and plugin pages server in parallel. */
+  /* the projects' pages and the plugins' (on the port after the film's when that one is free: a page's own storage is
+     kept by its origin, else on any) started at once */
+  const pluginPagesStarted = startPluginPages({ port: port ? address.port + 2 : 0, ...pluginOptions }).catch(() => startPluginPages({ port: 0, ...pluginOptions }));
   const [pages, pluginPages] = await Promise.all([
     startPages({ port: port ? address.port + 1 : 0, editorOrigin: () => origin, secret: key, projects: listProjects, sources: pageSources }).catch(async (e) => {
       watchers.closeAll();
       await new Promise((done) => editor.close(() => done(undefined)));
+      await pluginPagesStarted.then((p) => p.close(), () => {});
       throw e;
     }),
-    startPluginPages({ port: port ? address.port + 2 : 0, ...pluginOptions }).catch(() => startPluginPages({ port: 0, ...pluginOptions })),
+    pluginPagesStarted,
   ]);
   pagesOrigin = pages.origin;
   pagesTold = () => { void pages.sourcesChanged(); };

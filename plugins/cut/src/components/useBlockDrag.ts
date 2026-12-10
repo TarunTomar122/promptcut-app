@@ -174,6 +174,8 @@ export function useBlockDrag(opts: {
   /** The same clips as an edit sees them (lib/timeline-edit). */
   model: EditModel;
   playheadMs: number;
+  /** The playhead now, when `playheadMs` does not follow playback (the timeline is not re-rendered while playing): what snapping reads. */
+  playheadNow?: () => number;
   /** More times to snap to: the markers (ms). */
   snapPointsMs?: readonly number[];
   pxPerMs: number;
@@ -363,10 +365,11 @@ export function useBlockDrag(opts: {
       /* frame by frame, nothing pulls the edge to a clip's edge or a marker */
       const snapping = p.snap && !fine;
       const follows = p.linkage && riders.length > 0;
-      const snapKey = `${latest.current.playheadMs}:${follows}`;
+      const playheadMs = latest.current.playheadNow?.() ?? latest.current.playheadMs;
+      const snapKey = `${playheadMs}:${follows}`;
       if (snapping && !snapCache.has(snapKey)) {
         snapCache.clear();
-        snapCache.set(snapKey, snapTargetsFor(latest.current.allBlocks, follows ? followingIds : movingIds, latest.current.playheadMs, edgeMs, latest.current.snapPointsMs));
+        snapCache.set(snapKey, snapTargetsFor(latest.current.allBlocks, follows ? followingIds : movingIds, playheadMs, edgeMs, latest.current.snapPointsMs));
       }
       const targets: SnapTarget[] = snapping ? snapCache.get(snapKey)! : [];
       const base = {

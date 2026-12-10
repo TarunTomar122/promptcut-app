@@ -1819,7 +1819,8 @@ function showDraft(c, lut) {
  */
 function bakeDraft(c) {
   const want = c.draftAsk;
-  if (!want || c.baking || c.draftBaked === want.token) return;
+  /* asked again for the draft already coarse (drawClip asks each frame): its exact bake is on its way, not put off */
+  if (!want || c.baking || c.draftBaked === want.token || c.draftQuick === want.token) return;
   c.baking = true;
   if (c.exactTimer) { clearTimeout(c.exactTimer); c.exactTimer = 0; }
   const wanted = () => c.draftAsk === want;
@@ -1827,6 +1828,7 @@ function bakeDraft(c) {
   void liveBake(want.files, want.texts, `draft:${want.token}`, DRAFT_SIZE, true).then((quick) => {
     if (!wanted()) { finishQuick(); return; }
     if (quick) showDraft(c, { ...quick, token: want.token });
+    c.draftQuick = want.token;
     /* Release `c.baking` right after the fast 17^3 draft so live slider drags stay fluid,
        and schedule the exact 33^3 bake once the drag pauses briefly. */
     finishQuick();

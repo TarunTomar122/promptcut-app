@@ -80,8 +80,8 @@ export async function fromNasa(query, { want, fetch, signal }) {
   const candidates = items.filter((it) => {
     const m = it?.data?.[0];
     return m?.nasa_id && !UNFIT.test(`${m.title} ${(m.keywords ?? []).join(' ')} ${m.description ?? ''}`) && !BORING.test(String(m.title));
-  }).slice(0, want * 2);
-  const resolved = await Promise.all(candidates.map(async (it) => {
+  });
+  const usable = async (it) => {
     const m = it.data[0];
     const assets = await getJson(it.href, { fetch, signal }).catch(() => null);
     const files = (Array.isArray(assets) ? assets : []).map((h) => String(h).replace(/^http:/, 'https:')).filter((h) => /\.mp4$/i.test(h));
@@ -92,8 +92,16 @@ export async function fromNasa(query, { want, fetch, signal }) {
       creator: clean(m.photographer || m.center) || 'NASA', license: NASA_LICENSE, licenseUrl: 'https://www.nasa.gov/nasa-brand-center/images-and-media/',
       page: `https://images.nasa.gov/details/${encodeURIComponent(m.nasa_id)}`, url, peek,
       warning: 'NASA media are generally not under copyright in the US, but may show people, logos or material of others: check before publishing, and imply no NASA endorsement.' };
-  }));
-  return resolved.filter(Boolean).slice(0, want);
+  };
+  /* the first `want` with a usable copy, in order: looked up twice as many at a time, then the next ones while short */
+  const out = [];
+  const step = Math.max(2, want * 2);
+  for (let i = 0; i < candidates.length && out.length < want; i += step) {
+    for (const found of await Promise.all(candidates.slice(i, i + step).map(usable))) {
+      if (found && out.length < want) out.push(found);
+    }
+  }
+  return out;
 }
 
 /** What a Commons licence allows: its name, or null when it is not one taken (never assumed from silence). */

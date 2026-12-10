@@ -5,8 +5,7 @@
  * (Settings → Services → Local services; src/local-models.mjs), and makes only the kinds it has such a model of, with
  * those models. Each run is a process of its own (src/local-run.mjs).
  */
-import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,96 +45,17 @@ const RUN = fileURLToPath(new URL('../../../src/local-run.mjs', import.meta.url)
 let have = null;
 const now = () => (have ??= usable());
 
-/** Persistent worker for local ONNX models (reuses loaded Whisper/BiRefNet pipelines across calls, frees RAM after 60s idle). */
-/** @type {{ proc: ReturnType<typeof spawn>, busy: boolean, idle: ReturnType<typeof setTimeout> | null, current: { reqId: number, done: (v: any) => void, fail: (e: Error) => void } | null } | null} */
-let localWorker = null;
-let localReqSeq = 0;
-/** @type {Array<() => void>} */
-const localQueue = [];
-
-function killLocalWorker() {
-  const w = localWorker;
-  if (!w) return;
-  localWorker = null;
-  if (w.idle) { clearTimeout(w.idle); w.idle = null; }
-  try { w.proc.kill('SIGKILL'); } catch { /* gone */ }
-}
-
-function getLocalWorker() {
-  if (localWorker && localWorker.proc.exitCode == null && localWorker.proc.signalCode == null) {
-    if (localWorker.idle) { clearTimeout(localWorker.idle); localWorker.idle = null; }
-    return localWorker;
-  }
-  const node = nodeProgram();
-  const proc = spawn(node.command, [node.file(RUN), '--worker'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: node.env });
-  proc.unref();
-  /** @type {{ proc: ReturnType<typeof spawn>, busy: boolean, idle: ReturnType<typeof setTimeout> | null, current: { reqId: number, done: (v: any) => void, fail: (e: Error) => void } | null }} */
-  const w = { proc, busy: false, idle: null, current: null };
-  const rl = createInterface({ input: /** @type {NodeJS.ReadableStream} */ (proc.stdout), crlfDelay: Infinity });
-  rl.on('line', (line) => {
-    let msg = null;
-    try { msg = JSON.parse(line); } catch { return; }
-    const cur = w.current;
-    if (!cur || msg?.reqId !== cur.reqId) return;
-    w.current = null;
-    if (msg.error) cur.fail(new Error(msg.error));
-    else cur.done(msg.result);
-  });
-  const died = (/** @type {string} */ reason) => {
-    if (localWorker === w) localWorker = null;
-    if (w.idle) { clearTimeout(w.idle); w.idle = null; }
-    const cur = w.current;
-    w.current = null;
-    if (cur) cur.fail(new Error(reason));
-  };
-  proc.on('error', (e) => died(`the model stopped: ${e.message}`));
-  proc.on('exit', () => died('the model stopped: no answer'));
-  localWorker = w;
-  return w;
-}
-
-/** A model run (local-run.mjs --worker, on Promptcut's Node), stopped with `signal`; what it printed, or a sentence saying why it failed. */
+/** A model run (local-run.mjs, on Promptcut's Node), stopped with `signal`; what it printed, or a sentence saying why it failed. */
 function runLocal(/** @type {string[]} */ args, /** @type {AbortSignal | undefined} */ signal) {
+  const node = nodeProgram();
   return new Promise((done, fail) => {
-    if (signal?.aborted) { fail(new Error('stopped')); return; }
-    const start = () => {
-      if (signal?.aborted) { fail(new Error('stopped')); localQueue.shift()?.(); return; }
-      const w = getLocalWorker();
-      w.busy = true;
-      const reqId = ++localReqSeq;
-      let settled = false;
-      const finish = (/** @type {() => void} */ cb) => {
-        if (settled) return;
-        settled = true;
-        signal?.removeEventListener('abort', onAbort);
-        w.busy = false;
-        const next = localQueue.shift();
-        if (next) next();
-        else if (localWorker === w) {
-          w.idle = setTimeout(() => killLocalWorker(), 60_000);
-          w.idle.unref();
-        }
-        cb();
-      };
-      const onAbort = () => {
-        /* Abort kills the in-flight worker immediately so the user's Stop is instant. */
-        if (w.current?.reqId === reqId) {
-          w.current = null;
-          killLocalWorker();
-        }
-        finish(() => fail(new Error('stopped')));
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-      w.current = {
-        reqId,
-        done: (v) => finish(() => done(v)),
-        fail: (e) => finish(() => fail(e)),
-      };
-      const [verb, id, ...rest] = args;
-      w.proc.stdin?.write(`${JSON.stringify({ reqId, verb, id, rest })}\n`);
-    };
-    if (localWorker?.busy) localQueue.push(start);
-    else start();
+    execFile(node.command, [node.file(RUN), ...args], { signal, maxBuffer: 64 << 20, windowsHide: true, env: node.env }, (e, stdout) => {
+      const line = String(stdout).trim().split('\n').at(-1) ?? '';
+      let out = null;
+      try { out = JSON.parse(line); } catch { /* it died before it said */ }
+      if (out && !out.error) done(out);
+      else fail(new Error(out?.error ?? (signal?.aborted ? 'stopped' : `the model stopped: ${e?.message ?? 'no answer'}`)));
+    });
   });
 }
 

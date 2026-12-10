@@ -20,7 +20,7 @@
  */
 import * as React from 'react';
 
-export const MEDIA_IN_FLIGHT = 4;
+export const MEDIA_IN_FLIGHT = 2;
 export const PAGES_IN_FLIGHT = 1;
 export const PAGE_PICTURES_IN_FLIGHT = 2;
 

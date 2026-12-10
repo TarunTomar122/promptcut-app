@@ -229,10 +229,13 @@ export async function render(args, opts = {}) {
       throw e;
     }
   }
-  /* Defer direct.mjs analysis until after composeFilm: when composeFilm handles the timeline (the common case),
-     direct.mjs's layersOf/settle/caption-check work is completely unused. */
+  /* a film's footage that is its whole picture is read straight from its files, not drawn here (direct.mjs): which
+     clips are plain footage is read from the film's page while it is open, and a frame of each file drawn both ways
+     has to be the same picture. Not for a picture with alpha, frames mixed for motion blur, or a film in pieces.
+     Looked at after composeFilm (below), and only when nothing is composed: what is composed never reads it */
   const canDirect = opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && !(Number(opts.samples ?? (opts.blur ? 8 : 1)) > 1);
   const runDirect = async () => {
+    /* a graded clip's footage is its graded copy, made above */
     const film = await layersOf(probe.film, root, entry, (file, luts, time) => {
       const range = gradeRange(time);
       const key = gradeKey(root, file, luts, !!opts.fine, range);
@@ -242,6 +245,8 @@ export async function render(args, opts = {}) {
     });
     if (film?.layers.some((l) => l.footage)) await settle(probe.film, film, rate, meta.duration);
     if (!film?.layers.some((l) => l.footage)) return null;
+    /* its captions, drawn alone and laid over the footage, have to come to the picture the page draws: told on
+       the first frame that has both. When they do not, the frames with a cue on are drawn */
     if (film.captions.tracks.length && film.captions.still) {
       let same = false;
       const total = Math.round(meta.duration * fps);
@@ -521,7 +526,9 @@ export async function render(args, opts = {}) {
   };
   const unlessCancelled = (/** @type {Promise<any>} */ step) => { step.catch(() => {}); return Promise.race([step, cancelled, crashed]); };
   try {
-    /* Skip opening render tabs when 100% of chunks are composed/straight and no keepsChange check is needed. */
+    /* a browser each: pages sharing one browser share its GPU process, and stop getting faster after three or four.
+       None when every chunk is composed or read straight and no keepsChange check needs them: one is opened if a
+       chunk is drawn after all */
     const more = !needPagesNow ? [] : pool ? lent.slice(1, workers) : await unlessCancelled(Promise.all(Array.from({ length: workers - 1 }, () => launch().then((b) => { browsers.push(b); return b; }))));
     for (const b of [browser, ...more]) watch(b);
     /** @type {FilmPage[]} */
@@ -662,7 +669,7 @@ export async function render(args, opts = {}) {
          and two at once come to less than one (a 4K master: 11 frames a second against 13) */
       const readQueue = [...read];
       /* (footage read straight draws its captions' pictures in one page as it goes: one at a time) */
-      const together = composing && /videotoolbox|nvenc|qsv|amf|mf$/.test(encoderOf(f.video)) ? Math.max(1, Math.min(6, Math.floor(machine().cores / 2))) : 1;
+      const together = composing && /videotoolbox|nvenc|qsv|amf|mf$/.test(encoderOf(f.video)) ? Math.max(1, Math.min(3, Math.floor(machine().cores / 2))) : 1;
       const readOne = async () => {
         for (let c = readQueue.shift(); c; c = readQueue.shift()) {
           if (stop.signal.aborted) return;
@@ -993,9 +1000,6 @@ function alphaWatch() {
   return watch;
 }
 
-/** Browser tabs that have already completed their 2-frame warmup capture. */
-const warmedTabs = new WeakSet();
-
 /**
  * Frames [a, b) of one page into one file; sub-frames are averaged by ffmpeg (tmix) and every n-th kept. `drawn` is
  * told once the last frame is in, while the encoder finishes (the page is free for the next part); `failed`, a
@@ -1040,13 +1044,14 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
   let previous = null, held = 0;
   const wait = (pending) => encoderWait(pending, { signal, timeoutMs: encoderTimeoutMs, alive });
   try {
-    /* Warm up each browser tab once (not 2 wasted captures on every single 10s chunk). */
-    if (!warmedTabs.has(film)) {
-      warmedTabs.add(film);
-      for (const f of [a - 2, a - 1].map((n) => Math.max(first, n))) {
-        await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4), { preview: true });
-        await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
-      }
+    /* a tab's first two pictures come out a little off the rest (a transparent page's soft edges, by a level or two):
+       two are taken and thrown away first, of the two frames before this part (of its first frame for the render's
+       first part), so a frame is the same however many browsers share the render. They warm the tab, not the
+       picture: each is drawn as a preview (SPEC §2), so a page that takes many samples of its own takes one. Drawn
+       whole, the two frames of a path-traced shot before a part took 32 s before 60 frames of a title that took 2 */
+    for (const f of [a - 2, a - 1].map((n) => Math.max(first, n))) {
+      await film.seek(Math.min(Math.max(0, sourceFrame(f) / fps), duration - 1e-4), { preview: true });
+      await film.capture(still === 'png' ? { format: 'png' } : { format: 'jpeg', quality: 95 });
     }
     for (let f = a; f < b; f++) {
       if (signal?.aborted) {

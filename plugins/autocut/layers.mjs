@@ -5,7 +5,7 @@ import { chainOf, compile, cubeText, isImportedLut, parseCube, withChain, withLa
 import { HttpError, inside, readable, writeAtomic } from 'promptcut/plugin-server';
 import { segmentLine, SUBTITLE_SEGMENT_RULES } from 'promptcut/kernel/server/subtitle-segments';
 import { cueEscape, cuePlain, readVtt, writeVtt } from 'promptcut/kernel/webvtt';
-import { isFiller, keptWords } from './planner.mjs';
+import { isFiller, keptWords, spanIndex } from './planner.mjs';
 import { backgroundMixer, fitLook, fittedCube } from './grade-fit.mjs';
 
 export const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 24);
@@ -188,23 +188,16 @@ export function captionVtt(words, plan, preset, offset) {
 export function timelineCaptionVtt(film, clips, words, sourceFrom, sourceLength, preset) {
   let duration = 0;
   const placed = [];
+  /* each clip looks only at the words near the part of the take it plays (a word's middle is inside its own span; a
+     millisecond to spare for the times taken from the take's start) */
+  const index = spanIndex(words);
   for (const clip of clips) {
     if (clip.disabled) continue;
     const { from, to, speed, length } = film.clipSpan(clip, clip.time?.length === 2 ? undefined : sourceFrom + sourceLength, clip.id);
     const at = clip.at ?? 0;
     duration = Math.max(duration, at + length);
-    /* Binary search sorted `words` by midpoint >= from - sourceFrom (with small margin for long words). */
-    const relFrom = from - sourceFrom;
-    const relTo = to - sourceFrom;
-    let lo = 0, hi = words.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (words[mid].end < relFrom) lo = mid + 1;
-      else hi = mid;
-    }
-    for (let i = lo; i < words.length; i++) {
+    for (const i of index.near(from - sourceFrom - 0.001, to - sourceFrom + 0.001)) {
       const word = words[i];
-      if (word.start >= relTo) break;
       const start = sourceFrom + word.start, end = sourceFrom + word.end;
       const mid = (start + end) / 2;
       if (mid < from || mid >= to) continue;
@@ -237,8 +230,10 @@ export function mergeCaptionVtt(there, fresh, words) {
     const list = said(cue.text);
     return { cue, list, set: new Set(list) };
   });
-  const wasByStart = wasToks.slice().sort((a, b) => a.cue.start - b.cue.start);
-  const nowByStart = now.cues.map((cue) => ({ cue, list: said(cue.text) })).sort((a, b) => a.cue.start - b.cue.start);
+  const nowToks = now.cues.map((cue) => ({ cue, list: said(cue.text) }));
+  /* only cues that share some time can cover each other, when every cue ends after it starts (else each is looked at) */
+  const timed = [...was.cues, ...now.cues].every((cue) => cue.start <= cue.end);
+  const wasIndex = spanIndex(was.cues);
   const alike = (wasEntry, nowEntry) => {
     const x = wasEntry.set, y = nowEntry.list;
     if (x.size === 0 || y.length === 0) return false;
@@ -249,13 +244,12 @@ export function mergeCaptionVtt(there, fresh, words) {
   /* each fresh caption is the one there saying it, where it is: one each, the most overlapping (a cue left over a
      part cut away says other words, or the same words a second time, and goes) */
   const matched = new Set();
-  let wi = 0;
-  for (const f of nowByStart) {
-    while (wi < wasByStart.length && wasByStart[wi].cue.end <= f.cue.start) wi++;
+  for (const f of nowToks) {
+    /* the most overlapping, the first of those that overlap as much */
     let best = null;
     let bestOv = -Infinity;
-    for (let k = wi; k < wasByStart.length && wasByStart[k].cue.start < f.cue.end; k++) {
-      const entry = wasByStart[k];
+    for (const k of timed ? wasIndex.near(f.cue.start, f.cue.end) : wasToks.keys()) {
+      const entry = wasToks[k];
       if (matched.has(entry.cue) || !covers(entry.cue, f.cue) || !alike(entry, f)) continue;
       const ov = overlap(entry.cue, f.cue);
       if (ov > bestOv) { bestOv = ov; best = entry.cue; }
@@ -269,17 +263,9 @@ export function mergeCaptionVtt(there, fresh, words) {
     for (let i = 0; i < entry.list.length; i++) if (heard.has(entry.list[i])) known++;
     if (known * 2 < entry.list.length) kept.push(entry.cue);
   }
-  const keptSorted = kept.slice().sort((a, b) => a.start - b.start);
-  const added = [];
-  let ki = 0;
-  for (const { cue: f } of nowByStart) {
-    while (ki < keptSorted.length && keptSorted[ki].end <= f.start + 0.05) ki++;
-    let blocked = false;
-    for (let k = ki; k < keptSorted.length && keptSorted[k].start < f.end - 0.05; k++) {
-      if (overlap(keptSorted[k], f) > 0.05) { blocked = true; break; }
-    }
-    if (!blocked) added.push(f);
-  }
+  /* overlapping by more than 0.05 s: some of each cue's span inside the other's */
+  const keptIndex = spanIndex(kept);
+  const added = now.cues.filter((f) => !keptIndex.near(f.start, f.end).some((k) => overlap(kept[k], f) > 0.05));
   if (!added.length && kept.length === was.cues.length) return there;
   const used = new Set(kept.map((cue) => cue.id));
   let n = 0;

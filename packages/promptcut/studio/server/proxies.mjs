@@ -34,6 +34,7 @@ import { markUsed, sweepCopies } from '../../src/cache-sweep.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { colorTagsOf, encoders, h264ColorTags, hardwareEncoder, hardwareOptions, onTheChip } from '../../src/encoders.mjs';
 import { decodedAnywhere, partsOf, writeParts } from '../../src/seekable.mjs';
+import { eachLimited } from './clone.mjs';
 import { keyGap, probe } from './derived.mjs';
 import { readable } from './files.mjs';
 import { TOOL_DIR } from './projects.mjs';
@@ -210,7 +211,6 @@ export function sweepProxies(root, options) {
 
 /** Proxies asked for and not made yet, and what became of each (by its file). @type {Map<string, ProxyState & { make?: (signal: AbortSignal) => Promise<void>, stop?: AbortController }>} */
 const jobs = new Map();
-let running = false;
 /** The footage the editor's browser does not decode (by its file): played from its proxy whether proxies are on or not. */
 const undecoded = new Set();
 /** Whether the proxies that only lighten footage are made: proxies are on. */
@@ -229,6 +229,8 @@ function reasonOf(/** @type {unknown} */ error) {
 }
 
 const PROXY_CONCURRENCY = 2;
+/** The files a listing's proxies and play checks look at once: each may be an ffprobe. */
+const PROBES_AT_ONCE = 8;
 let activeWorkers = 0;
 
 /** Make the proxies waiting, up to PROXY_CONCURRENCY at a time. One stopped (stopLightening) waits its turn again. */
@@ -315,12 +317,16 @@ export async function playChecks(root, rels) {
   /** @type {Record<string, { type: string, width: number, height: number, fps: number }>} */
   const checks = {};
   const videos = rels.filter((rel) => clipKind(rel) === 'video');
-  await Promise.all(videos.map(async (rel) => {
+  /** @type {Record<string, { type: string, width: number, height: number, fps: number }>[]} */
+  const found = Array.from({ length: videos.length }, () => ({}));
+  await eachLimited(videos, PROBES_AT_ONCE, async (rel, i) => {
     let facts;
     try { facts = await probe(root, rel); } catch { return; }
     const type = playType(facts);
-    if (type != null) checks[rel] = { type, width: Number(facts.width) || 0, height: Number(facts.height) || 0, fps: Number(facts.fps) > 0 ? Number(facts.fps) : 30 };
-  }));
+    if (type != null) found[i][rel] = { type, width: Number(facts.width) || 0, height: Number(facts.height) || 0, fps: Number(facts.fps) > 0 ? Number(facts.fps) : 30 };
+  });
+  /* in the order asked, as one at a time had them */
+  for (const one of found) Object.assign(checks, one);
   return checks;
 }
 
@@ -350,18 +356,21 @@ async function queueProxies(root, rels, height, on, told, played) {
   /** @type {Record<string, ProxyState>} */
   const states = Object.create(null);
   const videos = rels.filter((rel) => clipKind(rel) === 'video');
-  /* Probe and slowToScrub checks run concurrently (bounded by derived.mjs's SLOTS pool). */
-  const inspected = await Promise.all(videos.map(async (rel) => {
+  /* the files looked at PROBES_AT_ONCE at a time (a key frame gap is an ffprobe of its own, outside derived.mjs's
+     slots), and dealt with in their order */
+  /** @type {({ rel: string, facts: any, file: ReturnType<typeof proxyFile>, needed: boolean } | null)[]} */
+  const inspected = Array(videos.length).fill(null);
+  await eachLimited(videos, PROBES_AT_ONCE, async (rel, i) => {
     let facts;
-    try { facts = await probe(root, rel); } catch { return null; }
-    if (!(Number(facts.width) > 0 && Number(facts.height) > 0)) return null;
+    try { facts = await probe(root, rel); } catch { return; }
+    if (!(Number(facts.width) > 0 && Number(facts.height) > 0)) return;
     let file;
-    try { file = proxyFile(root, rel, height); } catch { return null; }
+    try { file = proxyFile(root, rel, height); } catch { return; }
     if (told.includes(rel)) needsCopy(file.abs);
     const needed = undecoded.has(file.abs);
-    if (!needed && !(on && (heavy(facts) || await slowToScrub(root, rel, facts)))) return null;
-    return { rel, facts, file, needed };
-  }));
+    if (!needed && !(on && (heavy(facts) || await slowToScrub(root, rel, facts)))) return;
+    inspected[i] = { rel, facts, file, needed };
+  });
   for (const item of inspected) {
     if (!item) continue;
     const { rel, facts, file, needed } = item;

@@ -135,11 +135,11 @@ async function patches(kind, dir) {
   const tags = [kind.primaries && `color_primaries=${kind.primaries}`, kind.transfer && `color_trc=${kind.transfer}`, `colorspace=${kind.matrix}`, `range=${kind.range}`].filter(Boolean).join(':');
   /* lossless HEVC (a flat patch's codes come back as they went in); H.264 nearly so, in High (lossless H.264 is a
      profile the Mac's decoder does not take), each patch one flat block */
-  const vui = kind.codec === 'hevc' ? ['-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', ['lossless=1', 'log-level=error', kind.primaries && `colorprim=${kind.primaries}`,
+  const vui = kind.codec === 'hevc' ? ['-c:v', 'libx265', '-x265-params', ['lossless=1', 'log-level=error', kind.primaries && `colorprim=${kind.primaries}`,
     kind.transfer && `transfer=${kind.transfer}`, `colormatrix=${kind.matrix}`, `range=${kind.range === 'tv' ? 'limited' : 'full'}`].filter(Boolean).join(':'), '-tag:v', 'hvc1']
-    : ['-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-preset', 'superfast',
+    : ['-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-preset', 'veryslow',
       ...(kind.primaries ? ['-color_primaries', kind.primaries] : []), ...(kind.transfer ? ['-color_trc', kind.transfer] : []), '-colorspace', kind.matrix, '-color_range', kind.range];
-  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', '30', '-i', 'pipe:0', '-vf', `setparams=${tags},loop=30:1:0`, ...vui, '-pix_fmt', pix, join(dir, 'patches.mp4')], raw);
+  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', '30', '-i', 'pipe:0', '-vf', `setparams=${tags},loop=59:1:0`, ...vui, '-pix_fmt', pix, join(dir, 'patches.mp4')], raw);
   return { name: 'patches.mp4', w, h };
 }
 

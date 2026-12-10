@@ -36,7 +36,7 @@ async function shoot(media, facts, previous, { signal, progress }) {
       const contactSheet = join(dir, `sheet-${i / 12 + 1}.jpg`);
       const tiles = new Array(batch.length);
       let next = 0;
-      await Promise.all(Array.from({ length: Math.min(4, batch.length) }, async () => {
+      await settleAll(Array.from({ length: Math.min(4, batch.length) }, async () => {
         while (next < batch.length) {
           const j = next++;
           const shot = batch[j];
@@ -92,12 +92,36 @@ async function describe(media, shots, { ask, signal, progress }) {
     groups.push({ offset: i, sheets, batch });
     i += batch.length;
   }
-  if (!groups.length) return;
-  let unavailable = null;
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(3, groups.length) }, async () => {
-    while (next < groups.length && !unavailable) {
-      const { offset, sheets, batch } = groups[next++];
+  /* three asked at once; their answers are taken in order, each saved as soon as it and those before it are in, so a
+     stop keeps what was described, and one not answered ends it there, as when they were asked one at a time */
+  const answers = new Array(groups.length);
+  let next = 0, taken = 0, stopped = false, why;
+  let saved = Promise.resolve();
+  const take = () => {
+    let changed = false;
+    while (!stopped && taken < groups.length && answers[taken]) {
+      const answered = answers[taken];
+      const { batch } = groups[taken++];
+      if (!answered.value) {
+        stopped = true;
+        why = answered.why;
+        progress({ step: 'descriptions', status: 'unavailable', message: answered.why });
+        break;
+      }
+      for (const { id, shot } of batch) {
+        const description = answered.value.get(id);
+        if (description && !shot.description) shot.description = description;
+      }
+      changed = true;
+    }
+    if (changed) saved = saved.then(() => saveCache(indexFile(media), shots));
+    return saved;
+  };
+  await settleAll(Array.from({ length: Math.min(3, groups.length) }, async () => {
+    while (next < groups.length && !stopped) {
+      signal?.throwIfAborted();
+      const at = next++;
+      const { offset, sheets, batch } = groups[at];
       const images = sheets.map((path) => join(media.root, path));
       const ids = batch.map(({ id }) => id);
       progress({ step: 'descriptions', status: media.path, message: `${offset + 1}–${offset + batch.length} of ${missing.length}` });
@@ -106,19 +130,18 @@ Describe each requested shot in one short sentence with concrete subjects, setti
 Return only JSON [{"id": 1, "description": "..."}] for these printed numbers: ${ids.join(', ')}.`;
       const answered = await ask(prompt, (text) => descriptions(text, ids), { images });
       signal?.throwIfAborted();
-      if (!answered.value) {
-        unavailable = answered.why;
-        progress({ step: 'descriptions', status: 'unavailable', message: answered.why });
-        return;
-      }
-      for (const { id, shot } of batch) {
-        const description = answered.value.get(id);
-        if (description && !shot.description) shot.description = description;
-      }
+      answers[at] = answered;
+      await take();
     }
   }));
-  await saveCache(indexFile(media), shots);
-  return unavailable ?? undefined;
+  return why;
+}
+
+/** Every task run to its end before the first error is thrown: none left writing after a stop has cleaned up. */
+async function settleAll(tasks) {
+  const results = await Promise.allSettled(tasks);
+  const failed = results.find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 const STOP = new Set('a an the in on at im i me of by is to and or for from it there that this where shot scene clip video footage show find say says said saying about with'.split(' '));

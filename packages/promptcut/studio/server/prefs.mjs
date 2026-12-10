@@ -24,7 +24,7 @@ import { VERSION as RULED_VERSION } from '../../src/plugin-rules.mjs';
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { studioHome } from './projects.mjs';
-import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
+import { chooseFolder, chosenFolder, sharedHome } from '../../src/locations.mjs';
 
 /** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
@@ -126,27 +126,25 @@ export function prefsOf(raw) {
 }
 
 const file = () => join(studioHome(), 'prefs.json');
-/** In-memory mtime/size cache for `readPrefs()` (called on every video range request during playback). */
-let prefsCache = /** @type {{ path: string, mtimeMs: number, size: number, parsed: Prefs } | null} */ (null);
+/** In-memory cache for `readPrefs()` (called on every video range request during playback), kept while neither
+    Studio's prefs.json nor the shared one that says where the library is (src/locations.mjs, changed by `npx promptcut`
+    too) has changed since. */
+let prefsCache = /** @type {{ key: string, parsed: Prefs } | null} */ (null);
+
+const stamp = (/** @type {string} */ path) => {
+  try { const s = statSync(path); return `${path}:${s.mtimeMs}:${s.size}`; } catch { return `${path}:none`; }
+};
 
 /** @returns {Prefs} */
 export function readPrefs() {
   const at = file();
-  let parsed = null;
-  try {
-    const s = statSync(at);
-    if (prefsCache && prefsCache.path === at && prefsCache.mtimeMs === s.mtimeMs && prefsCache.size === s.size) {
-      parsed = prefsCache.parsed;
-    } else {
-      const own = JSON.parse(readFileSync(at, 'utf8'));
-      parsed = { ...prefsOf(own), projectsFolder: chosenFolder('projectsFolder') };
-      prefsCache = { path: at, mtimeMs: s.mtimeMs, size: s.size, parsed };
-    }
-  } catch {
-    prefsCache = null;
-    parsed = { ...prefsOf(null), projectsFolder: chosenFolder('projectsFolder') };
+  const key = `${stamp(at)}|${stamp(join(sharedHome(), 'prefs.json'))}`;
+  if (prefsCache?.key !== key) {
+    let own = null;
+    try { own = JSON.parse(readFileSync(at, 'utf8')); } catch { /* none yet */ }
+    prefsCache = { key, parsed: { ...prefsOf(own), projectsFolder: chosenFolder('projectsFolder') } };
   }
-  return parsed;
+  return structuredClone(prefsCache.parsed);
 }
 
 /**
@@ -165,8 +163,8 @@ export function writePrefs(patch) {
   mkdirSync(studioHome(), { recursive: true });
   writeFileSync(`${at}.${process.pid}.tmp`, `${JSON.stringify({ ...kept, ...own, proxies: { ...(/** @type {{ proxies?: object }} */ (kept).proxies ?? {}), ...next.proxies } }, null, 2)}\n`);
   renameSync(`${at}.${process.pid}.tmp`, at);
-  prefsCache = null;
   /* where the library is: in the home that holds it (src/locations.mjs) */
   if ('projectsFolder' in asked) chooseFolder('projectsFolder', projectsFolder);
+  prefsCache = null;
   return next;
 }

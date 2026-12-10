@@ -317,7 +317,7 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
       else if (result === 'failed') failed?.(file);
     }
   };
-  const workerCount = Math.min(4, Math.max(2, Math.floor(cpus().length / 2)));
+  const workerCount = Math.min(3, Math.max(2, Math.floor(cpus().length / 2)));
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return copies;
 }
@@ -1051,7 +1051,7 @@ export async function gradedCopies(grades, root, { signal, fine = false, failed 
       else if (result !== 'cancelled') for (const one of all) failed?.(one);
     }
   };
-  const workerCount = Math.min(4, Math.max(2, Math.floor(cpus().length / 2)));
+  const workerCount = Math.min(3, Math.max(2, Math.floor(cpus().length / 2)));
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return copies;
 }

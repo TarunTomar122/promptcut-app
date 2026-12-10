@@ -1,6 +1,6 @@
 import { basename, extname } from 'node:path';
 import { listAssetSources } from 'promptcut/kernel/server/asset-sources';
-import { brollOccupied, makeBrollClips } from './broll.mjs';
+import { brollOccupied, makeBrollClips, searchAhead } from './broll.mjs';
 import { isFiller, keptWords, round } from './planner.mjs';
 
 const token = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -38,58 +38,61 @@ export async function autoBroll(root, value, original, prepared, module, { signa
   const enabled = new Set(module.sources);
   const folder = enabled.has('folder') ? (await listAssetSources(root)).filter(({ kind, path }) =>
     kind === 'image' && /\.(?:png|jpe?g|webp|avif|svg)$/i.test(path)) : [];
-  const slots = [];
-  for (let start = offset; start + 2.2 <= end && slots.length < 30; start += interval) {
+  const clips = [], pending = [];
+  const seen = new Set();
+  /* the slots, as adding the interval again and again reaches them */
+  const starts = [];
+  for (let start = offset; start + 2.2 <= end; start += interval) starts.push(start);
+  const slot = (start) => {
     const slotEnd = Math.min(start + interval, end);
-    const candidates = phrases(words, start, slotEnd - 2.2).filter(({ word }) =>
-      !brollOccupied(value, word.start, Math.min(word.start + 4, slotEnd)));
-    if (candidates.length) slots.push({ slotEnd, candidates });
-  }
-  const claimed = new Set();
-  const slotResults = new Array(slots.length).fill(null);
-  let nextSlot = 0;
-  await Promise.all(Array.from({ length: Math.min(4, slots.length) }, async () => {
-    while (nextSlot < slots.length) {
-      const idx = nextSlot++;
+    return { slotEnd, candidates: phrases(words, start, slotEnd - 2.2).filter(({ word, term }) =>
+      !seen.has(term) && !brollOccupied(value, word.start, Math.min(word.start + 4, slotEnd))) };
+  };
+  /* the stock search of this slot and the next three begun at once, each slot taking the term it would search if
+     those before it place theirs; the slots are still filled one after another, as before (a term used once is not
+     used again, an asset placed is not placed twice), and a search begun for nothing is thrown away */
+  const ahead = enabled.has('web') ? searchAhead(staged, { signal, get }) : null;
+  const searchFrom = (k) => {
+    const taken = new Set();
+    for (let j = k; j < Math.min(starts.length, k + 4); j++) {
+      const first = slot(starts[j]).candidates.find(({ term }) => !taken.has(term));
+      if (!first) continue;
+      taken.add(first.term);
+      ahead.begin({ verb: 'image-search', term: first.term, via: 'openverse' });
+    }
+  };
+  try {
+    for (let k = 0; k < starts.length && clips.length < 30; k++) {
       signal?.throwIfAborted();
-      const { slotEnd, candidates } = slots[idx];
-      const available = candidates.filter(({ term }) => !claimed.has(term));
-      if (!available.length) continue;
-      let batch = null;
+      const { slotEnd, candidates } = slot(starts[k]);
+      if (!candidates.length) continue;
+      if (ahead) searchFrom(k);
+      let batch;
       // Match the source title or file name to a spoken noun before using a project photo.
-      for (const candidate of available) {
-        if (claimed.has(candidate.term)) continue;
+      for (const candidate of candidates) {
         const match = folder.find(({ path, source }) => token(source?.title ?? basename(path, extname(path))).split(' ').includes(candidate.term));
         if (!match) continue;
-        claimed.add(candidate.term);
         batch = await attempt(slotEnd, candidate, { template: 'screenshot-zoom', assets: [match.path] });
         if (batch) break;
-        claimed.delete(candidate.term);
       }
       // Only use public, keyless stock here. Short spoken terms keep searches anchored to the selection.
-      const candidate = available.find(({ term }) => !claimed.has(term));
-      if (!batch && enabled.has('web') && candidate) {
-        claimed.add(candidate.term);
+      const candidate = candidates[0];
+      if (!batch && enabled.has('web')) {
         batch = await attempt(slotEnd, candidate, { template: 'meme-cut', fetch: [{ verb: 'image-search', term: candidate.term, via: 'openverse' }] }, true);
-        if (!batch) claimed.delete(candidate.term);
       }
       if (!batch && enabled.has('generated')) {
-        for (const choice of available) {
-          if (claimed.has(choice.term)) continue;
-          claimed.add(choice.term);
+        for (const choice of candidates) {
           batch = await attempt(slotEnd, choice, { template: 'sticker-title', label: choice.label });
           if (batch) break;
-          claimed.delete(choice.term);
         }
       }
-      if (batch) slotResults[idx] = batch;
+      if (batch) {
+        clips.push(...batch.clips);
+        pending.push(...batch.pending);
+      }
     }
-  }));
-  const clips = [], pending = [];
-  for (const batch of slotResults) {
-    if (!batch) continue;
-    clips.push(...batch.clips);
-    pending.push(...batch.pending);
+  } finally {
+    await ahead?.end();
   }
   return { clips, pending };
 
@@ -98,10 +101,13 @@ export async function autoBroll(root, value, original, prepared, module, { signa
     const stop = round(Math.min(start + 4, slotEnd));
     const length = round(stop - start);
     try {
+      const occupied = { ...value, tracks: [...value.tracks, { clips }] };
       const timeout = checkSearchTitle ? AbortSignal.timeout(8_000) : null;
       const taskSignal = timeout && signal ? AbortSignal.any([signal, timeout]) : timeout ?? signal;
-      const batch = await makeBrollClips(root, value, [{ ...props, start, end: stop, length, accent: Math.min(.35, length - 2) }], { signal: taskSignal, get, staged });
+      const batch = await makeBrollClips(root, occupied, [{ ...props, start, end: stop, length, accent: Math.min(.35, length - 2) }],
+        { signal: taskSignal, get: ahead?.get ?? get, staged });
       if (checkSearchTitle && !token(batch.assets[0]?.source?.title ?? '').split(' ').includes(term)) return null;
+      seen.add(term);
       return batch;
     } catch (error) {
       signal?.throwIfAborted();
