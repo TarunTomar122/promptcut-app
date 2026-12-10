@@ -94,7 +94,8 @@ export const VERBS = /** @type {Record<string, VerbSpec>} */ ({
     help: 'Voice-over: one line spoken. Returns src, dur and its transcript: a WebVTT of the text in pause-separated cues, in source seconds. Its word timing is kept, so never run asr on it. '
       + 'Two voices (--voice twice, or "a+b") speak a dialogue, where a service has a model for it: each line of --text is one turn, the voices taking turns from the first, or a line starting "1:" or "2:" says whose; each turn is a cue.',
     dir: 'assets/audio/vo', timeoutSec: 600,
-    options: { out, text: { value: 'text', required: true }, voice: { value: 'voiceId', required: true, repeat: 'many' } },
+    options: { out, text: { value: 'text', required: true }, voice: { value: 'voiceId', required: true, repeat: 'many' },
+      speed: { value: 'n', min: 0.5, max: 2 } },
   },
   sts: {
     help: 'A recording\'s voice changed for another\'s (speech to speech): its words, pace, pauses and feeling kept, only the voice another, and as long as '

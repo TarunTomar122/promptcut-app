@@ -125,7 +125,9 @@ async function named(id, verb, settings, strict) {
   const fail = (/** @type {string} */ why) => { if (strict) throw new Error(why); return null; };
   if (!provider) return fail(`There is no provider "${id}": use ${OWN.map((p) => p.id).join(', ')}.`);
   if (provider.ready && !provider.verbs.includes(verb)) {
-    return fail(`No local model for ${verb} is installed and on. Install the speech model in Setup for transcription, or use Canvas to set up background removal.`);
+    return fail(verb === 'tts' || verb === 'voice'
+      ? 'The voice model is not downloaded. Ask the person to download it in Settings → General → Voice-over (about 120 MB, it runs on this computer).'
+      : `No local model for ${verb} is installed and on. Install the speech model in Setup for transcription, or use Canvas to set up background removal.`);
   }
   if (!provider.verbs.includes(verb)) return fail(`${provider.name} does not do ${verb}.`);
   if (!providerKey(provider, settings)) {

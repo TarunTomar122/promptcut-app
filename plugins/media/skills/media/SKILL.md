@@ -1,6 +1,6 @@
 ---
 name: media
-description: Find project media, bundled music, stickers, transitions and effects, or source public images, video, GIFs and captures for a Promptcut film.
+description: Find project media, bundled music, stickers, transitions and effects, source public images, video, GIFs and captures, or voice a script (voice-over) for a Promptcut film.
 ---
 
 # Media
@@ -13,6 +13,17 @@ description: Find project media, bundled music, stickers, transitions and effect
 4. For a sound effect the library lacks, `promptcut sound-find "<word>"` searches Openverse's free sounds (CC0 and CC BY), listens to each and keeps the good ones under `assets/audio/sfx/` with their credits. Place them with `sound-sfx`.
 
 `--take <id>` brings the match you chose into the project and says how to use it.
+
+## Voice-over
+
+When the person asks for a narrated video, or gives a topic or script with no recording, voice it on this computer (Kokoro, free, offline):
+
+1. `promptcut get voice --gender f|m --prompt "<what it should sound like>"` lists voices, best first. `af_heart` is the best; `am_michael` and `bf_emma` are good too. Use one voice per film unless the person asks for more.
+2. Write for the ear: short sentences, one idea each, numbers as people say them. Keep the person's script word for word when they give one.
+3. `promptcut get tts --text "<script>" --voice <id> --out <name>` speaks it into `assets/audio/vo/`. A blank line between paragraphs makes a short pause, and `--speed 1.1` speeds it up (0.5 to 2). Make one file per section (hook, each point, ending) so B-roll and cuts can follow each one.
+4. It returns the length and a timed transcript. Never run `asr` on it. Lay the files one after another on an audio track, then build the picture on the words: captions from the transcript, and B-roll, stickers and stats cued to the phrases they illustrate.
+
+If it says the voice model is not downloaded, ask the person to download it in Settings → General → Voice-over (about 120 MB). Don't try another way.
 
 ## Finding B-roll
 

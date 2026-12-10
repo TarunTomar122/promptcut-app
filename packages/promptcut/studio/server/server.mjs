@@ -81,6 +81,7 @@ import { freshProviders, listProviders, providersRoute, servicesReady } from './
 import { voicesRoute } from './voices.mjs';
 import { localModelsRoute } from './local-models.mjs';
 import { speechSetupRoute } from './speech-setup.mjs';
+import { voiceSetupRoute } from './voice-setup.mjs';
 import { installYtDlp, ytDlpState } from '../../src/yt-dlp.mjs';
 import { agentWriteRoute } from './agent-write.mjs';
 import { clipToolsRoute } from './clip-tools.mjs';
@@ -141,7 +142,7 @@ export function desktopInstaller(os, arch, base = DESKTOP_FILES) {
 export function personsSay(parts, method) {
   if (method === 'GET' || method === 'HEAD') return false;
   const [head] = parts;
-  if (head === 'providers' || head === 'local-models' || head === 'speech-setup' || head === 'ytdlp-setup' || head === 'prefs' || head === 'voices') return true;
+  if (head === 'providers' || head === 'local-models' || head === 'speech-setup' || head === 'voice-setup' || head === 'ytdlp-setup' || head === 'prefs' || head === 'voices') return true;
   if (head === 'locations') return method === 'PUT';
   if (head === 'plugins') return parts.length === 2;
   if (head === 'skills') return !(parts.length === 2 && parts[1] === 'catalog');
@@ -542,6 +543,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'voices') return voicesRoute(req, res, parts.slice(1));
     /* the models that run on this computer (Settings → Services → Local services; local-models.mjs) */
     if (parts[0] === 'speech-setup') return speechSetupRoute(req, res, parts.slice(1));
+    /* the voice model, for voice-overs spoken on this computer (voice-setup.mjs) */
+    if (parts[0] === 'voice-setup') return voiceSetupRoute(req, res, parts.slice(1));
     /* the link downloader (yt-dlp) for reels and videos given by a link: Promptcut's own copy, fetched once */
     if (parts[0] === 'ytdlp-setup' && parts.length === 1 && (req.method === 'GET' || req.method === 'POST')) {
       if (req.method === 'POST' && !(await ytDlpState()).ready) void installYtDlp().catch(() => {});

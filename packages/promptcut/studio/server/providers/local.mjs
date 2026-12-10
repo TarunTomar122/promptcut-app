@@ -1,19 +1,21 @@
 // @ts-check
 /**
- * Local services as a provider: transcripts (asr) by Whisper and backgrounds taken out of pictures (cutout) by BiRefNet,
- * run on this computer, free and offline. It takes no key: it is connected while one of its models is installed and on
+ * Local services as a provider: transcripts (asr) by Whisper, backgrounds taken out of pictures (cutout) by BiRefNet, and
+ * voice-overs (tts, and the voices it has) by Kokoro once the voice model is downloaded (src/voice-model.mjs), all run on
+ * this computer, free and offline. It takes no key: it is connected while one of its models is installed and on
  * (Settings → Services → Local services; src/local-models.mjs), and makes only the kinds it has such a model of, with
  * those models. Each run is a process of its own (src/local-run.mjs).
  */
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { modelEntry, modelOn, modelReady } from '../../../src/local-models.mjs';
+import { VOICES, voiceModelReady } from '../../../src/voice-model.mjs';
 import { nodeProgram } from '../../../src/node-program.mjs';
 import { ffmpeg } from '../../../src/media-tools.mjs';
-import { landing, madePicture, needed, round } from './common.mjs';
+import { clamp, landing, madePicture, needed, notes, number, round, text } from './common.mjs';
 
 /** @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb */
 
@@ -24,12 +26,19 @@ const ALL = /** @type {Partial<Record<Verb, { id: string, name: string }[]>>} */
   cutout: [{ id: 'birefnet-lite', name: 'BiRefNet Lite' }],
 });
 
-/** The models installed and on, by kind. */
+/** The voice model's, by kind: a voice-over, and the voices it has. */
+const KOKORO = [{ id: 'kokoro-82m', name: 'Kokoro' }];
+
+/** The models installed and on, by kind. @returns {Partial<Record<Verb, { id: string, name: string }[]>>} */
 function usable() {
-  return Object.fromEntries(Object.entries(ALL).map(([verb, models]) => [verb, (models ?? []).filter((m) => {
-    const entry = modelEntry(m.id);
-    return entry && modelReady(entry) && modelOn(entry);
-  })]));
+  return {
+    ...Object.fromEntries(Object.entries(ALL).map(([verb, models]) => [verb, (models ?? []).filter((m) => {
+      const entry = modelEntry(m.id);
+      return entry && modelReady(entry) && modelOn(entry);
+    })])),
+    tts: voiceModelReady() ? KOKORO : [],
+    voice: voiceModelReady() ? KOKORO : [],
+  };
 }
 
 /** The kinds with a model. @param {Partial<Record<Verb, unknown[]>>} models */
@@ -83,8 +92,27 @@ export default {
     const models = usable()[verb] ?? [];
     const model = models.find((m) => m.id === ctx.model) ?? models[0];
     if (!model) throw new Error(`No local model for ${verb} is installed and on: install one in Studio (Settings → Services → Local services).`);
+    if (verb === 'voice') return voices(args);
     const tmp = await mkdtemp(join(tmpdir(), 'promptcut-local-'));
     try {
+      if (verb === 'tts') {
+        const said = needed(args, 'text');
+        const voice = text(args.voice) || VOICES[0].voiceId;
+        if (text(args['voice-sample'])) throw new Error(`${NAME} speaks only its own voices: leave out --voice-sample, and pick one with \`promptcut get voice\`.`);
+        const path = landing('audio/vo', args.out, 'wav');
+        const out = join(tmp, 'voice.wav');
+        const script = join(tmp, 'text.txt');
+        await writeFile(script, said);
+        ctx.say(`Speaking on this computer with Kokoro (${voice})…`);
+        const speed = number(args.speed);
+        const { dur, words } = /** @type {{ dur: number, words: { token: string, start: number, end: number }[] }} */ (
+          await runLocal(['tts', voice, script, out, ...(speed ? [String(clamp(speed, 0.5, 2))] : [])], ctx.signal));
+        return {
+          files: [{ path, bytes: new Uint8Array(await readFile(out)) }],
+          index: [{ src: path, kind: 'audio', dur, text: said, voice, ...(words.length ? { words } : {}), from: { mode: 'synth', text: said, voice, provider: 'local', model: KOKORO[0].id } }],
+          receipt: { provider: 'local', model: KOKORO[0].id, src: path, dur, voice, words: words.length },
+        };
+      }
       if (verb === 'asr') {
         const src = needed(args, 'src');
         const samples = join(tmp, 'speech.f32');
@@ -115,3 +143,20 @@ export default {
   },
 };
 
+/**
+ * The voice model's voices, as `promptcut get voice` gives them ({ voiceId, name, language, gender, description }), best
+ * first: those of `--language` (en, en-GB…) and `--gender` (f or m), whose words have all of `--prompt`'s, then the rest.
+ * @param {Record<string, unknown>} args
+ */
+function voices(args) {
+  const limit = clamp(Math.round(number(args.limit) ?? 8), 1, 100);
+  const language = text(args.language).toLowerCase();
+  const gender = text(args.gender).toLowerCase().slice(0, 1);
+  const prompt = text(args.prompt).toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+  const said = [];
+  if (language && !language.startsWith('en')) said.push('the voice model speaks English only (American and British voices)');
+  const fits = VOICES.filter((v) => (!language || !language.startsWith('en') || v.language.toLowerCase().startsWith(language)) && (!gender || v.gender === gender));
+  const about = (/** @type {typeof VOICES[number]} */ v) => `${v.name} ${v.description} ${v.language === 'en-GB' ? 'british english uk' : 'american english us'} ${v.gender === 'f' ? 'woman female' : 'man male'}`.toLowerCase();
+  const scored = prompt.length ? [...fits].sort((a, b) => prompt.filter((w) => about(b).includes(w)).length - prompt.filter((w) => about(a).includes(w)).length) : fits;
+  return { files: [], index: [], receipt: { provider: 'local', voices: scored.slice(0, limit), ...notes(said) } };
+}

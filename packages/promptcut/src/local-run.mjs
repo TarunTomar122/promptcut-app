@@ -6,6 +6,7 @@
  *
  *   node src/local-run.mjs asr <model> <samples>          samples: 16 kHz mono 32-bit float, little-endian (ffmpeg f32le)
  *   node src/local-run.mjs cutout <model> <picture> <out.png>
+ *   node src/local-run.mjs tts <voice> <text file> <out.wav> [speed]
  */
 import { readFileSync } from 'node:fs';
 
@@ -16,6 +17,9 @@ try {
     const bytes = readFileSync(rest[0]);
     const samples = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + (bytes.length & ~3)));
     console.log(JSON.stringify(await transcribe(id, samples, rest[1])));
+  } else if (verb === 'tts') {
+    const { speak } = await import('./local-tts.mjs');
+    console.log(JSON.stringify(await speak({ voice: id, text: readFileSync(rest[0], 'utf8'), out: rest[1], speed: rest[2] ? Number(rest[2]) : 1 })));
   } else if (verb === 'cutout') {
     const { cutout } = await import('./local-cutout.mjs');
     console.log(JSON.stringify(await cutout(id, rest[0], rest[1])));
