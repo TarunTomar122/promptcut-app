@@ -651,6 +651,39 @@ test('a clip sped up gets a graded copy of only the frames the film shows, at th
   }
 });
 
+test('a copy of some frames is one for all the grades of one key (the same LUT under two names), and whole when one of them does not say its moments or the file does not start at 0', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-shown-key-'));
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=30', '-t', '12', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '60', '-pix_fmt', 'yuv420p', join(dir, 'a.mp4')]);
+    mkdirSync(join(dir, '.promptcut'));
+    const file = join(dir, 'a.mp4');
+    const one = cube(join(dir, 'one.cube'), 9, (r, g, b) => [b, g, r]), two = cube(join(dir, 'two.cube'), 9, (r, g, b) => [b, g, r]);
+    const key = /** @type {string} */ (gradeKey(dir, file, [one], false, null));
+    assert.equal(gradeKey(dir, file, [two], false, null), key, 'one key: the same contents');
+    const seek = join(dir, '.promptcut/cache/seek');
+    const made = () => readdirSync(seek).filter((f) => f.endsWith('.mp4'));
+    /* each grade's moments in the one copy */
+    const copies = await gradedCopies([{ file, luts: [one], range: null, times: [1] }, { file, luts: [two], range: null, times: [8] }], dir);
+    assert.equal(copies.size, 1);
+    assert.match(basename(/** @type {string} */ (copies.get(key))), new RegExp(`^${key}-p[0-9a-f]{8}\\.mp4$`));
+    const held = times(/** @type {string} */ (copies.get(key)));
+    assert.ok(held.some((t) => Math.abs(t - 1) < 0.02) && held.some((t) => Math.abs(t - 8) < 0.02), `the frames of both: ${held.join(', ')}`);
+    rmSync(seek, { recursive: true, force: true });
+    /* one of them does not say its moments: the whole copy */
+    await gradedCopies([{ file, luts: [one], range: null, times: [1] }, { file, luts: [two], range: null }], dir);
+    assert.deepEqual(made(), [`${key}.mp4`]);
+    rmSync(seek, { recursive: true, force: true });
+    /* a file whose picture starts 2 s in: the whole copy */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-c', 'copy', '-output_ts_offset', '2', join(dir, 'late.mp4')]);
+    const late = join(dir, 'late.mp4');
+    assert.ok(times(late)[0] > 1.9, `starts late: ${times(late)[0]}`);
+    await gradedCopies([{ file: late, luts: [one], range: null, times: [3] }], dir);
+    assert.deepEqual(made(), [`${gradeKey(dir, late, [one], false, null)}.mp4`]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('look draws a grade the preview draws itself (one small .cube on 8-bit video) in the page: no graded copy to wait for, its colour as the LUT says', { ...ffmpeg, timeout: 120_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-look-live-'));
   try {

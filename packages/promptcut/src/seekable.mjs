@@ -349,12 +349,20 @@ const making = new Map();
 async function makeCopy(file, out, need, signal, fine = false) {
   if (signal?.aborted) return 'cancelled';
   /* another process making this very copy (an agent's look and Studio's export, at once): waited for, not made twice */
-  const waited = await othersCopy(out, signal);
-  if (waited !== 'mine') return waited;
   const lock = `${out}.making`;
-  try { writeFileSync(lock, String(process.pid), { flag: 'wx' }); } catch { /* taken a moment ago, or can't be: made all the same */ }
+  let mine = false;
+  for (;;) {
+    const waited = await othersCopy(out, signal);
+    if (waited === 'made' || waited === 'cancelled') return waited;
+    /* waited too long: made here as well, the other's note left as it is */
+    if (waited === 'late') break;
+    try { writeFileSync(lock, String(process.pid), { flag: 'wx' }); mine = true; break; } catch (e) {
+      /* taken a moment ago by another: waited for in turn. One that can't be written at all: made all the same */
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EEXIST') break;
+    }
+  }
   try { return await makeCopyNow(file, out, need, signal, fine); } finally {
-    try { if (readFileSync(lock, 'utf8') === String(process.pid)) rmSync(lock, { force: true }); } catch { /* gone */ }
+    try { if (mine && readFileSync(lock, 'utf8') === String(process.pid)) rmSync(lock, { force: true }); } catch { /* gone */ }
   }
 }
 
@@ -362,24 +370,30 @@ async function makeCopy(file, out, need, signal, fine = false) {
 const OTHERS_MOST_MS = 30 * 60_000;
 /**
  * Whether `out` is being made by another process that is still running (its `.making` note says which): waited for
- * until it is there ('made'), the other one ends without it or takes too long ('mine': made here), or `signal`
- * ('cancelled'). A note left by a process that is gone is cleared.
- * @param {string} out @param {AbortSignal} [signal] @returns {Promise<'made' | 'mine' | 'cancelled'>}
+ * until it is there ('made'), the note is gone or its process is ('mine': this one takes it), it takes too long
+ * ('late': made here too, the note left), or `signal` ('cancelled'). A note left by a process that is gone is cleared.
+ * @param {string} out @param {AbortSignal} [signal] @returns {Promise<'made' | 'mine' | 'late' | 'cancelled'>}
  */
 async function othersCopy(out, signal) {
   const lock = `${out}.making`, start = Date.now();
   for (;;) {
     if (existsSync(out)) return 'made';
     if (signal?.aborted) return 'cancelled';
-    let pid = 0, since = 0;
-    try { pid = Number(readFileSync(lock, 'utf8')); since = statSync(lock).mtimeMs; } catch { return 'mine'; }
-    let alive = false;
-    try { alive = pid > 0 && pid !== process.pid && Boolean(process.kill(pid, 0)); } catch (e) { alive = /** @type {NodeJS.ErrnoException} */ (e).code === 'EPERM'; }
-    if (!alive || Date.now() - since > OTHERS_MOST_MS || Date.now() - start > OTHERS_MOST_MS) {
-      try { rmSync(lock, { force: true }); } catch { /* left */ }
+    let note = '', since = 0;
+    try { note = readFileSync(lock, 'utf8'); since = statSync(lock).mtimeMs; } catch { return 'mine'; }
+    const pid = Number(note);
+    /* this process's own (another render here making it): alive. A note half written (empty) is taken as alive a moment */
+    let alive = pid === process.pid || (note === '' && Date.now() - since < 5000);
+    if (!alive && note !== '') {
+      try { alive = pid > 0 && Boolean(process.kill(pid, 0)); } catch (e) { alive = /** @type {NodeJS.ErrnoException} */ (e).code === 'EPERM'; }
+    }
+    if (!alive) {
+      /* cleared only if it is still that process's note: another may have taken it since */
+      try { if (readFileSync(lock, 'utf8') === note) rmSync(lock, { force: true }); } catch { /* gone */ }
       return 'mine';
     }
-    await new Promise((r) => setTimeout(r, 400));
+    if (Date.now() - start > OTHERS_MOST_MS) return 'late';
+    await new Promise((r) => setTimeout(r, note === '' ? 50 : 400));
   }
 }
 
@@ -450,7 +464,7 @@ async function makeCopyNow(file, out, need, signal, fine = false) {
     /* graded: run in the copy's folder, where its LUTs are read by name */
     const where = graded ? { cwd: dirname(out) } : {};
     if (need.frames) {
-      return writeFrames(file, part, { runs: need.frames, coding, decoding, together: chip ? 3 : 2,
+      return writeFrames(file, part, { runs: need.frames, times: await frameTimes(file), coding, decoding, together: chip ? 3 : 2,
         encode: (input, how, target) => encode(input, how, target, chip && !(how[0] === '-c' && how[1] === 'copy'), where) });
     }
     if (need.parts) return encodeParts(coding, decoding, chip);
@@ -542,6 +556,9 @@ const SHOWN_TO = 0.005;
 const FRAME_EPS = 0.0005;
 /** A piece of a copy of some frames is no shorter than this when it is split to be written beside the others. */
 const PIECE_LEAST_S = 6;
+/** and holds at most this many runs: each is a term of its ffmpeg's filter, and a command line is short on Windows
+    (32K characters; a run's term is about 40). */
+const PIECE_MOST_RUNS = 250;
 
 /** @type {Map<string, Promise<number[]>>} each video's frames' times, by its path and version */
 const frameTimesKnown = new Map();
@@ -606,18 +623,22 @@ export function shownRuns(times, wanted) {
  * decodes its stretch of the file from the key frame before it); pieces are split until there are `together` of them,
  * written at once, then joined as writeParts joins its parts. Each piece's ffmpeg keeps only its own frames (`select`
  * by their times), before the picture's filter, so nothing else is graded.
+ * `times`: all of `file`'s frames' times (frameTimes). The copy is read back once written, and must hold the frames of
+ * `runs` at their times, or it is removed and this throws: a piece a muxer misread (a short one) is never used.
  * @param {string} file @param {string} target
- * @param {{ runs: [number, number][], coding: string[], decoding?: string[], together?: number,
+ * @param {{ runs: [number, number][], times: number[], coding: string[], decoding?: string[], together?: number,
  *   encode: (input: string[], coding: string[], out: string) => Promise<unknown> }} how
  */
-export async function writeFrames(file, target, { runs, coding, decoding = [], together = 2, encode }) {
+export async function writeFrames(file, target, { runs, times, coding, decoding = [], together = 2, encode }) {
   if (!runs.length) throw new Error('no frames to write');
   /** @type {{ runs: [number, number][], joined: boolean }[]} pieces; `joined`: the next one goes on from it */
   const pieces = [];
   for (const run of runs) {
     const piece = pieces.at(-1);
-    if (piece && run[0] - /** @type {[number, number]} */ (piece.runs.at(-1))[1] < PART_JOIN_S) piece.runs.push(run);
-    else pieces.push({ runs: [run], joined: false });
+    if (piece && run[0] - /** @type {[number, number]} */ (piece.runs.at(-1))[1] < PART_JOIN_S) {
+      if (piece.runs.length < PIECE_MOST_RUNS) piece.runs.push(run);
+      else { piece.joined = true; pieces.push({ runs: [run], joined: false }); }
+    } else pieces.push({ runs: [run], joined: false });
   }
   const length = (/** @type {{ runs: [number, number][] }} */ p) => /** @type {[number, number]} */ (p.runs.at(-1))[1] - p.runs[0][0];
   while (pieces.length < together) {
@@ -641,16 +662,33 @@ export async function writeFrames(file, target, { runs, coding, decoding = [], t
   const work = mkdtempSync(join(tmpdir(), 'promptcut-frames-'));
   try {
     const queue = reads.map((_, i) => i);
+    /* the first to fail stops the rest taking more; all are waited for before the folder is removed */
+    let failure = null;
     const one = async () => {
-      for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+      for (let i = queue.shift(); i !== undefined && !failure; i = queue.shift()) {
         const { from, to, own } = reads[i];
-        await encode([...decoding, '-ss', num(Math.max(0, from - FRAME_EPS)), '-to', num(to), '-copyts', '-i', file], [...own, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], join(work, `${i}.ts`));
+        try {
+          await encode([...decoding, '-ss', num(Math.max(0, from - FRAME_EPS)), '-to', num(to), '-copyts', '-i', file], [...own, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], join(work, `${i}.ts`));
+        } catch (e) { failure ??= { e }; }
       }
     };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(reads.length, together)) }, one));
+    if (failure) throw failure.e;
     const us = reads.map((r) => Math.round(r.from * 1e6));
     writeFileSync(join(work, 'parts.ffconcat'), `${['ffconcat version 1.0', ...reads.flatMap((_, i) => [`file '${i}.ts'`, ...(i + 1 < reads.length ? [`duration ${(us[i + 1] - us[i]) / 1e6}`] : [])])].join('\n')}\n`);
     await encode(['-f', 'concat', '-safe', '0', '-i', join(work, 'parts.ffconcat')], ['-c', 'copy'], target);
+    /* read back: every frame of the runs, at its time, and no other */
+    const wanted = [];
+    for (let i = 0, r = 0; i < times.length && r < runs.length;) {
+      if (times[i] > runs[r][1] + FRAME_EPS) r++;
+      else { if (times[i] >= runs[r][0] - FRAME_EPS) wanted.push(times[i]); i++; }
+    }
+    const got = (await probe(target, ['-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0']))
+      .split('\n').map((line) => Number.parseFloat(line)).filter(Number.isFinite).sort((a, b) => a - b);
+    if (got.length !== wanted.length || got.some((t, i) => Math.abs(t - wanted[i]) > 0.002)) {
+      rmSync(target, { force: true });
+      throw new Error(`the copy of some frames holds ${got.length} frames, not the ${wanted.length} it was made of`);
+    }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -969,27 +1007,45 @@ function makeGraded(grade, root, key, fine, signal, frames = null) {
 export async function gradedCopies(grades, root, { signal, fine = false, failed } = {}) {
   /** @type {Map<string, string>} */
   const copies = new Map();
-  const queue = [...grades];
+  /* grades of one key (one file, LUTs of the same contents under other names) are one copy: shown at the moments of
+     all of them, or whole when any of them does not say its moments */
+  /** @type {Map<string, { grade: typeof grades[number], all: typeof grades }>} */
+  const byKey = new Map();
+  for (const grade of grades) {
+    const key = gradeKey(root, grade.file, grade.luts, fine, grade.range ?? null);
+    if (!key) { failed?.(grade); continue; }
+    const had = byKey.get(key);
+    if (!had) byKey.set(key, { grade: { ...grade }, all: [grade] });
+    else {
+      had.all.push(grade);
+      had.grade.times = had.grade.times && grade.times ? [...had.grade.times, ...grade.times] : undefined;
+    }
+  }
+  const queue = [...byKey.entries()];
   /* two at a time, as seekableCopies */
   const worker = async () => {
-    for (let grade = queue.shift(); grade; grade = queue.shift()) {
+    for (let next = queue.shift(); next; next = queue.shift()) {
       if (signal?.aborted) return;
-      const key = gradeKey(root, grade.file, grade.luts, fine, grade.range ?? null);
-      if (!key) { failed?.(grade); continue; }
+      const [key, { grade, all }] = next;
       /* a render that says what it shows (`times`) gets a copy of those frames alone, when they are few enough and no
          whole copy is made already (the preview's, a take's, an export's before) */
-      const frames = grade.times?.length && !gradedFile(root, key) ? await sparseGrade(grade).catch(() => null) : null;
-      const name = frames ? `${key}-p${frames.tag}` : key;
+      let frames = grade.times?.length && !gradedFile(root, key) ? await sparseGrade(grade).catch(() => null) : null;
       /* found or made, it is used now, and says the file and the LUTs it was graded from (one of some frames is for the
          film as it is: gone a day after its last use, as a copy of some parts is) */
-      const use = (/** @type {string} */ copy) => { markUsed(copy, () => { const note = gradeNote(grade); return note && frames ? { ...note, partial: true } : note; }); copies.set(key, copy); };
-      const made = gradedFile(root, name);
-      if (made) { use(made); continue; }
+      const use = (/** @type {string} */ copy, /** @type {boolean} */ partial) => { markUsed(copy, () => { const note = gradeNote(grade); return note && partial ? { ...note, partial: true } : note; }); copies.set(key, copy); };
+      const made = gradedFile(root, frames ? `${key}-p${frames.tag}` : key);
+      if (made) { use(made, Boolean(frames)); continue; }
       let result = await makeGraded(grade, root, key, fine, signal, frames);
       if (result === 'cancelled' && !signal?.aborted) result = await makeGraded(grade, root, key, fine, signal, frames);
-      const copy = result === 'made' ? gradedFile(root, name) : null;
-      if (copy) use(copy);
-      else if (result !== 'cancelled') failed?.(grade);
+      /* a copy of some frames that could not be made (or was not right when read back): the whole one instead */
+      if (result === 'failed' && frames) {
+        frames = null;
+        result = await makeGraded(grade, root, key, fine, signal, null);
+        if (result === 'cancelled' && !signal?.aborted) result = await makeGraded(grade, root, key, fine, signal, null);
+      }
+      const copy = result === 'made' ? gradedFile(root, frames ? `${key}-p${frames.tag}` : key) : null;
+      if (copy) use(copy, Boolean(frames));
+      else if (result !== 'cancelled') for (const one of all) failed?.(one);
     }
   };
   await Promise.all([worker(), worker()]);
@@ -1014,7 +1070,9 @@ async function sparseGrade(grade) {
   const need = await gradeNeed(grade.file);
   if (!need || need.alpha) return null;
   const times = await frameTimes(grade.file);
-  if (!times.length) return null;
+  /* a file whose picture does not start at 0 (an edit list's preroll, a cut out of a stream): its frames' times are
+     not the ones a page seeks to, and its copy is made whole */
+  if (!times.length || Math.abs(times[0]) > 1e-3) return null;
   const range = grade.range;
   const whole = range ? times.filter((t) => t >= range.from - 1e-6 && t <= range.to + 1e-6).length : times.length;
   const { runs, count } = shownRuns(times, grade.times);

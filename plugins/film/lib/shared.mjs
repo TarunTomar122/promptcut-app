@@ -111,14 +111,31 @@ export async function open(target, opts = {}) {
   const graded = new Map();
   /** @type {{ key: typeof import('promptcut/kernel/seekable').gradeKey, range: typeof import('promptcut/kernel/seekable').gradeRange } | null} seekable.mjs's names of graded copies, once it is loaded */
   let keyOf = null;
+  /** gradedCopies, once loaded, when grades drawn in the page were left without a copy (`liveGrades`): a clip that
+      can't draw its grade in the page after all (its effects, `fx`) gets one made when it asks */
+  /** @type {typeof import('promptcut/kernel/seekable').gradedCopies | null} */
+  let makeLater = null;
+  /** @type {Map<string, boolean>} the copies asked for by such clips, by their key: whether each is being made still */
+  const madeLater = new Map();
   const site = await serve(loc.root, {
     timeline: opts.timeline,
     renderRanges: opts.renderRanges,
     swap: (file, query, source, referer) => opts.swap?.(file, query, source, referer) ?? graded.get(query?.get('pc-grade') ?? '') ?? copies.get(file) ?? null,
     missed: opts.missed,
-    grade: opts.grade ?? ((file, luts, time) => {
+    grade: opts.grade ?? ((file, luts, time, effects) => {
       const range = keyOf?.range(time) ?? null, key = keyOf?.key(loc.root, file, luts, false, range);
-      return key && graded.has(key) ? { key, from: range?.from ?? 0 } : null;
+      if (key && graded.has(key)) return { key, from: range?.from ?? 0 };
+      if (!key || !effects || !makeLater) return null;
+      /* made now, the page told to wait for it (asking again each second) and to draw nothing meanwhile */
+      const make = makeLater;
+      if (!madeLater.has(key)) {
+        madeLater.set(key, true);
+        void make([{ file, luts, range }], loc.root, { signal: opts.signal })
+          .then((made) => { for (const [k, copy] of made) graded.set(k, copy); }, () => {})
+          .finally(() => madeLater.set(key, false));
+      }
+      /* one that could not be made: played as it is */
+      return madeLater.get(key) ? { making: true, live: false } : null;
     }),
   });
   const lent = opts.browser ?? null;
@@ -140,7 +157,10 @@ export async function open(target, opts = {}) {
          it draws in the page as the video plays (one .cube on an 8-bit video) is drawn there, with no copy to wait for */
       const grades = film ? filmGrades(loc.root, film, options) : [];
       const copied = [];
-      for (const g of grades) if (!(opts.liveGrades && await drawnLive(g.file, g.luts))) copied.push(g);
+      for (const g of grades) {
+        if (opts.liveGrades && await drawnLive(g.file, g.luts)) makeLater = gradedCopies;
+        else copied.push(g);
+      }
       if (copied.length) for (const [key, copy] of await gradedCopies(copied, loc.root, { signal: opts.signal })) graded.set(key, copy);
       /* the copies shown here are said to be used: the ones no one used for a month go (once a day) */
       await sweepSeek(loc.root);

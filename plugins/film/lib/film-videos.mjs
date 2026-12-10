@@ -5,7 +5,7 @@
  * a URL says it), or a timeline given whole.
  */
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { clipOutsideRanges, clipSpan, kindOf, lutsOf, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
 import { fileOf } from 'promptcut/kernel/media-links';
@@ -88,12 +88,18 @@ export function filmGrades(root, film, { timeline, renderRanges } = {}) {
 const lengths = new Map();
 /** `file`'s length in seconds, as ffprobe reads its container; NaN when it can't. @param {string} file @returns {Promise<number>} */
 function fileSeconds(file) {
-  if (!lengths.has(file)) {
-    lengths.set(file, new Promise((done) => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { windowsHide: true },
-      (error, stdout) => done(error ? NaN : Number.parseFloat(String(stdout))))));
+  let stat;
+  try { stat = statSync(file); } catch { return Promise.resolve(NaN); }
+  /* by its version: a file written again is read again; one that can't be read is not remembered */
+  const id = `${file}\0${stat.size}\0${stat.mtimeMs}`;
+  if (!lengths.has(id)) {
+    const length = new Promise((done) => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { windowsHide: true },
+      (error, stdout) => done(error ? NaN : Number.parseFloat(String(stdout)))));
+    lengths.set(id, length);
+    length.then((seconds) => { if (!(seconds > 0) && lengths.get(id) === length) lengths.delete(id); });
     if (lengths.size > 64) lengths.delete(/** @type {string} */ (lengths.keys().next().value));
   }
-  return /** @type {Promise<number>} */ (lengths.get(file));
+  return /** @type {Promise<number>} */ (lengths.get(id));
 }
 
 /**

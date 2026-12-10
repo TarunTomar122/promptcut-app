@@ -128,6 +128,12 @@ export async function render(args, opts = {}) {
   let graded = new Map();
   /** the film's page, as a request's referer names it (its path in the folder): set once the film is known */
   let filmPath = /** @type {string | null} */ (null);
+  /** whether a request was made by the film's own page (its referer), not a page in it */
+  const ownFilm = (/** @type {string | undefined} */ referer) => {
+    let asker = null;
+    try { asker = referer ? decodeURIComponent(new URL(referer).pathname) : null; } catch { asker = null; }
+    return filmPath != null && asker === filmPath;
+  };
   const swap = (/** @type {string} */ file, /** @type {URLSearchParams | undefined} */ query, /** @type {string} */ source = file, /** @type {string | undefined} */ referer = undefined) => {
     if (clipKind(file) === 'video') videos.add(file);
     if (!used.has(file)) used.set(file, signature(file));
@@ -137,24 +143,21 @@ export async function render(args, opts = {}) {
        file may play another part, which the copy does not have (one that does not say who asked gets the file) */
     /* the same of a graded copy of only the frames the film shows: a page in it gets the file as it is */
     const shown = graded.get(query?.get('pc-grade') ?? '') ?? null;
-    const ownFilm = () => {
-      let asker = null;
-      try { asker = referer ? decodeURIComponent(new URL(referer).pathname) : null; } catch { asker = null; }
-      return filmPath != null && asker === filmPath;
-    };
-    if (shown && partialCopy(shown) && !ownFilm()) return null;
-    if (copy && partialCopy(copy) && !ownFilm()) return shown;
+    if (shown && partialCopy(shown) && !ownFilm(referer)) return null;
+    if (copy && partialCopy(copy) && !ownFilm(referer)) return shown;
     return shown ?? copy ?? null;
   };
   /* a video graded by LUTs plays its graded copy, made before any frame is drawn; its LUTs are what its chunks are
      drawn from too */
-  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null) => {
+  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null, _effects = false, /** @type {string | undefined} */ referer = undefined) => {
     for (const lut of luts) if (!used.has(lut)) used.set(lut, signature(lut));
     const range = gradeRange(time);
     /* (asked before the film is open: no copy made yet) */
     const key = probe ? gradeKey(probe.root, file, luts, !!opts.fine, range) : null;
     /* a copy of only the frames shown has them at their times in the file */
     const copy = key ? graded.get(key) : null;
+    /* (to the film's own page alone: a page in it gets the file as it is, as swap serves it) */
+    if (copy && partialCopy(copy) && !ownFilm(referer)) return null;
     return key && copy ? { key, from: partialCopy(copy) ? 0 : range?.from ?? 0 } : null;
   };
   /* `browsers` (a BrowserPool): the render borrows `workers` of its browsers, draws in a tab of its own in each, and

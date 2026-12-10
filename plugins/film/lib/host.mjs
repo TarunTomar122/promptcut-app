@@ -102,7 +102,7 @@ const filmStart = (stage) => `<style>html,body{margin:0;overflow:hidden}:where(b
 const HOLD_MEDIA = `(()=>{const o=new MutationObserver((list)=>{for(const m of list)for(const n of m.addedNodes)if((n.localName==='video'||n.localName==='audio')&&n.parentNode?.localName==='section')n.preload='none'});o.observe(document,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>o.disconnect(),{once:true})})();`;
 
 
-/** @typedef {(file: string, luts: string[], time: [number, number] | null, effects?: boolean) => { key: string, from?: number } | { making: true, live?: boolean } | null | Promise<{ key: string, from?: number } | { making: true, live?: boolean } | null>} Grade */
+/** @typedef {(file: string, luts: string[], time: [number, number] | null, effects: boolean, referer?: string) => { key: string, from?: number } | { making: true, live?: boolean } | null | Promise<{ key: string, from?: number } | { making: true, live?: boolean } | null>} Grade */
 
 /** The revision of a film.html not there: an empty text's (plugins/film/server/film.mjs revOf). */
 const NO_FILM_REV = createHash('sha256').update('').digest('hex').slice(0, 16);
@@ -256,7 +256,7 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       const answer = (/** @type {{ key: string, from?: number } | { making: true, live?: boolean } | null} */ said) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' })
         .end(JSON.stringify(said && 'key' in said ? { src: `${of}?pc-grade=${said.key}`, from: said.from ?? 0 } : { src: null, making: Boolean(said?.making), live: said?.making ? said.live !== false : true }));
       if (!grade || !file || !luts.length || !luts.every(Boolean)) answer(null);
-      else void Promise.resolve(grade(file, /** @type {string[]} */ (luts), time.length === 2 && time.every(Number.isFinite) ? time : null, query?.get('fx') === '1')).then(answer, () => answer(null));
+      else void Promise.resolve(grade(file, /** @type {string[]} */ (luts), time.length === 2 && time.every(Number.isFinite) ? time : null, query?.get('fx') === '1', req.headers.referer)).then(answer, () => answer(null));
       return true;
     }
     return files(req, res, path, query);
