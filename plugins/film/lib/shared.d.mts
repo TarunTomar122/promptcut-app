@@ -25,7 +25,7 @@ export interface Promptcut {
   close(): Promise<void>;
 }
 /** `playable`: the picture is wanted, so footage the browser does not decode is served as a copy it plays (the film's video clips, or these files). */
-export declare function open(target: string, opts?: { root?: string; timeline?: string; renderRanges?: [number, number][]; playable?: boolean | string[]; signal?: AbortSignal }): Promise<Promptcut>;
+export declare function open(target: string, opts?: { root?: string; timeline?: string; renderRanges?: [number, number][]; playable?: boolean | string[]; liveGrades?: boolean; signal?: AbortSignal }): Promise<Promptcut>;
 /** The film's sound from `from` seconds on, as clips to mix: its sound clips and its videos' own sound. */
 export declare function filmSound(s: Promptcut, from: number, signal?: AbortSignal): Promise<MixClip[]>;
 export declare class UsageError extends Error {}

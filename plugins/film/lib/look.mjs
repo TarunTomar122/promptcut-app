@@ -12,6 +12,9 @@ import { watch } from './watch.mjs';
 
 const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|webp|gif|mp3|wav|m4a|qta|aac|ogg|flac|aiff?|caf)$/i;
 const CELL_WIDTH = 480;
+/** A picture waits this long at most for its clips' colors (a LUT loaded in the page, a graded copy made for a clip
+    with effects), then is taken as it is. */
+const GRADE_WAIT_MS = 180_000;
 /* the long edge of a single frame look writes: about what a model service reads a picture at without shrinking it */
 const FRAME_EDGE = 1568;
 /* VP9's and VP8's alpha is a side channel ffmpeg's own decoders drop: libvpx reads it, when this ffmpeg has it */
@@ -30,7 +33,7 @@ export async function look(args, opts = {}) {
   if (opts.full) return lookRendered(target, at, range, opts);
   let s;
   /* `playable`: footage the browser does not decode (ProRes; HEVC without a chip for it) is looked at through a copy it plays */
-  try { s = await open(target, { root: opts.root, timeline: opts.timeline, offline: opts.offline, network: opts.network, transparent: true, launch: opts.launch, playable: true }); }
+  try { s = await open(target, { root: opts.root, timeline: opts.timeline, offline: opts.offline, network: opts.network, transparent: true, launch: opts.launch, playable: true, liveGrades: true }); }
   catch (e) { if (e instanceof FrameError) return { ok: false, lines: [`✗ ${e.message}`], files: [] }; throw e; }
   const { film, browser } = s;
   const m = film.meta;
@@ -77,13 +80,29 @@ export async function look(args, opts = {}) {
     await s.close();
   }
 
+  /**
+   * The film drawn at `t` with every clip's color on it: a grade the page draws itself (its LUT loaded, a moment after
+   * the frame) or a graded copy made for a clip that can't (its effects) is waited for, GRADE_WAIT_MS at most, then the
+   * frame drawn again from it.
+   */
+  async function seen(t) {
+    await film.seek(t, { preview: true });
+    const until = Date.now() + GRADE_WAIT_MS;
+    let waited = false;
+    while (Date.now() < until && await film.page.evaluate(() => window.__filmEditor?.grading?.() ?? 0).catch(() => 0) > 0) {
+      waited = true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (waited) await film.seek(t, { preview: true });
+  }
+
   async function draw() {
     const dur = end;
     const clamp = (t) => Math.min(Math.max(0, t), dur - 1e-3);
     // PNG with alpha: a page meant as a layer (white type, nothing behind it) is judged by what it draws, not by a
     // default white it never asked for. Every picture of a look is a preview (SPEC §2): a page that takes many
     // samples of its own takes few here, and its check is of those.
-    const shoot = async (t) => { await film.seek(clamp(t), { preview: true }); return film.capture({ format: 'png' }); };
+    const shoot = async (t) => { await seen(clamp(t)); return film.capture({ format: 'png' }); };
 
     /* the stretch the sheet and its sound cover */
     let span = at != null ? [at, at] : range ?? [0, end];
@@ -98,7 +117,7 @@ export async function look(args, opts = {}) {
       files.push(file);
       /* another frame between: half the film away, or a second on for a page with no end */
       await shoot(Number.isFinite(dur) ? (t < dur / 2 ? t + dur / 2 : t - dur / 2) : t + 1);
-      await film.seek(t, { preview: true });
+      await seen(t);
       const again = await film.capture({ format: 'png' });
       if (await compare([[t, png, again]], 'png')) passed.push('drawn again after another frame: same picture');
     } else {
@@ -206,7 +225,7 @@ export async function look(args, opts = {}) {
     for (const c of cuts.slice(0, 60)) {
       const t = c.at + (Math.min(c.end, end) - c.at) / 2;
       if (t < from || t >= Math.min(to, c.end, end)) continue;
-      await film.seek(t, { preview: true });
+      await seen(t);
       if (await spread(browser, await film.capture({ format: 'png' })) < 6) flat.push(`${fmt(t)} (${c.id})`);
     }
     if (flat.length) warnings.push(`the picture is one flat color halfway through ${flat.length === 1 ? 'a clip' : 'clips'}: ${flat.join(', ')}; if that is not meant, its page or media drew nothing there`);

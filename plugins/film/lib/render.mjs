@@ -11,7 +11,7 @@ import { encoderWait } from './encoder-wait.mjs';
 import { FilmPage, launch, SOFTWARE_GL } from './host.mjs';
 import { exactRate, ffmpegRate } from './rate.mjs';
 import { browserCopies, gradedCopies, gradeKey, gradeRange, partialCopy, sweepSeek } from 'promptcut/kernel/seekable';
-import { filmGrades, filmVideoParts, filmVideos } from './film-videos.mjs';
+import { filmGrades, filmVideoParts, filmVideos, shownTimes } from './film-videos.mjs';
 import { ffmpeg, filmSound, fmt, hash, kill, locate, mix, open, outDir, parseTarget, shown, UsageError, write } from './shared.mjs';
 import { audioExportCredits, hasProcessedDialogue, VOICE_LUFS, VOICE_PEAK } from './audio-delivery.mjs';
 import { burned } from './burn.mjs';
@@ -128,6 +128,12 @@ export async function render(args, opts = {}) {
   let graded = new Map();
   /** the film's page, as a request's referer names it (its path in the folder): set once the film is known */
   let filmPath = /** @type {string | null} */ (null);
+  /** whether a request was made by the film's own page (its referer), not a page in it */
+  const ownFilm = (/** @type {string | undefined} */ referer) => {
+    let asker = null;
+    try { asker = referer ? decodeURIComponent(new URL(referer).pathname) : null; } catch { asker = null; }
+    return filmPath != null && asker === filmPath;
+  };
   const swap = (/** @type {string} */ file, /** @type {URLSearchParams | undefined} */ query, /** @type {string} */ source = file, /** @type {string | undefined} */ referer = undefined) => {
     if (clipKind(file) === 'video') videos.add(file);
     if (!used.has(file)) used.set(file, signature(file));
@@ -135,21 +141,24 @@ export async function render(args, opts = {}) {
     const copy = copies.get(file);
     /* a copy of the parts the film plays of a long video goes to the film alone: a page in it that plays the same
        file may play another part, which the copy does not have (one that does not say who asked gets the file) */
-    if (copy && partialCopy(copy)) {
-      let asker = null;
-      try { asker = referer ? decodeURIComponent(new URL(referer).pathname) : null; } catch { asker = null; }
-      if (filmPath == null || asker !== filmPath) return graded.get(query?.get('pc-grade') ?? '') ?? null;
-    }
-    return graded.get(query?.get('pc-grade') ?? '') ?? copy ?? null;
+    /* the same of a graded copy of only the frames the film shows: a page in it gets the file as it is */
+    const shown = graded.get(query?.get('pc-grade') ?? '') ?? null;
+    if (shown && partialCopy(shown) && !ownFilm(referer)) return null;
+    if (copy && partialCopy(copy) && !ownFilm(referer)) return shown;
+    return shown ?? copy ?? null;
   };
   /* a video graded by LUTs plays its graded copy, made before any frame is drawn; its LUTs are what its chunks are
      drawn from too */
-  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null) => {
+  const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null, _effects = false, /** @type {string | undefined} */ referer = undefined) => {
     for (const lut of luts) if (!used.has(lut)) used.set(lut, signature(lut));
     const range = gradeRange(time);
     /* (asked before the film is open: no copy made yet) */
     const key = probe ? gradeKey(probe.root, file, luts, !!opts.fine, range) : null;
-    return key && graded.has(key) ? { key, from: range?.from ?? 0 } : null;
+    /* a copy of only the frames shown has them at their times in the file */
+    const copy = key ? graded.get(key) : null;
+    /* (to the film's own page alone: a page in it gets the file as it is, as swap serves it) */
+    if (copy && partialCopy(copy) && !ownFilm(referer)) return null;
+    return key && copy ? { key, from: partialCopy(copy) ? 0 : range?.from ?? 0 } : null;
   };
   /* `browsers` (a BrowserPool): the render borrows `workers` of its browsers, draws in a tab of its own in each, and
      gives them back; else it starts its own and closes them */
@@ -207,6 +216,9 @@ export async function render(args, opts = {}) {
   const ungraded = [];
   if (grades.length) {
     try {
+      /* the moments of each graded file the film's frames show: a clip sped up, or a stretch of the film rendered,
+         gets a copy of only those frames (not with motion blur: its samples fall between frames) */
+      if (samples === 1 && film === entry) await shownTimes(grades, { fps, duration: Number(meta.duration), renderRanges });
       graded = await gradedCopies(grades, root, { signal: opts.signal, fine: !!opts.fine, failed: ({ file, luts }) => {
         ungraded.push(file);
         console.error(`promptcut render: ${shown(file)}: its copy graded by ${luts.map(shown).join(', ')} could not be made, so it is drawn as it is`);
@@ -225,7 +237,8 @@ export async function render(args, opts = {}) {
       const range = gradeRange(time);
       const key = gradeKey(root, file, luts, !!opts.fine, range);
       const copy = key ? graded.get(key) : null;
-      return copy ? { file: copy, from: range?.from ?? 0 } : null;
+      /* one of only the frames shown is drawn in the browser: ffmpeg reading it straight would pick its own */
+      return copy && !partialCopy(copy) ? { file: copy, from: range?.from ?? 0 } : null;
     });
     if (film?.layers.some((l) => l.footage)) await settle(probe.film, film, rate, meta.duration);
     if (!film?.layers.some((l) => l.footage)) return null;
@@ -317,7 +330,8 @@ export async function render(args, opts = {}) {
         const range = gradeRange(time);
         const key = gradeKey(root, file, luts, !!opts.fine, range);
         const copy = key ? graded.get(key) : null;
-        return copy ? { file: copy, from: range?.from ?? 0 } : null;
+        /* one of only the frames shown is drawn in the browser: ffmpeg reading it straight would pick its own */
+        return copy && !partialCopy(copy) ? { file: copy, from: range?.from ?? 0 } : null;
       } }).catch(() => null)
     : null;
   const footage = !composing && canDirect ? await runDirect().catch(() => null) : null;
