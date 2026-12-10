@@ -323,7 +323,9 @@ export async function seekableCopies(files, root, { signal, plays, slow = true, 
  * What a copy is made as (copyNeed): its frame rate and size (`scaled` when smaller than the video's), its alpha; a
  * graded one (gradeNeed) also the LUTs, by their names in the copy's folder (a 1D one `oneD`), and the matrix its
  * picture is read into RGB with; a copy of some parts of a long video (copyNeed) the parts, and the video's length.
- * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, luts?: { name: string, oneD: boolean }[], matrix?: string, mix?: { matte: string, mixer: number[] }, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number }} CopyNeed
+ * A copy of only the frames a render shows (`frames`, shownRuns' runs) holds them at their times in the file, and is
+ * given their `share` of the file's frames of the bitrate.
+ * @typedef {{ fps: number, w: number, h: number, alpha: boolean, scaled?: true, luts?: { name: string, oneD: boolean }[], matrix?: string, mix?: { matte: string, mixer: number[] }, range?: { from: number, to: number }, parts?: [number, number][], seconds?: number, frames?: [number, number][], share?: number }} CopyNeed
  */
 
 /** The end of a master export's copy's name, beside the preview's `.mp4`. */
@@ -346,11 +348,50 @@ const making = new Map();
  */
 async function makeCopy(file, out, need, signal, fine = false) {
   if (signal?.aborted) return 'cancelled';
+  /* another process making this very copy (an agent's look and Studio's export, at once): waited for, not made twice */
+  const waited = await othersCopy(out, signal);
+  if (waited !== 'mine') return waited;
+  const lock = `${out}.making`;
+  try { writeFileSync(lock, String(process.pid), { flag: 'wx' }); } catch { /* taken a moment ago, or can't be: made all the same */ }
+  try { return await makeCopyNow(file, out, need, signal, fine); } finally {
+    try { if (readFileSync(lock, 'utf8') === String(process.pid)) rmSync(lock, { force: true }); } catch { /* gone */ }
+  }
+}
+
+/** A copy being made by another process is given this long to be done before this one makes it too. */
+const OTHERS_MOST_MS = 30 * 60_000;
+/**
+ * Whether `out` is being made by another process that is still running (its `.making` note says which): waited for
+ * until it is there ('made'), the other one ends without it or takes too long ('mine': made here), or `signal`
+ * ('cancelled'). A note left by a process that is gone is cleared.
+ * @param {string} out @param {AbortSignal} [signal] @returns {Promise<'made' | 'mine' | 'cancelled'>}
+ */
+async function othersCopy(out, signal) {
+  const lock = `${out}.making`, start = Date.now();
+  for (;;) {
+    if (existsSync(out)) return 'made';
+    if (signal?.aborted) return 'cancelled';
+    let pid = 0, since = 0;
+    try { pid = Number(readFileSync(lock, 'utf8')); since = statSync(lock).mtimeMs; } catch { return 'mine'; }
+    let alive = false;
+    try { alive = pid > 0 && pid !== process.pid && Boolean(process.kill(pid, 0)); } catch (e) { alive = /** @type {NodeJS.ErrnoException} */ (e).code === 'EPERM'; }
+    if (!alive || Date.now() - since > OTHERS_MOST_MS || Date.now() - start > OTHERS_MOST_MS) {
+      try { rmSync(lock, { force: true }); } catch { /* left */ }
+      return 'mine';
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+/** makeCopy, once no other process is making the same copy. @param {string} file @param {string} out @param {CopyNeed} need @param {AbortSignal} [signal] @param {boolean} [fine] @returns {Promise<'made' | 'failed' | 'cancelled'>} */
+async function makeCopyNow(file, out, need, signal, fine = false) {
   const gop = Math.max(1, Math.round(need.fps * COPY_GOP_S));
   const part = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}${extname(out)}`;
   /* all but lossless: about 19 Mbps at 1080p and 30 fps; the chip's encoder keeps the source's color tags only
-     when told them */
-  const bits = Math.min(120e6, Math.max(4e6, ((need.w * need.h) || 1920 * 1080) * need.fps * 0.3));
+     when told them. A copy of some of the frames (need.frames) is given twice their share of it: frames far apart
+     are each more like a new picture than the next frame of a file is (measured: at their share alone, up to 0.8 dB
+     further from the graded frame than a whole copy's) */
+  const bits = Math.min(120e6, Math.max(4e6, ((need.w * need.h) || 1920 * 1080) * need.fps * 0.3)) * Math.min(1, Math.max(0.05, 2 * (need.share ?? 0.5)));
   /* decoded and written on the graphics chip when it can (encoders.mjs), else on the processor */
   let stalled = false;
   /**
@@ -406,10 +447,16 @@ async function makeCopy(file, out, need, signal, fine = false) {
           : ['-c:v', 'libx264', ...(fine ? ['-preset', 'veryfast', '-crf', '8', '-tune', 'grain'] : ['-preset', 'superfast', '-crf', '16']), '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p',
             ...(graded ? h264ColorTags(GRADED_TAGS) : [])]),
     ];
+    /* graded: run in the copy's folder, where its LUTs are read by name */
+    const where = graded ? { cwd: dirname(out) } : {};
+    if (need.frames) {
+      return writeFrames(file, part, { runs: need.frames, coding, decoding, together: chip ? 3 : 2,
+        encode: (input, how, target) => encode(input, how, target, chip && !(how[0] === '-c' && how[1] === 'copy'), where) });
+    }
     if (need.parts) return encodeParts(coding, decoding, chip);
     /* a part of the file (need.range): from its first second, its picture starting at 0 */
     const trim = need.range ? ['-ss', String(need.range.from), '-t', String(need.range.to - need.range.from)] : [];
-    await encode([...decoding, ...trim, '-i', file], coding, part, chip, graded ? { cwd: dirname(out) } : {});
+    await encode([...decoding, ...trim, '-i', file], coding, part, chip, where);
   };
   /* the parts of a long file (need.parts): each encoded with its own frames' times (writeParts); the join copied */
   const encodeParts = (/** @type {string[]} */ coding, /** @type {string[]} */ decoding, /** @type {boolean} */ chip) =>
@@ -485,6 +532,135 @@ export async function writeParts(file, target, { parts, seconds = Infinity, codi
     rmSync(work, { recursive: true, force: true });
   }
 }
+
+/** Where a page's seek to a moment lands, after it: a millisecond into the frame (host.mjs SEEK_INSIDE_FRAME), half
+    milliseconds more when a frame is slow to show (timeline.mjs onScreen: 2 ms at most), with room either side. A
+    moment on a frame's very start (a clip at 4 times the speed of footage at the film's rate) is that frame alone. */
+const SHOWN_FROM = 0.0002;
+const SHOWN_TO = 0.005;
+/** A frame kept by a copy of some frames is told by its time this closely (ffprobe says times to a microsecond). */
+const FRAME_EPS = 0.0005;
+/** A piece of a copy of some frames is no shorter than this when it is split to be written beside the others. */
+const PIECE_LEAST_S = 6;
+
+/** @type {Map<string, Promise<number[]>>} each video's frames' times, by its path and version */
+const frameTimesKnown = new Map();
+/**
+ * The times of `file`'s picture's frames, in order: read from its packets, not decoded (an hour of 60 fps footage
+ * reads in a second or two). Empty when they can't be read. @param {string} file @returns {Promise<number[]>}
+ */
+export function frameTimes(file) {
+  let stat;
+  try { stat = statSync(file); } catch { return Promise.resolve([]); }
+  const id = `${file}\0${stat.size}\0${stat.mtimeMs}`;
+  if (!frameTimesKnown.has(id)) {
+    frameTimesKnown.set(id, probe(file, ['-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0'])
+      .then((text) => text.split('\n').map((line) => Number.parseFloat(line)).filter(Number.isFinite).sort((a, b) => a - b), () => []));
+    if (frameTimesKnown.size > 32) frameTimesKnown.delete(/** @type {string} */ (frameTimesKnown.keys().next().value));
+  }
+  return /** @type {Promise<number[]>} */ (frameTimesKnown.get(id));
+}
+
+/**
+ * The frames of a file (`times`, its frames' times in order) a render that shows its moments `wanted` (source seconds)
+ * draws: at each moment, the frame a seek to it lands in, and any a seek a little later lands in (SHOWN_FROM to
+ * SHOWN_TO after it); the file's first frame and its last too, so a copy of them begins where the file does and is as long.
+ * As runs of frames in a row, `[first, last]` times each, in order, and how many frames they hold.
+ * @param {number[]} times @param {Iterable<number>} wanted @returns {{ runs: [number, number][], count: number }}
+ */
+export function shownRuns(times, wanted) {
+  if (!times.length) return { runs: [], count: 0 };
+  /** the index of the last frame at or before `t`, -1 for none */
+  const last = (/** @type {number} */ t) => {
+    let lo = 0, hi = times.length - 1, at = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (times[mid] <= t) { at = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return at;
+  };
+  const keep = new Uint8Array(times.length);
+  keep[0] = 1;
+  keep[times.length - 1] = 1;
+  for (const w of wanted) {
+    if (!Number.isFinite(w)) continue;
+    const hi = last(w + SHOWN_TO);
+    for (let i = Math.max(0, last(w + SHOWN_FROM)); i <= hi; i++) keep[i] = 1;
+  }
+  /** @type {[number, number][]} */
+  const runs = [];
+  let count = 0;
+  for (let i = 0; i < times.length; i++) {
+    if (!keep[i]) continue;
+    count++;
+    if (i > 0 && keep[i - 1]) /** @type {[number, number]} */ (runs.at(-1))[1] = times[i];
+    else runs.push([times[i], times[i]]);
+  }
+  return { runs, count };
+}
+
+/**
+ * The frames `runs` names of `file` (shownRuns) written to `target`, an MP4 with each of them at its time in the file
+ * and held until the next one: a render that shows only those frames finds each where the file has it, and a copy of
+ * a file played eight times as fast is an eighth of the work. Runs close together are read in one piece (a piece
+ * decodes its stretch of the file from the key frame before it); pieces are split until there are `together` of them,
+ * written at once, then joined as writeParts joins its parts. Each piece's ffmpeg keeps only its own frames (`select`
+ * by their times), before the picture's filter, so nothing else is graded.
+ * @param {string} file @param {string} target
+ * @param {{ runs: [number, number][], coding: string[], decoding?: string[], together?: number,
+ *   encode: (input: string[], coding: string[], out: string) => Promise<unknown> }} how
+ */
+export async function writeFrames(file, target, { runs, coding, decoding = [], together = 2, encode }) {
+  if (!runs.length) throw new Error('no frames to write');
+  /** @type {{ runs: [number, number][], joined: boolean }[]} pieces; `joined`: the next one goes on from it */
+  const pieces = [];
+  for (const run of runs) {
+    const piece = pieces.at(-1);
+    if (piece && run[0] - /** @type {[number, number]} */ (piece.runs.at(-1))[1] < PART_JOIN_S) piece.runs.push(run);
+    else pieces.push({ runs: [run], joined: false });
+  }
+  const length = (/** @type {{ runs: [number, number][] }} */ p) => /** @type {[number, number]} */ (p.runs.at(-1))[1] - p.runs[0][0];
+  while (pieces.length < together) {
+    let longest = -1;
+    for (const [i, p] of pieces.entries()) if (p.runs.length > 1 && length(p) >= 2 * PIECE_LEAST_S && (longest < 0 || length(p) > length(pieces[longest]))) longest = i;
+    if (longest < 0) break;
+    const p = pieces[longest], middle = p.runs[0][0] + length(p) / 2;
+    const cut = Math.max(1, p.runs.findIndex(([a]) => a >= middle));
+    pieces.splice(longest, 1, { runs: p.runs.slice(0, cut), joined: true }, { runs: p.runs.slice(cut), joined: p.joined });
+  }
+  /* each piece read from its first frame to its last (or to just before the next one's, which it goes on to): its
+     select keeps only its own, so no frame is in two */
+  const reads = pieces.map((p, i) => {
+    const from = p.runs[0][0];
+    const to = p.joined ? pieces[i + 1].runs[0][0] - FRAME_EPS : /** @type {[number, number]} */ (p.runs.at(-1))[1] + 0.05;
+    const keep = `select='${anyOf(p.runs.map(([a, b]) => `between(t,${num(a - FRAME_EPS)},${num(b + FRAME_EPS)})`))}'`;
+    const at = coding.indexOf('-vf');
+    const own = at >= 0 ? coding.map((arg, k) => (k === at + 1 ? `${keep},${arg}` : arg)) : ['-vf', keep, ...coding];
+    return { from, to, own };
+  });
+  const work = mkdtempSync(join(tmpdir(), 'promptcut-frames-'));
+  try {
+    const queue = reads.map((_, i) => i);
+    const one = async () => {
+      for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+        const { from, to, own } = reads[i];
+        await encode([...decoding, '-ss', num(Math.max(0, from - FRAME_EPS)), '-to', num(to), '-copyts', '-i', file], [...own, '-bf', '0', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts'], join(work, `${i}.ts`));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(reads.length, together)) }, one));
+    const us = reads.map((r) => Math.round(r.from * 1e6));
+    writeFileSync(join(work, 'parts.ffconcat'), `${['ffconcat version 1.0', ...reads.flatMap((_, i) => [`file '${i}.ts'`, ...(i + 1 < reads.length ? [`duration ${(us[i + 1] - us[i]) / 1e6}`] : [])])].join('\n')}\n`);
+    await encode(['-f', 'concat', '-safe', '0', '-i', join(work, 'parts.ffconcat')], ['-c', 'copy'], target);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** Terms added up as a tree, not a chain: ffmpeg's expressions refuse a sum of a few hundred terms in a row (too deep).
+    @param {string[]} terms @returns {string} */
+const anyOf = (terms) => (terms.length === 1 ? terms[0] : `(${anyOf(terms.slice(0, terms.length >> 1))}+${anyOf(terms.slice(terms.length >> 1))})`);
+/** A number as ffmpeg reads it: six places at most, no trailing zeros. */
+const num = (/** @type {number} */ n) => (Number.isInteger(n) ? String(n) : n.toFixed(6).replace(/0+$/, '').replace(/\.$/, ''));
 
 /* ── graded copies ────────────────────────────────────────────────────────── */
 
@@ -602,7 +778,7 @@ export function gradeKey(root, file, luts, fine = false, range = null) {
 
 /** The graded copy named `key` (gradeKey) in `root`'s cache, or null; nothing is said of its use. @param {string} root @param {string} key */
 function gradedFile(root, key) {
-  if (!/^[0-9a-f]{12}$/.test(key)) return null;
+  if (!/^[0-9a-f]{12}(?:-p[0-9a-f]{8})?$/.test(key)) return null;
   const base = join(root, '.promptcut', 'cache', 'seek', key);
   return [`${base}.mp4`, `${base}.webm`].find((f) => existsSync(f)) ?? null;
 }
@@ -723,11 +899,14 @@ const grading = new Map();
 /**
  * `grade`'s copy (key `key`) made in `root`'s cache: its LUTs copied beside it under their contents' names, which a
  * filter reads with nothing to escape, then the copy (makeCopy). One at a time a copy in this process.
+ * `frames`: only those frames (sparseGrade), named apart (`-p` and their tag).
  * @param {{ file: string, luts: string[], range?: { from: number, to: number } | null }} grade @param {string} root
  * @param {string} key @param {boolean} fine @param {AbortSignal} [signal]
+ * @param {{ runs: [number, number][], share: number, tag: string } | null} [frames]
  */
-function makeGraded(grade, root, key, fine, signal) {
-  const id = `${root}\0${key}`;
+function makeGraded(grade, root, key, fine, signal, frames = null) {
+  const name = frames ? `${key}-p${frames.tag}` : key;
+  const id = `${root}\0${name}`;
   let job = grading.get(id);
   if (!job) {
     job = (async () => {
@@ -767,7 +946,10 @@ function makeGraded(grade, root, key, fine, signal) {
       }
       /* a LUT changed while it was read: this key's copy would be of other contents */
       if (gradeKey(root, grade.file, grade.luts, fine, grade.range ?? null) !== key) return /** @type {const} */ ('failed');
-      return makeCopy(grade.file, join(dir, `${key}${need.alpha ? '.webm' : '.mp4'}`), { ...need, luts, ...(mix ? { mix } : {}), ...(grade.range ? { range: grade.range } : {}) }, signal, fine && !need.alpha);
+      /* only the frames a render shows (sparseGrade): at their times in the file, whatever part of it the clip plays */
+      if (frames && (need.alpha || mix)) return /** @type {const} */ ('failed');
+      const which = frames ? { frames: frames.runs, share: frames.share } : grade.range ? { range: grade.range } : {};
+      return makeCopy(grade.file, join(dir, `${name}${need.alpha ? '.webm' : '.mp4'}`), { ...need, luts, ...(mix ? { mix } : {}), ...which }, signal, fine && !need.alpha);
     })().finally(() => grading.delete(id));
     grading.set(id, job);
   }
@@ -778,7 +960,10 @@ function makeGraded(grade, root, key, fine, signal) {
  * The copies of `grades` ({ file, luts }, filmGrades) graded by their LUTs, made in `root`'s cache (or found there from
  * before): a map from each one's key (gradeKey) to its copy. One that can't be made (a LUT ffmpeg does not read) is
  * told to `failed`, and its clip is played as it is. `fine`: copies for a master export (seekableCopies).
- * @param {{ file: string, luts: string[], range?: { from: number, to: number } | null }[]} grades @param {string} root
+ * A grade that says the moments its render shows of its file (`times`, source seconds) gets a copy of only those
+ * frames when they are few (sparseGrade: a clip sped up, a render of a part of the film), at their times in the file
+ * (partialCopy says so of its name: it starts at second 0, whatever part its clip plays), under the same key.
+ * @param {{ file: string, luts: string[], range?: { from: number, to: number } | null, times?: number[] }[]} grades @param {string} root
  * @param {{ signal?: AbortSignal, fine?: boolean, failed?: (grade: { file: string, luts: string[] }) => void }} [options]
  */
 export async function gradedCopies(grades, root, { signal, fine = false, failed } = {}) {
@@ -791,19 +976,50 @@ export async function gradedCopies(grades, root, { signal, fine = false, failed 
       if (signal?.aborted) return;
       const key = gradeKey(root, grade.file, grade.luts, fine, grade.range ?? null);
       if (!key) { failed?.(grade); continue; }
-      /* found or made, it is used now, and says the file and the LUTs it was graded from */
-      const use = (/** @type {string} */ copy) => { markUsed(copy, () => gradeNote(grade)); copies.set(key, copy); };
-      const made = gradedFile(root, key);
+      /* a render that says what it shows (`times`) gets a copy of those frames alone, when they are few enough and no
+         whole copy is made already (the preview's, a take's, an export's before) */
+      const frames = grade.times?.length && !gradedFile(root, key) ? await sparseGrade(grade).catch(() => null) : null;
+      const name = frames ? `${key}-p${frames.tag}` : key;
+      /* found or made, it is used now, and says the file and the LUTs it was graded from (one of some frames is for the
+         film as it is: gone a day after its last use, as a copy of some parts is) */
+      const use = (/** @type {string} */ copy) => { markUsed(copy, () => { const note = gradeNote(grade); return note && frames ? { ...note, partial: true } : note; }); copies.set(key, copy); };
+      const made = gradedFile(root, name);
       if (made) { use(made); continue; }
-      let result = await makeGraded(grade, root, key, fine, signal);
-      if (result === 'cancelled' && !signal?.aborted) result = await makeGraded(grade, root, key, fine, signal);
-      const copy = result === 'made' ? gradedFile(root, key) : null;
+      let result = await makeGraded(grade, root, key, fine, signal, frames);
+      if (result === 'cancelled' && !signal?.aborted) result = await makeGraded(grade, root, key, fine, signal, frames);
+      const copy = result === 'made' ? gradedFile(root, name) : null;
       if (copy) use(copy);
       else if (result !== 'cancelled') failed?.(grade);
     }
   };
   await Promise.all([worker(), worker()]);
   return copies;
+}
+
+/** A copy of some frames is made when they are at most this share of the frames a whole copy would hold, */
+const SPARSE_MOST = 0.5;
+/** and it saves grading at least this many seconds of them: a copy of a few seconds is quick either way, and a whole
+    one is read straight by an export (direct.mjs) and shared with the preview. */
+const SPARSE_SAVES_S = 4;
+/**
+ * The frames of `grade` (gradedCopies) its copy holds when it is made of only those its render shows (`times`, source
+ * seconds): their runs (shownRuns), their share of the frames a whole copy holds, and a tag for its name. Null for a
+ * whole copy: too many of them, a picture with an alpha (its VP9 is written whole), a look that grades the person apart
+ * (its matte is read by the copy's own times), or frames that can't be read.
+ * @param {{ file: string, luts: string[], range?: { from: number, to: number } | null, times?: number[] }} grade
+ * @returns {Promise<{ runs: [number, number][], share: number, tag: string } | null>}
+ */
+async function sparseGrade(grade) {
+  if (!grade.times?.length || mixOf(grade.file, grade.luts)) return null;
+  const need = await gradeNeed(grade.file);
+  if (!need || need.alpha) return null;
+  const times = await frameTimes(grade.file);
+  if (!times.length) return null;
+  const range = grade.range;
+  const whole = range ? times.filter((t) => t >= range.from - 1e-6 && t <= range.to + 1e-6).length : times.length;
+  const { runs, count } = shownRuns(times, grade.times);
+  if (!count || count > SPARSE_MOST * Math.max(1, whole) || whole - count < SPARSE_SAVES_S * need.fps) return null;
+  return { runs, share: count / Math.max(1, whole), tag: hash(Buffer.from(JSON.stringify(runs))).slice(0, 8) };
 }
 
 /** @type {Set<string>} graded copies that could not be made, by their key and folder: not tried again this launch */
@@ -946,7 +1162,7 @@ const LIVE_POINTS = 129;
  * made by the filters an export uses.
  * @param {string} file @param {string[]} luts
  */
-async function drawnLive(file, luts) {
+export async function drawnLive(file, luts) {
   if (luts.length !== 1 || !/\.cube$/i.test(luts[0])) return false;
   const facts = lutOf(luts[0]);
   return Boolean(facts && !facts.oneD && !facts.mix && facts.size3d && facts.size3d >= 2 && facts.size3d <= LIVE_POINTS) && await plainVideo(file);

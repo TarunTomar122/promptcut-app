@@ -4,9 +4,10 @@
  * its video clips play, what of each, and which are graded by LUTs. Read from film.html at `film` (a path in `root`, as
  * a URL says it), or a timeline given whole.
  */
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clipOutsideRanges, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { clipOutsideRanges, clipSpan, kindOf, lutsOf, readFilmFile, sourceAt, srcHref } from './film-doc.mjs';
 import { fileOf } from 'promptcut/kernel/media-links';
 import { gradeRange } from 'promptcut/kernel/seekable';
 
@@ -59,7 +60,8 @@ export function filmVideoParts(root, film, { timeline, renderRanges } = {}) {
  * The film's video clips graded by LUTs (lutsOf): film.html at `film` (a path in `root`, as a URL says it), each one's
  * file, LUT files and the part of the file it plays (gradeRange), once each.
  * @param {string} root @param {string} film @param {{ timeline?: string, renderRanges?: [number, number][] }} [options]
- * @returns {{ file: string, luts: string[], range: { from: number, to: number } | null }[]}
+ * Each says the clips it is of (`clips`, as the film has them), for shownTimes.
+ * @returns {{ file: string, luts: string[], range: { from: number, to: number } | null, clips: any[], times?: number[] }[]}
  */
 export function filmGrades(root, film, { timeline, renderRanges } = {}) {
   let doc;
@@ -72,10 +74,69 @@ export function filmGrades(root, film, { timeline, renderRanges } = {}) {
       if (!luts.length || (renderRanges && clip.disabled) || clipOutsideRanges(clip, renderRanges)) continue;
       try {
         const range = gradeRange(clip.time);
-        const grade = { file: fileOf(root, film, srcHref(clip.src)), luts: luts.map((lut) => fileOf(root, film, srcHref(lut))), range };
-        grades.set([grade.file, range ? `${range.from}-${range.to}` : '', ...grade.luts].join('\0'), grade);
+        const grade = { file: fileOf(root, film, srcHref(clip.src)), luts: luts.map((lut) => fileOf(root, film, srcHref(lut))), range, clips: [clip] };
+        const id = [grade.file, range ? `${range.from}-${range.to}` : '', ...grade.luts].join('\0');
+        const before = grades.get(id);
+        if (before) before.clips.push(clip); else grades.set(id, grade);
       } catch { /* a source or a LUT out of the folder: not served either */ }
     }
   }
   return [...grades.values()];
+}
+
+/** @type {Map<string, Promise<number>>} each file's length in seconds (NaN when it can't be read), by its path */
+const lengths = new Map();
+/** `file`'s length in seconds, as ffprobe reads its container; NaN when it can't. @param {string} file @returns {Promise<number>} */
+function fileSeconds(file) {
+  if (!lengths.has(file)) {
+    lengths.set(file, new Promise((done) => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { windowsHide: true },
+      (error, stdout) => done(error ? NaN : Number.parseFloat(String(stdout))))));
+    if (lengths.size > 64) lengths.delete(/** @type {string} */ (lengths.keys().next().value));
+  }
+  return /** @type {Promise<number>} */ (lengths.get(file));
+}
+
+/**
+ * The moments each of `grades` (filmGrades) shows of its file in a render of the film's frames at `fps` (from 0 to
+ * `duration`, or those within `renderRanges`, a few frames either side), as the page seeks its clips to them
+ * (film-doc.mjs sourceAt): set as each grade's `times` (source seconds), for a copy of only those frames
+ * (seekable.mjs gradedCopies). A grade whose moments can't be told (a clip without `#t=` whose file's length can't be
+ * read) is left without, and gets a whole copy.
+ * @param {{ file: string, clips?: any[], times?: number[] }[]} grades
+ * @param {{ fps: number, duration: number, renderRanges?: [number, number][] }} render
+ */
+export async function shownTimes(grades, { fps, duration, renderRanges }) {
+  if (!(fps > 0) || !(duration > 0) || !Number.isFinite(duration)) return;
+  /** @type {number[]} the film's moments drawn: every frame, its last a moment before the end (render.mjs) */
+  const moments = [];
+  const near = 2 / fps;
+  const drawn = (/** @type {number} */ t) => !renderRanges?.length || renderRanges.some(([a, b]) => t >= a - near && t <= b + near);
+  const frames = Math.ceil(duration * fps);
+  for (let f = 0; f <= frames; f++) {
+    const t = Math.min(f / fps, duration - 1e-4);
+    if (drawn(t)) moments.push(t);
+  }
+  for (const grade of grades) {
+    if (!grade.clips?.length) continue;
+    /** @type {number[]} */
+    const times = [];
+    let known = true;
+    for (const clip of grade.clips) {
+      let native = NaN;
+      if (clip.time?.length !== 2) {
+        native = await fileSeconds(grade.file);
+        if (!(native > 0)) { known = false; break; }
+      }
+      let span;
+      try { span = clipSpan(clip, native); } catch { known = false; break; }
+      const at = Number(clip.at ?? 0);
+      if (!Number.isFinite(at) || !(span.length > 0)) { known = false; break; }
+      for (const t of moments) {
+        const local = t - at;
+        if (local < -near || local > span.length + near) continue;
+        times.push(sourceAt(span, Math.min(Math.max(0, local), span.length), clip, native));
+      }
+    }
+    if (known) grade.times = times;
+  }
 }

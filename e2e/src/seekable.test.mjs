@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { launch, serve } from '../../plugins/film/lib/host.mjs';
 import { render } from '../../plugins/film/lib/render.mjs';
 import { signature } from '../../plugins/film/lib/render-resume.mjs';
-import { copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, gradeSoon, hasAlpha, madeCopy, partsOf, seekableCopies, slowSeeking, sweepSeek } from '../../packages/promptcut/src/seekable.mjs';
+import { copyNeed, firstFrame, gradedCopies, gradedCopy, gradeKey, gradeRange, gradeSoon, hasAlpha, madeCopy, partsOf, seekableCopies, shownRuns, slowSeeking, sweepSeek } from '../../packages/promptcut/src/seekable.mjs';
 import { hash } from '../../plugins/film/lib/shared.mjs';
 import { look } from '../../plugins/film/lib/look.mjs';
 
@@ -603,6 +603,86 @@ test('a clip playing a part of a long file gets a graded copy of that part only,
     const copy = join(dir, '.promptcut/cache/seek', `${key}.mp4`);
     const length = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', copy]).toString());
     assert.ok(Math.abs(length - 4) < 0.1, `a copy of 4.5 to 7.5 s rounded out to whole seconds (4 to 8), not of all ten: ${length}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the frames a render shows of a file: the one a seek to each moment lands in, one a seek a moment on lands in, and the file\'s first and last', () => {
+  const times = Array.from({ length: 40 }, (_, i) => Math.round(i * 1e6 / 30) / 1e6);
+  /* 0.1 s is frame 3's very start: frame 3 alone (a page seeks a millisecond into it). 0.1315 is a hair before frame 4
+     (0.133333): a seek a few ms on lands in 4, so both */
+  const { runs, count } = shownRuns(times, [0.1, 0.1315, 1.0]);
+  assert.deepEqual(runs, [[0, 0], [times[3], times[4]], [times[30], times[30]], [times[39], times[39]]]);
+  assert.equal(count, 5);
+  assert.deepEqual(shownRuns([], [1]), { runs: [], count: 0 });
+});
+
+test('a clip sped up gets a graded copy of only the frames the film shows, at their times: the render is the one a whole copy gives, frame for frame', { ...ffmpeg, timeout: 240_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-shown-'));
+  try {
+    const w = 320, h = 180;
+    /* 12 s of a picture that changes every frame, key frames 2 s apart */
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=size=${w}x${h}:rate=30`, '-t', '12', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '60', '-pix_fmt', 'yuv420p', join(dir, 'fast.mp4')]);
+    cube(join(dir, 'swap.cube'), 17, (r, g, b) => [b, g, r]);
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w, h }, tracks: [{ clips: [{ id: 'fast', src: 'fast.mp4', at: 0, speed: 4, style: '--pc-lut: url(swap.cube)' }] }] }));
+    const file = join(dir, 'fast.mp4'), luts = [join(dir, 'swap.cube')];
+    const seek = join(dir, '.promptcut/cache/seek');
+    const shown = await render([dir], { out: join(dir, 'shown.mp4'), workers: 1, silent: true, onProgress() {} });
+    const copies = readdirSync(seek).filter((f) => f.endsWith('.mp4'));
+    assert.equal(copies.length, 1, `one graded copy: ${copies.join(', ')}`);
+    assert.match(copies[0], new RegExp(`^${gradeKey(dir, file, luts, false, null)}-p[0-9a-f]{8}\\.mp4$`), 'named as a copy of some frames of the whole grade');
+    const held = times(join(seek, copies[0]));
+    assert.ok(held.length > 90 && held.length < 130, `the 91 frames shown, a few on either side of a moment, and the file's first and last: ${held.length} of 360`);
+    const all = times(file);
+    for (const t of held) assert.ok(all.some((s) => Math.abs(s - t) < 1e-3), `each at its time in the file: ${t}`);
+    /* the same film from a whole graded copy (made first, it is the one a render takes) */
+    rmSync(seek, { recursive: true, force: true });
+    await gradedCopies([{ file, luts, range: null }], dir);
+    const whole = await render([dir], { out: join(dir, 'whole.mp4'), workers: 1, silent: true, onProgress() {} });
+    assert.deepEqual(readdirSync(seek).filter((f) => f.endsWith('.mp4')), [`${gradeKey(dir, file, luts, false, null)}.mp4`], 'the whole copy, and no other');
+    const psnr = execFileSync('ffmpeg', ['-hide_banner', '-i', shown.out, '-i', whole.out, '-lavfi', '[0:v][1:v]psnr=stats_file=-', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 24 })
+      .split('\n').filter((l) => l.startsWith('n:')).map((l) => Number(/psnr_avg:([\d.]+|inf)/.exec(l)?.[1].replace('inf', '99')));
+    assert.equal(psnr.length, 90);
+    /* a frame a moment off is another picture of testsrc2: far under 30 dB */
+    assert.ok(Math.min(...psnr) > 35, `every frame the same picture: worst ${Math.min(...psnr)} dB`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('look draws a grade the preview draws itself (one small .cube on 8-bit video) in the page: no graded copy to wait for, its colour as the LUT says', { ...ffmpeg, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-look-live-'));
+  try {
+    const w = 320, h = 180;
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x2060c0:size=${w}x${h}:rate=30:d=2`, '-c:v', 'libx264', '-g', '60', '-pix_fmt', 'yuv420p', join(dir, 'flat.mp4')]);
+    cube(join(dir, 'swap.cube'), 17, (r, g, b) => [b, g, r]);
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w, h }, tracks: [{ clips: [{ id: 'flat', src: 'flat.mp4', at: 0, time: [0, 2], style: '--pc-lut: url(swap.cube)' }] }] }));
+    const seen = rgbAt((await look([dir, '1'])).files[0], 0, w, h)(w / 2, h / 2);
+    assert.ok(Math.abs(seen[0] - 0xc0) < 12 && Math.abs(seen[1] - 0x60) < 12 && Math.abs(seen[2] - 0x20) < 12, `look's colour: ${seen}`);
+    const seek = join(dir, '.promptcut/cache/seek');
+    assert.deepEqual(existsSync(seek) ? readdirSync(seek).filter((f) => f.endsWith('.mp4')) : [], [], 'no copy made');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('two processes asking for the same graded copy at once: one makes it, the other waits for it, and both play it', { ...ffmpeg, timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-graded-two-'));
+  try {
+    const file = join(dir, 'clip.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', file]);
+    const lut = cube(join(dir, 'swap.cube'), 17, (r, g, b) => [b, g, r]);
+    const code = `const { gradedCopies } = await import(${JSON.stringify(new URL('../../packages/promptcut/src/seekable.mjs', import.meta.url).href)});
+const copies = await gradedCopies([{ file: ${JSON.stringify(file)}, luts: [${JSON.stringify(lut)}], range: null }], ${JSON.stringify(dir)});
+console.log([...copies.values()][0] ?? '');`;
+    const run = () => new Promise((done, fail) => execFile(process.execPath, ['--input-type=module', '-e', code], (e, out) => (e ? fail(e) : done(String(out).trim()))));
+    const [a, b] = await Promise.all([run(), run()]);
+    assert.ok(a);
+    assert.equal(a, b);
+    assert.equal(times(a).length, 180, 'whole');
+    const seek = join(dir, '.promptcut', 'cache', 'seek');
+    assert.deepEqual(kept(seek).filter((f) => !f.startsWith('lut-')), [basename(a)], 'no part, and no note of its making, left');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

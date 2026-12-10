@@ -127,7 +127,7 @@ export async function open(target, opts = {}) {
   catch (e) { await site.close(); throw e; }
   if (opts.playable) {
     try {
-      const { browserCopies, gradedCopies, gradeKey, gradeRange, sweepSeek } = await import('promptcut/kernel/seekable');
+      const { browserCopies, drawnLive, gradedCopies, gradeKey, gradeRange, sweepSeek } = await import('promptcut/kernel/seekable');
       const { filmGrades, filmVideos } = await import('./film-videos.mjs');
       keyOf = { key: gradeKey, range: gradeRange };
       const files = Array.isArray(opts.playable) ? opts.playable : loc.isFilm ? filmVideos(loc.root, loc.entry, { timeline, renderRanges: loc.entry === FILM_FILE ? opts.renderRanges : undefined }) : [];
@@ -136,7 +136,12 @@ export async function open(target, opts = {}) {
          around it, as a render's) */
       const film = loc.isFilm ? loc.entry : opts.root ? FILM_FILE : null;
       const options = film === FILM_FILE ? { timeline: opts.timeline, renderRanges: opts.renderRanges } : undefined;
-      if (film) for (const [key, copy] of await gradedCopies(filmGrades(loc.root, film, options), loc.root, { signal: opts.signal })) graded.set(key, copy);
+      /* a preview's pictures (`liveGrades`: a look, a project's cover) are drawn as Studio's preview draws them: a grade
+         it draws in the page as the video plays (one .cube on an 8-bit video) is drawn there, with no copy to wait for */
+      const grades = film ? filmGrades(loc.root, film, options) : [];
+      const copied = [];
+      for (const g of grades) if (!(opts.liveGrades && await drawnLive(g.file, g.luts))) copied.push(g);
+      if (copied.length) for (const [key, copy] of await gradedCopies(copied, loc.root, { signal: opts.signal })) graded.set(key, copy);
       /* the copies shown here are said to be used: the ones no one used for a month go (once a day) */
       await sweepSeek(loc.root);
     } catch { /* the footage as it is */ }

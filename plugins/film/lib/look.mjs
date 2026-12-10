@@ -30,7 +30,7 @@ export async function look(args, opts = {}) {
   if (opts.full) return lookRendered(target, at, range, opts);
   let s;
   /* `playable`: footage the browser does not decode (ProRes; HEVC without a chip for it) is looked at through a copy it plays */
-  try { s = await open(target, { root: opts.root, timeline: opts.timeline, offline: opts.offline, network: opts.network, transparent: true, launch: opts.launch, playable: true }); }
+  try { s = await open(target, { root: opts.root, timeline: opts.timeline, offline: opts.offline, network: opts.network, transparent: true, launch: opts.launch, playable: true, liveGrades: true }); }
   catch (e) { if (e instanceof FrameError) return { ok: false, lines: [`✗ ${e.message}`], files: [] }; throw e; }
   const { film, browser } = s;
   const m = film.meta;
