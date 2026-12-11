@@ -294,7 +294,7 @@ export const enUS = {
     addReference: "Point at",
     plugins: 'Community',
     close: 'Close',
-    composerPlaceholder: "Ask for a change",
+    composerPlaceholder: "Say what to change, like “tighter pauses”",
     composerPlaceholderBlank: "Describe your video, or ask for a change",
     composerPlaceholderBusy: "Add to this, or ask for something else",
     dismiss: 'Dismiss',

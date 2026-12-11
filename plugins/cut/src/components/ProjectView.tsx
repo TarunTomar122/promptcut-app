@@ -41,6 +41,7 @@ import { useAgentWorking } from '../lib/agent-working';
 import { startWork, useAutoRun } from '../lib/auto-run';
 import { useLiveEdit } from '../lib/live-edit';
 import { LiveEditLayer } from './LiveEditLayer';
+import { FirstHints } from './FirstHints';
 import { EditShowLayer } from './EditShowLayer';
 import { ProcessingVeil, RunStatus, runIsStatus } from './ProcessingVeil';
 import {
@@ -6018,6 +6019,7 @@ export function ProjectView({ projectId, onProject }: {
           meterVisibilityItem,
         ]} />
       ) : null}
+      <FirstHints projectId={projectId} drawing={Boolean(liveEdit) || liveRun} ranged={Boolean(markedRange)} />
       {ReactDOM.createPortal(<>
       {templateAsk ? (
         <TemplatePicker
