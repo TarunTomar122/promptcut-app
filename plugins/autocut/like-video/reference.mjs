@@ -100,7 +100,9 @@ export async function fetchVideo(root, reference, { signal } = {}) {
     const fetchVideo = async () => {
       /* what the site says of it first (its length): a long video is fetched in part, through ffmpeg, which the site
          serves slowly; a shorter one whole, by yt-dlp's own downloader */
-      const info = JSON.parse(await runTool(ytdlp, ['--no-playlist', '--skip-download', '--dump-single-json', '--', ref], { signal, timeout: 120_000 }));
+      /* only the few facts used: the whole of what a site says of a long video (every format, every caption link) runs
+         to many megabytes */
+      const info = JSON.parse(await runTool(ytdlp, ['--no-playlist', '--skip-download', '--print', '%(.{id,title,uploader,channel,duration})j', '--', ref], { signal, timeout: 120_000 }));
       await writeFile(join(part, 'ref.info.json'), JSON.stringify({ id: info.id, title: info.title, uploader: info.uploader, channel: info.channel, duration: info.duration }));
       const long = Number(info.duration) > WHOLE;
       /* a light copy is enough to learn the edit from: 480p at most */
