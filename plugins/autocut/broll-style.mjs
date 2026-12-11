@@ -1,7 +1,7 @@
 /**
  * The project's B-roll style: one of five looks for the B-roll Promptcut makes (the stickers, the framed shots, the
- * arrows, the numbers), picked once in the Auto panel and kept for the whole project: Punchy (the default), Notebook,
- * Swiss, Desktop, Terminal and Explainer. The looks live in the B-roll kit's stylesheet (library/broll/kit/kit.css), each under
+ * arrows, the numbers), picked once in the Auto panel and kept for the whole project: Notebook (the default), Swiss,
+ * Desktop, Terminal and Explainer. The looks live in the B-roll kit's stylesheet (library/broll/kit/kit.css), each under
  * `--broll-style` on a shot's page; a shot gets the project's style as an override of its page's :root, so switching
  * restyles every shot already made at once, nothing made again. The pick is kept in the film itself (a meta tag, as the
  * Sound setting is), so an undo takes the pick back with the shots.
@@ -12,14 +12,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const BROLL_STYLES = Object.freeze([
-  { id: 'punchy', name: 'Punchy', about: 'Bold stickers, arrows, slams' },
   { id: 'notebook', name: 'Notebook', about: 'Grid paper, handwriting, marker' },
   { id: 'swiss', name: 'Swiss', about: 'Big clean type, one accent' },
   { id: 'desktop', name: 'Desktop', about: 'Bold windows, hard shadows' },
   { id: 'terminal', name: 'Terminal', about: 'Amber screen, typed lines' },
   { id: 'explainer', name: 'Explainer', about: 'Photo prints, torn paper, highlighter' },
 ]);
-export const DEFAULT_BROLL_STYLE = 'punchy';
+export const DEFAULT_BROLL_STYLE = 'notebook';
 const VAR = '--broll-style';
 const META = /^<meta name="promptcut-broll-style" content="([a-z]+)">$/m;
 /** The B-roll templates built on the kit (the styles reach them); the library's others keep their own look. */
@@ -31,7 +30,10 @@ const STOCK_KITS = new Set([
   'cf4b5179c31f8d0488d1dcbfb18b16862c11054ab1111ae02eea4ba893c8e099',
   'e3d0cd007a65ded6dc1288043f4abb383c536fd811f74a6e9a1a62ff367971c7',
   '1c4c9f79255a37409040cb41dd2b1b0d5f5dab82d6b7fc9d8836e425c4567d84',
+  '3fe5b1b016bd2edb88903ab43a3c2f7f5837ca06e061a1c1d976adc130dfa670',
 ]);
+/* every kit script Promptcut shipped before this one (each template's frames.js): only these are replaced */
+const STOCK_FRAMES = new Set(['7dfc1a2eaae091bbd85534bc3c5af98e26e65aaad6d3b78273acf894d07a9daa']);
 const FONTS = ['Caveat.ttf', 'ArchivoBlack-Regular.ttf', 'OFL-Caveat.txt', 'OFL-ArchivoBlack.txt'];
 const sha = (text) => createHash('sha256').update(text.trimEnd()).digest('hex');
 
@@ -39,7 +41,7 @@ export const isBrollStyle = (id) => id === 'custom' || BROLL_STYLES.some((s) => 
 /** A clip made from a template the styles reach. */
 export const styledClip = (clip) => STYLED.test(String(clip?.src ?? ''));
 
-/** The B-roll style a film's text keeps (Punchy when none was picked). */
+/** The B-roll style a film's text keeps (Notebook when none was picked, or one no longer offered). */
 export function brollStyleOf(text) {
   const id = META.exec(String(text ?? ''))?.[1];
   return isBrollStyle(id) ? id : DEFAULT_BROLL_STYLE;
@@ -92,6 +94,8 @@ export async function refreshKits(root) {
   for (const folder of folders) {
     if (!folder.isDirectory() || !STYLED_TEMPLATES.some((t) => folder.name === `broll-${t}`)) continue;
     const dir = join(base, folder.name);
+    const frames = await readFile(join(dir, 'frames.js'), 'utf8').catch(() => null);
+    if (frames != null && STOCK_FRAMES.has(sha(frames))) await copyFile(join(kit, 'kit.js'), join(dir, 'frames.js'));
     const css = await readFile(join(dir, 'kit.css'), 'utf8').catch(() => null);
     if (css == null) continue;
     const shipped = sha(withCustomCss(css, null));

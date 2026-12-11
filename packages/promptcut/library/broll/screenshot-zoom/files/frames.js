@@ -96,9 +96,21 @@ async function frame(t) {
     highlight.style.scale = highlight.matches('.highlight') ? `${p} 1` : '1';
   }
   if (zooming) {
-    const scale = 1 + ((geometry('--zoom') || 1.55) - 1) * ease(emphasis / .45);
-    zooming.style.transformOrigin = `${geometry('--x') + geometry('--w') / 2}% ${geometry('--y') + geometry('--h') / 2}%`;
-    zooming.style.scale = String(scale);
+    const x = geometry('--x'), y = geometry('--y'), w = geometry('--w'), h = geometry('--h');
+    /* in only as far as the whole region still fits, a margin round it: a big region is barely zoomed */
+    const most = w > 0 && h > 0 ? Math.max(1, Math.min(geometry('--zoom') || 1.55, .9 * 100 / w, .9 * 100 / h)) : 1;
+    /* where the zoom is centred, on each side: the region kept in the frame (moved in from an edge as little as it
+       needs), the picture always covering the frame */
+    const origin = (from, size) => {
+      const c = from + size / 2;
+      if (most <= 1.0001) return c;
+      const coverLo = 100 - most * (100 - c), coverHi = most * c;
+      const lo = Math.max(coverLo, most * size / 2 + 3), hi = Math.min(coverHi, 100 - most * size / 2 - 3);
+      const m = lo <= hi ? Math.min(hi, Math.max(lo, c)) : Math.min(coverHi, Math.max(coverLo, c));
+      return (most * c - m) / (most - 1);
+    };
+    zooming.style.transformOrigin = `${origin(x, w)}% ${origin(y, h)}%`;
+    zooming.style.scale = String(1 + (most - 1) * ease(emphasis / .45));
   }
   if (arrow) {
     const turn = main.matches('.screenshot-zoom') ? emphasis : local - .19;

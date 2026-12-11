@@ -19,8 +19,9 @@
   --y: 32%;
   --w: 48%;
   --h: 10%;
-  /* the project's B-roll style (punchy, notebook, swiss, desktop, terminal, explainer): set on a shot's :root by Auto Cut */
-  --broll-style: punchy;
+  /* the project's B-roll style (notebook, swiss, desktop, terminal, explainer): set on a shot's :root by Auto Cut;
+     notebook unless another is picked */
+  --broll-style: notebook;
 }
 * { box-sizing: border-box; }
 body { margin: 0; overflow: hidden; background: #000; color: white; }
@@ -168,7 +169,7 @@ main {
   .versus-mark { font-size: 7vw; }
 }
 
-/* ── B-roll styles (the project's pick, `--broll-style` on :root): punchy is the look above; each other one restyles
+/* ── B-roll styles (the project's pick, `--broll-style` on :root): the look above is the plain base; each one restyles
    the same parts (the page, the stickers, the framed shot, the arrow, the highlight, the numbers) ── */
 
 /* notebook: grid paper, handwriting, marker highlight, ink arrows */
@@ -188,7 +189,7 @@ main {
   .arrow path[stroke="white"] { stroke: transparent; }
   .arrow path[stroke="#161616"] { stroke: #1d2433; }
   .highlight { background: #ffe45ccc; }
-  .screenshot-zoom .focus { border-color: #e11d48; border-radius: 50%; }
+  .screenshot-zoom .focus { border-color: #e11d48; border-radius: calc(1.4 * var(--unit)); }
   .stat-value { color: #15803d; }
   .source { color: #475569; font-family: Caveat, cursive; font-size: calc(2.6 * var(--unit)); }
   .versus-mark { color: #1d2433; }

@@ -667,7 +667,7 @@ export default class PromptcutModules extends HTMLElement {
      for it; changing it restyles what is made already). The person's own clips go where they ask the chat to put them */
   brollStyleBody() {
     const styles = Array.isArray(this.state.brollStyles) ? this.state.brollStyles : [];
-    const picked = this.state.brollStyle ?? 'punchy';
+    const picked = this.state.brollStyle ?? 'notebook';
     const busy = this.state.brollStyleBusy || this.state.customBusy;
     const tiles = styles.map((s) => `<button type="button" class="bstyle" data-broll-style="${esc(s.id)}" aria-pressed="${s.id === picked}" aria-label="${esc(`${s.name}: ${s.about ?? ''}`)}" ${busy ? 'disabled' : ''}>
         ${s.custom ? swatch(s.custom) : `<img src="/api/plugins/${ID}/templates/broll-style-${esc(s.id)}.jpg" alt="" draggable="false">`}<span>${esc(s.name)}</span></button>`).join('');
@@ -1590,7 +1590,7 @@ export default class PromptcutModules extends HTMLElement {
         sound: m.sound?.on ? `Music ${(MUSIC.find(([val]) => val === m.sound.music)?.[1] ?? 'Medium').toLowerCase()}` : 'Off',
         sfx: m.sfx?.on ? 'A few, on the moments' : 'Off',
         broll: m.broll?.on ? (m.broll?.amount === 'lots' ? 'Lots' : 'A few') : 'Off',
-        brollstyle: s.brollStyles?.find((x) => x.id === (s.brollStyle ?? 'punchy'))?.name ?? 'Punchy',
+        brollstyle: s.brollStyles?.find((x) => x.id === (s.brollStyle ?? 'notebook'))?.name ?? 'Notebook',
       };
       const mods = [
         ['cuts', 'Cuts', this.cutsBody(m, r)],
