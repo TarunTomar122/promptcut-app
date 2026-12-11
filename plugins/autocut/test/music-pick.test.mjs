@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { library } from 'promptcut/plugin-server';
+import routes from '../server.mjs';
+import { musicCatalogue, musicChoices } from '../like-video/music-pick.mjs';
+import { MUSIC_TRACK } from '../like-video/music-pick.mjs';
+
+const run = promisify(execFile);
+const ffmpeg = (...args) => run('ffmpeg', ['-nostdin', '-v', 'error', '-y', ...args]);
+const LIBRARY = new URL('../../../packages/promptcut/library/', import.meta.url);
+
+test('music like a video\'s: its nearest tracks offered, none laid in; the pick put in the project, credited and laid under the voice', { timeout: 180_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'promptcut-music-pick-'));
+  const home = await mkdtemp(join(tmpdir(), 'promptcut-music-home-'));
+  const before = process.env.PROMPTCUT_SHARED_HOME;
+  /* no “Music from a video” here: its music heard under its voice */
+  process.env.PROMPTCUT_SHARED_HOME = home;
+  t.after(async () => {
+    if (before === undefined) delete process.env.PROMPTCUT_SHARED_HOME; else process.env.PROMPTCUT_SHARED_HOME = before;
+    await rm(root, { recursive: true, force: true });
+    await rm(home, { recursive: true, force: true });
+  });
+  musicCatalogue(JSON.parse(await readFile(new URL('../like-video/music-catalogue.json', import.meta.url), 'utf8')));
+  await mkdir(join(root, 'assets'));
+  /* the video copied: a voice-like tone that talks two seconds in three over Funkorama 18 dB down; the person's take: the tone */
+  const voice = "sine=f=170:d=45,volume='if(lt(mod(t,3),2),0.5,0)':eval=frame";
+  await ffmpeg('-f', 'lavfi', '-i', voice, '-ss', '20', '-i', new URL('music/funkorama.m4a', LIBRARY).pathname,
+    '-filter_complex', '[1]volume=-18dB[m];[0][m]amix=inputs=2:duration=first:normalize=0', '-t', '45', '-ac', '1', join(root, 'reference.m4a'));
+  await ffmpeg('-f', 'lavfi', '-i', 'color=c=gray:s=320x180:r=10:d=30', '-f', 'lavfi', '-i', 'sine=f=170:d=30,volume=0.5',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', join(root, 'take.mp4'));
+
+  const offer = await musicChoices(root, { file: join(root, 'reference.m4a') });
+  assert.equal(offer.heard, 'under-voice');
+  assert.equal(offer.own, null);
+  assert.equal(offer.ownNeeds, 'music-split');
+  assert.equal(offer.choices.length, 3);
+  assert.ok(offer.choices.some((c) => c.id === 'funkorama'), offer.choices.map((c) => c.id).join());
+  assert.ok(offer.choices.every((c) => c.title && c.artist && typeof c.why === 'string'));
+
+  const film = await library('film');
+  await writeFile(join(root, 'film.html'), film.filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'talk', src: 'take.mp4', time: [0, 30] }] }] }));
+  await mkdir(join(root, '.promptcut'));
+  await writeFile(join(root, '.promptcut/like-video.json'), JSON.stringify({ at: 'x', music: null, musicChoices: offer }));
+
+  const events = [];
+  const endpoints = routes({ project: async () => ({ path: root }), emit: (_root, event) => events.push(event) });
+  const shown = await endpoints['GET /projects/:id/music-choices']({ params: { id: 'p' } });
+  assert.equal(shown.reference, undefined, 'where the video is kept is not told');
+  assert.equal(shown.choices.length, 3);
+  const pick = (body) => endpoints['POST /projects/:id/music-choice']({ params: { id: 'p' }, req: [Buffer.from(JSON.stringify(body))] });
+  await assert.rejects(pick({ pick: 'own' }), /Music from a video/);
+  await assert.rejects(pick({ pick: 'not-a-track' }), /not in the catalogue/);
+
+  const done = await pick({ pick: 'funkorama' });
+  assert.equal(done.picked, 'funkorama');
+  const after = await film.readProjectFilm(root);
+  const music = after.value.tracks.find((tr) => tr.attrs?.[MUSIC_TRACK]);
+  assert.ok(music, 'a music track');
+  assert.equal(music.clips[0].src, done.path);
+  assert.ok(music.clips.every((c) => c.attrs['data-sound-role'] === 'music'));
+  assert.match(await readFile(join(root, 'CREDITS.md'), 'utf8'), /Funkorama.*Kevin MacLeod/);
+  assert.ok(events.some((e) => e.type === 'edit-step' && e.label === 'Music'), 'one step of the history');
+  assert.equal((await endpoints['GET /projects/:id/music-choices']({ params: { id: 'p' } })).picked, 'funkorama');
+
+  /* another pick swaps it: still one music track */
+  const again = await pick({ pick: 'morning-coffee' });
+  const swapped = await film.readProjectFilm(root);
+  assert.deepEqual(swapped.value.tracks.filter((tr) => tr.attrs?.[MUSIC_TRACK]).map((tr) => tr.clips[0].src), [again.path]);
+});

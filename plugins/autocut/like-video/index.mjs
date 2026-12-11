@@ -10,7 +10,8 @@
  *   voice      the voice cleaned
  *   spots      where more B-roll would go, marked, when the video leans on B-roll and the person gave few clips
  *   arrange    the person's B-roll placed where it fits what is said
- *   music      their music under the voice, when the video has music under its own
+ *   music      their music under the voice, when the video has music under its own; given none, free tracks like its
+ *              music (and its own) to pick from (music-pick.mjs)
  *
  * What was made and why is kept in `.promptcut/like-video.json`.
  */
@@ -18,20 +19,18 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
-import { musicSplitReady, splitMusic } from 'promptcut/kernel/music-split';
 import { askAgent } from '../agent.mjs';
 import { arrangeBroll } from '../arrange.mjs';
 import { applyModules, placeSource } from '../edit.mjs';
 import { withLookFile } from '../looks.mjs';
 import { ffmpegRun, mediaFacts, probeJson } from '../reel/media.mjs';
-import { mixSound, soundSetting } from '../sound.mjs';
 import { findSpots } from '../spots.mjs';
 import { sortClips } from './clips.mjs';
-import { modulesFor, musicChoice, musicClips, wantSpots } from './plan.mjs';
+import { musicChoices, layMusic } from './music-pick.mjs';
+import { modulesFor, musicChoice, wantSpots } from './plan.mjs';
 import { askStyle, CACHE, describeStudy, fetchVideo, recipeOf, studyVideo } from './reference.mjs';
 
 export const SAVED = '.promptcut/like-video.json';
-const MUSIC_TRACK = 'data-promptcut-like-video-music';
 export const LIKE_VIDEO_INPUT = Object.freeze({
   type: 'object',
   properties: {
@@ -52,14 +51,7 @@ export async function readLikeVideo(root) {
 }
 
 /** How long the film runs: the end of its last clip. */
-export function filmLength(value) {
-  let end = 0;
-  for (const track of value?.tracks ?? []) for (const clip of track.clips) {
-    if (!Array.isArray(clip.time)) continue;
-    end = Math.max(end, (clip.at ?? 0) + (clip.time[1] - clip.time[0]) / (clip.speed ?? 1));
-  }
-  return r2(end);
-}
+export { filmLengthOf as filmLength } from './music-pick.mjs';
 
 /**
  * Several takes as one recording (`assets/like-video/talk-<hash>.mp4`), in the order given: copied end to end when
@@ -198,38 +190,25 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
     }).catch((error) => { signal?.throwIfAborted(); notes.push(`Your B-roll wasn't arranged: ${error.message}`); return null; });
   }
 
-  /* the video has music under its voice and the person gave none: its own music, its voice taken out (src/music-split) */
+  /* the video has music under its voice and the person gave none: the free tracks nearest its music, and its own, for
+     the person to pick from (music-pick.mjs); none is laid in until they do */
+  let musicOffer = null;
   if (!music.path && ref.recipe.music.under) {
-    if (!musicSplitReady()) notes.push('This video has music under its voice. To put that music under yours, download “Music from a video” in Settings → General (39 MB), then run it again.');
-    else {
-      const taken = await step('music', async () => {
-        const path = `assets/like-video/video-music-${createHash('sha1').update(String(ref.got.url ?? ref.got.path ?? ref.got.file)).digest('hex').slice(0, 10)}.m4a`;
-        const out = await splitMusic(ref.got.file, join(root, path), { signal });
-        if (out.share < 0.08) throw new HttpError(422, 'there was hardly any music under its voice');
-        return { path, message: 'its music, the voice taken out' };
-      }).catch((error) => { signal?.throwIfAborted(); notes.push(`Its music couldn't be taken out: ${error.message}`); return null; });
-      if (taken) music = { path: taken.path, why: `the video has music under its voice: its own music (the voice taken out) plays under yours, ${ref.recipe.music.level ?? 'medium'}` };
+    musicOffer = await step('music', async () => {
+      const offer = await musicChoices(root, ref.got, { signal });
+      return { ...offer, message: `${offer.choices.length} tracks like its music to pick from` };
+    }).catch((error) => { signal?.throwIfAborted(); notes.push(`No music like its own was found: ${error.message}`); return null; });
+    if (musicOffer) {
+      delete musicOffer.message;
+      music = { path: null, why: `the video has music under its voice: pick yours in Auto, from ${musicOffer.choices.length} free tracks like it${musicOffer.own ? ' or its own music' : ''}` };
     }
   }
 
   let musicUsed = null;
   if (music.path) {
     musicUsed = await step('music', async () => {
-      const facts = await mediaFacts(readable(root, music.path), signal);
-      const current = await film.readProjectFilm(root);
-      const length = filmLength(current.value);
-      const clips = musicClips(music.path, facts.duration, length);
-      if (!clips.length) throw new HttpError(422, `${music.path} is too short to play under the voice.`);
-      const value = structuredClone(current.value);
-      value.tracks = value.tracks.filter((t) => !t.attrs?.[MUSIC_TRACK]);
-      value.tracks.push({ clips, attrs: { [MUSIC_TRACK]: '1', title: 'Music', 'data-sound-role': 'music' } });
-      const mixed = (await mixSound(root, value, soundSetting(current), signal)) ?? value;
-      const change = await film.changeProjectFilm(root, (_, latest) => {
-        if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed meanwhile. Try again.');
-        return { value: mixed };
-      });
-      if (change) onHistory({ before: change.current, after: { text: change.text, rev: change.rev } });
-      return { path: music.path, clips: clips.length, message: `${music.path.split('/').pop()} under ${length} s` };
+      const laid = await layMusic(root, music.path, { signal, onHistory });
+      return { path: music.path, clips: laid.clips, message: `${music.path.split('/').pop()} under ${laid.length} s` };
     }).catch((error) => { signal?.throwIfAborted(); notes.push(`The music wasn't laid under the voice: ${error.message}`); return null; });
   }
 
@@ -243,6 +222,7 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
     modules: planned.modules, why: { ...planned.why, spots: spots.why, music: music.why },
     ...(arranged ? { arranged: { placed: arranged.placed, skipped: arranged.skipped } } : {}),
     music: musicUsed ? musicUsed.path : null,
+    ...(musicOffer ? { musicChoices: musicOffer } : {}),
     ...(notes.length ? { notes } : {}),
   };
   const kept = {
@@ -254,7 +234,7 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
     clips, clipsBy: sorted.by, ...(sorted.why ? { clipsWhy: sorted.why } : {}), heard: sorted.heard,
     modules: planned.modules, why: result.why, source: edited.source, notBroll,
     ...(arranged ? { arranged: { placed: arranged.placed, skipped: arranged.skipped, by: arranged.by } } : {}),
-    music: result.music, ...(notes.length ? { notes } : {}),
+    music: result.music, ...(musicOffer ? { musicChoices: musicOffer } : {}), ...(notes.length ? { notes } : {}),
   };
   await mkdir(join(root, '.promptcut'), { recursive: true });
   await writeFile(join(root, SAVED), JSON.stringify(kept, null, 1));

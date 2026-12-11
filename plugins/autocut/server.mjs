@@ -26,7 +26,8 @@ import { installLook, withLookFile } from './looks.mjs';
 import { cuttableVideos, readAutoCutState } from './state.mjs';
 import { makeReel, readReel, REEL_INPUT, TalkingHead } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
-import { LIKE_VIDEO_INPUT, makeLikeVideo, readLikeVideo } from './like-video/index.mjs';
+import { LIKE_VIDEO_INPUT, makeLikeVideo, readLikeVideo, SAVED as LIKE_VIDEO_SAVED } from './like-video/index.mjs';
+import { listenFile, pickMusic } from './like-video/music-pick.mjs';
 
 const LAUNCH_INPUT = Object.freeze({
   type: 'object',
@@ -745,6 +746,38 @@ export default function routes(studio) {
         onHistory: (step) => record(project.path, step, 'Make it like this video'),
         onMarkers: () => studio.emit(project.path, { type: 'markers' }),
       })) }));
+    },
+    /* Music for a video made like another (like-video/music-pick.mjs): the free tracks like its music and its own, to
+       pick from; the pick fetched (its progress told as `music-fetch` events), put in the project and laid under the
+       voice, one step of the history. */
+    'GET /projects/:id/music-choices': async ({ params }) => {
+      const kept = await readLikeVideo((await studio.project(params.id)).path);
+      return kept.musicChoices ? { ...kept.musicChoices, reference: undefined, music: kept.music ?? null } : { none: true };
+    },
+    'POST /projects/:id/music-choice': async ({ req, params }) => {
+      const project = await studio.project(params.id);
+      const body = await readJson(req);
+      const pick = body?.pick;
+      if (typeof pick !== 'string' || !pick || pick.length > 80) throw new HttpError(400, 'Expected { pick }.');
+      if (running.has(project.path)) throw new HttpError(409, 'Wait for the edit running now to finish.');
+      let told = 0;
+      return pickMusic(project.path, pick, {
+        saved: LIKE_VIDEO_SAVED,
+        progress: (fraction) => {
+          if (fraction - told < 0.05 && fraction < 1) return;
+          told = fraction;
+          studio.emit(project.path, { type: 'music-fetch', pick, fraction });
+        },
+        onHistory: (step) => record(project.path, step, 'Music'),
+      });
+    },
+    /* a catalogue track to listen to in the picker: a bundled one's preview, a fetched one fetched now (when played) */
+    'GET /music-listen/:pick': async ({ params, res }) => {
+      const pick = String(params.pick ?? '');
+      const file = await listenFile(pick);
+      const info = await stat(file);
+      res.writeHead(200, { 'content-type': 'audio/mp4', 'content-length': info.size, 'cache-control': 'private, max-age=3600' });
+      await pipeline(createReadStream(file), res);
     },
     /* The Launch film (launch/index.mjs): the talking head cut, with archive montages, the person's screen recordings
        and their face on the key lines, ending on the product's name. Steps: cut, voice, plan, archive, screens, build. */

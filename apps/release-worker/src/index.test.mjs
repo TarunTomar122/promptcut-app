@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FREE, SAMPLE, guardUsage, handle, overLimits, presign, readUsage } from './index.mjs';
+import { FREE, SAMPLE, MUSIC, guardUsage, handle, overLimits, presign, readUsage } from './index.mjs';
 
 const NOW = Date.UTC(2026, 11, 7, 12, 0, 0);
 const GB = 1e9;
@@ -151,6 +151,39 @@ test('GET /sample: the sample video streamed with its size, readable from any pa
   assert.equal(head.headers.get('content-length'), '4');
   assert.equal((await get('/sample', envWith())).status, 404);
   assert.equal((await get('/sample', envWith(fakeBucket({ paused: { soft: true } })))).status, 503);
+});
+
+test('GET /music/<id>.m4a: a catalogue track streamed, a Range as 206, HEAD its size; bad ids and missing are 404; paused is 503', async () => {
+  const bucket = fakeBucket();
+  const bytes = new Uint8Array([1, 2, 3, 4, 5, 6]);
+  const asked = [];
+  bucket.get = async (key, options) => {
+    asked.push([key, options?.range?.get?.('range') ?? null]);
+    if (key !== `${MUSIC}lofi-1.m4a`) return null;
+    const r = /^bytes=(\d+)-(\d+)$/.exec(options?.range?.get?.('range') ?? '');
+    if (!r) return { body: new Blob([bytes]).stream(), size: 6 };
+    const offset = Number(r[1]), length = Number(r[2]) - offset + 1;
+    return { body: new Blob([bytes.slice(offset, offset + length)]).stream(), size: 6, range: { offset, length } };
+  };
+  bucket.head = async (key) => (key === `${MUSIC}lofi-1.m4a` ? { size: 6 } : null);
+  const res = await get('/music/lofi-1.m4a', envWith(bucket));
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  assert.equal(res.headers.get('content-type'), 'audio/mp4');
+  assert.equal(res.headers.get('content-length'), '6');
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), bytes);
+  const part = await handle(new Request('https://releases.example/music/lofi-1.m4a', { headers: { range: 'bytes=2-3' } }), envWith(bucket), { now: () => NOW, cache: {} });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('content-range'), 'bytes 2-3/6');
+  assert.equal(part.headers.get('content-length'), '2');
+  assert.deepEqual(new Uint8Array(await part.arrayBuffer()), new Uint8Array([3, 4]));
+  const head = await handle(new Request('https://releases.example/music/lofi-1.m4a', { method: 'HEAD' }), envWith(bucket), { now: () => NOW, cache: {} });
+  assert.equal(head.headers.get('content-length'), '6');
+  for (const path of ['/music/nope.m4a', '/music/../latest.json', '/music/Lofi.m4a', '/music/lofi-1.mp3', '/music/']) {
+    assert.equal((await get(path, envWith(bucket))).status, 404, path);
+  }
+  assert.ok(asked.every(([key]) => key.startsWith(MUSIC) && key.endsWith('.m4a')), 'only music/ is ever read');
+  assert.equal((await get('/music/lofi-1.m4a', envWith(fakeBucket({ paused: { soft: true } })))).status, 503);
 });
 
 test('GET /download: no dmg for the chip is 404; paused is 503; the bucket failing is 503', async () => {

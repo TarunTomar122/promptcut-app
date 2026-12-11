@@ -65,7 +65,7 @@ const LAUNCH_REQUEST = (projectId) => `promptcut.launch.${projectId}`;
 /* what a run that did not end well is called, by its operation */
 const FAILED = { reel: 'The reel was not made.', launch: 'The launch film was not made.', 'like-video': 'The video was not made.' };
 /* a video made like a YouTube video (the `like-video` operation): its own steps, Auto Cut's among them */
-const LIKE_STEPS = [['reference', 'Studying the video'], ['clips', 'Sorting your clips'], ['transcribe', 'Listening to your take'], ['plan', 'Planning cuts'], ['voice', 'Cleaning your voice'], ['arrange', 'Placing your B-roll'], ['music', 'Laying your music']];
+const LIKE_STEPS = [['reference', 'Studying the video'], ['clips', 'Sorting your clips'], ['transcribe', 'Listening to your take'], ['plan', 'Planning cuts'], ['voice', 'Cleaning your voice'], ['arrange', 'Placing your B-roll'], ['music', 'Finding music']];
 /** Every step's name as the person reads it, by id, for a step told running that a list does not hold. */
 /** A style of the person's own, drawn small from its colours: its page, and a sticker on it. */
 const swatch = (spec, words = 'Aa') => {
@@ -190,6 +190,7 @@ const ICON = {
   brollstyle: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="17" cy="7" r="4"/><path d="M7 14l4.5 7h-9z"/><rect x="13" y="14" width="8" height="7" rx="1.5"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   play: '<path d="M7 5v14l12-7Z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
   save: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
   back: '<path d="m15 6-6 6 6 6"/>',
@@ -332,6 +333,15 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .drill small { display: block; color: var(--text-2); font-size: 12px; }
 .drill .chev { color: var(--text-2); flex: none; }
 .hint { color: var(--text-2); font-size: 12.5px; margin: 0; }
+.mpick { border-radius: 12px; padding: 12px; background: var(--bg-raised); border: 1px solid var(--line); display: grid; gap: 8px; }
+.mpick > b { font-size: 13px; font-weight: 600; }
+.mrow { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.mrow .mplay { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--soft); border: 1px solid var(--line); color: var(--text); cursor: pointer; padding: 0; }
+.mrow .mplay:hover { border-color: var(--accent); color: var(--accent); }
+.mrow > span { flex: 1; min-width: 0; }
+.mrow > span b { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mrow > span small { display: block; color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mrow .quiet-btn[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
 .hint.reading { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; }
 .bstyles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .bstyle { display: grid; gap: 5px; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
@@ -575,6 +585,7 @@ export default class PromptcutModules extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener('promptcut:playhead', this.onLength);
+    if (this.listening) { this.listening.audio.pause(); this.listening = null; }
     this.syncReading();
     clearInterval(this.ticker); clearTimeout(this.previewTimer); clearInterval(this.arrangePoll); this.arrangePoll = null;
     this.loadGen = (this.loadGen ?? 0) + 1;
@@ -627,6 +638,10 @@ export default class PromptcutModules extends HTMLElement {
       const reel = await this.api.get(`projects/${encodeURIComponent(this.projectId)}/reel`).catch(() => null);
       if (stale()) return;
       s.reel = reel && typeof reel === 'object' && !reel.none ? reel : null;
+      /* made like a video with music under its voice: tracks like it to pick from (music-pick.mjs) */
+      const music = await this.api.get(`projects/${encodeURIComponent(this.projectId)}/music-choices`).catch(() => null);
+      if (stale()) return;
+      s.music = music && typeof music === 'object' && !music.none && Array.isArray(music.choices) ? music : null;
       if (got.problem) {
         s.applied = false; s.report = null;
         if (!s.draft) s.draft = this.recipeModules(s.recipe);
@@ -925,6 +940,8 @@ export default class PromptcutModules extends HTMLElement {
     if (!event || typeof event !== 'object') return;
     /* B-roll spots marked (or marked again) on the timeline */
     if (event.type === 'markers') { void this.loadSpots(); return; }
+    /* a picked track coming down (music-pick.mjs) */
+    if (event.type === 'music-fetch') { if (this.state.musicBusy === event.pick) { this.state.musicFetch = Number(event.fraction) || 0; this.draw(); } return; }
     /* undone or redone in the timeline: the film's modules are what it has now */
     if (event.type === 'edit-state') { this.state.edited = false; if (/changed this cut on the timeline/i.test(this.state.error ?? '')) this.state.error = null; void this.load(); return; }
     if (event.type === 'run' && !this.state.busy && event.status === 'started') return;
@@ -1252,6 +1269,62 @@ export default class PromptcutModules extends HTMLElement {
   }
 
   /* ── drawing ── */
+
+  /* the music to pick for a video made like another: the free tracks nearest its music, and its own */
+  musicHtml() {
+    const s = this.state, m = s.music;
+    if (!m) return '';
+    const playing = this.listening?.pick;
+    const row = (pick, title, sub, { canPlay = true, disabled = false } = {}) => {
+      const using = m.picked === pick, busy = s.musicBusy === pick;
+      const label = busy ? (s.musicFetch > 0 && s.musicFetch < 1 ? `${Math.round(s.musicFetch * 100)}%` : '<span class="spin"></span>') : using ? `${svg('check', 13)} Using` : 'Use';
+      return `<div class="mrow">
+        ${canPlay ? `<button class="mplay" data-mplay="${esc(pick)}" aria-label="${playing === pick ? 'Pause' : 'Play'} ${esc(title)}">${svg(playing === pick ? 'pause' : 'play', 12)}</button>` : '<span class="mplay" aria-hidden="true" style="visibility:hidden"></span>'}
+        <span><b>${esc(title)}</b><small>${esc(sub)}</small></span>
+        <button class="quiet-btn" data-muse="${esc(pick)}" aria-pressed="${using}" ${disabled || (s.musicBusy && !busy) ? 'disabled' : ''}>${label}</button>
+      </div>`;
+    };
+    const rows = m.choices.map((c) => row(c.id, c.title, [c.artist, c.why || c.mood].filter(Boolean).join(' · ')));
+    const own = m.own ? row('own', 'Its own music', 'From the video, its voice taken out', { canPlay: false })
+      : m.ownNeeds === 'music-split' ? row('own', 'Its own music', 'Needs “Music from a video” in Settings → General (39 MB)', { canPlay: false, disabled: true }) : '';
+    return `<section class="mpick"><b>Music for your video</b>
+      <p class="hint">${m.picked ? 'Playing under your voice. Pick another to swap it.' : 'The video you copied has music under its voice. These sound closest. Pick one to put under yours.'}</p>
+      ${rows.join('')}${own}
+      ${s.musicError ? `<p class="hint" style="color:var(--danger, #d33)">${esc(s.musicError)}</p>` : ''}
+    </section>`;
+  }
+
+  /* a track of the picker heard, or stopped; one at a time, kept playing across redraws */
+  listen(pick) {
+    const was = this.listening;
+    if (was) { was.audio.pause(); this.listening = null; }
+    if (was?.pick !== pick) {
+      const audio = new Audio(`/api/plugins/${ID}/music-listen/${encodeURIComponent(pick)}`);
+      this.listening = { pick, audio };
+      const over = () => { if (this.listening?.audio === audio) { this.listening = null; this.draw(); } };
+      audio.addEventListener('ended', over);
+      audio.play().catch(over);
+    }
+    this.draw();
+  }
+
+  async useMusic(pick) {
+    const s = this.state;
+    if (s.musicBusy) return;
+    if (this.listening) { this.listening.audio.pause(); this.listening = null; }
+    Object.assign(s, { musicBusy: pick, musicFetch: 0, musicError: null });
+    this.draw();
+    try {
+      await this.api.post(`projects/${encodeURIComponent(this.projectId)}/music-choice`, { pick });
+      if (s.music) s.music = { ...s.music, picked: pick };
+      toast('Music added under your voice');
+    } catch (error) {
+      s.musicError = error?.message ?? 'The music was not added.';
+    } finally {
+      s.musicBusy = null;
+      this.draw();
+    }
+  }
 
   headHtml() {
     const s = this.state, r = s.applied ? s.report : null;
@@ -1621,7 +1694,7 @@ export default class PromptcutModules extends HTMLElement {
       /* a reel not made on an empty timeline: only what went wrong, nothing to cut yet */
       const steps = reelFailed && s.problem === 'empty' ? '' : reading ? this.transcriptHtml(r) : reviewing ? this.reviewHtml(r) : `<div class="steps${s.busy ? ' locked' : ''}" ${s.busy ? 'inert' : ''}>${mods}</div>`;
       const pickNote = !unpicked ? '' : reelMade ? '<p class="locked-note">To cut one clip on its own, pick it above.</p>' : '<div class="empty"><b>Pick a clip above</b></div>';
-      body = `${this.headHtml()}${pick}${pickNote}${s.busy ? `<p class="locked-note">${reelRun ? 'Available when your reel is made' : launchRun ? 'Available when your launch film is made' : likeRun ? 'Available when your video is made' : 'Available when the cut finishes'}</p>` : ''}${steps}`;
+      body = `${this.headHtml()}${s.busy ? '' : this.musicHtml()}${pick}${pickNote}${s.busy ? `<p class="locked-note">${reelRun ? 'Available when your reel is made' : launchRun ? 'Available when your launch film is made' : likeRun ? 'Available when your video is made' : 'Available when the cut finishes'}</p>` : ''}${steps}`;
     }
     const canRun = Boolean(m) && !s.busy && !empty && !unpicked;
     let foot = '';
@@ -1668,6 +1741,8 @@ export default class PromptcutModules extends HTMLElement {
       void this.api.post(`projects/${encodeURIComponent(this.projectId)}/stop`, {}).catch(() => { b.disabled = false; });
     }));
     this.root.querySelector('[data-reel-again]')?.addEventListener('click', () => this.reelAgain());
+    $$('[data-mplay]').forEach((b) => b.addEventListener('click', () => this.listen(b.dataset.mplay)));
+    $$('[data-muse]').forEach((b) => b.addEventListener('click', () => void this.useMusic(b.dataset.muse)));
     this.root.querySelector('[data-launch-again]')?.addEventListener('click', () => this.launchAgain());
     $$('[data-replace]').forEach((b) => b.addEventListener('click', () => { this.replaceEdits = true; s.error = null; void this.run(null); }));
     this.root.querySelector('[data-save]')?.addEventListener('click', () => this.saveRecipe());

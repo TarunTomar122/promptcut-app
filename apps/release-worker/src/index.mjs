@@ -57,6 +57,7 @@ export async function handle(request, env, { fetch: get = fetch, now = Date.now,
   const url = new URL(request.url);
   if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download') return download(env, url, now, cache);
   if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/sample') return sampleVideo(env, request, now, cache);
+  if (['GET', 'HEAD'].includes(request.method) && url.pathname.startsWith('/music/')) return musicTrack(env, request, url, now, cache);
   if (request.method !== 'POST' || !['/activate', '/latest'].includes(url.pathname)) return new Response('Not found', { status: 404 });
   try {
     const body = await request.json().catch(() => ({}));
@@ -109,6 +110,40 @@ async function sampleVideo(env, request, now, cache) {
     return new Response(request.method === 'HEAD' ? null : object.body, { headers });
   } catch {
     return new Response('Unavailable', { status: 503, headers: open });
+  }
+}
+
+/** The music catalogue's tracks, kept in the bucket under MUSIC (release:publish only ever removes desktop/<version>/). */
+export const MUSIC = 'music/';
+const TRACK = /^\/music\/([a-z0-9][a-z0-9-]{0,79})\.m4a$/;
+
+/**
+ * GET /music/<id>.m4a: one catalogue track, streamed for the app to download or its page to play (so any origin may),
+ * a part of it for a Range (206), or a HEAD for its size. Paused by the spending guard like the rest.
+ */
+async function musicTrack(env, request, url, now, cache) {
+  const open = { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=86400', 'accept-ranges': 'bytes' };
+  const id = TRACK.exec(url.pathname)?.[1];
+  if (!id) return new Response('Not found', { status: 404, headers: open });
+  try {
+    if (await cached(cache, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) return new Response('Paused', { status: 503, headers: { ...open, 'cache-control': 'no-store' } });
+    const key = `${MUSIC}${id}.m4a`;
+    if (request.method === 'HEAD') {
+      const head = await env.RELEASES.head(key);
+      if (!head) return new Response('No such track', { status: 404, headers: open });
+      return new Response(null, { headers: { ...open, 'content-type': 'audio/mp4', 'content-length': String(head.size) } });
+    }
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
+    const object = await env.RELEASES.get(key, range ? { range: request.headers } : undefined);
+    if (!object) return new Response('No such track', { status: 404, headers: open });
+    const headers = { ...open, 'content-type': 'audio/mp4' };
+    const part = range && object.range;
+    if (!part) return new Response(object.body, { headers: { ...headers, 'content-length': String(object.size) } });
+    const start = 'suffix' in part ? object.size - part.suffix : part.offset ?? 0;
+    const length = 'suffix' in part ? part.suffix : part.length ?? object.size - start;
+    return new Response(object.body, { status: 206, headers: { ...headers, 'content-length': String(length), 'content-range': `bytes ${start}-${start + length - 1}/${object.size}` } });
+  } catch {
+    return new Response('Unavailable', { status: 503, headers: { ...open, 'cache-control': 'no-store' } });
   }
 }
 

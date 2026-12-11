@@ -1,0 +1,221 @@
+{
+ "base": "https://promptcut-releases.tarat211.workers.dev/music",
+ "tracks": [
+  {
+   "id": "morning-coffee",
+   "title": "Morning Coffee",
+   "artist": "HoliznaCC0",
+   "license": "CC0-1.0",
+   "credit": "\"Morning Coffee\" by HoliznaCC0 · CC0 1.0 Universal · https://creativecommons.org/publicdomain/zero/1.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+   "source": "https://freemusicarchive.org/music/holiznacc0/lo-fi-and-chill/morning-coffee/",
+   "duration": 192,
+   "genre": "lo-fi hip-hop",
+   "mood": "relaxed, study",
+   "local": "music/morning-coffee.m4a",
+   "profile": {
+    "bpm": 85.148,
+    "beat": 0.595,
+    "bands": [
+     0.458,
+     0.267,
+     0.229,
+     0.026,
+     0.02
+    ],
+    "centroid": 563,
+    "flatness": 0.014,
+    "busy": 3.881,
+    "swell": 4.683
+   }
+  },
+  {
+   "id": "birds",
+   "title": "Birds ( LoFi , Chill )",
+   "artist": "HoliznaCC0",
+   "license": "CC0-1.0",
+   "credit": "\"Birds ( LoFi , Chill )\" by HoliznaCC0 · CC0 1.0 Universal · https://creativecommons.org/publicdomain/zero/1.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+   "source": "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/birds-lofi-chill/",
+   "duration": 169.7,
+   "genre": "ambient lo-fi hip-hop",
+   "mood": "calm, dreamy",
+   "local": "music/birds.m4a",
+   "profile": {
+    "bpm": 139.884,
+    "beat": 0.395,
+    "bands": [
+     0.255,
+     0.28,
+     0.425,
+     0.015,
+     0.024
+    ],
+    "centroid": 695,
+    "flatness": 0.007,
+    "busy": 4.434,
+    "swell": 6.531
+   }
+  },
+  {
+   "id": "mta",
+   "title": "MTA",
+   "artist": "Kevin MacLeod",
+   "license": "CC-BY-4.0",
+   "credit": "\"MTA\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+   "source": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100631",
+   "duration": 176.9,
+   "genre": "drum-forward hip-hop",
+   "mood": "bold, focused",
+   "local": "music/mta.m4a",
+   "profile": {
+    "bpm": 126.639,
+    "beat": 0.468,
+    "bands": [
+     0.481,
+     0.133,
+     0.162,
+     0.135,
+     0.09
+    ],
+    "centroid": 1476,
+    "flatness": 0.084,
+    "busy": 5.334,
+    "swell": 7.507
+   }
+  },
+  {
+   "id": "funkorama",
+   "title": "Funkorama",
+   "artist": "Kevin MacLeod",
+   "license": "CC-BY-4.0",
+   "credit": "\"Funkorama\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+   "source": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100474",
+   "duration": 201.5,
+   "genre": "funky",
+   "mood": "funky, confident",
+   "local": "music/funkorama.m4a",
+   "profile": {
+    "bpm": 101.019,
+    "beat": 0.515,
+    "bands": [
+     0.473,
+     0.26,
+     0.176,
+     0.063,
+     0.028
+    ],
+    "centroid": 699,
+    "flatness": 0.028,
+    "busy": 6.334,
+    "swell": 11.956
+   }
+  },
+  {
+   "id": "tech-live",
+   "title": "Tech Live",
+   "artist": "Kevin MacLeod",
+   "license": "CC-BY-4.0",
+   "credit": "\"Tech Live\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+   "source": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700030",
+   "duration": 228.4,
+   "genre": "electronic",
+   "mood": "upbeat, focused",
+   "local": "music/tech-live.m4a",
+   "profile": {
+    "bpm": 124.04,
+    "beat": 0.873,
+    "bands": [
+     0.528,
+     0.357,
+     0.072,
+     0.032,
+     0.011
+    ],
+    "centroid": 412,
+    "flatness": 0.021,
+    "busy": 6.701,
+    "swell": 8.565
+   }
+  },
+  {
+   "id": "clear-air",
+   "title": "Clear Air",
+   "artist": "Kevin MacLeod",
+   "license": "CC-BY-4.0",
+   "credit": "\"Clear Air\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+   "source": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100626",
+   "duration": 183.8,
+   "genre": "acoustic guitar and piano",
+   "mood": "warm, gentle",
+   "local": "music/clear-air.m4a",
+   "profile": {
+    "bpm": 136,
+    "beat": 0.264,
+    "bands": [
+     0.043,
+     0.817,
+     0.136,
+     0.005,
+     0
+    ],
+    "centroid": 394,
+    "flatness": 0,
+    "busy": 3.607,
+    "swell": 6.246
+   }
+  },
+  {
+   "id": "rains-will-fall",
+   "title": "Rains Will Fall",
+   "artist": "Kevin MacLeod",
+   "license": "CC-BY-4.0",
+   "credit": "\"Rains Will Fall\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+   "source": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100723",
+   "duration": 222.5,
+   "genre": "cinematic",
+   "mood": "reflective, cinematic",
+   "local": "music/rains-will-fall.m4a",
+   "profile": {
+    "bpm": 84.818,
+    "beat": 0.508,
+    "bands": [
+     0.226,
+     0.635,
+     0.129,
+     0.009,
+     0.001
+    ],
+    "centroid": 339,
+    "flatness": 0.001,
+    "busy": 2.14,
+    "swell": 3.346
+   }
+  },
+  {
+   "id": "sneaky-snitch",
+   "title": "Sneaky Snitch",
+   "artist": "Kevin MacLeod",
+   "license": "CC-BY-4.0",
+   "credit": "\"Sneaky Snitch\" Kevin MacLeod (incompetech.com) · Licensed under Creative Commons: By Attribution 4.0 License · https://creativecommons.org/licenses/by/4.0/ · Loudness-normalized and AAC-encoded. Preview excerpt with fades.",
+   "source": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100772",
+   "duration": 136.7,
+   "genre": "",
+   "mood": "playful, quirky",
+   "local": "music/sneaky-snitch.m4a",
+   "profile": {
+    "bpm": 87.001,
+    "beat": 0.44,
+    "bands": [
+     0.731,
+     0.202,
+     0.062,
+     0.005,
+     0
+    ],
+    "centroid": 186,
+    "flatness": 0.002,
+    "busy": 3.883,
+    "swell": 7.147
+   }
+  }
+ ]
+}
