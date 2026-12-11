@@ -14,6 +14,7 @@ import { askAgent } from '../agent.mjs';
 import { readBrief } from './brief.mjs';
 import { buildReel, reelTiming, writeLook, writeReel } from './build.mjs';
 import { studyClips } from './clips.mjs';
+import { mostlyTalking } from '../like-video/clips.mjs';
 import { makePlan } from './plan.mjs';
 import { faceClips } from './faces.mjs';
 import { analyseReference, askRecipe, CACHE, describeReference, getReference, keepSong } from './reference.mjs';
@@ -132,6 +133,14 @@ export async function makeReel(root, asked, { progress = () => {}, signal, ask =
   };
   const pictures = join(root, CACHE, 'pictures');
   await mkdir(pictures, { recursive: true });
+
+  /* the person talking to the camera in their clips: their voice is kept, made as a talking-head video (the caller
+     hands it on), before the reference's song is taken into the project */
+  if (!changing) {
+    progress({ step: 'reference', status: 'running' });
+    const early = await studyClips(root, { exclude: [input.reference], signal });
+    if (early.clips.length && await mostlyTalking(root, early.clips, signal)) throw new TalkingHead(input.reference);
+  }
 
   const ref = await step('reference', async () => {
     const got = await getReference(root, input.reference, { signal });

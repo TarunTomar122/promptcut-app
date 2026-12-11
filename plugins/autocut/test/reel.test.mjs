@@ -188,7 +188,7 @@ test('the reel is timed on the beat and written as a valid film with its caption
   }
   assert.ok(Math.abs(built.length - timing.length) <= 1 / 60);
   for (const c of video.clips) {
-    assert.equal(c.volume ?? 0, 0);
+    assert.equal(c.volume, undefined, "a reel never mutes the person's clips");
     assert.match(c.style, /object-fit: cover; --pc-lut: url\(looks\/luts\/reel-warm-50\.cube\)/);
     if (c.time.length === 2 && byId.get(c.id) == null) assert.ok(c.time[1] <= (clips.find((x) => x.path === c.src).duration || 99));
   }

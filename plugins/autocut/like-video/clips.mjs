@@ -137,6 +137,24 @@ export const inRecordingOrder = (takes) => [...takes].sort((a, b) => String(a.cr
  * `dir`: a scratch folder for the sheets. Returns `{ talk (in recording order), broll, music, unused, by, why? }`, each
  * item with its path, role and why.
  */
+/**
+ * Whether the person's clips are mostly them talking: the videos that talk for most of themselves (TALK_SHARE), are at
+ * least TALK_LEAST long and sound like a voice, holding at least half of all the videos' seconds. Such footage is a
+ * talking-head edit, never a music reel (that would mute their voice under a song).
+ */
+export async function mostlyTalking(root, clips, signal) {
+  const videos = clips.filter((c) => c.kind === 'video');
+  const all = videos.reduce((sum, c) => sum + (c.duration || 0), 0);
+  if (!all) return false;
+  const film = await library('film');
+  let talking = 0;
+  for (const c of videos.filter((v) => v.duration >= TALK_LEAST)) {
+    const h = await hearVideo(root, c, film, signal);
+    if (h.sound && h.talk >= TALK_SHARE && h.role !== 'music') talking += c.duration;
+  }
+  return talking >= all / 2;
+}
+
 export async function sortClips(root, { exclude = [], dir, signal, ask = askAgent, onClip = () => {} } = {}) {
   const film = await library('film');
   const files = await listAssetSources(root);

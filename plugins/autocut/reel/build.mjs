@@ -1,7 +1,7 @@
 /**
  * The reel built: a 1080×1920 film.html from the plan, cut on the song's beat grid. The cold open's flashes cut on the
- * song's clicks (or the reference's own cuts) under the title; each shot then lasts its beats; the clips are muted
- * under the reference's song (a music track, faded out at the end); every clip is graded by a light look (a bundled
+ * song's clicks (or the reference's own cuts) under the title; each shot then lasts its beats; the clips keep their own sound
+ * (never muted: the person mutes them if they like) under the reference's song (a music track, faded out at the end); every clip is graded by a light look (a bundled
  * LUT mixed with no change at the recipe's warmth) and covers the frame whatever its shape. The words are a WebVTT
  * caption track: the title and subtitle over the opening, two small labels on every shot (by the recipe: the clip's
  * recording time on the left, its activity on the right), the ending and the sign-off over the last beats.
@@ -194,10 +194,10 @@ export function buildReel({ plan, recipe, timing, flash, clips, song, lut, refCu
     if (length > room) {
       /* slowed to fill its slot: the part it plays never past the file's end */
       const speed = Math.max(0.001, Math.floor((room / length) * 1000) / 1000);
-      return { src: c.path, id: idOf(id), at: r3(at), time: [0, Math.min(r3(length * speed), r3(room))], speed, volume: 0, style };
+      return { src: c.path, id: idOf(id), at: r3(at), time: [0, Math.min(r3(length * speed), r3(room))], speed, style };
     }
     const a = r3(Math.max(0, Math.min(from, room - length)));
-    return { src: c.path, id: idOf(id), at: r3(at), time: [a, r3(a + length)], volume: 0, style };
+    return { src: c.path, id: idOf(id), at: r3(at), time: [a, r3(a + length)], style };
   };
 
   /* the cold open: one flash a slot, from the middle of its clip */
