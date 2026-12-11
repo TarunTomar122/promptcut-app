@@ -1399,8 +1399,9 @@ export function ProjectView({ projectId, onProject }: {
     const model = editModel();
     const prefs = readTimelinePrefs();
     const switches = switchesOf(prefs);
-    /* the magnet acts on the main track alone */
-    const magnet = magnetOn(model, model.find((tr) => tr.clips.some((c) => c.id === block?.clipId))?.index, prefs.magnet);
+    /* the magnet acts on the main track alone: a clip on it, or one linked to a clip on it (a cut's sound under its picture) */
+    const trackOfClip = (id: string | undefined) => model.find((tr) => tr.clips.some((c) => c.id === id))?.index;
+    const magnet = Boolean(block?.clipId) && [block!.clipId!, ...linkedIds(model, [block!.clipId!])].some((id) => magnetOn(model, trackOfClip(id), prefs.magnet));
     const tailProp = block?.reverse ? 'start' : 'end';
     if (!block?.clipId || (one!.prop !== 'speed' && one!.prop !== 'at' && !(one!.prop === tailProp && magnet))) return editBlocks(edits, true);
     const ids = [block.clipId, ...linkedIds(model, [block.clipId]).filter((id) => id !== block.clipId)];

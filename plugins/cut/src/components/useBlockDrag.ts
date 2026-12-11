@@ -311,8 +311,10 @@ export function useBlockDrag(opts: {
     const snapCache = new Map<string, SnapTarget[]>();
     /* a trim stops at the neighbors on the clip's own track (every row of it) */
     const fence = edgeMode === 'trim-start' || edgeMode === 'trim-end' ? trimFence(geom, singleLanes[homeLaneIndex]?.occupied ?? []) : undefined;
-    /* on the main track with the magnet a trim ripples: what follows moves with the edge */
-    const ripple = magnetOn(model, homeLane?.docIndex, prefs.magnet) && (edgeMode === 'trim-start' || edgeMode === 'trim-end');
+    /* on the main track with the magnet a trim ripples: what follows moves with the edge. A clip linked to a main-track
+       clip (a cut's own sound under its picture) ripples too: trimming either edge trims both and closes the gap */
+    const onMain = (id: string) => model.some((track) => track.clips.some((c) => c.id === id) && magnetOn(model, track.index, prefs.magnet));
+    const ripple = (edgeMode === 'trim-start' || edgeMode === 'trim-end') && (magnetOn(model, homeLane?.docIndex, prefs.magnet) || ids.some(onMain));
 
     let dragging = false;
     let last: DragPreview | null = null;
