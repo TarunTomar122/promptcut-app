@@ -575,7 +575,7 @@
           "title": {
             "en": "Add timed B-roll"
           },
-          "description": "Overlay B-roll without moving the footage or sound. Give ordered shots with template and local assets, or fetch items with a public get verb and term. cue and emphasis are spoken words in the range. Each element holds at least two seconds. Returns a contact sheet, which you must inspect before reporting success. Read the media skill for the shot schema and sourcing rules.",
+          "description": "Overlay B-roll without moving the footage or sound. Give ordered shots: a page of your own (an animation you wrote, as `page`), or a template with local assets or fetch items with a public get verb and term. cue and emphasis are spoken words in the range. Each element holds at least two seconds. Returns a contact sheet, which you must inspect before reporting success. Read the media skill for the shot schema and sourcing rules.",
           "effects": "write",
           "input": {
             "type": "object",
@@ -601,6 +601,11 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "page": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
                     "template": {
                       "enum": [
                         "tweet-highlight",
@@ -817,6 +822,11 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "page": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
                     "template": {
                       "enum": [
                         "tweet-highlight",

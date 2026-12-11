@@ -313,3 +313,21 @@ test('the whole plan is validated before acquisition and a stale commit cleans u
   assert.ok(result.review.includes(reply.warning));
   assert.equal(JSON.parse(await readFile(join(root, path + '.source.json'), 'utf8')).warning, reply.warning);
 });
+
+test('a page of the agent\'s own goes in as a B-roll shot, timed to its cue, once; replace and remove take it like any other', async (t) => {
+  const root = await project(t);
+  const { value: original } = await film.readProjectFilm(root);
+  await mkdir(join(root, 'broll'));
+  await writeFile(join(root, 'broll/loop.html'), '<!doctype html><style>body{margin:0;background:#fbf8f1}</style><h1>Loop</h1><script>window.film={frame(){}}</script>');
+  await assert.rejects(changeBroll(root, { from: 0, to: 4, shots: [{ page: 'broll/missing.html' }] }, 'add', offline), /no page/);
+  await assert.rejects(changeBroll(root, { from: 0, to: 4, shots: [{ page: 'film.html' }] }, 'add', offline), /other than film.html/);
+  await assert.rejects(changeBroll(root, { from: 0, to: 4, shots: [{ page: 'broll/loop.html', template: 'sticker-title' }] }, 'add', offline), /no template/);
+  const result = await changeBroll(root, { from: 0, to: 4, shots: [{ page: 'broll/loop.html', cue: 'Spotify' }] }, 'add', offline);
+  assert.deepEqual(result.added.map(({ id, from, to }) => [id, from, to]), [['broll-loop', 1.75, 4]]);
+  const clip = (await film.readProjectFilm(root)).value.tracks[0].clips[0];
+  assert.equal(clip.src, 'broll/loop.html');
+  assert.deepEqual(clip.time, [0, 2.25]);
+  await assert.rejects(changeBroll(root, { from: 5, to: 8, shots: [{ page: 'broll/loop.html' }] }, 'add', offline), /already appears/);
+  await changeBroll(root, { from: 0, to: 4 }, 'remove', offline);
+  assert.deepEqual((await film.readProjectFilm(root)).value.tracks, original.tracks);
+});

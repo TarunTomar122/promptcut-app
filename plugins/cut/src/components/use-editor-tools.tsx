@@ -161,7 +161,7 @@ export function useEditorTools({
       const stage = filmRef.current?.stage ?? null;
       const ref = filmReference(rangeRef(projectId, { startMs: m.t * 1000, endMs: m.end * 1000 }, blocks), stage);
       const plan = m.spot.note ? ` Plan: ${m.spot.note}.` : '';
-      chat.ask?.({ text: `Make the B-roll for this section, “${m.name ?? m.spot.kind}”, in the fast tech-explainer style: its beats one after another, each a real visual fetched from the web (screenshots, posts, app icons, images, a reaction), sticker words on top, timed to the words and held at least 2 seconds, with sound effects.${plan} Only this section. `, refs: [ref], send: true });
+      chat.ask?.({ text: `Make the B-roll for this section, “${m.name ?? m.spot.kind}”: its shots one after another, timed to the words, each held at least 2 seconds. Real things (pages, posts, apps, images, GIFs) fetched; animation shots designed and built as your own pages (the broll-animation skill). Words on screen only where they add something.${plan} Only this section. `, refs: [ref], send: true });
     } : undefined,
     naming,
     onNamed,

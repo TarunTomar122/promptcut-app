@@ -10,7 +10,11 @@
  * keeps every other marker.
  */
 import { HttpError, library } from 'promptcut/plugin-server';
+import { access } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { askAgent } from './agent.mjs';
+import { readBrollStyle, stylesOf } from './broll-style.mjs';
 import { pictureSpans, wordsForRange } from './broll-words.mjs';
 import { round } from './planner.mjs';
 import { sentencesOf } from './sentences.mjs';
@@ -18,8 +22,8 @@ export { sentencesOf } from './sentences.mjs';
 
 /* the visual kinds first: a section should mostly show real things, the text kinds only where the words are numbers,
    a comparison or a list */
-export const SPOT_KINDS = Object.freeze(['screenshot', 'tweet', 'app-icon', 'image', 'meme', 'stat', 'versus', 'list', 'sticker']);
-const VISUAL = new Set(['screenshot', 'tweet', 'app-icon', 'image', 'meme']);
+export const SPOT_KINDS = Object.freeze(['screenshot', 'tweet', 'app-icon', 'image', 'gif', 'animation', 'card', 'meme', 'stat', 'versus', 'list', 'sticker']);
+const VISUAL = new Set(['screenshot', 'tweet', 'app-icon', 'image', 'gif', 'animation', 'meme']);
 const MIN_SECTION = 6;
 const MAX_SECTION = 45;
 
@@ -87,33 +91,30 @@ export function ruleSpots(sentences, max) {
   return spaced(sections.sort((a, b) => b.score - a.score).slice(0, max)).map(({ score: _score, ...section }) => section);
 }
 
-export function spotPrompt(sentences, duration, max) {
+/**
+ * What the agent is asked: the video's own words, and the project's B-roll style in a sentence (`style`: its name, what
+ * it looks like, and the file name of a picture of it put beside the prompt, when there is one). Nothing else is set:
+ * what each shot is, real or made, is the agent's to choose from what is said.
+ */
+export function spotPrompt(sentences, duration, max, style = null) {
   const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-  return `You are the B-roll editor for a fast, punchy tech YouTube video in the style of Fireship: the speaker talks to camera, and whole sections of the talk are covered by quick B-roll: real posts/tweets, website and app screenshots with zooms and highlights, app icons, big numbers, comparisons, lists, bold sticker words, and the odd reaction meme. Each element holds at least 2 seconds; several elements play one after another inside a section.
+  const look = style ? `The B-roll style of this video is ${style.name}${style.about ? `: ${style.about.toLowerCase()}` : ''}.${style.image ? ` ${style.image} shows it.` : ''} What you design can stay close to it.\n\n` : '';
+  return `Plan the B-roll for this video: the moments where something else is shown over it, to help the viewer follow, see or feel what is said.
 
-Below is the transcript as numbered sentences with start times. The video is ${mmss(duration)} long.
+Work from what the video is about. Pick the sections where B-roll adds something, and leave the video's own picture where it is the point. Up to ${max} sections, each ${MIN_SECTION} to ${MAX_SECTION} seconds, not overlapping.
 
-Mark the SECTIONS that deserve B-roll. Good sections: news (a launch, announcement, post, paper, quote), a named product, company, app, model or person, numbers and stats, comparisons, explanations of how something works or why it matters, a list being counted out, a story with concrete things to show. Leave the speaker on camera for greetings, sign-offs, "subscribe", personal feelings with nothing to show, and the punchline right after a section.
-Aim to cover about half of the video, in ${Math.max(2, Math.round(max * 0.6))} to ${max} sections, each ${MIN_SECTION}-${MAX_SECTION} seconds, never overlapping.
+For each section, plan its shots in order, 1 to 6, each on screen at least 2 seconds. A shot can be whatever serves that moment best:
+- a real thing: a web page (a screenshot of its URL), a post, an app, a photo or logo, a GIF
+- an animation you design for it: a diagram that builds, a process step by step, a number or a chart, a timeline, a comparison, a map, a line of type, or anything else that explains it
+- a quick card: a number, a comparison, a list, a few words
+Choose freely and mix them. Let the content decide.
 
-For each section plan 2-6 beats in order. Make it VISUAL: at least two of every three beats show a real thing fetched from the web, never just words on a card:
-- screenshot: a real web page; give its exact URL in "fetch" (a product page, a GitHub repo, a pricing page, a news article)
-- tweet: a real public post; give the author and what it says in "fetch" (or its URL if you know it)
-- app-icon: real apps; name 1-3 apps in "fetch"
-- image: a real photo or logo of the thing named; give a concrete image search in "fetch" ("Google Drive logo", "server rack")
-- meme: a reaction GIF to how the line FEELS, not what it literally says. Be creative and funny, like a good editor: "why would anyone buy this?" → a confused dog tilting its head; "it just worked" → mind blown; a bold claim → stonks; something going wrong → this is fine; a smug win → a cat with sunglasses. Give a short GIF search in "fetch". Most sections deserve one well-timed reaction.
-- stat / versus / list / sticker: text cards, at most one per section, only where the words are a number, a comparison or a list
-Put short punchy sticker words (2-4 words, caps) in "label" on top of a visual beat instead of making a sticker beat.
+${look}The video is ${mmss(duration)} long. Its transcript, as numbered sentences with start times:
 
-Two sections from a real video of this channel, for the level of detail wanted:
-- "How much code AI writes" (34 s): app-icon fetch "Spotify, Notion, Uber" label "ONLY 5%"; stat "5% → 60%"; tweet fetch "Andrej Karpathy post coining vibe coding"; screenshot fetch "https://github.com/trending" label "VIBE CODING".
-- "Cloning Spotify" (28 s): screenshot fetch "https://open.spotify.com" label "THE REAL ONE"; image fetch "Spotify clone app UI" label "THE CLONE"; meme fetch "wolf of wall street laughing" label "COMPETE?"; list "network, data, brand" label "MOAT".
-- "Is the upgrade worth it?" (12 s): meme fetch "suspicious cat side eye" label "WORTH IT?" on "is it really worth paying for"; screenshot fetch "https://www.apple.com/iphone/compare/" label "SPOT THE DIFFERENCE".
+${sentences.map((s, i) => `[${i}] (${mmss(s.start)}) ${s.text}`).join('\n')}
 
-Reply with only a JSON array, no other text, each item:
-{"from": first sentence number, "to": last sentence number, "title": "2-5 word title", "beats": [{"kind": "...", "show": "what the viewer sees, under 12 words", "fetch": "URL, apps, author or search (visual kinds)", "label": "optional sticker words"}]}
-
-${sentences.map((s, i) => `[${i}] (${mmss(s.start)}) ${s.text}`).join('\n')}`;
+Reply with only a JSON array, one item per section:
+{"from": first sentence number, "to": last sentence number, "title": "2-5 word title", "shots": [{"kind": "screenshot | tweet | app-icon | image | gif | animation | card", "show": "what the viewer sees, and how it moves, under 20 words", "fetch": "for a real thing: its URL, the apps, the post's author and words, or a search", "label": "words on screen, only if they add something"}]}`;
 }
 
 /** The sections in an agent's answer, placed on their sentences. */
@@ -127,8 +128,8 @@ export function parseAgentSpots(text, sentences) {
     const a = Number(item?.from), b = Number(item?.to ?? item?.from);
     if (!Number.isInteger(a) || !sentences[a] || !Number.isInteger(b) || b < a) return [];
     const words = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-    const beats = (Array.isArray(item.beats) ? item.beats : []).flatMap((beat) => (SPOT_KINDS.includes(beat?.kind)
-      ? [{ kind: beat.kind, show: words(beat.show, 90), ...(words(beat.fetch, 160) ? { fetch: words(beat.fetch, 160) } : {}), ...(words(beat.label, 40) ? { label: words(beat.label, 40) } : {}) }]
+    const beats = (Array.isArray(item.shots) ? item.shots : Array.isArray(item.beats) ? item.beats : []).flatMap((beat) => (SPOT_KINDS.includes(beat?.kind)
+      ? [{ kind: beat.kind, show: words(beat.show, 140), ...(words(beat.fetch, 160) ? { fetch: words(beat.fetch, 160) } : {}), ...(words(beat.label, 40) ? { label: words(beat.label, 40) } : {}) }]
       : [])).slice(0, 6);
     if (!beats.length) return [];
     const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim().slice(0, 60) : sentences[a].text.slice(0, 60);
@@ -137,12 +138,22 @@ export function parseAgentSpots(text, sentences) {
 }
 
 /** The agent's sections, or why there are none. */
-async function agentSpots(sentences, duration, max, signal) {
-  const asked = await askAgent(spotPrompt(sentences, duration, max), (text) => {
+async function agentSpots(sentences, duration, max, signal, style) {
+  const asked = await askAgent(spotPrompt(sentences, duration, max, style), (text) => {
     const spots = parseAgentSpots(text, sentences);
     return spots?.length ? spots : null;
-  }, { signal });
+  }, { signal, images: style?.file ? [style.file] : [] });
   return asked.why ? { why: asked.why } : { spots: asked.value, by: asked.by };
+}
+
+/** The project's B-roll style for the prompt: its name, what it looks like, and a picture of it (Promptcut's own styles). */
+async function styleOf(root) {
+  const id = await readBrollStyle(root);
+  const style = (await stylesOf(root)).find((s) => s.id === id);
+  if (!style) return null;
+  const file = fileURLToPath(new URL(`./templates/broll-style-${id}.jpg`, import.meta.url));
+  const there = id !== 'custom' && await access(file).then(() => true, () => false);
+  return { name: style.name, about: style.about ?? '', ...(there ? { file, image: basename(file) } : {}) };
 }
 
 /** A section as a marker on the film: a yellow band over it, named by its title, its beats as the plan. */
@@ -161,7 +172,7 @@ export async function findSpots(root, { signal, agent = true } = {}) {
   if (words.length < 8) throw new HttpError(409, 'There are too few spoken words on the timeline to find B-roll spots.');
   const sentences = sentencesOf(words);
   const max = Math.max(2, Math.min(30, Math.round(duration / 35)));
-  const asked = agent ? await agentSpots(sentences, duration, max, signal) : { why: 'rules asked for' };
+  const asked = agent ? await agentSpots(sentences, duration, max, signal, await styleOf(root)) : { why: 'rules asked for' };
   let spots = asked.spots, by = asked.by;
   if (!spots?.length) {
     spots = ruleSpots(sentences, max);

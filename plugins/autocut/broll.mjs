@@ -274,6 +274,18 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
   const prepared = [];
   for (const shot of plan) {
     signal?.throwIfAborted();
+    /* a page of the agent's own (an animation it designed for this moment): placed as it is, nothing fetched */
+    if (shot.page !== undefined) {
+      if (shot.template || shot.assets?.length || shot.fetch?.length) throw new HttpError(400, 'A page shot takes no template, assets or fetch.');
+      const path = posix.normalize(String(shot.page).replace(/^\.\//, ''));
+      if (!/\.html?$/i.test(path) || path === 'film.html') throw new HttpError(400, 'A page shot is an .html page of the project, other than film.html.');
+      let file;
+      try { file = readable(root, path); } catch (error) { throw new HttpError(400, `${path} is not a file of the project (${error.message}).`); }
+      if (!(await stat(file).catch(() => null))?.isFile()) throw new HttpError(404, `There is no page ${path} in the project. Write it first.`);
+      if (direct.has(path)) throw new HttpError(409, 'This page already appears in the film.');
+      prepared.push({ shot, page: path, records: [], keys: addKeys([hash(`page ${path}`)]) });
+      continue;
+    }
     const template = shot.template ?? (shot.fetch?.[0] && FETCH_TEMPLATE[shot.fetch[0].verb]);
     if (!Object.hasOwn(MEDIA_COUNTS, template ?? '')) throw new HttpError(400, 'Choose a B-roll template or an acquisition verb.');
     const max = MEDIA_COUNTS[template];
@@ -314,8 +326,17 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
       }
     }
   }));
-  for (const [shotIdx, { shot, template, records, keys }] of prepared.entries()) {
+  for (const [shotIdx, { shot, template, page, records, keys }] of prepared.entries()) {
     signal?.throwIfAborted();
+    if (page) {
+      const stage = value.stage ?? { w: 1920, h: 1080 };
+      let id = `broll-${posix.basename(page).replace(/\.html?$/i, '').replace(/[^a-z0-9-]+/gi, '-').toLowerCase()}`;
+      while (used.has(id)) id += '-2';
+      used.add(id);
+      clips.push({ id, src: page, at: shot.start, time: [0, shot.length], size: { ...stage }, box: boxFor(stage, shot),
+        attrs: { [KEYS]: keys.join(' '), title: shot.label || posix.basename(page) } });
+      continue;
+    }
     for (const entry of fetchedByShot[shotIdx]) {
       if (entry.error) throw entry.error;
       const { acquired: { pending: files, warning }, record } = entry;

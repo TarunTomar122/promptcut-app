@@ -41,8 +41,17 @@ test('without an agent, rules make sections of sentences that name things or giv
 test('the prompt numbers every sentence and asks for sections', () => {
   const prompt = spotPrompt(sentencesOf(words), 360, 10);
   assert.match(prompt, /\[0\] \(0:00\) So Anthropic/);
-  assert.match(prompt, /SECTIONS/);
-  assert.match(prompt, /6 to 10 sections/);
+  assert.match(prompt, /Up to 10 sections/);
+  assert.match(prompt, /an animation you design/);
+  assert.doesNotMatch(prompt, /B-roll style/, 'no style line when none is known');
+  const styled = spotPrompt(sentencesOf(words), 360, 10, { name: 'Notebook', about: 'Grid paper, handwriting, marker', image: 'broll-style-notebook.jpg' });
+  assert.match(styled, /The B-roll style of this video is Notebook: grid paper, handwriting, marker\. broll-style-notebook\.jpg shows it\./);
+});
+
+test('an answer\'s shots are its beats, an animation among them', () => {
+  const answer = JSON.stringify([{ from: 0, to: 2, title: 'Faster agents', shots: [{ kind: 'animation', show: 'an agent loop drawn as a circle that speeds up' }, { kind: 'screenshot', show: 'launch page', fetch: 'https://www.anthropic.com' }] }]);
+  const [spot] = parseAgentSpots(answer, sentencesOf(words));
+  assert.deepEqual(spot.beats.map((b) => b.kind), ['animation', 'screenshot']);
 });
 
 test('a section is a yellow band marker the film keeps, its plan as the note', () => {

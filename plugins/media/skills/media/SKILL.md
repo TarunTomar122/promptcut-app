@@ -9,7 +9,7 @@ description: Find project media, bundled music, stickers, transitions and effect
 
 1. The person's own: `get my-media --prompt "<words>"` searches what they keep for every film and what they linked in from this computer (`--kind video|image|audio`; without words, the newest). What they shot or already paid for comes before anything new.
 2. The bundled library: `get music-search`, `get sticker`, `get transition-search` (98 transitions for a cut) and `get effect-search` (69 effects laid over a stretch), each with `--prompt "<what>"` in any words and language. For a transition or an effect, `--take <id>` says exactly what to write in film.html; follow it so the timeline shows it as a transition. Each match says what of the prompt it has and lacks. Most are CC0; one whose licence asks for credit is credited in the film's CREDITS.md as it goes in.
-3. B-roll is made by default (the B-roll style's templates). Capture from the web only the exact site, post, app or logo the person names. Search stock footage or photos (the search commands below, Pexels and the like) only when the person asks for footage or photos from the internet.
+3. B-roll mixes real things and made shots. For an idea, a process or numbers, design an animation of your own (the broll-animation skill); the B-roll style's templates are quick ready-made cards. Capture the exact site, post, app or logo the video or its B-roll plan names. Search photos, footage or GIFs (the search commands below, Pexels and the like) when the plan or the person calls for them.
 4. For a sound effect the library lacks, `promptcut sound-find "<word>"` searches Openverse's free sounds (CC0 and CC BY), listens to each and keeps the good ones under `assets/audio/sfx/` with their credits. Place them with `sound-sfx`.
 
 `--take <id>` brings the match you chose into the project and says how to use it.
@@ -42,6 +42,7 @@ If it says the voice model is not downloaded, ask the person to download it in S
 
 | Template | Supply |
 | --- | --- |
+| (no template) | `page`: an animation page you wrote for this moment (broll-animation skill) |
 | `tweet-highlight` | Post image, optional `label`, and `region: {x,y,w,h}` for the quoted words |
 | `screenshot-zoom` | Screenshot, optional `label`, optional `region` and `zoom` between 1 and 2.5 |
 | `app-icon-pop` | One to three image assets or App Store lookups, with one short word or name per item in `labels` |

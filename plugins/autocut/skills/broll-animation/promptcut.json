@@ -1,0 +1,11 @@
+{
+  "requires": [
+    "film"
+  ],
+  "title": {
+    "en": "Animated B-roll"
+  },
+  "summary": {
+    "en": "Design an animation for a moment of the video (a diagram, a process, a number, a timeline) and place it as B-roll."
+  }
+}
