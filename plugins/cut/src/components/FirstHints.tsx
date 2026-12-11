@@ -14,11 +14,27 @@ type Seen = { cuts: number; auto?: boolean; range?: boolean };
 const read = (): Seen => { try { return { cuts: 0, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { cuts: 0 }; } };
 const write = (seen: Seen) => { try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch { /* storage off */ } };
 
-const HINTS = {
-  auto: { anchor: '[data-library-kind="autocut"]', side: 'right', text: 'Every cut is listed in Auto. Click one to hear it, or put it back.' },
-  range: { anchor: '[data-zoom-layer="content"][role="slider"]', side: 'top', text: 'Drag across the ruler to pick a part, then tell the chat what to change.' },
-} as const;
-type Id = keyof typeof HINTS;
+type Id = 'auto' | 'range';
+type Spot = { el: Element; side: 'top' | 'bottom' | 'right'; text: string };
+/* Auto's panel draws in its own shadow root: its host is found once and kept while it is on the page */
+let autoHost: Element | null = null;
+const cutCount = () => {
+  if (!autoHost?.isConnected) autoHost = [...document.querySelectorAll('*')].find((e) => e.shadowRoot?.querySelector('[data-review]')) ?? null;
+  return autoHost?.shadowRoot?.querySelector('[data-review]') ?? null;
+};
+const SPOTS: Record<Id, () => Spot | null> = {
+  /* the "23 cuts" under the new length, else (Auto's panel closed) its tab */
+  auto: () => {
+    const count = cutCount();
+    if (count) return { el: count, side: 'bottom', text: 'Click to see what got cut. You can put any cut back.' };
+    const tab = document.querySelector('[data-library-kind="autocut"]');
+    return tab ? { el: tab, side: 'right', text: 'Open Auto to see what got cut.' } : null;
+  },
+  range: () => {
+    const ruler = document.querySelector('[data-zoom-layer="content"][role="slider"]');
+    return ruler ? { el: ruler, side: 'top', text: 'Drag here to select part of your video. Then tell the chat what to change.' } : null;
+  },
+};
 
 export function FirstHints({ projectId, drawing, ranged }: { projectId: string; drawing: boolean; ranged: boolean }) {
   const [seen, setSeen] = React.useState(read);
@@ -49,44 +65,46 @@ export function FirstHints({ projectId, drawing, ranged }: { projectId: string; 
     return () => window.removeEventListener('pointerdown', down, true);
   }, [id, done]);
 
-  const at = useAnchor(id ? HINTS[id].anchor : null);
+  const at = useSpot(id);
   if (!id || !at) return null;
-  const hint = HINTS[id];
-  const style: React.CSSProperties = hint.side === 'right'
-    ? { left: at.right + 12, top: Math.max(at.top, 44) }
-    : { left: at.left + 24, top: at.top - 12 };
+  const { rect, side, text } = at;
+  const style: React.CSSProperties = side === 'right' ? { left: rect.right + 12, top: Math.max(rect.top, 44) }
+    : side === 'bottom' ? { left: Math.max(8, rect.left - 14), top: rect.bottom + 12 }
+      : { left: rect.left + 24, top: rect.top - 12 };
   return ReactDOM.createPortal(
-    <div className={styles.hint} data-side={hint.side} style={style} role="status">
-      <p>{hint.text}</p>
+    <div className={styles.hint} data-side={side} style={style} role="status">
+      <p>{text}</p>
       <button type="button" onClick={() => done(id)}>Got it</button>
     </div>,
     document.body,
   );
 }
 
-/** Where the anchor is on screen, followed as the window and panels move; null while it is not there or not seen. */
-function useAnchor(selector: string | null) {
-  const [rect, setRect] = React.useState<DOMRect | null>(null);
+/** Where the hint's thing is on screen, followed as the window and panels move; null while it is not there or not seen. */
+function useSpot(id: Id | null) {
+  const [spot, setSpot] = React.useState<{ rect: DOMRect; side: Spot['side']; text: string } | null>(null);
   React.useEffect(() => {
-    if (!selector) { setRect(null); return undefined; }
+    if (!id) { setSpot(null); return undefined; }
     const look = () => {
-      const el = document.querySelector(selector);
-      let r = el?.getBoundingClientRect();
+      const found = SPOTS[id]();
+      let r = found?.el.getBoundingClientRect();
       /* a wide strip (the ruler, scrolled) counts where it shows: inside the first box above it that clips */
-      for (let up = el?.parentElement; r && up; up = up.parentElement) {
+      for (let up = found?.el.parentElement; r && up; up = up.parentElement) {
         if (!/hidden|auto|scroll|clip/.test(getComputedStyle(up).overflowX)) continue;
         const box = up.getBoundingClientRect();
         const left = Math.max(r.left, box.left);
         r = new DOMRect(left, r.top, Math.max(0, Math.min(r.right, box.right) - left), r.height);
         break;
       }
-      const shown = r && r.width > 0 && r.height > 0 && r.top < innerHeight && r.bottom > 0;
-      setRect((before) => (!shown ? null : before && before.left === r.left && before.top === r.top && before.width === r.width ? before : r));
+      const shown = found && r && r.width > 0 && r.height > 0 && r.top < innerHeight && r.bottom > 0;
+      setSpot((before) => (!shown ? null
+        : before && before.text === found.text && before.rect.left === r!.left && before.rect.top === r!.top && before.rect.width === r!.width ? before
+          : { rect: r!, side: found.side, text: found.text }));
     };
     look();
     const timer = window.setInterval(look, 400);
     window.addEventListener('resize', look);
     return () => { window.clearInterval(timer); window.removeEventListener('resize', look); };
-  }, [selector]);
-  return rect;
+  }, [id]);
+  return spot;
 }
