@@ -397,6 +397,8 @@ export interface TimelineBlock {
   nextMs?: number;
   /** The source's own length (ms of the source): a trim is written inside `[0, sourceDurMs]`. */
   sourceDurMs?: number;
+  /** A zoom on the picture (a punch-in): how much, and the edits that take it off. */
+  zoom?: ClipZoom;
   /**
    * The source millisecond the clip starts at (its in point). The waveform needs it: the peaks are the whole file's,
    * and the clip shows only `[inMs, inMs + length)` of it.
@@ -499,6 +501,9 @@ type DocTrackRef = {
 };
 
 /** The evaluated film, as the timeline needs it: every clip with its time, file, track and film.html location. */
+/** A clip's zoom (lib/film-shape clipZoom): its scale, and the clip's style and attributes without it. */
+export interface ClipZoom { scale: number; /** the edits that take it off (props of the clip, null to drop one) */ clear: { prop: 'style' | 'attrs' | 'box'; value: string | Record<string, string> | null }[] }
+
 export interface TimelineFilm {
   scenes: readonly {
     key: string; label: string; startMs: number; durMs: number;
@@ -541,6 +546,7 @@ export interface TimelineFilm {
   videos: readonly {
     key: string;
     src: string;
+    zoom?: ClipZoom;
     /** Its file's sounds after its first with no clip linked to it (TimelineBlock `streamsMissing`). */
     streamsMissing?: readonly number[];
     startMs: number;
@@ -848,6 +854,7 @@ function videoBlockOf(
     ...(anchor ? { anchor } : {}),
     ...(ownAudio ? { ownAudio: true } : {}),
     ...(v.streamsMissing?.length ? { streamsMissing: v.streamsMissing } : {}),
+    ...(v.zoom ? { zoom: v.zoom } : {}),
     ...speedOf(v.speed),
     ...(v.reverse ? { reverse: true } : {}),
     ...trimRoom(v.durMs, v.sourceDurMs, v.inMs, v.speed, v.reverse),

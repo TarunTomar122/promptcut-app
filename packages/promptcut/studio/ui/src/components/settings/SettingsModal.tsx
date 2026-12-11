@@ -163,25 +163,26 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
         <StorageEntry onOpen={onStorage} />
       </SettingsGroup>
       <VoiceOverGroup />
+      <CopyVideoGroup />
       {studioHost?.notifications ? <NotificationsGroup /> : null}
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
     </SettingsPage>
   );
 }
 
-type VoiceModel = { name: string; bytes: number; ready: boolean; received?: number; error?: string };
+type DownloadModel = { name: string; bytes: number; ready: boolean; received?: number; error?: string };
 
 /**
- * The voice model (studio/server/voice-setup.mjs): downloaded only when the person asks, then the agent can voice a
- * script on this computer. Its progress is asked again every second while it comes.
+ * A model downloaded only when the person asks (studio/server/voice-setup.mjs, music-split-setup.mjs): its progress
+ * asked again every second while it comes; Remove throws it away.
  */
-function VoiceOverGroup() {
-  const [model, setModel] = React.useState<VoiceModel | null>(null);
+function ModelDownloadItem({ endpoint, title, ready, idle, label }: { endpoint: string; title: string; ready: string; idle: string; label: string }) {
+  const [model, setModel] = React.useState<DownloadModel | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
   const ask = React.useCallback((method: 'GET' | 'POST' | 'DELETE' = 'GET') =>
-    fetch('/api/voice-setup', { method, cache: 'no-store' })
-      .then(async (res) => { const body = await res.json(); if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`); return body as VoiceModel; })
-      .then((next) => { setModel(next); setProblem(null); }, (e: Error) => setProblem(e.message)), []);
+    fetch(endpoint, { method, cache: 'no-store' })
+      .then(async (res) => { const body = await res.json(); if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`); return body as DownloadModel; })
+      .then((next) => { setModel(next); setProblem(null); }, (e: Error) => setProblem(e.message)), [endpoint]);
   React.useEffect(() => { void ask(); }, [ask]);
   const coming = model?.received !== undefined;
   React.useEffect(() => {
@@ -191,22 +192,42 @@ function VoiceOverGroup() {
   }, [coming, ask]);
   const size = model ? sizeText(model.bytes) : '';
   return (
+    <SettingsItem
+      title={title}
+      description={model?.ready
+        ? ready
+        : coming
+          ? `Downloading… ${sizeText(model?.received ?? 0)} of ${size}`
+          : problem ?? model?.error ?? `${idle} ${size ? `${size} download.` : ''}`}
+      control={!model ? null : model.ready
+        ? <SettingsButton onClick={() => void ask('DELETE')}>Remove</SettingsButton>
+        : coming
+          ? <SettingsButton onClick={() => void ask('DELETE')}>Cancel</SettingsButton>
+          : <SettingsButton onClick={() => void ask('POST')}>{model.error ? 'Try again' : 'Download'}</SettingsButton>}
+    >
+      {coming && model ? <progress aria-label={label} className="mt-2 w-full" value={model.received} max={model.bytes} /> : null}
+    </SettingsItem>
+  );
+}
+
+/** The voice model: once here, the agent can voice a script on this computer. */
+function VoiceOverGroup() {
+  return (
     <SettingsGroup title="Voice-over">
-      <SettingsItem
-        title="Voice model"
-        description={model?.ready
-          ? 'Kokoro. The agent can voice your scripts on this Mac, in 28 English voices. Free, and it works offline.'
-          : coming
-            ? `Downloading… ${sizeText(model?.received ?? 0)} of ${size}`
-            : problem ?? model?.error ?? `Lets the agent voice a script on this Mac: 28 English voices, free, works offline. ${size ? `${size} download.` : ''}`}
-        control={!model ? null : model.ready
-          ? <SettingsButton onClick={() => void ask('DELETE')}>Remove</SettingsButton>
-          : coming
-            ? <SettingsButton onClick={() => void ask('DELETE')}>Cancel</SettingsButton>
-            : <SettingsButton onClick={() => void ask('POST')}>{model.error ? 'Try again' : 'Download'}</SettingsButton>}
-      >
-        {coming && model ? <progress aria-label="Voice model download" className="mt-2 w-full" value={model.received} max={model.bytes} /> : null}
-      </SettingsItem>
+      <ModelDownloadItem endpoint="/api/voice-setup" title="Voice model" label="Voice model download"
+        ready="Kokoro. The agent can voice your scripts on this Mac, in 28 English voices. Free, and it works offline."
+        idle="Lets the agent voice a script on this Mac: 28 English voices, free, works offline." />
+    </SettingsGroup>
+  );
+}
+
+/** The music model: once here, copying a video of someone talking over a song puts that song under your voice. */
+function CopyVideoGroup() {
+  return (
+    <SettingsGroup title="Copying videos">
+      <ModelDownloadItem endpoint="/api/music-split-setup" title="Music from a video" label="Music model download"
+        ready="When you copy a video of someone talking over music, its music goes under your voice (their voice taken out). Works offline."
+        idle="When you copy a video of someone talking over music, this takes their voice out so its music can go under yours. Works offline." />
     </SettingsGroup>
   );
 }

@@ -4075,6 +4075,20 @@ export const Timeline = React.memo(function Timeline({
                         {width > 96 ? t('plugin.cut.timeline.streamChip').replace('{n}', String(block.stream)) : block.stream}
                       </span>
                     ) : null}
+                    {/* a zoom on its picture (a punch-in): shown, and taken off with a click (undo puts it back) */}
+                    {block.zoom && block.loc && width > 40 ? (
+                      <button type="button" data-clip-zoom={block.zoom.scale}
+                        title={`Zoomed in ${Math.round(block.zoom.scale * 100)}%. Click to take the zoom off this clip.`}
+                        className="pointer-events-auto shrink-0 rounded-[3px] bg-black/45 px-1 text-[12px] font-semibold leading-[14px] tabular-nums text-white/90 hover:bg-black/70"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void onEditBlocks?.(block.zoom!.clear.map((c) => ({ loc: block.loc!, prop: c.prop, value: c.value })));
+                        }}
+                      >
+                        {width > 90 ? `Zoom ${Math.round(block.zoom.scale * 100)}% ×` : '⤢'}
+                      </button>
+                    ) : null}
                     {(speeding || block.speed != null && block.speed !== 1) && width > 34 ? (
                       <span data-clip-speed="" className="shrink-0 rounded-[3px] bg-black/35 px-1 text-[12px] font-semibold leading-[14px] tabular-nums text-white/90">
                         {speedText(roundSpeed(speeding ? thumbSpeed : block.speed ?? 1))}

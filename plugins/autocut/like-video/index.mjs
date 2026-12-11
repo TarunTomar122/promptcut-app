@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
+import { musicSplitReady, splitMusic } from 'promptcut/kernel/music-split';
 import { askAgent } from '../agent.mjs';
 import { arrangeBroll } from '../arrange.mjs';
 import { applyModules, placeSource } from '../edit.mjs';
@@ -154,7 +155,7 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
   const talkSeconds = sorted.talk.reduce((sum, t) => sum + (t.duration || 0), 0);
   const planned = modulesFor(ref.recipe, { broll: sorted.broll.length, mirror: input.mirror === true });
   const spots = wantSpots(ref.recipe, { broll: sorted.broll.length, seconds: talkSeconds });
-  const music = musicChoice(ref.recipe, sorted.music);
+  let music = musicChoice(ref.recipe, sorted.music);
   if (ref.recipe.captions.style !== 'none' && ref.recipe.captions.position !== 'bottom') notes.push(`Its captions sit at the ${ref.recipe.captions.position}; yours are at the bottom (Auto Cut's captions have no other place yet).`);
   if (ref.recipe.titleCards) notes.push('It cuts to title cards between parts; add your own where you want them (none are made for you yet).');
 
@@ -195,6 +196,20 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
       if (done.change) onHistory({ before: done.change.current, after: { text: done.change.text, rev: done.change.rev } });
       return { placed: done.placed, skipped: done.skipped, by: done.by, message: `${done.placed.length} placed, ${done.skipped.length} left out` };
     }).catch((error) => { signal?.throwIfAborted(); notes.push(`Your B-roll wasn't arranged: ${error.message}`); return null; });
+  }
+
+  /* the video has music under its voice and the person gave none: its own music, its voice taken out (src/music-split) */
+  if (!music.path && ref.recipe.music.under) {
+    if (!musicSplitReady()) notes.push('This video has music under its voice. To put that music under yours, download “Music from a video” in Settings → General (39 MB), then run it again.');
+    else {
+      const taken = await step('music', async () => {
+        const path = `assets/like-video/video-music-${createHash('sha1').update(String(ref.got.url ?? ref.got.path ?? ref.got.file)).digest('hex').slice(0, 10)}.m4a`;
+        const out = await splitMusic(ref.got.file, join(root, path), { signal });
+        if (out.share < 0.08) throw new HttpError(422, 'there was hardly any music under its voice');
+        return { path, message: 'its music, the voice taken out' };
+      }).catch((error) => { signal?.throwIfAborted(); notes.push(`Its music couldn't be taken out: ${error.message}`); return null; });
+      if (taken) music = { path: taken.path, why: `the video has music under its voice: its own music (the voice taken out) plays under yours, ${ref.recipe.music.level ?? 'medium'}` };
+    }
   }
 
   let musicUsed = null;

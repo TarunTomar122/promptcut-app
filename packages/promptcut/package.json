@@ -86,7 +86,8 @@
     "./kernel/server/providers/local": "./studio/server/providers/local.mjs",
     "./testing/show-workbench": "./studio/show-workbench.mjs",
     "./package.json": "./package.json",
-    "./kernel/yt-dlp": "./src/yt-dlp.mjs"
+    "./kernel/yt-dlp": "./src/yt-dlp.mjs",
+    "./kernel/music-split": "./src/music-split.mjs"
   },
   "files": [
     "README.md",

@@ -62,6 +62,38 @@ function guessedSpan(clip: Record<string, unknown> & { id?: string; src: string 
   return { id: String(clip.id ?? ''), src: clip.src, at, end: at + length, native: native ?? null };
 }
 
+/** The attributes the Auto Cut punch-in and screen-zoom tools mark their framing with (plugins/autocut/framing.mjs). */
+const ZOOM_ATTRS = ['data-pc-punch-in', 'data-pc-screen-zoom'];
+
+/**
+ * A picture clip's zoom, when it has one: a box larger than the stage (Auto Cut's punch module frames a part closer by
+ * its left, top, width and height) or a punch-in or screen zoom written by those tools (an animation of its own, marked
+ * in its attributes). With the clip's style and attributes as they are without it, so the timeline can take it off.
+ */
+export function clipZoom(raw: Record<string, unknown>, stage: { w: number; h: number } | undefined): import('./timeline-layout.ts').ClipZoom | null {
+  const style = typeof raw.style === 'string' ? raw.style : '';
+  const attrs = (raw.attrs ?? {}) as Record<string, string>;
+  const marked = ZOOM_ATTRS.find((key) => attrs[key]);
+  if (marked) {
+    let scale = 0;
+    try { scale = Number(JSON.parse(attrs[marked]!).scale) || 0; } catch { scale = 0; }
+    const keep = style.split(';').map((d) => d.trim()).filter((d) => d && !/^animation\s*:.*\bpc-(?:punch-in|screen-zoom)-/.test(d));
+    const { [marked]: _, ...rest } = attrs;
+    return { scale: scale || 1.1, clear: [
+      { prop: 'style', value: keep.length ? keep.join('; ') : null },
+      { prop: 'attrs', value: Object.keys(rest).length ? rest : null },
+    ] };
+  }
+  /* Auto Cut's punch module: a box larger than the stage about its middle */
+  const box = raw.box as { x?: number; y?: number; w?: number; h?: number } | undefined;
+  if (!stage?.w || !stage.h || !box?.w || !box.h || box.w <= stage.w * 1.005 || box.h <= stage.h * 1.005 || (box.x ?? 0) > 0 || (box.y ?? 0) > 0) return null;
+  return { scale: Math.round((box.w / stage.w) * 100) / 100, clear: [{ prop: 'box', value: null }] };
+}
+const zoomOf = (raw: Record<string, unknown>, stage: { w: number; h: number } | undefined) => {
+  const zoom = clipZoom(raw, stage);
+  return zoom ? { zoom } : {};
+};
+
 export function filmShape(
   doc: FilmDoc,
   spans: readonly ClipSpan[],
@@ -186,6 +218,7 @@ export function filmShape(
           ...(!still && sourceDurMs != null ? { sourceDurMs } : {}),
           label,
           ...(box ? { box } : {}),
+          ...zoomOf(raw, doc.stage),
           z: -ti,
         });
         /* the footage's own sound: the timeline draws it on the video block, not as a block of its own (at volume 0
