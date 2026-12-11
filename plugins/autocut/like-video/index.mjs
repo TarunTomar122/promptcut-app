@@ -43,7 +43,6 @@ export const LIKE_VIDEO_INPUT = Object.freeze({
 });
 
 const hasClips = (value) => Boolean(value?.tracks?.some((t) => t.clips.length));
-const r2 = (v) => Math.round(v * 100) / 100;
 
 /** The last edit made like a video in the project, as kept, or `{ none: true }`. */
 export async function readLikeVideo(root) {
@@ -222,7 +221,7 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
     modules: planned.modules, why: { ...planned.why, spots: spots.why, music: music.why },
     ...(arranged ? { arranged: { placed: arranged.placed, skipped: arranged.skipped } } : {}),
     music: musicUsed ? musicUsed.path : null,
-    ...(musicOffer ? { musicChoices: musicOffer } : {}),
+    ...(musicOffer ? { musicChoices: { ...musicOffer, reference: undefined } } : {}),
     ...(notes.length ? { notes } : {}),
   };
   const kept = {

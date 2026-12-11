@@ -10,7 +10,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -20,6 +20,7 @@ import { musicSplitReady, splitMusic } from 'promptcut/kernel/music-split';
 import { builtInRoot } from 'promptcut/kernel/server/library';
 import { takeSaved } from 'promptcut/kernel/server/saved';
 import { importFile } from 'promptcut/kernel/server/files';
+import { writeAtomic } from 'promptcut/kernel/server/atomic';
 import { mediaFacts, readPcm } from '../reel/media.mjs';
 import { mixSound, soundSetting } from '../sound.mjs';
 import { musicProfile, nearestMusic, PROFILE_SR } from './music-match.mjs';
@@ -73,51 +74,63 @@ const choiceOf = (t) => ({
 
 /** Where a fetched track is kept on this computer, for every project. */
 const cached = (id) => join(sharedHome(), 'music', `${id}.m4a`);
-const sha256Of = (file) => new Promise((resolve, reject) => {
-  const hash = createHash('sha256');
-  createReadStream(file).on('data', (c) => hash.update(c)).on('error', reject).on('end', () => resolve(hash.digest('hex')));
-});
 
+/** Fetches going on, by track: one each, whoever asks (each asker told its progress, none able to stop it for the rest). */
 const fetching = new Map();
 /**
  * A track's file on this computer: a bundled one where the app has it, else fetched now (once at a time each) and
- * checked against its size and sha256. `progress(fraction)` as it comes.
+ * checked against its size and sha256. `progress(fraction)` as it comes. `signal` stops this caller's wait only.
  * @param {string} id @param {{ signal?: AbortSignal, progress?: (fraction: number) => void, fetch?: typeof fetch }} [options]
  */
-export async function musicFile(id, { signal, progress = () => {}, fetch: get = fetch } = {}) {
+export async function musicFile(id, { signal, progress, fetch: get = fetch } = {}) {
   const track = trackOf(id);
   if (!track) throw new HttpError(404, 'That track is not in the catalogue.');
   if (track.local) return join(builtInRoot(), track.local);
+  if (!(track.bytes > 0) || !/^[0-9a-f]{64}$/.test(String(track.sha256))) throw new HttpError(500, 'That track has no size or checksum in the catalogue.');
   const file = cached(id);
-  if (existsSync(file) && (await stat(file)).size === track.bytes) return file;
-  if (fetching.has(id)) return fetching.get(id);
-  const job = (async () => {
-    await mkdir(join(sharedHome(), 'music'), { recursive: true });
-    const part = `${file}.part-${randomUUID()}`;
-    try {
-      const res = await get(`${musicCatalogue().base}/${id}.m4a`, { signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5 * 60_000)]) });
-      if (res.status === 503) throw new HttpError(503, 'Music downloads are paused for a little while. Try again later.');
-      if (!res.ok || !res.body) throw new HttpError(502, `The track could not be downloaded (HTTP ${res.status}).`);
-      const hash = createHash('sha256');
-      let got = 0;
-      await pipeline(Readable.fromWeb(/** @type {any} */ (res.body)), async function* (chunks) {
-        for await (const chunk of chunks) {
-          got += chunk.length;
-          if (got > track.bytes) throw new HttpError(502, 'The track is bigger than it should be.');
-          hash.update(chunk);
-          progress(got / track.bytes);
-          yield chunk;
-        }
-      }, createWriteStream(part, { flags: 'wx' }));
-      if (got !== track.bytes || hash.digest('hex') !== track.sha256) throw new HttpError(502, 'The track did not download whole. Try again.');
-      await rename(part, file);
-      return file;
-    } finally {
-      await rm(part, { force: true });
-    }
-  })().finally(() => fetching.delete(id));
-  fetching.set(id, job);
-  return job;
+  if ((await stat(file).catch(() => null))?.size === track.bytes) return file;
+  let job = fetching.get(id);
+  if (!job) {
+    job = { listeners: new Set(), done: null };
+    job.done = download(track, file, get, (f) => { for (const tell of job.listeners) tell(f); }).finally(() => fetching.delete(id));
+    fetching.set(id, job);
+  }
+  if (progress) job.listeners.add(progress);
+  try {
+    if (!signal) return await job.done;
+    signal.throwIfAborted();
+    let stop;
+    const stopped = new Promise((_, reject) => { stop = () => reject(signal.reason); signal.addEventListener('abort', stop, { once: true }); });
+    try { return await Promise.race([job.done, stopped]); } finally { signal.removeEventListener('abort', stop); }
+  } finally {
+    if (progress) job.listeners.delete(progress);
+  }
+}
+
+async function download(track, file, get, progress) {
+  await mkdir(join(sharedHome(), 'music'), { recursive: true });
+  const part = `${file}.part-${randomUUID()}`;
+  try {
+    const res = await get(`${musicCatalogue().base}/${track.id}.m4a`, { signal: AbortSignal.timeout(5 * 60_000) });
+    if (res.status === 503) throw new HttpError(503, 'Music downloads are paused for a little while. Try again later.');
+    if (!res.ok || !res.body) throw new HttpError(502, `The track could not be downloaded (HTTP ${res.status}).`);
+    const hash = createHash('sha256');
+    let got = 0;
+    await pipeline(Readable.fromWeb(/** @type {any} */ (res.body)), async function* (chunks) {
+      for await (const chunk of chunks) {
+        got += chunk.length;
+        if (got > track.bytes) throw new HttpError(502, 'The track is bigger than it should be.');
+        hash.update(chunk);
+        progress(got / track.bytes);
+        yield chunk;
+      }
+    }, createWriteStream(part, { flags: 'wx' }));
+    if (got !== track.bytes || hash.digest('hex') !== track.sha256) throw new HttpError(502, 'The track did not download whole. Try again.');
+    await rename(part, file);
+    return file;
+  } finally {
+    await rm(part, { force: true });
+  }
 }
 
 /** A track to hear in the picker: a bundled one's short preview (or itself), a fetched one fetched now. */
@@ -131,16 +144,31 @@ export async function listenFile(id) {
   return musicFile(id);
 }
 
-/** Its line in the project's CREDITS.md, once (a CC-BY track asks for it; a CC0 one is thanked the same way). */
+/**
+ * Its line in the project's CREDITS.md, once (a CC-BY track asks for it; a CC0 one is thanked the same way), under
+ * the lock the library's takes use (saved.mjs).
+ */
 async function credit(root, track) {
   const line = `- ${track.credit}${track.source ? ` — ${track.source}` : ''}`;
   const file = join(root, 'CREDITS.md');
-  const was = await readFile(file, 'utf8').catch((error) => { if (error?.code !== 'ENOENT') throw error; return ''; });
-  if (was.split(/\r?\n/).includes(line)) return;
-  const previous = was || '# Credits\n\n';
-  const temp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(temp, `${previous}${previous.endsWith('\n') ? '' : '\n'}${line}\n`);
-  await rename(temp, file);
+  const lock = join(root, '.CREDITS.md.lock');
+  const until = Date.now() + 3000;
+  let handle;
+  while (!handle) {
+    try { handle = await open(lock, 'wx'); } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      if (Date.now() >= until) throw new HttpError(409, 'Project credits are locked. Try again in a moment.');
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+  try {
+    const was = await readFile(file, 'utf8').catch((error) => { if (error?.code !== 'ENOENT') throw error; return ''; });
+    if (was.split(/\r?\n/).includes(line)) return;
+    const previous = was || '# Credits\n\n';
+    await writeAtomic(file, `${previous}${previous.endsWith('\n') ? '' : '\n'}${line}\n`);
+  } finally {
+    try { await handle.close(); } finally { await rm(lock, { force: true }); }
+  }
 }
 
 /**
@@ -163,25 +191,28 @@ export async function takeTrack(root, id, options = {}) {
 
 /**
  * `path` (a sound of the project) laid under the whole film as its music, repeated to its end and faded out, in place
- * of the music laid before; then mixed under the voice. Answers how many clips, or throws.
+ * of the music laid before; then mixed under the voice. `write` runs the film's change (the plugin's queue of writes).
+ * Answers how many clips, and the change (null when nothing changed), or throws.
  */
-export async function layMusic(root, path, { signal, onHistory = () => {} } = {}) {
+export async function layMusic(root, path, { signal, onHistory = () => {}, write = (job) => job() } = {}) {
   const film = await library('film');
   const facts = await mediaFacts(readable(root, path), signal);
   const current = await film.readProjectFilm(root);
-  const length = filmLengthOf(current.value);
+  const value = structuredClone(current.value);
+  /* the music laid before out first: the film's length is its own, not that music's */
+  value.tracks = value.tracks.filter((t) => !t.attrs?.[MUSIC_TRACK]);
+  const length = filmLengthOf(value);
   const clips = musicClips(path, facts.duration, length);
   if (!clips.length) throw new HttpError(422, `${path} is too short to play under the voice.`);
-  const value = structuredClone(current.value);
-  value.tracks = value.tracks.filter((t) => !t.attrs?.[MUSIC_TRACK]);
   value.tracks.push({ clips, attrs: { [MUSIC_TRACK]: '1', title: 'Music', 'data-sound-role': 'music' } });
   const mixed = (await mixSound(root, value, soundSetting(current), signal)) ?? value;
-  const change = await film.changeProjectFilm(root, (_, latest) => {
+  signal?.throwIfAborted();
+  const change = await write(() => film.changeProjectFilm(root, (_, latest) => {
     if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed meanwhile. Try again.');
     return { value: mixed };
-  });
+  }));
   if (change) onHistory({ before: change.current, after: { text: change.text, rev: change.rev } });
-  return { path, clips: clips.length, length };
+  return { path, clips: clips.length, length, change };
 }
 
 /** How long the film runs: the end of its last clip. */
@@ -194,17 +225,31 @@ export function filmLengthOf(value) {
   return Math.round(end * 1000) / 1000;
 }
 
+const readKept = async (file) => {
+  try { return JSON.parse(await readFile(file, 'utf8')); } catch { return null; }
+};
+
+/** The offer as the panel reads it: where the video is kept left out, its own music offered once it can be taken out. */
+export function shownChoices(kept) {
+  const offer = kept?.musicChoices;
+  if (!offer) return { none: true };
+  const { reference, ...rest } = offer;
+  return { ...rest, ownNeeds: rest.own || musicSplitReady() ? null : 'music-split', music: kept.music ?? null };
+}
+
 /**
  * The person's pick laid under their video: a catalogue track (`id`), or `own`, the reference's own music (taken out
- * from under its voice now when it was not at the run). Kept in the saved run as `music` and `musicChoices.picked`.
- * @param {string} root @param {string} pick @param {{ saved: string, signal?: AbortSignal, progress?: (f: number) => void, onHistory?: Function }} options
+ * from under its voice now when it was not at the run). Kept in the saved run as `music` and `musicChoices.picked`,
+ * unless another run was saved meanwhile.
+ * @param {string} root @param {string} pick
+ * @param {{ saved: string, signal?: AbortSignal, progress?: (f: number) => void, onHistory?: Function, write?: Function }} options
  */
-export async function pickMusic(root, pick, { saved, signal, progress, onHistory } = {}) {
+export async function pickMusic(root, pick, { saved, signal, progress, onHistory, write } = {}) {
   const file = join(root, saved);
-  const kept = JSON.parse(await readFile(file, 'utf8').catch(() => 'null'));
+  const kept = await readKept(file);
   const offer = kept?.musicChoices;
   if (!offer) throw new HttpError(404, 'There is no music to pick from. Make the video again.');
-  let path;
+  let path, own = null;
   if (pick === 'own') {
     path = offer.own;
     if (!path || !existsSync(join(root, path))) {
@@ -213,17 +258,17 @@ export async function pickMusic(root, pick, { saved, signal, progress, onHistory
       path = `assets/like-video/video-music-${createHash('sha1').update(offer.reference).digest('hex').slice(0, 10)}.m4a`;
       const out = await splitMusic(offer.reference, join(root, path), { signal });
       if (out.share < 0.08) throw new HttpError(422, 'There was hardly any music under its voice.');
+      own = path;
     }
   } else {
     if (typeof pick !== 'string' || !ID.test(pick) || !trackOf(pick)) throw new HttpError(404, 'That track is not in the catalogue.');
     path = await takeTrack(root, pick, { signal, progress });
   }
-  const laid = await layMusic(root, path, { signal, onHistory });
-  /* written over what is there now, the pick added */
-  const now = JSON.parse(await readFile(file, 'utf8').catch(() => 'null')) ?? kept;
-  const next = { ...now, music: path, musicChoices: { ...now.musicChoices, picked: pick } };
-  const temp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(temp, JSON.stringify(next, null, 1));
-  await rename(temp, file);
-  return { picked: pick, path, clips: laid.clips };
+  const laid = await layMusic(root, path, { signal, onHistory, write });
+  /* the pick added to the run it was offered by (one saved since is left as it is) */
+  const now = await readKept(file);
+  if (now?.at === kept.at && now.musicChoices) {
+    await writeAtomic(file, JSON.stringify({ ...now, music: path, musicChoices: { ...now.musicChoices, picked: pick, ...(own ? { own } : {}) } }, null, 1));
+  }
+  return { picked: pick, path, clips: laid.clips, change: laid.change };
 }

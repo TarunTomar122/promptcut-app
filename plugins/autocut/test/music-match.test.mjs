@@ -79,8 +79,25 @@ test('a fetched track: downloaded once into the shared home, checked whole again
     const paused = async () => new Response('Paused', { status: 503 });
     musicCatalogue({ base: 'https://releases.example/music', tracks: [{ id: 'later', bytes: 3, sha256, profile: {} }] });
     await assert.rejects(musicFile('later', { fetch: paused }), /paused/);
+    /* two asking for one track at once: one fetch; one giving up waiting does not stop the other's; both hear progress */
+    let release;
+    const slow = async (url) => { asked.push(url); await new Promise((r) => { release = r; }); return new Response(bytes); };
+    musicCatalogue({ base: 'https://releases.example/music', tracks: [{ id: 'shared', bytes: bytes.length, sha256, profile: {} }] });
+    const quitter = new AbortController();
+    const heard = [];
+    const first = musicFile('shared', { fetch: slow, signal: quitter.signal });
+    const second = musicFile('shared', { fetch: slow, progress: (f) => heard.push(f) });
+    await new Promise((r) => setTimeout(r, 10));
+    quitter.abort(new Error('gave up'));
+    await assert.rejects(first, /gave up/);
+    release();
+    assert.equal(await second, join(home, 'music', 'shared.m4a'));
+    assert.equal(heard.at(-1), 1, 'the one who joined hears the progress');
+    assert.equal(asked.filter((u) => u.endsWith('/shared.m4a')).length, 1, 'fetched once');
+    musicCatalogue({ base: 'https://releases.example/music', tracks: [{ id: 'nosum', bytes: 0, profile: {} }] });
+    await assert.rejects(musicFile('nosum', { fetch }), /no size or checksum/);
     const { readdir } = await import('node:fs/promises');
-    assert.deepEqual((await readdir(join(home, 'music'))).sort(), ['good.m4a'], 'no part files left');
+    assert.deepEqual((await readdir(join(home, 'music'))).sort(), ['good.m4a', 'shared.m4a'], 'no part files left');
   } finally {
     if (before === undefined) delete process.env.PROMPTCUT_SHARED_HOME; else process.env.PROMPTCUT_SHARED_HOME = before;
     await rm(home, { recursive: true, force: true });

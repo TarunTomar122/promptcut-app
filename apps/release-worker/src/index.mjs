@@ -122,29 +122,50 @@ const TRACK = /^\/music\/([a-z0-9][a-z0-9-]{0,79})\.m4a$/;
  * a part of it for a Range (206), or a HEAD for its size. Paused by the spending guard like the rest.
  */
 async function musicTrack(env, request, url, now, cache) {
-  const open = { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=86400', 'accept-ranges': 'bytes' };
+  const open = { 'access-control-allow-origin': '*', 'accept-ranges': 'bytes' };
+  const kept = { ...open, 'cache-control': 'public, max-age=86400' };
+  const none = { ...open, 'cache-control': 'no-store' };
   const id = TRACK.exec(url.pathname)?.[1];
-  if (!id) return new Response('Not found', { status: 404, headers: open });
+  if (!id) return new Response('Not found', { status: 404, headers: none });
   try {
-    if (await cached(cache, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) return new Response('Paused', { status: 503, headers: { ...open, 'cache-control': 'no-store' } });
+    if (await cached(cache, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) return new Response('Paused', { status: 503, headers: none });
     const key = `${MUSIC}${id}.m4a`;
     if (request.method === 'HEAD') {
       const head = await env.RELEASES.head(key);
-      if (!head) return new Response('No such track', { status: 404, headers: open });
-      return new Response(null, { headers: { ...open, 'content-type': 'audio/mp4', 'content-length': String(head.size) } });
+      if (!head) return new Response('No such track', { status: 404, headers: none });
+      return new Response(null, { headers: { ...kept, 'content-type': 'audio/mp4', 'content-length': String(head.size) } });
     }
-    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
-    const object = await env.RELEASES.get(key, range ? { range: request.headers } : undefined);
-    if (!object) return new Response('No such track', { status: 404, headers: open });
-    const headers = { ...open, 'content-type': 'audio/mp4' };
-    const part = range && object.range;
-    if (!part) return new Response(object.body, { headers: { ...headers, 'content-length': String(object.size) } });
-    const start = 'suffix' in part ? object.size - part.suffix : part.offset ?? 0;
-    const length = 'suffix' in part ? part.suffix : part.length ?? object.size - start;
-    return new Response(object.body, { status: 206, headers: { ...headers, 'content-length': String(length), 'content-range': `bytes ${start}-${start + length - 1}/${object.size}` } });
+    const asked = byteRange(request.headers.get('range'));
+    if (asked === false) return new Response(null, { status: 416, headers: { ...none, 'content-range': 'bytes */*' } });
+    let object;
+    try { object = await env.RELEASES.get(key, asked ? { range: asked } : undefined); } catch (error) {
+      /* R2's "range not satisfiable" */
+      if (asked && /10039|range/i.test(String(error?.message ?? error))) return new Response(null, { status: 416, headers: { ...none, 'content-range': 'bytes */*' } });
+      throw error;
+    }
+    if (!object) return new Response('No such track', { status: 404, headers: none });
+    const headers = { ...kept, 'content-type': 'audio/mp4' };
+    if (!asked) return new Response(object.body, { headers: { ...headers, 'content-length': String(object.size) } });
+    const size = object.size;
+    const part = object.range ?? asked;
+    const start = 'suffix' in part ? Math.max(0, size - part.suffix) : Math.min(part.offset ?? 0, size);
+    const length = Math.min('suffix' in part ? size - start : part.length ?? size - start, size - start);
+    if (!(length > 0)) return new Response(null, { status: 416, headers: { ...none, 'content-range': `bytes */${size}` } });
+    return new Response(object.body, { status: 206, headers: { ...headers, 'content-length': String(length), 'content-range': `bytes ${start}-${start + length - 1}/${size}` } });
   } catch {
-    return new Response('Unavailable', { status: 503, headers: { ...open, 'cache-control': 'no-store' } });
+    return new Response('Unavailable', { status: 503, headers: none });
   }
+}
+
+/** A Range header as R2 takes it: undefined for none (or one we do not read: the whole is sent), false for one that cannot be met. */
+function byteRange(header) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header ?? '');
+  if (!m || (!m[1] && !m[2])) return undefined;
+  if (!m[1]) return Number(m[2]) > 0 ? { suffix: Number(m[2]) } : false;
+  const offset = Number(m[1]);
+  if (!m[2]) return { offset };
+  const last = Number(m[2]);
+  return last >= offset ? { offset, length: last - offset + 1 } : false;
 }
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });

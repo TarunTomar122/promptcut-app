@@ -1,14 +1,14 @@
 /**
  * Music like a video's: the sound of a piece of music as a few numbers (its profile: tempo and how clear its beat is,
- * where its energy sits from bass to air, how bright, how noisy or tonal, how busy and how much it swells), and the
+ * where its energy sits from bass to air, how bright, how noisy or tonal, and how busy), and the
  * free tracks of Promptcut's music catalogue nearest to it.
  *
  * The same profile is taken of every catalogue track (scripts/build-music-catalogue.mjs) and of the music under a reference
  * video: its music alone when its voice was taken out (src/music-split), else what is heard in its pauses (the
- * spectrum) and the clearer of its whole beat and its kick under 100 Hz. Levels are left out: music under a voice is
+ * spectrum) and the clearer of its whole beat and its kick (to 110 Hz). Levels are left out: music under a voice is
  * quiet, and how clear its beat is and how busy it is are left out too when a voice is over it.
  */
-import { estimateTempo, fft, spectralFlux } from '../reel/dsp.mjs';
+import { estimateTempo, fft } from '../reel/dsp.mjs';
 
 export const PROFILE_SR = 22050;
 const N = 2048, HOP = 1024;
@@ -16,15 +16,33 @@ const N = 2048, HOP = 1024;
 const BANDS = [0, 150, 500, 2000, 6000, Infinity];
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
-/** A low-pass (one pole, twice): the kick drum left, a voice nearly gone. */
-function lowPass(pcm, hz, sr) {
-  const out = Float32Array.from(pcm);
-  const a = Math.exp((-2 * Math.PI * hz) / sr);
-  for (let pass = 0; pass < 2; pass++) {
-    let y = 0;
-    for (let i = 0; i < out.length; i++) out[i] = y = (1 - a) * out[i] + a * y;
+/**
+ * How much new sound each moment brings (spectral flux, half-wave, log-compressed, as reel/dsp.mjs spectralFlux), over
+ * the whole spectrum and over the kick's bins alone (to 110 Hz, where a voice hardly reaches), in one pass.
+ */
+function fluxes(pcm, sr, { n = 1024, hop = 256, kickHz = 110 } = {}) {
+  const frames = Math.max(0, Math.floor((pcm.length - n) / hop) + 1);
+  const env = new Float32Array(frames), kick = new Float32Array(frames);
+  const win = new Float32Array(n).map((_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n));
+  const bins = n / 2, lowest = Math.max(1, Math.round((30 * n) / sr)), top = Math.round((kickHz * n) / sr);
+  let prev = new Float32Array(bins), mag = new Float32Array(bins);
+  const re = new Float64Array(n), im = new Float64Array(n);
+  for (let f = 0; f < frames; f++) {
+    const at = f * hop;
+    for (let i = 0; i < n; i++) { re[i] = pcm[at + i] * win[i]; im[i] = 0; }
+    fft(re, im);
+    let sum = 0, low = 0;
+    for (let k = lowest; k < bins; k++) {
+      mag[k] = Math.log1p((1000 * Math.hypot(re[k], im[k])) / n);
+      if (!f) continue;
+      const rise = Math.max(0, mag[k] - prev[k]);
+      sum += rise;
+      if (k <= top) low += rise;
+    }
+    env[f] = sum; kick[f] = low;
+    [prev, mag] = [mag, prev];
   }
-  return out;
+  return { env, kick, rate: sr / hop };
 }
 
 /**
@@ -71,20 +89,18 @@ export function musicProfile(pcm, { sr = PROFILE_SR, mixed = false } = {}) {
   if (mixed) {
     const sorted = each.map((e) => e.db).sort((a, b) => a - b);
     const loud = sorted[Math.floor(sorted.length * 0.95)];
-    const quiet = each.filter((e) => e.db > loud - 45).sort((a, b) => a.db - b.db);
-    use = quiet.slice(0, Math.max(30, Math.floor(quiet.length * 0.2)));
+    /* not the room's own hiss in its silences (more than 35 dB under the voice), nor the very quietest left */
+    const quiet = each.filter((e) => e.db > loud - 35).sort((a, b) => a.db - b.db);
+    const skip = Math.floor(quiet.length * 0.05);
+    use = quiet.slice(skip, skip + Math.max(30, Math.floor(quiet.length * 0.2)));
   }
   const mean = (pick) => use.reduce((s, e) => s + pick(e), 0) / use.length;
   const bands = BANDS.slice(0, -1).map((_, b) => mean((e) => e.bands[b]));
-  const levels = each.map((e) => e.db);
-  const avg = levels.reduce((s, v) => s + v, 0) / levels.length;
-  const swell = Math.sqrt(levels.reduce((s, v) => s + (v - avg) ** 2, 0) / levels.length);
   /* the beat: over the whole of it, or under a voice its kick when that is clearer */
-  const { env, rate } = spectralFlux(part, sr);
+  const { env, kick, rate } = fluxes(part, sr);
   let tempo = estimateTempo(env, rate);
   if (mixed) {
-    const kick = spectralFlux(lowPass(part, 100, sr), sr);
-    const low = estimateTempo(kick.env, kick.rate);
+    const low = estimateTempo(kick, rate);
     if (low.clarity > tempo.clarity) tempo = low;
   }
   /* how busy: onsets a second, the envelope's peaks well over its median */
@@ -95,7 +111,7 @@ export function musicProfile(pcm, { sr = PROFILE_SR, mixed = false } = {}) {
   return {
     bpm: r3(tempo.bpm), beat: r3(tempo.clarity),
     bands: bands.map(r3), centroid: Math.round(mean((e) => e.centroid)), flatness: r3(mean((e) => e.flatness)),
-    busy: r3(onsets / (env.length / rate)), swell: r3(mixed ? Math.min(swell, 6) : swell),
+    busy: r3(onsets / (env.length / rate)),
     ...(mixed ? { mixed: true } : {}),
   };
 }
@@ -151,7 +167,7 @@ export function whyNear(a, b) {
   const words = [];
   if (a.beat >= 0.12 && b.beat >= 0.12 && tempoGap(a.bpm, b.bpm) < 0.08) words.push(`about ${Math.round(b.bpm)} BPM`);
   else if (!a.mixed && !b.mixed && a.beat < 0.08 && b.beat < 0.08) words.push('no strong beat');
-  const bright = (p) => (p.centroid > 2600 ? 'bright' : p.centroid < 1300 ? 'warm' : 'balanced');
+  const bright = (p) => (p.centroid > 1000 ? 'bright' : p.centroid < 400 ? 'warm' : 'balanced');
   if (bright(a) === bright(b)) words.push(bright(b));
   const bass = (p) => p.bands[0] > 0.45 ? 'bass-heavy' : p.bands[0] < 0.15 ? 'light low end' : null;
   if (bass(a) && bass(a) === bass(b)) words.push(bass(b));

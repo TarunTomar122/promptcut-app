@@ -27,7 +27,7 @@ import { cuttableVideos, readAutoCutState } from './state.mjs';
 import { makeReel, readReel, REEL_INPUT, TalkingHead } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
 import { LIKE_VIDEO_INPUT, makeLikeVideo, readLikeVideo, SAVED as LIKE_VIDEO_SAVED } from './like-video/index.mjs';
-import { listenFile, pickMusic } from './like-video/music-pick.mjs';
+import { listenFile, pickMusic, shownChoices } from './like-video/music-pick.mjs';
 
 const LAUNCH_INPUT = Object.freeze({
   type: 'object',
@@ -750,34 +750,60 @@ export default function routes(studio) {
     /* Music for a video made like another (like-video/music-pick.mjs): the free tracks like its music and its own, to
        pick from; the pick fetched (its progress told as `music-fetch` events), put in the project and laid under the
        voice, one step of the history. */
-    'GET /projects/:id/music-choices': async ({ params }) => {
-      const kept = await readLikeVideo((await studio.project(params.id)).path);
-      return kept.musicChoices ? { ...kept.musicChoices, reference: undefined, music: kept.music ?? null } : { none: true };
-    },
+    'GET /projects/:id/music-choices': async ({ params }) => shownChoices(await readLikeVideo((await studio.project(params.id)).path)),
     'POST /projects/:id/music-choice': async ({ req, params }) => {
-      const project = await studio.project(params.id);
+      const root = (await studio.project(params.id)).path;
       const body = await readJson(req);
       const pick = body?.pick;
       if (typeof pick !== 'string' || !pick || pick.length > 80) throw new HttpError(400, 'Expected { pick }.');
-      if (running.has(project.path)) throw new HttpError(409, 'Wait for the edit running now to finish.');
+      rejectWhileRunning(root, 'picking music');
+      /* a sound balance going on (one starts as a run ends) stopped: the pick mixes the sound itself; and queued as
+         one, so none starts on the film while the pick lays its music */
+      for (const controller of sounds.get(root)?.controllers ?? []) controller.abort();
       let told = 0;
-      return pickMusic(project.path, pick, {
-        saved: LIKE_VIDEO_SAVED,
-        progress: (fraction) => {
-          if (fraction - told < 0.05 && fraction < 1) return;
-          told = fraction;
-          studio.emit(project.path, { type: 'music-fetch', pick, fraction });
-        },
-        onHistory: (step) => record(project.path, step, 'Music'),
-      });
+      try {
+        return await balancing(root, async (signal) => {
+          rejectWhileRunning(root, 'picking music');
+          const film = await library('film');
+          const done = await pickMusic(root, pick, {
+            saved: LIKE_VIDEO_SAVED, signal,
+            progress: (fraction) => {
+              if (fraction - told < 0.05 && fraction < 1) return;
+              told = fraction;
+              studio.emit(root, { type: 'music-fetch', pick, fraction });
+            },
+            write: (job) => serialize(root, job),
+            onHistory: (step) => record(root, step, 'Music'),
+          });
+          if (done.change) rememberMix(root, soundSignature(film, done.change.value, soundSetting({ value: done.change.value, text: done.change.text })));
+          return { picked: done.picked, path: done.path, clips: done.clips };
+        });
+      } catch (error) {
+        if (error?.name === 'AbortError' || (error instanceof Error && /aborted/i.test(error.message) && !(error instanceof HttpError))) {
+          throw new HttpError(409, 'An Auto edit started, so the music was not added. Pick it again when it finishes.');
+        }
+        throw error;
+      }
     },
-    /* a catalogue track to listen to in the picker: a bundled one's preview, a fetched one fetched now (when played) */
-    'GET /music-listen/:pick': async ({ params, res }) => {
-      const pick = String(params.pick ?? '');
-      const file = await listenFile(pick);
-      const info = await stat(file);
-      res.writeHead(200, { 'content-type': 'audio/mp4', 'content-length': info.size, 'cache-control': 'private, max-age=3600' });
-      await pipeline(createReadStream(file), res);
+    /* a catalogue track to listen to in the picker: a bundled one's preview, a fetched one fetched now (when played);
+       a part of it for a Range, so the player can seek */
+    'GET /music-listen/:pick': async ({ req, params, res }) => {
+      const file = await listenFile(String(params.pick ?? ''));
+      const { size } = await stat(file);
+      const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+      let start = 0, end = size - 1;
+      if (range && (range[1] || range[2])) {
+        if (range[1]) { start = Number(range[1]); if (range[2]) end = Math.min(end, Number(range[2])); }
+        else start = Math.max(0, size - Number(range[2]));
+        if (start > end || start >= size) {
+          res.writeHead(416, { 'content-range': `bytes */${size}`, 'cache-control': 'no-store' });
+          res.end();
+          return;
+        }
+        res.writeHead(206, { 'content-type': 'audio/mp4', 'content-length': end - start + 1, 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=3600' });
+      } else res.writeHead(200, { 'content-type': 'audio/mp4', 'content-length': size, 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=3600' });
+      /* the player stopping it partway (a pause, another track) is not a failure */
+      await pipeline(createReadStream(file, { start, end }), res).catch((error) => { if (!res.destroyed && error?.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error; });
     },
     /* The Launch film (launch/index.mjs): the talking head cut, with archive montages, the person's screen recordings
        and their face on the key lines, ending on the product's name. Steps: cut, voice, plan, archive, screens, build. */

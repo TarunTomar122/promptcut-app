@@ -23,7 +23,11 @@ const LICENSES = new Set(['CC0-1.0', 'CC-BY-4.0', 'CC-BY-3.0']);
 const [sourcedPath, dir] = process.argv.slice(2);
 
 const tracks = [];
-const profileOf = async (file) => musicProfile(await readPcm(file, { sr: PROFILE_SR, most: 160 }));
+const profileOf = async (file) => {
+  const profile = musicProfile(await readPcm(file, { sr: PROFILE_SR, most: 160 }));
+  if (!profile) throw new Error(`${file}: too short or too quiet to profile`);
+  return profile;
+};
 
 const index = JSON.parse(readFileSync(join(LIBRARY, 'index.json'), 'utf8'));
 for (const item of index.items.filter((it) => it.cat === 'music')) {

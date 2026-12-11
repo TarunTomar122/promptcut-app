@@ -67,8 +67,18 @@ test('music like a video\'s: its nearest tracks offered, none laid in; the pick 
   assert.ok(events.some((e) => e.type === 'edit-step' && e.label === 'Music'), 'one step of the history');
   assert.equal((await endpoints['GET /projects/:id/music-choices']({ params: { id: 'p' } })).picked, 'funkorama');
 
-  /* another pick swaps it: still one music track */
+  /* the edit made shorter, then another pick: it swaps the first, and runs only as long as the film does now */
+  const short = await film.readProjectFilm(root);
+  const trimmed = structuredClone(short.value);
+  trimmed.tracks[0].clips[0].time = [0, 12];
+  await film.changeProjectFilm(root, () => ({ value: trimmed }));
   const again = await pick({ pick: 'morning-coffee' });
   const swapped = await film.readProjectFilm(root);
-  assert.deepEqual(swapped.value.tracks.filter((tr) => tr.attrs?.[MUSIC_TRACK]).map((tr) => tr.clips[0].src), [again.path]);
+  const musicNow = swapped.value.tracks.filter((tr) => tr.attrs?.[MUSIC_TRACK]);
+  assert.deepEqual(musicNow.map((tr) => tr.clips[0].src), [again.path]);
+  const end = Math.max(...musicNow[0].clips.map((c) => (c.at ?? 0) + c.time[1] - c.time[0]));
+  assert.ok(Math.abs(end - 12) < 0.01, `music ends at ${end}`);
+  /* a run saved meanwhile is left as it is */
+  await writeFile(join(root, '.promptcut/like-video.json'), JSON.stringify({ at: 'later', music: null }));
+  await assert.rejects(pick({ pick: 'funkorama' }), /no music to pick from/);
 });

@@ -560,7 +560,7 @@ export default class PromptcutModules extends HTMLElement {
 
   connectedCallback() {
     /* another project: its own path and review order, not the last one's */
-    if (this.projectId && this.projectId !== this.getAttribute('project-id')) Object.assign(this.state, { skipped: [], sort: 'time', showShort: false });
+    if (this.projectId && this.projectId !== this.getAttribute('project-id')) Object.assign(this.state, { skipped: [], sort: 'time', showShort: false, music: null, musicBusy: null, musicFetch: 0, musicError: null });
     this.projectId = this.getAttribute('project-id');
     this.api = pluginApi(ID, { project: this.projectId });
     /* the film's markers (its B-roll spots among them) are the film plugin's */
@@ -585,7 +585,7 @@ export default class PromptcutModules extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener('promptcut:playhead', this.onLength);
-    if (this.listening) { this.listening.audio.pause(); this.listening = null; }
+    this.stopListening();
     this.syncReading();
     clearInterval(this.ticker); clearTimeout(this.previewTimer); clearInterval(this.arrangePoll); this.arrangePoll = null;
     this.loadGen = (this.loadGen ?? 0) + 1;
@@ -1296,33 +1296,49 @@ export default class PromptcutModules extends HTMLElement {
 
   /* a track of the picker heard, or stopped; one at a time, kept playing across redraws */
   listen(pick) {
-    const was = this.listening;
-    if (was) { was.audio.pause(); this.listening = null; }
-    if (was?.pick !== pick) {
+    const was = this.listening?.pick;
+    this.stopListening();
+    if (was !== pick) {
       const audio = new Audio(`/api/plugins/${ID}/music-listen/${encodeURIComponent(pick)}`);
       this.listening = { pick, audio };
-      const over = () => { if (this.listening?.audio === audio) { this.listening = null; this.draw(); } };
-      audio.addEventListener('ended', over);
-      audio.play().catch(over);
+      const over = (failed) => {
+        if (this.listening?.audio !== audio) return;
+        this.stopListening();
+        if (failed) this.state.musicError = 'That track could not be played. Check your internet, then try again.';
+        this.draw();
+      };
+      audio.addEventListener('ended', () => over(false));
+      audio.addEventListener('error', () => over(true));
+      audio.play().catch((error) => over(error?.name !== 'AbortError'));
     }
     this.draw();
   }
 
+  /* the track heard stopped, and its download let go */
+  stopListening() {
+    const audio = this.listening?.audio;
+    this.listening = null;
+    if (!audio) return;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  }
+
   async useMusic(pick) {
-    const s = this.state;
+    const s = this.state, project = this.projectId;
     if (s.musicBusy) return;
-    if (this.listening) { this.listening.audio.pause(); this.listening = null; }
+    this.stopListening();
     Object.assign(s, { musicBusy: pick, musicFetch: 0, musicError: null });
     this.draw();
     try {
-      await this.api.post(`projects/${encodeURIComponent(this.projectId)}/music-choice`, { pick });
+      await this.api.post(`projects/${encodeURIComponent(project)}/music-choice`, { pick });
+      if (project !== this.projectId) return;
       if (s.music) s.music = { ...s.music, picked: pick };
       toast('Music added under your voice');
     } catch (error) {
-      s.musicError = error?.message ?? 'The music was not added.';
+      if (project === this.projectId) s.musicError = error?.message ?? 'The music was not added.';
     } finally {
-      s.musicBusy = null;
-      this.draw();
+      if (project === this.projectId) { s.musicBusy = null; this.draw(); }
     }
   }
 
@@ -1694,6 +1710,7 @@ export default class PromptcutModules extends HTMLElement {
       /* a reel not made on an empty timeline: only what went wrong, nothing to cut yet */
       const steps = reelFailed && s.problem === 'empty' ? '' : reading ? this.transcriptHtml(r) : reviewing ? this.reviewHtml(r) : `<div class="steps${s.busy ? ' locked' : ''}" ${s.busy ? 'inert' : ''}>${mods}</div>`;
       const pickNote = !unpicked ? '' : reelMade ? '<p class="locked-note">To cut one clip on its own, pick it above.</p>' : '<div class="empty"><b>Pick a clip above</b></div>';
+      if ((s.busy || !s.music) && this.listening) this.stopListening();
       body = `${this.headHtml()}${s.busy ? '' : this.musicHtml()}${pick}${pickNote}${s.busy ? `<p class="locked-note">${reelRun ? 'Available when your reel is made' : launchRun ? 'Available when your launch film is made' : likeRun ? 'Available when your video is made' : 'Available when the cut finishes'}</p>` : ''}${steps}`;
     }
     const canRun = Boolean(m) && !s.busy && !empty && !unpicked;

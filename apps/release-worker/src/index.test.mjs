@@ -157,30 +157,46 @@ test('GET /music/<id>.m4a: a catalogue track streamed, a Range as 206, HEAD its 
   const bucket = fakeBucket();
   const bytes = new Uint8Array([1, 2, 3, 4, 5, 6]);
   const asked = [];
+  /* R2 as it answers: a range past the end is its error 10039 */
   bucket.get = async (key, options) => {
-    asked.push([key, options?.range?.get?.('range') ?? null]);
+    const r = options?.range;
+    asked.push([key, r ?? null]);
     if (key !== `${MUSIC}lofi-1.m4a`) return null;
-    const r = /^bytes=(\d+)-(\d+)$/.exec(options?.range?.get?.('range') ?? '');
     if (!r) return { body: new Blob([bytes]).stream(), size: 6 };
-    const offset = Number(r[1]), length = Number(r[2]) - offset + 1;
-    return { body: new Blob([bytes.slice(offset, offset + length)]).stream(), size: 6, range: { offset, length } };
+    if (r.offset >= 6) throw new Error('get: The requested range is not satisfiable (10039)');
+    const offset = 'suffix' in r ? Math.max(0, 6 - r.suffix) : r.offset;
+    const length = 'suffix' in r ? 6 - offset : Math.min(r.length ?? 6 - offset, 6 - offset);
+    return { body: new Blob([bytes.slice(offset, offset + length)]).stream(), size: 6, range: r };
   };
   bucket.head = async (key) => (key === `${MUSIC}lofi-1.m4a` ? { size: 6 } : null);
+  const ranged = (range) => handle(new Request('https://releases.example/music/lofi-1.m4a', { headers: { range } }), envWith(bucket), { now: () => NOW, cache: {} });
   const res = await get('/music/lofi-1.m4a', envWith(bucket));
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('access-control-allow-origin'), '*');
   assert.equal(res.headers.get('content-type'), 'audio/mp4');
   assert.equal(res.headers.get('content-length'), '6');
   assert.deepEqual(new Uint8Array(await res.arrayBuffer()), bytes);
-  const part = await handle(new Request('https://releases.example/music/lofi-1.m4a', { headers: { range: 'bytes=2-3' } }), envWith(bucket), { now: () => NOW, cache: {} });
-  assert.equal(part.status, 206);
-  assert.equal(part.headers.get('content-range'), 'bytes 2-3/6');
-  assert.equal(part.headers.get('content-length'), '2');
-  assert.deepEqual(new Uint8Array(await part.arrayBuffer()), new Uint8Array([3, 4]));
+  for (const [range, contentRange, body] of [['bytes=2-3', 'bytes 2-3/6', [3, 4]], ['bytes=4-', 'bytes 4-5/6', [5, 6]], ['bytes=-2', 'bytes 4-5/6', [5, 6]],
+    ['bytes=-99', 'bytes 0-5/6', [1, 2, 3, 4, 5, 6]], ['bytes=3-99', 'bytes 3-5/6', [4, 5, 6]]]) {
+    const part = await ranged(range);
+    assert.equal(part.status, 206, range);
+    assert.equal(part.headers.get('content-range'), contentRange, range);
+    assert.equal(part.headers.get('content-length'), String(body.length), range);
+    assert.deepEqual(new Uint8Array(await part.arrayBuffer()), new Uint8Array(body), range);
+  }
+  for (const range of ['bytes=5-2', 'bytes=-0', 'bytes=9-']) {
+    const bad = await ranged(range);
+    assert.equal(bad.status, 416, range);
+    assert.equal(bad.headers.get('cache-control'), 'no-store');
+  }
+  assert.equal((await ranged('bytes=-')).status, 200, 'a range with no bounds is read as none');
+  assert.equal((await ranged('items=0-1')).status, 200);
   const head = await handle(new Request('https://releases.example/music/lofi-1.m4a', { method: 'HEAD' }), envWith(bucket), { now: () => NOW, cache: {} });
   assert.equal(head.headers.get('content-length'), '6');
   for (const path of ['/music/nope.m4a', '/music/../latest.json', '/music/Lofi.m4a', '/music/lofi-1.mp3', '/music/']) {
-    assert.equal((await get(path, envWith(bucket))).status, 404, path);
+    const missing = await get(path, envWith(bucket));
+    assert.equal(missing.status, 404, path);
+    if (path.startsWith('/music/')) assert.equal(missing.headers.get('cache-control'), path === '/music/../latest.json' ? missing.headers.get('cache-control') : 'no-store', path);
   }
   assert.ok(asked.every(([key]) => key.startsWith(MUSIC) && key.endsWith('.m4a')), 'only music/ is ever read');
   assert.equal((await get('/music/lofi-1.m4a', envWith(fakeBucket({ paused: { soft: true } })))).status, 503);

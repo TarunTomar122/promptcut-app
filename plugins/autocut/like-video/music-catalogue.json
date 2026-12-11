@@ -13,7 +13,7 @@
    "mood": "relaxed, study",
    "local": "music/morning-coffee.m4a",
    "profile": {
-    "bpm": 85.148,
+    "bpm": 85.07,
     "beat": 0.595,
     "bands": [
      0.458,
@@ -24,8 +24,7 @@
     ],
     "centroid": 563,
     "flatness": 0.014,
-    "busy": 3.881,
-    "swell": 4.683
+    "busy": 3.741
    }
   },
   {
@@ -40,8 +39,8 @@
    "mood": "calm, dreamy",
    "local": "music/birds.m4a",
    "profile": {
-    "bpm": 139.884,
-    "beat": 0.395,
+    "bpm": 139.824,
+    "beat": 0.4,
     "bands": [
      0.255,
      0.28,
@@ -51,8 +50,7 @@
     ],
     "centroid": 695,
     "flatness": 0.007,
-    "busy": 4.434,
-    "swell": 6.531
+    "busy": 4.415
    }
   },
   {
@@ -67,8 +65,8 @@
    "mood": "bold, focused",
    "local": "music/mta.m4a",
    "profile": {
-    "bpm": 126.639,
-    "beat": 0.468,
+    "bpm": 126.458,
+    "beat": 0.479,
     "bands": [
      0.481,
      0.133,
@@ -78,8 +76,7 @@
     ],
     "centroid": 1476,
     "flatness": 0.084,
-    "busy": 5.334,
-    "swell": 7.507
+    "busy": 5.135
    }
   },
   {
@@ -94,8 +91,8 @@
    "mood": "funky, confident",
    "local": "music/funkorama.m4a",
    "profile": {
-    "bpm": 101.019,
-    "beat": 0.515,
+    "bpm": 101.096,
+    "beat": 0.533,
     "bands": [
      0.473,
      0.26,
@@ -105,8 +102,7 @@
     ],
     "centroid": 699,
     "flatness": 0.028,
-    "busy": 6.334,
-    "swell": 11.956
+    "busy": 6.249
    }
   },
   {
@@ -121,8 +117,8 @@
    "mood": "upbeat, focused",
    "local": "music/tech-live.m4a",
    "profile": {
-    "bpm": 124.04,
-    "beat": 0.873,
+    "bpm": 123.772,
+    "beat": 0.827,
     "bands": [
      0.528,
      0.357,
@@ -132,8 +128,7 @@
     ],
     "centroid": 412,
     "flatness": 0.021,
-    "busy": 6.701,
-    "swell": 8.565
+    "busy": 6.609
    }
   },
   {
@@ -148,8 +143,8 @@
    "mood": "warm, gentle",
    "local": "music/clear-air.m4a",
    "profile": {
-    "bpm": 136,
-    "beat": 0.264,
+    "bpm": 136.047,
+    "beat": 0.269,
     "bands": [
      0.043,
      0.817,
@@ -159,8 +154,7 @@
     ],
     "centroid": 394,
     "flatness": 0,
-    "busy": 3.607,
-    "swell": 6.246
+    "busy": 3.334
    }
   },
   {
@@ -175,8 +169,8 @@
    "mood": "reflective, cinematic",
    "local": "music/rains-will-fall.m4a",
    "profile": {
-    "bpm": 84.818,
-    "beat": 0.508,
+    "bpm": 84.824,
+    "beat": 0.524,
     "bands": [
      0.226,
      0.635,
@@ -186,8 +180,7 @@
     ],
     "centroid": 339,
     "flatness": 0.001,
-    "busy": 2.14,
-    "swell": 3.346
+    "busy": 2.254
    }
   },
   {
@@ -202,8 +195,8 @@
    "mood": "playful, quirky",
    "local": "music/sneaky-snitch.m4a",
    "profile": {
-    "bpm": 87.001,
-    "beat": 0.44,
+    "bpm": 87.04,
+    "beat": 0.435,
     "bands": [
      0.731,
      0.202,
@@ -213,8 +206,7 @@
     ],
     "centroid": 186,
     "flatness": 0.002,
-    "busy": 3.883,
-    "swell": 7.147
+    "busy": 3.572
    }
   }
  ]
