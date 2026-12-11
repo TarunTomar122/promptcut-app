@@ -14,7 +14,7 @@ import { showWhatsNew } from '@/lib/whats-new';
 import { hasNotes } from '../WhatsNew';
 import { api, type StudioVersion } from '@/api';
 import { AgentsSection } from './AgentsSection';
-import { FirstRunSetup } from './FirstRunSetup';
+import { Onboarding } from '../onboarding/Onboarding';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
 import { useThemeMode, type ThemeMode } from './theme';
@@ -90,7 +90,7 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
 
   if (!open) return null;
   if (section === 'setup' && onboarding) {
-    return <FirstRunSetup host={onboarding} resume={resumeSetup} onClose={onClose}
+    return <Onboarding host={onboarding} resume={resumeSetup} onClose={onClose}
       onAgents={() => { setResumeSetup(true); setQuery(''); setSection('agents'); }} />;
   }
   const close = () => { if (resumeSetup) setSection('setup'); else onClose(); };

@@ -402,7 +402,7 @@ export function useProjectFrame(projectId: string) {
     if (command.type === 'draft-references') { draftReferences(command.references); return; }
     const link = linkOfCommand(command);
     if (link) { openLink.current(link); return; }
-    if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'setup' : command.section ?? 'agents'); return; }
+    if (command.type === 'settings') { windows.setSettingsOpen(command.section === 'providers' ? 'general' : command.section ?? 'agents'); return; }
     if (command.type === 'show-skill') {
       openPlugins({ page: command.name });
       return;

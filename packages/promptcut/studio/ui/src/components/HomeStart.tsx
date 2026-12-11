@@ -13,6 +13,7 @@
 import * as React from 'react';
 import { ArrowUp, Clapperboard, Copy, Loader2, Mic, Paperclip, Play, Scissors, Upload, X } from 'lucide-react';
 import mark from './promptcut-mark.png';
+import { onHomeRequest } from '@/lib/home-requests';
 import { api, call } from '@/api';
 import { studioHost } from '@/lib/host';
 import { usePlugins } from '@/lib/plugins';
@@ -108,6 +109,15 @@ export function HomeStart({ returning = false }: { returning?: boolean }) {
   };
   const [reel, setReel] = React.useState<{ link: string; files: File[] } | null>(null);
   const [launch, setLaunch] = React.useState<File[] | null>(null);
+  /* what the first run handed over as it closed: a video, the sample, or a link to copy */
+  const handlers = React.useRef({ cutFrom, trySample, setReel });
+  handlers.current = { cutFrom, trySample, setReel };
+  React.useEffect(() => onHomeRequest((request) => {
+    const { cutFrom: cut, trySample: sample, setReel: copy } = handlers.current;
+    if (request.kind === 'files') cut(request.files);
+    else if (request.kind === 'sample') void sample();
+    else copy({ link: request.link, files: [] });
+  }), []);
   React.useEffect(() => { inPrompt.files = files; return () => { inPrompt.files = []; }; }, [files]);
   const filePicker = React.useRef<HTMLInputElement>(null);
   const cutPicker = React.useRef<HTMLInputElement>(null);
