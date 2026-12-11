@@ -147,9 +147,11 @@ async function musicTrack(env, request, url, now, cache) {
     const headers = { ...kept, 'content-type': 'audio/mp4' };
     if (!asked) return new Response(object.body, { headers: { ...headers, 'content-length': String(object.size) } });
     const size = object.size;
+    /* R2 says the range it read with every field there, the ones not used undefined */
     const part = object.range ?? asked;
-    const start = 'suffix' in part ? Math.max(0, size - part.suffix) : Math.min(part.offset ?? 0, size);
-    const length = Math.min('suffix' in part ? size - start : part.length ?? size - start, size - start);
+    const suffix = part.suffix != null;
+    const start = suffix ? Math.max(0, size - part.suffix) : Math.min(part.offset ?? 0, size);
+    const length = Math.min(suffix ? size - start : part.length ?? size - start, size - start);
     if (!(length > 0)) return new Response(null, { status: 416, headers: { ...none, 'content-range': `bytes */${size}` } });
     return new Response(object.body, { status: 206, headers: { ...headers, 'content-length': String(length), 'content-range': `bytes ${start}-${start + length - 1}/${size}` } });
   } catch {

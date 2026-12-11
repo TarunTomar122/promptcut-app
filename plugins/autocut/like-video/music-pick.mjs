@@ -43,27 +43,23 @@ export function musicCatalogue(use) {
 const trackOf = (id) => musicCatalogue().tracks.find((t) => t.id === id) ?? null;
 
 /**
- * The reference's music and the catalogue's nearest: its music alone when “Music from a video” is downloaded (the
- * voice taken out into the project's assets, offered as its own music), else as heard under its voice.
+ * The reference's music and the catalogue's nearest, heard under its voice (closer than from the music the separator
+ * takes out, whose spectrum its mask changes); its own music, taken out, offered beside them when “Music from a video”
+ * is downloaded.
  * @param {string} root @param {{ file: string, url?: string, path?: string }} got the reference as fetched
- * @returns {Promise<{ choices: object[], own: string | null, ownNeeds: 'music-split' | null, heard: 'alone' | 'under-voice', reference: string }>}
+ * @returns {Promise<{ choices: object[], own: string | null, ownNeeds: 'music-split' | null, reference: string }>}
  */
 export async function musicChoices(root, got, { signal, limit = 3 } = {}) {
-  let own = null, pcm = null;
+  const profile = musicProfile(await readPcm(got.file, { sr: PROFILE_SR, most: 160, signal }), { mixed: true });
+  if (!profile) throw new HttpError(422, 'the video is too short to hear its music');
+  const choices = nearestMusic(profile, musicCatalogue().tracks, { limit }).map(choiceOf);
+  let own = null;
   if (musicSplitReady()) {
     const path = `assets/like-video/video-music-${createHash('sha1').update(String(got.url ?? got.path ?? got.file)).digest('hex').slice(0, 10)}.m4a`;
     const out = await splitMusic(got.file, join(root, path), { signal }).catch((error) => { signal?.throwIfAborted(); return { error }; });
-    if (!out.error && out.share >= 0.08) {
-      own = path;
-      pcm = await readPcm(join(root, path), { sr: PROFILE_SR, most: 160, signal });
-    }
+    if (!out.error && out.share >= 0.08) own = path;
   }
-  const alone = Boolean(pcm);
-  pcm ??= await readPcm(got.file, { sr: PROFILE_SR, most: 160, signal });
-  const profile = musicProfile(pcm, { mixed: !alone });
-  if (!profile) throw new HttpError(422, 'the video is too short to hear its music');
-  const choices = nearestMusic(profile, musicCatalogue().tracks, { limit }).map(choiceOf);
-  return { choices, own, ownNeeds: own || musicSplitReady() ? null : 'music-split', heard: alone ? 'alone' : 'under-voice', reference: got.file };
+  return { choices, own, ownNeeds: own || musicSplitReady() ? null : 'music-split', reference: got.file };
 }
 
 /** What the panel shows of a track. */

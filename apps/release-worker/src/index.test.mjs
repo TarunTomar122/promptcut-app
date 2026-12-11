@@ -166,7 +166,8 @@ test('GET /music/<id>.m4a: a catalogue track streamed, a Range as 206, HEAD its 
     if (r.offset >= 6) throw new Error('get: The requested range is not satisfiable (10039)');
     const offset = 'suffix' in r ? Math.max(0, 6 - r.suffix) : r.offset;
     const length = 'suffix' in r ? 6 - offset : Math.min(r.length ?? 6 - offset, 6 - offset);
-    return { body: new Blob([bytes.slice(offset, offset + length)]).stream(), size: 6, range: r };
+    /* as R2 does: every field of the range there, the unused ones undefined */
+    return { body: new Blob([bytes.slice(offset, offset + length)]).stream(), size: 6, range: { offset: r.offset, length: r.length, suffix: r.suffix } };
   };
   bucket.head = async (key) => (key === `${MUSIC}lofi-1.m4a` ? { size: 6 } : null);
   const ranged = (range) => handle(new Request('https://releases.example/music/lofi-1.m4a', { headers: { range } }), envWith(bucket), { now: () => NOW, cache: {} });

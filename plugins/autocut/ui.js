@@ -333,14 +333,15 @@ input:focus-visible + .sw-vis { outline: 2px solid var(--accent); outline-offset
 .drill small { display: block; color: var(--text-2); font-size: 12px; }
 .drill .chev { color: var(--text-2); flex: none; }
 .hint { color: var(--text-2); font-size: 12.5px; margin: 0; }
-.mpick { border-radius: 12px; padding: 12px; background: var(--bg-raised); border: 1px solid var(--line); display: grid; gap: 8px; }
+.mpick { border-radius: 12px; padding: 12px; background: var(--bg-raised); border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .mpick > b { font-size: 13px; font-weight: 600; }
 .mrow { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .mrow .mplay { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--soft); border: 1px solid var(--line); color: var(--text); cursor: pointer; padding: 0; }
 .mrow .mplay:hover { border-color: var(--accent); color: var(--accent); }
 .mrow > span { flex: 1; min-width: 0; }
 .mrow > span b { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mrow > span small { display: block; color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mrow > span small { display: block; color: var(--text-2); font-size: 12px; line-height: 1.35; }
+.mrow .quiet-btn { flex: none; }
 .mrow .quiet-btn[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
 .hint.reading { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; }
 .bstyles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -1281,12 +1282,12 @@ export default class PromptcutModules extends HTMLElement {
       return `<div class="mrow">
         ${canPlay ? `<button class="mplay" data-mplay="${esc(pick)}" aria-label="${playing === pick ? 'Pause' : 'Play'} ${esc(title)}">${svg(playing === pick ? 'pause' : 'play', 12)}</button>` : '<span class="mplay" aria-hidden="true" style="visibility:hidden"></span>'}
         <span><b>${esc(title)}</b><small>${esc(sub)}</small></span>
-        <button class="quiet-btn" data-muse="${esc(pick)}" aria-pressed="${using}" ${disabled || (s.musicBusy && !busy) ? 'disabled' : ''}>${label}</button>
+        ${disabled ? '' : `<button class="quiet-btn" data-muse="${esc(pick)}" aria-pressed="${using}" ${s.musicBusy && !busy ? 'disabled' : ''}>${label}</button>`}
       </div>`;
     };
     const rows = m.choices.map((c) => row(c.id, c.title, [c.artist, c.why || c.mood].filter(Boolean).join(' · ')));
     const own = m.own ? row('own', 'Its own music', 'From the video, its voice taken out', { canPlay: false })
-      : m.ownNeeds === 'music-split' ? row('own', 'Its own music', 'Needs “Music from a video” in Settings → General (39 MB)', { canPlay: false, disabled: true }) : '';
+      : m.ownNeeds === 'music-split' ? row('own', 'Its own music', 'Download “Music from a video” in Settings → General first (39 MB)', { canPlay: false, disabled: true }) : '';
     return `<section class="mpick"><b>Music for your video</b>
       <p class="hint">${m.picked ? 'Playing under your voice. Pick another to swap it.' : 'The video you copied has music under its voice. These sound closest. Pick one to put under yours.'}</p>
       ${rows.join('')}${own}

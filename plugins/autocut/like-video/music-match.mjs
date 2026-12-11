@@ -4,9 +4,10 @@
  * free tracks of Promptcut's music catalogue nearest to it.
  *
  * The same profile is taken of every catalogue track (scripts/build-music-catalogue.mjs) and of the music under a reference
- * video: its music alone when its voice was taken out (src/music-split), else what is heard in its pauses (the
- * spectrum) and the clearer of its whole beat and its kick (to 110 Hz). Levels are left out: music under a voice is
- * quiet, and how clear its beat is and how busy it is are left out too when a voice is over it.
+ * video: as heard under its voice (the steady
+ * spectrum leaves a voice that comes and goes mostly out; the beat is the clearer of the whole and the kick, to
+ * 110 Hz). Levels are left out: music under a voice is quiet, and how clear its beat is and how busy it is are left
+ * out too when a voice is over it, its tempo counting for less.
  */
 import { estimateTempo, fft } from '../reel/dsp.mjs';
 
@@ -46,9 +47,9 @@ function fluxes(pcm, sr, { n = 1024, hop = 256, kickHz = 110 } = {}) {
 }
 
 /**
- * The profile of music as heard in `pcm` (mono at `sr`). `mixed`: a voice plays over it, so the spectrum is read from
- * its quietest frames and the beat from whichever of the whole and the kick is clearer. Null when there is too little
- * to hear.
+ * The profile of music as heard in `pcm` (mono at `sr`): its steady spectrum, its beat and how busy it is. `mixed`: a
+ * voice plays over it, so the beat is taken from whichever of the whole and the kick is clearer. Null when there is
+ * too little to hear.
  * @param {Float32Array} pcm @param {{ sr?: number, mixed?: boolean }} [options]
  */
 export function musicProfile(pcm, { sr = PROFILE_SR, mixed = false } = {}) {
@@ -60,42 +61,41 @@ export function musicProfile(pcm, { sr = PROFILE_SR, mixed = false } = {}) {
   const win = new Float32Array(N).map((_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
   const re = new Float64Array(N), im = new Float64Array(N);
   const bins = N / 2;
-  const edge = BANDS.map((hz) => Math.min(bins, Math.round((hz * N) / sr)));
-  const each = [];
+  /* each frame's power at each frequency, frames with sound only */
+  const power = new Float32Array(frames * bins);
+  let kept = 0;
   for (let f = 0; f < frames; f++) {
     const at = f * HOP;
-    let power = 0;
-    for (let i = 0; i < N; i++) { const v = part[at + i] * win[i]; re[i] = v; im[i] = 0; power += v * v; }
-    const db = 10 * Math.log10(power / N + 1e-12);
-    if (db < -70) continue;
+    let total = 0;
+    for (let i = 0; i < N; i++) { const v = part[at + i] * win[i]; re[i] = v; im[i] = 0; total += v * v; }
+    if (10 * Math.log10(total / N + 1e-12) < -70) continue;
     fft(re, im);
-    const bands = new Float64Array(BANDS.length - 1);
-    let total = 0, weighted = 0, logSum = 0, count = 0;
-    for (let k = 1; k < bins; k++) {
-      const p = re[k] * re[k] + im[k] * im[k];
-      total += p;
-      weighted += p * ((k * sr) / N);
-      logSum += Math.log(p + 1e-20);
-      count++;
-      for (let b = 0; b < bands.length; b++) if (k >= edge[b] && k < edge[b + 1]) { bands[b] += p; break; }
-    }
-    if (!(total > 0)) continue;
-    const flatness = Math.exp(logSum / count) / (total / count);
-    each.push({ db, bands: Array.from(bands, (p) => p / total), centroid: weighted / total, flatness });
+    const row = kept++ * bins;
+    for (let k = 1; k < bins; k++) power[row + k] = re[k] * re[k] + im[k] * im[k];
   }
-  if (each.length < 30) return null;
-  /* under a voice: the quietest fifth of the frames that still have sound, where the music is alone or nearly */
-  let use = each;
-  if (mixed) {
-    const sorted = each.map((e) => e.db).sort((a, b) => a - b);
-    const loud = sorted[Math.floor(sorted.length * 0.95)];
-    /* not the room's own hiss in its silences (more than 35 dB under the voice), nor the very quietest left */
-    const quiet = each.filter((e) => e.db > loud - 35).sort((a, b) => a.db - b.db);
-    const skip = Math.floor(quiet.length * 0.05);
-    use = quiet.slice(skip, skip + Math.max(30, Math.floor(quiet.length * 0.2)));
+  if (kept < 30) return null;
+  /* its steady spectrum: each frequency at its 5th percentile over time (its floor). Music under a voice plays on;
+     the voice comes and goes (its words, its breaths), so it is mostly not what is left. The same for every track,
+     voice or not (measured: the track itself among the nearest three for a third of 68 under a talking voice, against
+     a fifth from the quietest frames, and fewer still from the music the separator takes out) */
+  const steady = new Float64Array(bins);
+  const column = new Float32Array(kept);
+  for (let k = 1; k < bins; k++) {
+    for (let f = 0; f < kept; f++) column[f] = power[f * bins + k];
+    column.sort();
+    steady[k] = column[Math.floor(kept * 0.05)];
   }
-  const mean = (pick) => use.reduce((s, e) => s + pick(e), 0) / use.length;
-  const bands = BANDS.slice(0, -1).map((_, b) => mean((e) => e.bands[b]));
+  let total = 0, weighted = 0, logSum = 0;
+  const bands = new Array(BANDS.length - 1).fill(0);
+  for (let k = 1; k < bins; k++) {
+    const p = steady[k];
+    total += p;
+    weighted += p * ((k * sr) / N);
+    logSum += Math.log(p + 1e-20);
+    for (let b = 0; b < bands.length; b++) if (k >= Math.round((BANDS[b] * N) / sr) && k < Math.round((Math.min(BANDS[b + 1], sr / 2) * N) / sr)) { bands[b] += p; break; }
+  }
+  if (!(total > 0)) return null;
+  const flatness = Math.exp(logSum / (bins - 1)) / (total / (bins - 1));
   /* the beat: over the whole of it, or under a voice its kick when that is clearer */
   const { env, kick, rate } = fluxes(part, sr);
   let tempo = estimateTempo(env, rate);
@@ -110,7 +110,7 @@ export function musicProfile(pcm, { sr = PROFILE_SR, mixed = false } = {}) {
   for (let i = 1; i + 1 < env.length; i++) if (env[i] > bar && env[i] >= env[i - 1] && env[i] > env[i + 1]) { onsets++; i += Math.round(rate * 0.07); }
   return {
     bpm: r3(tempo.bpm), beat: r3(tempo.clarity),
-    bands: bands.map(r3), centroid: Math.round(mean((e) => e.centroid)), flatness: r3(mean((e) => e.flatness)),
+    bands: bands.map((p) => r3(p / total)), centroid: Math.round(weighted / total), flatness: r3(flatness),
     busy: r3(onsets / (env.length / rate)),
     ...(mixed ? { mixed: true } : {}),
   };
@@ -153,11 +153,14 @@ export function nearestMusic(profile, tracks, { limit = 3 } = {}) {
   return usable.map((track, n) => {
     const v = all[n];
     let sum = 0;
-    const count = profile.mixed || track.profile.mixed ? v.length - CLEAN_ONLY : v.length;
+    const mixed = Boolean(profile.mixed || track.profile.mixed);
+    const count = mixed ? v.length - CLEAN_ONLY : v.length;
     for (let i = 0; i < count; i++) sum += WEIGHTS[i] * ((v[i] - mine[i]) / spread[i]) ** 2;
-    /* tempo counts as much as its beats are heard, in both */
+    /* tempo counts as much as its beats are heard, in both; under a voice (often heard wrong there) less, and never
+       for more than a few of the rest */
     const beat = Math.min(profile.beat, track.profile.beat);
-    sum += 6 * Math.min(1, beat * 3) * (tempoGap(profile.bpm, track.profile.bpm) / 0.25) ** 2;
+    const gap = Math.min(2, tempoGap(profile.bpm, track.profile.bpm) / 0.25);
+    sum += (mixed ? 5 : 6) * Math.min(1, beat * 3) * gap ** 2;
     return { track, distance: Math.sqrt(sum) };
   }).sort((a, b) => a.distance - b.distance).slice(0, limit).map(({ track, distance }) => ({ ...track, distance: r3(distance), why: whyNear(profile, track.profile) }));
 }
@@ -167,7 +170,7 @@ export function whyNear(a, b) {
   const words = [];
   if (a.beat >= 0.12 && b.beat >= 0.12 && tempoGap(a.bpm, b.bpm) < 0.08) words.push(`about ${Math.round(b.bpm)} BPM`);
   else if (!a.mixed && !b.mixed && a.beat < 0.08 && b.beat < 0.08) words.push('no strong beat');
-  const bright = (p) => (p.centroid > 1000 ? 'bright' : p.centroid < 400 ? 'warm' : 'balanced');
+  const bright = (p) => (p.centroid > 600 ? 'bright' : p.centroid < 160 ? 'warm' : 'balanced');
   if (bright(a) === bright(b)) words.push(bright(b));
   const bass = (p) => p.bands[0] > 0.45 ? 'bass-heavy' : p.bands[0] < 0.15 ? 'light low end' : null;
   if (bass(a) && bass(a) === bass(b)) words.push(bass(b));
