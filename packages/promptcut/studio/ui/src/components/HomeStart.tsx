@@ -249,21 +249,36 @@ export function HomeLibrary() {
   const autocut = usePlugins().some((p) => p.on && p.id === 'autocut');
   const [reel, setReel] = React.useState<{ link: string; files: File[] } | null>(null);
   const [playing, setPlaying] = React.useState<LibraryItem | null>(null);
-  const [tab, setTab] = React.useState(0);
-  const items = library.categories[tab]?.items ?? [];
-  if (!autocut || !library.categories.length) return null;
+  /* every video in one grid, each once; the last tile, a link of their own, fills what the last row leaves */
+  const items = library.categories.flatMap((c) => c.items).filter((it, i, all) => all.findIndex((o) => o.id === it.id) === i);
+  const grid = React.useRef<HTMLDivElement>(null);
+  const [cols, setCols] = React.useState(6);
+  React.useLayoutEffect(() => {
+    const el = grid.current;
+    if (!el) return undefined;
+    const read = () => setCols(Math.max(1, getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length));
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [items.length, autocut]);
+  const [link, setLink] = React.useState('');
+  const [linkError, setLinkError] = React.useState<string | null>(null);
+  const copyLink = () => {
+    const typed = link.trim();
+    const got = /^https?:\/\//i.test(typed) ? typed : `https://${typed}`;
+    if (!/^https?:\/\/[^\s/]+\.[^\s/]+\/?\S*$/i.test(got)) { setLinkError('Paste a link to a video, like an Instagram reel or a YouTube video.'); return; }
+    setLinkError(null);
+    setReel({ link: got, files: inPrompt.files });
+  };
+  if (!autocut || !items.length) return null;
   return (
     <div className={`${styles.home} ${styles.below}`} data-home-library="">
         <section className={styles.library} aria-label="Copy a video you love" data-video-library="">
           <div className={styles.libHead}>
             <h2>Copy a video you love</h2>
-            <div className={styles.tabs} role="tablist">
-              {library.categories.map((c, i) => (
-                <button key={c.name} type="button" role="tab" aria-selected={i === tab} onClick={() => setTab(i)}>{c.name}</button>
-              ))}
-            </div>
           </div>
-          <div className={styles.row}>
+          <div className={styles.grid} ref={grid}>
             {items.map((it) => (
               <button key={it.id} type="button" className={styles.card} onClick={() => setPlaying(it)} data-library-item={it.id}>
                 <span className={styles.cover}>
@@ -274,6 +289,17 @@ export function HomeLibrary() {
                 <span className={styles.cardTitle}>{it.title}</span>
               </button>
             ))}
+            <form className={styles.own} style={{ gridColumn: `span ${cols - (items.length % cols) || cols}` }} data-library-own=""
+              onSubmit={(e) => { e.preventDefault(); copyLink(); }}>
+              <span className={styles.ownBox}>
+                <span className={styles.ownTitle}>Your own pick</span>
+                <span className={styles.ownText}>Seen a video you want yours to look like? Paste its link.</span>
+                <input type="text" inputMode="url" spellCheck={false} value={link} placeholder="instagram.com/reel/… or youtube.com/…" aria-label="Link to a video to copy"
+                  onChange={(e) => { setLink(e.target.value); setLinkError(null); }} />
+                {linkError ? <span className={styles.ownError} role="alert">{linkError}</span> : null}
+                <button type="submit" disabled={!link.trim()}>Copy this style</button>
+              </span>
+            </form>
           </div>
         </section>
 
@@ -306,7 +332,7 @@ function LibraryPlayer({ item, onClose, onCopy }: { item: LibraryItem; onClose: 
     >
       <div className={styles.playerBody}>
         <div className={styles.frame} data-wide={item.wide || undefined}>
-          {embed ? <iframe src={embed} title={item.title} scrolling="no" allow="autoplay; fullscreen; encrypted-media" /> : <img src={item.cover} alt="" referrerPolicy="no-referrer" />}
+          {embed ? <iframe src={embed} title={item.title} scrolling="no" allow="autoplay; fullscreen; encrypted-media" referrerPolicy="origin" /> : <img src={item.cover} alt="" referrerPolicy="no-referrer" />}
         </div>
         <div className={styles.side}>
           <button type="button" className={styles.close} aria-label="Close" onClick={onClose}><X size={16} /></button>
