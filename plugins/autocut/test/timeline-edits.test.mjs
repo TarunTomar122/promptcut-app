@@ -219,9 +219,12 @@ test('face tracking holds the original person as another grows and eases out aft
   ]);
   assert.equal(track.length, 2);
   assert.ok(track.every(({ x }) => x < .35));
+  /* a still punch-in: the same framing at the start and the end of the piece, never easing back to the wide shot */
   const poses = punchPoses(track, 0, 2.5, 1, 1.18);
-  assert.deepEqual(poses.find(([time]) => Math.abs(time - 1.1) < .001), [1.1, track[1], 1.18]);
-  assert.ok(poses.some(([at, _, scale]) => Math.abs(at - 1.5) < .001 && scale === 1));
+  assert.equal(poses.length, 2);
+  assert.deepEqual(poses.map(([at, , scale]) => [at, scale]), [[0, 1.18], [2.5, 1.18]]);
+  assert.deepEqual(poses[0][1], poses[1][1]);
+  assert.ok(poses[0][1].x < .35);
 });
 
 const modulesOff = { cuts: { on: false }, captions: { on: false } };

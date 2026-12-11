@@ -361,3 +361,41 @@ test('the last slot runs on to the next cuts until it holds three seconds', () =
   assert.deepEqual(slots.at(-1), [8.5, 13]);
   assert.deepEqual(slots.at(-2), [7, 8.5]);
 });
+
+test('one clip is enough: a long clip gives many parts, none overlapping, in its own order', () => {
+  const one = [{ id: 'C1', path: 'assets/talk.mp4', kind: 'video', duration: 40, created: '2026-12-01T08:00:00Z', minute: 480, light: 0.5, warmth: 0, colour: 0.2 }];
+  const ids = new Map(one.map((c) => [c.id, c]));
+  const count = (list) => list.reduce((s, x, i) => s + (i === 0 ? 2 : x.beats), 0);
+  const clear = (shots, span) => shots.every((x, i) => i === 0 || shots[i - 1].from + span(shots[i - 1]) <= x.from);
+  /* on the beat grid, without an agent */
+  const beats = rulePlan({ clips: one, recipe: DEFAULT_RECIPE, brief: '', timing: { period: 0.6, budget: 24, flashSlots: 3 } });
+  assert.ok(beats.shots.length >= 6, JSON.stringify(beats.shots));
+  assert.equal(count(beats.shots), 24);
+  assert.ok(clear(beats.shots, (x) => x.beats * 0.6));
+  for (const x of beats.shots) assert.ok(x.from + x.beats * 0.6 <= 40);
+  /* on the reference's cuts, without an agent: every slot filled, none joined */
+  const timing = reelTiming({ grid: { period: 0.6, first: 0 }, flash: null, length: 8, songDuration: 20, cuts: [1.5, 3, 4.2, 6, 8] });
+  const cuts = rulePlan({ clips: one, recipe: DEFAULT_RECIPE, brief: '', timing });
+  assert.deepEqual(cuts.slots, timing.slots);
+  assert.equal(cuts.shots.length, timing.slots.length);
+  const ordered = [...cuts.shots].sort((a, b) => a.from - b.from);
+  assert.ok(clear(ordered, (x) => x.slot[1] - x.slot[0]), JSON.stringify(cuts.shots));
+  /* an agent's answer using it four times is kept, and a short answer is filled from more of it */
+  const ctx = { clips: one, period: 0.6, budget: 12, flashSlots: 0 };
+  const plan = parsePlan(JSON.stringify({ shots: [0, 5, 10, 15].map((from) => ({ clip: 'C1', from, beats: 2 })) }), ctx);
+  assert.equal(plan.shots.length, 4);
+  const slotted = parsePlan(JSON.stringify({ shots: [{ clip: 'C1', from: 2 }] }), { ...ctx, slots: timing.slots });
+  assert.equal(slotted.shots.length, timing.slots.length);
+  assert.ok(clear([...slotted.shots].sort((a, b) => a.from - b.from), (x) => x.slot[1] - x.slot[0]), JSON.stringify(slotted.shots));
+  assert.match(planPrompt({ recipe: DEFAULT_RECIPE, reference: '', clips: one, sheets: [], brief: '', timing: { period: 0.6, budget: 12, flashSlots: 0, length: 8 } }), /only one clip: use it many times/);
+});
+
+test('two clips share the reel', () => {
+  const two = [
+    { id: 'C1', path: 'assets/a.mp4', kind: 'video', duration: 20, minute: 480, light: 0.5, warmth: 0, colour: 0.2 },
+    { id: 'C2', path: 'assets/b.mp4', kind: 'video', duration: 10, minute: 600, light: 0.5, warmth: 0, colour: 0.2 },
+  ];
+  const plan = rulePlan({ clips: two, recipe: DEFAULT_RECIPE, brief: '', timing: { period: 0.6, budget: 20, flashSlots: 0 } });
+  assert.ok(plan.shots.filter((x) => x.clip === 'C1').length >= 2 && plan.shots.some((x) => x.clip === 'C2'), JSON.stringify(plan.shots));
+  assert.equal(plan.shots.reduce((s, x, i) => s + (i === 0 ? 2 : x.beats), 0), 20);
+});

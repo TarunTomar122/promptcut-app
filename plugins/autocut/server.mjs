@@ -24,7 +24,7 @@ import { stepOnto } from './step-onto.mjs';
 import { arrangeBroll, arrangeStatus } from './arrange.mjs';
 import { installLook, withLookFile } from './looks.mjs';
 import { cuttableVideos, readAutoCutState } from './state.mjs';
-import { makeReel, readReel, REEL_INPUT } from './reel/index.mjs';
+import { makeReel, readReel, REEL_INPUT, TalkingHead } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
 import { LIKE_VIDEO_INPUT, makeLikeVideo, readLikeVideo } from './like-video/index.mjs';
 
@@ -321,6 +321,8 @@ export default function routes(studio) {
     const stopped = running.get(root)?.requestId === requestId && running.get(root).stopped;
     if (running.get(root)?.requestId === requestId) running.delete(root);
     const status = stopped ? 'stopped' : error ? 'failed' : 'done';
+    /* a reel whose reference was someone talking was made like a talking-head video: said as that */
+    if (typeof result?.madeAs === 'string') operation = result.madeAs;
     /* a run that went on by itself says what it did (`said` on its result: B-roll placed; face color fixed, its `title`
        and the step its Undo takes back); one that only restyled the film says so (nothing to wait for on the timeline) */
     const said = status === 'failed' ? { error: String(error.message ?? error) } : {
@@ -709,9 +711,19 @@ export default function routes(studio) {
       validate(input, REEL_INPUT);
       const progress = tell(project.path, requestId, 'reel');
       return runEdit(project.path, requestId, 'reel', async (signal) => {
-        const { result, change } = await makeReel(project.path, input, { progress, signal });
-        if (change) record(project.path, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Make it like this reel');
-        return { requestId, ...result };
+        try {
+          const { result, change } = await makeReel(project.path, input, { progress, signal });
+          if (change) record(project.path, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Make it like this reel');
+          return { requestId, ...result };
+        } catch (error) {
+          if (!(error instanceof TalkingHead)) throw error;
+          /* a talking-head reference: edited like a talking-head video, its steps told as that run's */
+          return { requestId, madeAs: 'like-video', ...(await makeLikeVideo(project.path, { reference: error.reference, ...(input.mirror != null ? { mirror: input.mirror } : {}) }, {
+            progress: tell(project.path, requestId, 'like-video'), signal,
+            onHistory: (step) => record(project.path, step, 'Make it like this video'),
+            onMarkers: () => studio.emit(project.path, { type: 'markers' }),
+          })) };
+        }
       });
     },
     /* Make it like this video (like-video/index.mjs): a long-form talking-head edit in the style of a YouTube video (a

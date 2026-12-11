@@ -105,7 +105,8 @@ export const DEFAULT_MODULES = {
   captions: { on: true, style: 'quiet' },
   broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] },
   arrange: { on: false },
-  punch: { on: false, scale: 112 },
+  /* punch-ins: on by default, a still zoom on every other cut (wide, close, wide…) so a jump cut reads as a cut */
+  punch: { on: true, scale: 112 },
   /* sound effects on the edit's moments (film autoSfx): never unless the person turns them on */
   sfx: { on: false },
 };
@@ -506,7 +507,7 @@ export async function inspectPlan(root, input, options = {}) {
  * Punch-ins: which kept parts of a cut are framed closer (true) and which as shot (false). The framing changes at a
  * cut once it has held `hold` seconds, so a jump cut lands on a new framing and a run of quick cuts does not flicker.
  */
-export function punchFraming(kept, { hold = 3 } = {}) {
+export function punchFraming(kept, { hold = 1.5 } = {}) {
   let close = false, held = 0;
   return kept.map(({ start, end }, i) => {
     if (i && held >= hold) { close = !close; held = 0; }

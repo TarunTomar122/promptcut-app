@@ -101,6 +101,11 @@ async function mirrorInPlace(root, saved, on, { progress, signal }) {
   return { result: { ...saved.result, mirror: on, flipped }, change };
 }
 
+/** The reference is someone talking: the run goes on as "Make it like this video" (server.mjs hands it on). */
+export class TalkingHead extends Error {
+  constructor(reference) { super('The reference is someone talking.'); this.reference = reference; }
+}
+
 export async function makeReel(root, asked, { progress = () => {}, signal, ask = askAgent, warm = true } = {}) {
   /* a revision (a note on the last version, or the mirror switched): the reel as it was asked for, its style kept */
   const changing = asked.revise != null || asked.mirror != null;
@@ -132,16 +137,21 @@ export async function makeReel(root, asked, { progress = () => {}, signal, ask =
     const got = await getReference(root, input.reference, { signal });
     const analysis = await analyseReference(got.file, pictures, { signal });
     if (analysis.sound.kind === 'silent') throw new HttpError(422, 'The reference has no sound to cut to.');
+    /* someone talking (a talking head): no song to cut to, and their voice must not play under the person's clips:
+       made like a talking-head video instead (the caller hands it on) */
+    if (analysis.sound.kind === 'speech' && !changing) return { talking: true, got, message: 'Someone talking: made like a talking-head video' };
     const song = saved?.reference?.song ?? await keepSong(root, got.file, `reel-music-${slug(got.id)}`, { signal });
     const recipe = saved?.recipe ? { recipe: saved.recipe, by: saved.result?.recipeBy ?? 'kept' } : await askRecipe(analysis, got, { signal, ask });
     const speech = analysis.sound.kind === 'speech';
     return { got, analysis, song, ...recipe, message: `${analysis.stats.cuts} cuts, ${analysis.sound.bpm ?? '?'} BPM${speech ? ', sounds like speech' : ''}; style by ${recipe.by}` };
   });
 
+  if (ref.talking) throw new TalkingHead(input.reference);
+
   const studied = await step('clips', async () => {
     const out = await studyClips(root, { exclude: [ref.got.path, ref.song], dir: pictures, signal,
       onClip: (n, of) => progress({ step: 'clips', status: 'running', message: `${n} of ${of}` }) });
-    if (out.clips.length < 3) throw new HttpError(409, 'Bring at least three of your clips into the project first.');
+    if (!out.clips.length) throw new HttpError(409, out.found ? "Your clips couldn't be read. Try another file, or re-export it as MP4." : 'Bring at least one of your clips into the project first.');
     return { ...out, message: `${out.clips.length} clips` };
   });
 

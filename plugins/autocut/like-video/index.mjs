@@ -138,7 +138,6 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
       recipe.punchIns ? 'punch-ins' : null, `style by ${seen.by}`].filter(Boolean);
     return { got, study, recipe, by: seen.by, why: seen.why, message: parts.join(', ') };
   });
-  if (ref.study.shape === 'portrait') notes.push('The video is vertical: "Make it like this reel" fits a vertical video better.');
   if (ref.by === 'rules') notes.push(`No AI editor looked at the video (${ref.why ?? 'none answered'}), so its B-roll, captions and punch-ins are guessed: quiet captions, no punch-ins.`);
 
   const sorted = await step('clips', async () => {

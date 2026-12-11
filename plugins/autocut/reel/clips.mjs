@@ -146,7 +146,7 @@ export async function studyClips(root, { exclude = [], dir, signal, onClip = () 
       sheets.push({ file, ids: rows.map((c) => c.id) });
     }
   }
-  return { clips: clips.map(({ row: _row, rowW: _w, ...c }) => c), sheets };
+  return { clips: clips.map(({ row: _row, rowW: _w, ...c }) => c), sheets, found: items.length };
 }
 
 /** One line a clip, for the agent: its id, file, length, shape, when it was recorded and how it looks. */

@@ -73,29 +73,20 @@ export function zoomWindows(samples, from, to) {
 const hasJump = (a, b) => a.track === b.track && a.clip.src === b.clip.src && Math.abs(a.end - b.at) <= .005
   && Math.abs(b.trim - (a.trim + a.length)) > .02;
 
-/** Hold through an occasional missed sample, then ease to the unzoomed frame. */
+/**
+ * A still punch-in: one framing held for the whole piece, centred where the face sits most of it (the median of its
+ * samples), so the picture never drifts after the face or eases in and out. A cut to the next piece is the change.
+ */
 export function punchPoses(samples, from, to, speed, scale) {
-  const out = [];
-  const local = (time) => (time - from) / speed;
-  const ramp = .4 * speed;
-  const hold = .6;
-  for (const [i, face] of samples.entries()) {
-    const before = samples[i - 1];
-    if (!before && face.time - from <= .25) out.push([0, face, scale]);
-    else if (!before || face.time - before.time > hold + ramp) {
-      const resume = before ? before.time + hold + ramp : from;
-      out.push([local(Math.max(resume, face.time - ramp)), null, 1]);
-    }
-    out.push([local(face.time), face, scale]);
-    const next = samples[i + 1];
-    const end = next?.time ?? to;
-    if (end - face.time > hold + ramp) {
-      out.push([local(face.time + hold), face, scale], [local(face.time + hold + ramp), null, 1]);
-    } else if (!next) out.push([local(to), face, scale]);
-  }
-  if (out[0]?.[0] > 0) out.unshift([0, null, 1]);
-  if (out.at(-1)?.[0] < local(to)) out.push([local(to), null, 1]);
-  return out;
+  const seen = samples.filter((s) => Number.isFinite(s?.x) && Number.isFinite(s?.y));
+  if (!seen.length) return [];
+  const median = (key) => {
+    const v = seen.map((s) => s[key]).sort((a, b) => a - b);
+    const m = v.length >> 1;
+    return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+  };
+  const focus = { ...seen[0], x: median('x'), y: median('y') };
+  return [[0, focus, scale], [(to - from) / speed, focus, scale]];
 }
 
 async function punch(film, value, spans, config, root, signal) {
@@ -124,6 +115,7 @@ async function punch(film, value, spans, config, root, signal) {
       // If every cut punches, alternate strong and subtle framing so each boundary still reads as a change.
       const scale = config.every === 1 && j % 2 ? fixed(1 + (config.scale - 1) / 2) : config.scale;
       const poses = punchPoses(samples, span.trim, last, span.speed, scale);
+      if (!poses.length) continue;
       replacements.set(span.clip.id, install(film, value, span, 'punch-in', config, poses));
     }
   }

@@ -1057,7 +1057,7 @@
           "title": {
             "en": "Punch in at jump cuts"
           },
-          "description": "Add face-tracked punch-ins across an existing talking-head cut. Defaults to every other jump and 1.18×. Pass the person’s note, for example “less zoom” or “remove the punch-ins”. Leaves framing you edited separately in place.",
+          "description": "Add still punch-ins (one held zoom per cut, framed on the face, no movement) across an existing talking-head cut. Defaults to every other cut and 1.18×: zoomed in, then wide on the next cut. Use this for any “zoom in on the cuts” ask; never hand-write moving zooms for it. Pass the person’s note, for example “less zoom” or “remove the punch-ins”. Leaves framing you edited separately in place.",
           "effects": "write",
           "input": {
             "type": "object",

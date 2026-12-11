@@ -3,7 +3,7 @@
  * title, subtitle and ending; the cold open's flashes; and the clips left out, with why. The person's own AI agent
  * makes it from the reference's recipe, the clips' frames and facts and the brief; its answer is checked strictly
  * (known clips, whole beats, a part of the clip that exists, a clip used at most twice, in two parts that do not
- * overlap). When no agent answers, rules make one: the clips in the order of the day, those whose light clashes with
+ * overlap; with one or two clips, as many parts of each as fit). When no agent answers, rules make one: the clips in the order of the day, those whose light clashes with
  * their neighbours left out, two beats each, labelled by their times alone.
  */
 import { basename } from 'node:path';
@@ -14,6 +14,8 @@ import { clipLine } from './clips.mjs';
 const r3 = (t) => Math.round(t * 1000) / 1000;
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const MOST_BEATS = 8;
+/** How many parts of one clip a reel may use: twice when there are clips enough, else as many as fit. */
+export const usesOf = (clipCount) => (clipCount >= 3 ? 2 : 24);
 
 /** The share of the reel the brief wants to feature its brand ("at least 50% of the video features…"), or null. */
 export function brandShareFromBrief(brief) {
@@ -62,12 +64,12 @@ export function planPrompt({ recipe, reference, clips, sheets, brief, timing, pr
     '  night, unless the brief asks for another order.',
     ...(slots ? [
       '- "from": the second of the clip the shot starts at: its best, steadiest part; from + its slot\'s length must fit',
-      '  in the clip. A long clip may be used twice in a row (a jump cut: two parts at least 1.5 s apart).',
+      `  in the clip. ${reuseLine(clips.length)}`,
     ] : [
       '- Most shots 2 beats; a few longer holds of 3–5 beats on the best moments, like the reference. Never more than',
       `  ${MOST_BEATS}.`,
       `- "from": the second of the clip the shot starts at: its best, steadiest part; from + beats × ${period} must fit in`,
-      '  the clip. A long clip may be used twice in a row (a jump cut: two parts at least 1.5 s apart).',
+      `  the clip. ${reuseLine(clips.length)}`,
     ]),
     '- Leave out clips that would clash with their neighbours: a sunny blue sky between grey overcast shots, night among',
     '  daytime, a much darker or colder clip, shaky or blurred ones, other people\'s faces close up, accidental',
@@ -99,6 +101,12 @@ export function planPrompt({ recipe, reference, clips, sheets, brief, timing, pr
   ].join('\n');
 }
 
+/** How often a clip may come back, for the prompt. */
+function reuseLine(count) {
+  return count >= 3 ? 'A long clip may be used twice in a row (a jump cut: two parts at least 1.5 s apart).'
+    : `There ${count === 1 ? 'is only one clip' : 'are only two clips'}: use ${count === 1 ? 'it' : 'each'} many times, a different part every time (parts never overlap and are at least 1.5 s apart), in the order they happen in the clip.`;
+}
+
 /** The last version and the creator's note on it, for a revision. `previous`: its plan, clip ids as they are now. */
 export function revisionLines(previous, note, slots) {
   const shotLine = (x, i) => {
@@ -122,7 +130,7 @@ export function revisionLines(previous, note, slots) {
 
 /**
  * An answer checked against the clips and the timing: the plan, or null when it is not one (fewer than three usable
- * shots). Shots are kept as asked where they can be, mended where a number is off (a start that runs past the clip is
+ * shots, or than the clips there are). Shots are kept as asked where they can be, mended where a number is off (a start that runs past the clip is
  * moved back), and left out where they cannot be (an unknown clip, a third use, a part overlapping its other use).
  */
 export function parsePlan(answer, { clips, period, budget, flashSlots = 0, share = null, slots = null }) {
@@ -133,7 +141,7 @@ export function parsePlan(answer, { clips, period, budget, flashSlots = 0, share
   if (!v || typeof v !== 'object' || !Array.isArray(v.shots)) return null;
   const byId = new Map(clips.map((c) => [c.id, c]));
   if (slots) return parseSlotPlan(v, { byId, slots, flashSlots, share });
-  const used = new Map();
+  const used = new Map(), most = usesOf(clips.length);
   const shots = [], problems = [];
   for (const item of v.shots) {
     const clip = byId.get(String(item?.clip ?? '').trim().toUpperCase());
@@ -154,7 +162,7 @@ export function parsePlan(answer, { clips, period, budget, flashSlots = 0, share
     if (!still) from = Math.max(0, Math.min(from, clip.duration - span - 0.05));
     else from = 0;
     const parts = used.get(clip.id) ?? [];
-    if (parts.length >= 2) { problems.push(`${clip.id} used more than twice`); continue; }
+    if (parts.length >= most) { problems.push(`${clip.id} used more than ${most === 2 ? 'twice' : `${most} times`}`); continue; }
     if (parts.some(([a, b]) => from < b && from + span > a)) {
       /* the second part moved past the first when the clip has room */
       const after = Math.max(...parts.map(([, b]) => b)) + 0.3;
@@ -165,7 +173,8 @@ export function parsePlan(answer, { clips, period, budget, flashSlots = 0, share
     used.set(clip.id, parts);
     shots.push({ clip: clip.id, path: clip.path, from: r3(from), beats, activity: text(item.activity, 48), brand: item.brand === true });
   }
-  if (shots.length < 3) return null;
+  /* fewer than three shots from three clips or more is a lazy answer; one clip may make one */
+  if (shots.length < Math.min(3, clips.length)) return null;
   const flashes = [...new Set((Array.isArray(v.flashes) ? v.flashes : []).map((id) => String(id).trim().toUpperCase()).filter((id) => byId.has(id)))];
   const skip = (Array.isArray(v.skip) ? v.skip : []).flatMap((s) => {
     const clip = byId.get(String(s?.clip ?? '').trim().toUpperCase());
@@ -173,7 +182,7 @@ export function parsePlan(answer, { clips, period, budget, flashSlots = 0, share
   });
   return {
     title: text(v.title, 70), subtitle: text(v.subtitle, 90), ending: text(v.ending, 120), closing: text(v.closing, 60),
-    flashes: fillFlashes(flashes, shots, flashSlots), shots: balanceBrand(fitBudget(shots, budget, byId, period), share, byId, period), skip,
+    flashes: fillFlashes(flashes, shots, flashSlots), shots: balanceBrand(fitBudget(shots, budget, byId, period, { reuse: clips.length < 3 }), share, byId, period), skip,
     problems,
   };
 }
@@ -200,14 +209,15 @@ export function parseSlotPlan(v, { byId, slots, flashSlots = 0, share = null }) 
   for (const item of v.shots) {
     const clip = byId.get(String(item?.clip ?? '').trim().toUpperCase());
     if (!clip) { problems.push(`unknown clip ${item?.clip}`); continue; }
-    if ((uses.get(clip.id) ?? 0) >= 2) { problems.push(`${clip.id} used more than twice`); continue; }
+    if ((uses.get(clip.id) ?? 0) >= usesOf(byId.size)) { problems.push(`${clip.id} used more than ${usesOf(byId.size) === 2 ? 'twice' : `${usesOf(byId.size)} times`}`); continue; }
     uses.set(clip.id, (uses.get(clip.id) ?? 0) + 1);
     const from = Number(item.from);
     shots.push({ clip: clip.id, path: clip.path, from: Number.isFinite(from) && from >= 0 ? from : 0, activity: text(item.activity, 48), brand: item.brand === true });
   }
-  if (shots.length < 3) return null;
+  if (shots.length < Math.min(3, byId.size)) return null;
   const skipped = new Set((Array.isArray(v.skip) ? v.skip : []).map((x) => String(x?.clip ?? '').trim().toUpperCase()));
-  const spares = [...byId.values()].filter((c) => !uses.has(c.id) && !skipped.has(c.id));
+  const spares = byId.size < 3 ? moreParts([...byId.values()].filter((c) => !skipped.has(c.id)), slots.length)
+    : [...byId.values()].filter((c) => !uses.has(c.id) && !skipped.has(c.id));
   const fitted = fitSlots(shots, slots, byId, spares);
   const used = new Set(fitted.shots.map((x) => x.clip));
   const flashes = [...new Set((Array.isArray(v.flashes) ? v.flashes : []).map((id) => String(id).trim().toUpperCase()).filter((id) => byId.has(id)))];
@@ -218,6 +228,9 @@ export function parseSlotPlan(v, { byId, slots, flashSlots = 0, share = null }) 
   return { ...words, skip: [...words.skip, ...fitted.dropped.filter((d) => !used.has(d.clip) && !words.skip.some((w) => w.clip === d.clip))],
     flashes: fillFlashes(flashes, fitted.shots, flashSlots), shots: fitted.shots, slots: fitted.slots, problems: [...problems, ...fitted.problems] };
 }
+
+/** With one or two clips, the clips again and again as spares: each a new part of its clip (fitSlots finds one clear). */
+const moreParts = (clips, n) => (clips.length ? Array.from({ length: n }, (_, i) => clips[i % clips.length]) : []);
 
 /** The slowest a clip is played to fill its slot. */
 const SLOWEST = 0.5;
@@ -307,7 +320,7 @@ export function fillFlashes(asked, shots, slots) {
  * The shots made to add up to `budget` beats (the first counted as 2): too many, long holds shorten and shots from
  * the middle go; too few, the shortest holds of clips with room grow a beat at a time.
  */
-export function fitBudget(shots, budget, byId, period) {
+export function fitBudget(shots, budget, byId, period, { reuse = false } = {}) {
   if (!budget) return shots;
   const count = (list) => list.reduce((s, x, i) => s + (i === 0 ? 2 : x.beats), 0);
   let out = shots.map((s) => ({ ...s }));
@@ -333,9 +346,11 @@ export function fitBudget(shots, budget, byId, period) {
     /* grow the shortest hold whose clip has a beat of room left (a jump cut's parts stay as they are) */
     let best = -1, bestRoom = 0;
     out.forEach((s, i) => {
-      if (i === 0 || s.beats >= 5 || out.filter((o) => o.clip === s.clip).length > 1) return;
+      if (i === 0 || s.beats >= 5 || (!reuse && out.filter((o) => o.clip === s.clip).length > 1)) return;
       const clip = byId.get(s.clip);
-      const room = clip.kind === 'still' ? 10 : clip.duration - s.from - (s.beats + 1) * period - 0.05;
+      /* with few clips, a part grows only up to the next part of its clip */
+      const next = reuse ? Math.min(...out.filter((o) => o !== s && o.clip === s.clip && o.from > s.from).map((o) => o.from - 0.3)) : Infinity;
+      const room = clip.kind === 'still' ? 10 : Math.min(clip.duration, next) - s.from - (s.beats + 1) * period - 0.05;
       if (room < 0) return;
       if (best < 0 || s.beats < out[best].beats || (s.beats === out[best].beats && room > bestRoom)) { best = i; bestRoom = room; }
     });
@@ -411,6 +426,9 @@ export function rulePlan({ clips, recipe, brief, timing }) {
     if (c.kind !== 'still' && c.duration < least) { skip.push({ clip: c.id, path: c.path, why: 'Too short to hold two beats.' }); return false; }
     return true;
   });
+  /* every clip too short: they are used anyway (slowed), there is nothing else */
+  if (!usable.length) { usable = ordered; skip.length = 0; }
+  const few = clips.length < 3;
   const clash = (c, n) => Math.abs(c.light - n.light) > 0.18 || Math.abs(c.warmth - n.warmth) > 0.14;
   usable = usable.filter((c, i, all) => {
     const prev = all[i - 1], next = all[i + 1];
@@ -432,17 +450,35 @@ export function rulePlan({ clips, recipe, brief, timing }) {
     const n = timing.slots.length;
     const pick = usable.length > n ? Array.from({ length: n }, (_, i) => usable[Math.round((i * (usable.length - 1)) / Math.max(1, n - 1))]) : usable;
     for (const c of usable) if (!pick.includes(c)) skip.push({ clip: c.id, path: c.path, why: 'Left out for time.' });
-    const fitted = fitSlots(pick.map((c) => ({ clip: c.id, path: c.path, from: c.kind === 'still' ? 0 : r3(c.duration * 0.3), activity: '', brand: false })), timing.slots, byId,
-      usable.filter((c) => !pick.includes(c)));
+    const fitted = fitSlots(pick.map((c) => ({ clip: c.id, path: c.path, from: few && c.kind !== 'still' ? 0 : c.kind === 'still' ? 0 : r3(c.duration * 0.3), activity: '', brand: false })), timing.slots, byId,
+      few ? moreParts(usable, n) : usable.filter((c) => !pick.includes(c)));
     return { title: rulesTitle(brief, recipe), subtitle: '', ending: '', closing: recipe.ending ?? '',
       flashes: fillFlashes([], fitted.shots, flashSlots), shots: fitted.shots, slots: fitted.slots, skip, problems: fitted.problems };
   }
-  const shots = usable.map((c) => ({ clip: c.id, path: c.path, from: c.kind === 'still' ? 0 : r3(Math.max(0, (c.duration - 2 * period) * 0.35)), beats: 2, activity: '', brand: false }));
+  const shots = few ? partsOf(usable, budget, period)
+    : usable.map((c) => ({ clip: c.id, path: c.path, from: c.kind === 'still' ? 0 : r3(Math.max(0, (c.duration - 2 * period) * 0.35)), beats: 2, activity: '', brand: false }));
   return {
     title: rulesTitle(brief, recipe),
     subtitle: '', ending: '', closing: recipe.ending ?? '',
-    flashes: fillFlashes([], shots, flashSlots), shots: fitBudget(shots, budget, byId, period), skip, problems: [],
+    flashes: fillFlashes([], shots, flashSlots), shots: fitBudget(shots, budget, byId, period, { reuse: few }), skip, problems: [],
   };
+}
+
+/**
+ * One or two clips made into the shots of a reel on the beat grid: two-beat parts of each, spread evenly through it in
+ * its own order (a picture once), as many as the budget asks and the clips hold.
+ */
+export function partsOf(clips, budget, period) {
+  const want = Math.max(1, Math.ceil(budget / 2));
+  const span = 2 * period;
+  const room = (c) => (c.kind === 'still' ? 1 : Math.max(1, Math.floor((c.duration - 0.1 + 0.3) / (span + 0.3))));
+  const total = clips.reduce((n, c) => n + room(c), 0);
+  return clips.flatMap((c) => {
+    const n = Math.max(1, Math.min(room(c), Math.round((want * room(c)) / total)));
+    if (c.kind === 'still') return [{ clip: c.id, path: c.path, from: 0, beats: 2, activity: '', brand: false }];
+    const gap = n > 1 ? (c.duration - 0.1 - n * span) / (n - 1) : 0;
+    return Array.from({ length: n }, (_, i) => ({ clip: c.id, path: c.path, from: r3(Math.max(0, i * (span + Math.max(0.3, gap)))), beats: 2, activity: '', brand: false }));
+  });
 }
 
 /** The plan: the agent's, else the rules'. Returns it with who made it (and why the rules did). */
