@@ -114,7 +114,7 @@
     "wordFxSample": "Words as said",
     "wordFxTrack": "For the whole track",
     "wordTimeGo": "Time by length",
-    "wordsUntimed": "These captions have no word times, so their words cannot come one by one yet.",
+    "wordsUntimed": "These captions have no word times. Picking an effect times each word by its length.",
     "place_top": "Top",
     "place_middle": "Middle",
     "place_bottom": "Bottom",

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readVtt, writeVtt } from 'promptcut/kernel/webvtt';
+import { cuePlain, readVtt, writeVtt } from 'promptcut/kernel/webvtt';
 import { library } from 'promptcut/plugin-server';
 import { mergeCaptionVtt, timelineCaptionVtt } from '../layers.mjs';
 
@@ -12,11 +12,14 @@ const words = [
   { start: 4.2, end: 4.8, text: 'Then' }, { start: 4.9, end: 5.6, text: 'more.' },
 ];
 const vtt = (clips) => timelineCaptionVtt(film, clips, words, 0, 6, 'quiet');
-const plain = (text) => readVtt(text).cues.map((c) => [c.id, c.text, Math.round(c.start * 100) / 100]);
+const plain = (text) => readVtt(text).cues.map((c) => [c.id, cuePlain(c.text), Math.round(c.start * 100) / 100]);
 
 test('a clip pulled longer: the words it shows now get captions, the others keep theirs and their fixes', () => {
   const before = readVtt(vtt([{ id: 'v1', src: 'a.mp4', time: [0, 2] }, { id: 'v2', src: 'a.mp4', at: 2, time: [4, 6] }]));
-  assert.deepEqual(before.cues.map((c) => c.text), ['Hello cloud.', 'Then', 'more.']);
+  assert.deepEqual(before.cues.map((c) => cuePlain(c.text)), ['Hello cloud.', 'Then', 'more.']);
+  /* each word carries the time it is said on the film, so word effects can light it then */
+  assert.equal(before.cues[0].text, '<00:00:00.100>Hello <00:00:00.700>cloud.');
+  assert.equal(before.cues[1].text, '<00:00:02.200>Then');
   /* the person fixed a word; the edit pulled v1 to 3 s and moved what follows (its captions too) 1 s on */
   const there = writeVtt({ ...before, cues: before.cues.map((c, i) => (i === 0 ? { ...c, text: 'Hello Claude.' } : { ...c, start: c.start + 1, end: c.end + 1 })) });
   const fresh = vtt([{ id: 'v1', src: 'a.mp4', time: [0, 3] }, { id: 'v2', src: 'a.mp4', at: 3, time: [4, 6] }]);
@@ -31,7 +34,7 @@ test('a clip cut shorter: the words gone lose their captions; a caption the pers
   const full = readVtt(vtt([{ id: 'v1', src: 'a.mp4', time: [0, 6] }]));
   const typed = { id: 'c9', start: 3, end: 3.5, settings: '', text: 'Subscribe!' };
   /* a fixed word does not make a caption typed: it goes with its footage */
-  const fixed = full.cues.map((c) => (c.text === 'Hello cloud.' ? { ...c, text: 'Hallo cloud.' } : c));
+  const fixed = full.cues.map((c) => (cuePlain(c.text) === 'Hello cloud.' ? { ...c, text: 'Hallo cloud.' } : c));
   const there = writeVtt({ ...full, cues: [...fixed, typed].sort((a, b) => a.start - b.start) });
   const fresh = vtt([{ id: 'v1', src: 'a.mp4', time: [4, 6], at: 4 }]);
   assert.deepEqual(plain(mergeCaptionVtt(there, fresh, words)).map((c) => c[1]), ['Subscribe!', 'Then', 'more.']);
@@ -45,7 +48,7 @@ test('pulled longer, then shorter again: the captions of the part cut away go, n
   const moved = readVtt(pulled);
   const back = writeVtt({ ...moved, cues: moved.cues.map((c) => (c.start >= 3 ? { ...c, start: c.start - 1, end: c.end - 1 } : c)) });
   const merged = readVtt(mergeCaptionVtt(back, vtt(short), words));
-  assert.deepEqual(merged.cues.map((c) => c.text), ['Hello cloud.', 'Then', 'more.']);
+  assert.deepEqual(merged.cues.map((c) => cuePlain(c.text)), ['Hello cloud.', 'Then', 'more.']);
   for (let i = 1; i < merged.cues.length; i++) assert.ok(merged.cues[i].start >= merged.cues[i - 1].end - 0.001, 'no two overlap');
 });
 
@@ -55,4 +58,12 @@ test('the same words said twice (a retake): each caption matches one fresh one, 
   const there = readVtt(one);
   const doubled = writeVtt({ ...there, cues: [...there.cues, { ...there.cues[0], id: 'c9', start: there.cues[0].start + 0.1 }] });
   assert.equal(readVtt(mergeCaptionVtt(doubled, one, twice)).cues.length, 1);
+});
+
+test('captions put in another style keep each word\'s time', async () => {
+  const { restyleVtt } = await import('../layers.mjs');
+  const quiet = vtt([{ id: 'v1', src: 'a.mp4', time: [0, 2] }]);
+  const bold = restyleVtt(quiet, 'bold');
+  assert.equal(readVtt(bold).cues[0].text, '<00:00:00.100><c.key>HELLO</c> <00:00:00.700>CLOUD.');
+  assert.equal(readVtt(restyleVtt(bold, 'quiet')).cues[0].text, '<00:00:00.100>Hello <00:00:00.700>cloud.');
 });

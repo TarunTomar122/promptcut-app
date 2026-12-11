@@ -128,6 +128,8 @@ const DEMO_CSS = WORD_EFFECTS.map((e) => [
 export function WordEffects({ vtt, onWrite }: { vtt: Vtt; onWrite: (next: Vtt, step?: string) => void }) {
   const t = useT();
   const timed = vtt.cues.some((c) => /<\d+:\d{2}/.test(c.text));
+  /* words with no times of their own: timed by their length, so a picked effect shows at once */
+  const withTimes = (v: Vtt): Vtt => (timed ? v : { ...v, cues: v.cues.map((c) => ({ ...c, text: timedText(cuePlain(c.text), c.start, c.end) })) });
   const { id, color } = wordEffectOf(vtt);
   const fx = WORD_EFFECTS.find((e) => e.id === id);
   const sample = t('plugin.cut.captionTrack.wordFxSample');
@@ -151,7 +153,7 @@ export function WordEffects({ vtt, onWrite }: { vtt: Vtt; onWrite: (next: Vtt, s
       <div className="grid grid-cols-3 gap-1.5">
         {WORD_EFFECTS.map((e) => (
           <Tile key={e.id} fx={e} units={units} on={id === e.id} label={t(`plugin.cut.captionTrack.wordFx_${e.id}`)} color={color}
-            onPick={() => onWrite(withWordEffect(vtt, e.id, color))} />
+            onPick={() => onWrite(withWordEffect(withTimes(vtt), e.id, color))} />
         ))}
       </div>
       {fx?.color ? (

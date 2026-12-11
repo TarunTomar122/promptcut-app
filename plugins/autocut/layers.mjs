@@ -4,7 +4,7 @@ import { dirname, posix } from 'node:path';
 import { chainOf, compile, cubeText, isImportedLut, parseCube, withChain, withLayer, withScreen } from 'promptcut/color';
 import { HttpError, inside, readable, writeAtomic } from 'promptcut/plugin-server';
 import { segmentLine, SUBTITLE_SEGMENT_RULES } from 'promptcut/kernel/server/subtitle-segments';
-import { cueEscape, cuePlain, readVtt, writeVtt } from 'promptcut/kernel/webvtt';
+import { cueEscape, cueNodes, cuePlain, readVtt, vttTime, writeVtt } from 'promptcut/kernel/webvtt';
 import { isFiller, keptWords, spanIndex } from './planner.mjs';
 import { backgroundMixer, fitLook, fittedCube } from './grade-fit.mjs';
 
@@ -154,12 +154,33 @@ const CAPTIONS = {
   boxed: { chars: 36, css: 'font: 650 4.3vh system-ui, sans-serif; color: white; background-color: rgba(18, 18, 18, .91);' },
 };
 
-function captionText(text, preset) {
-  const corrected = text.replace(/\bcloud\b(?=\s+(?:work|code|cowork)\b)/gi, 'Claude');
-  if (preset !== 'bold') return cueEscape(corrected);
-  const words = corrected.toUpperCase().split(/\s+/);
-  const index = words.reduce((best, word, i) => word.replace(/\W/g, '').length > words[best].replace(/\W/g, '').length ? i : best, 0);
-  return words.map((word, i) => i === index ? `<c.key>${cueEscape(word)}</c>` : cueEscape(word)).join(' ');
+/* a caption's words, each with the time it is said written before it (`times`: where in the text a word starts and
+   when, seconds on the film), so word effects (::cue(:past), ::cue(:future)) light them one by one as they are said */
+function captionText(text, preset, times = []) {
+  const words = [...text.matchAll(/\S+/g)].map((m) => ({
+    text: m[0], at: times.find((x) => x.index >= m.index && x.index < m.index + m[0].length)?.at ?? null,
+  }));
+  words.forEach((w, i) => { if (/^(?:work|code|cowork)\b/i.test(words[i + 1]?.text ?? '')) w.text = w.text.replace(/\bcloud$/i, 'Claude'); });
+  const bold = preset === 'bold';
+  if (bold) for (const w of words) w.text = w.text.toUpperCase();
+  const key = bold ? words.reduce((best, w, i) => w.text.replace(/\W/g, '').length > words[best].text.replace(/\W/g, '').length ? i : best, 0) : -1;
+  return words.map((w, i) => (w.at == null ? '' : `<${vttTime(w.at)}>`) + (i === key ? `<c.key>${cueEscape(w.text)}</c>` : cueEscape(w.text))).join(' ');
+}
+
+/* what a cue says, and where in that each of its timestamps falls (on the next word after it) */
+function cueTimes(text) {
+  let plain = '';
+  const times = [];
+  let last = null;
+  const walk = (nodes) => {
+    for (const n of nodes) {
+      if (n.type === 'tag') { walk(n.children); continue; }
+      if (n.t != null && n.t !== last && /\S/.test(n.text)) { times.push({ index: plain.length + n.text.search(/\S/), at: n.t }); last = n.t; }
+      plain += n.text;
+    }
+  };
+  walk(cueNodes(text));
+  return { plain, times };
 }
 
 const captionStyle = (preset) => `::cue { ${CAPTIONS[preset].css} }${preset === 'bold' ? '\n::cue(.key) { color: #ffe34d; }' : ''}`;
@@ -174,9 +195,9 @@ export function restyleVtt(text, preset) {
   if (!parsed?.cues?.length || !CAPTIONS[preset]) return null;
   const sentence = (plain) => plain.toLowerCase().replace(/(^\s*|[.!?]\s+)([a-z])/g, (_, gap, c) => gap + c.toUpperCase()).replace(/\bi\b/g, 'I');
   const cues = parsed.cues.map((cue) => {
-    const plain = cuePlain(cue.text);
+    const { plain, times } = cueTimes(cue.text);
     const shouting = plain === plain.toUpperCase() && /[A-Z]/.test(plain);
-    return { ...cue, text: captionText(preset !== 'bold' && shouting ? sentence(plain) : plain, preset) };
+    return { ...cue, text: captionText(preset !== 'bold' && shouting ? sentence(plain) : plain, preset, times) };
   });
   return writeVtt({ ...parsed, cues, styles: [captionStyle(preset)] });
 }
@@ -296,8 +317,9 @@ function placedCaptionVtt(words, duration, preset, offset) {
     for (const part of segmentLine({ text, marks, startMs: marks[0].startMs, endMs }, rules)) {
       const start = Math.max(0, part.startMs / 1000);
       const end = Math.min(duration, Math.max(start + 0.15, part.endMs / 1000));
+      const times = (part.marks ?? []).map((m) => ({ index: m.index, at: Math.min(end, Math.max(start, m.startMs / 1000)) + offset }));
       if (end > start) cues.push({ id: `c${cues.length + 1}`, start: start + offset, end: end + offset,
-        settings: 'line:90% position:50% align:center size:86%', text: captionText(part.text, preset) });
+        settings: 'line:90% position:50% align:center size:86%', text: captionText(part.text, preset, times) });
     }
     phrase = [];
   };

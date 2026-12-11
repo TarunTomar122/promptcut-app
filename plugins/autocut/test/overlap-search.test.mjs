@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readVtt } from 'promptcut/kernel/webvtt';
+import { cuePlain, readVtt } from 'promptcut/kernel/webvtt';
 import { library } from 'promptcut/plugin-server';
 import { cutPlan, spanIndex } from '../planner.mjs';
 import { clearCut, joinIssues } from '../verify.mjs';
@@ -98,7 +98,7 @@ test('a clip over the middle of a long word captions it', async () => {
   const film = await library('film');
   const words = [{ text: 'Hello', start: 0, end: 10 }, { text: 'there', start: 1, end: 1.2 }, { text: 'again.', start: 12, end: 12.5 }];
   const text = timelineCaptionVtt(film, [{ id: 'v', src: 'a.mp4', time: [4, 8] }], words, 0, 13, 'quiet');
-  assert.deepEqual(readVtt(text).cues.map((cue) => cue.text), ['Hello']);
+  assert.deepEqual(readVtt(text).cues.map((cue) => cuePlain(cue.text)), ['Hello']);
 });
 
 test('untranscribed finds the same holes as the old cut of each stretch word by word', () => {
