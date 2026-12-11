@@ -88,22 +88,22 @@ export const VIDEO_LIBRARY = {
    "name": "YouTube",
    "items": [
     {
-     "id": "i9TvUGeTltE",
-     "url": "https://www.youtube.com/watch?v=i9TvUGeTltE",
-     "cover": "https://i.ytimg.com/vi/i9TvUGeTltE/hqdefault.jpg",
-     "length": "11:09",
-     "title": "Clean studio tech talk",
-     "embed": "https://www.youtube-nocookie.com/embed/i9TvUGeTltE?autoplay=1&rel=0",
+     "id": "wajoP_5Cpw8",
+     "url": "https://www.youtube.com/watch?v=wajoP_5Cpw8",
+     "cover": "https://i.ytimg.com/vi/wajoP_5Cpw8/maxresdefault.jpg",
+     "length": "5:56",
+     "title": "Fast tech news, memes and screenshots",
+     "embed": "https://www.youtube-nocookie.com/embed/wajoP_5Cpw8?autoplay=1&rel=0",
      "via": "YouTube",
      "wide": true
     },
     {
-     "id": "1_qcGHcEgQo",
-     "url": "https://www.youtube.com/watch?v=1_qcGHcEgQo",
-     "cover": "https://i.ytimg.com/vi/1_qcGHcEgQo/hqdefault.jpg",
-     "length": "11:43",
-     "title": "Talking head with lots of B-roll",
-     "embed": "https://www.youtube-nocookie.com/embed/1_qcGHcEgQo?autoplay=1&rel=0",
+     "id": "FluKUJyeYD8",
+     "url": "https://www.youtube.com/watch?v=FluKUJyeYD8",
+     "cover": "https://i.ytimg.com/vi/FluKUJyeYD8/maxresdefault.jpg",
+     "length": "7:27",
+     "title": "A first look, B-roll on every line",
+     "embed": "https://www.youtube-nocookie.com/embed/FluKUJyeYD8?autoplay=1&rel=0",
      "via": "YouTube",
      "wide": true
     }
