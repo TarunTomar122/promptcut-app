@@ -1,6 +1,7 @@
 import { CircleArrowDown, Loader2 } from 'lucide-react';
 
 import { useT } from '@/i18n';
+import { showUpdate } from '@/lib/desktop-release';
 import { useHostUpdate } from '../lib/host';
 import { Tooltip } from './Tooltip';
 
@@ -41,7 +42,7 @@ export function UpdateButton() {
     <>
       {available && !waiting ? <span className={muted}>{words('update.available')} ·</span> : null}
       <Tooltip label={waiting ?? words(available ? 'update.available' : 'update.ready')} side="bottom">
-        <button type="button" onClick={() => void restart()}
+        <button type="button" onClick={available ? showUpdate : () => void restart()}
           className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-md bg-[var(--accent-soft)] px-2 text-[12px] font-medium text-[var(--accent)] transition hover:brightness-110">
           <CircleArrowDown size={14} />
           {t(available ? 'update.update' : 'update.restart')}

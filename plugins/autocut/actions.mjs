@@ -15,6 +15,7 @@ import { fetchVideo, STUDIED, WHOLE } from './like-video/reference.mjs';
 import { makeLikeVideo } from './like-video/index.mjs';
 import { findFootage } from './footage.mjs';
 import { footageIndex } from './footage-index.mjs';
+import { referenceShots as studyShots } from './reference-shots.mjs';
 import { makeMoments } from './moments.mjs';
 import { footageJobs, runFootageJob, startFootageJob } from './footage-jobs.mjs';
 
@@ -91,6 +92,9 @@ export const referenceVideo = (input, context) => action(async () => {
     ...(length > WHOLE ? { excerptSeconds: STUDIED } : {}),
   };
 });
+
+export const referenceShots = (input, context) => action(() =>
+  studyShots(context.project ?? context.cwd, input.file, { signal: context.signal }));
 
 export const direction = (_input, context) => action(async () => ({
   direction: directionNote(await selectedDirection(context.project ?? context.cwd)) || 'Auto',

@@ -938,6 +938,7 @@ function requestCard(prompt: string) {
       files = names(lines[2]!);
       pieces.push(lines[3]!.split(' If music fits')[0]!);
       let i = 4;
+      if (lines[i] === 'Study the shot breakdown and storyboard if available. Adapt the timing and layers to my footage and brief.') i++;
       if (lines[i]?.startsWith('Target length: ')) pieces.push(value(lines[i++]!));
       if (lines[i]?.startsWith('Read my creative brief: ')) files.push(...names(lines[i++]!));
       if (lines[i]?.startsWith('Downloaded reference for analysis: ".promptcut/cache/like-video/')) i++;

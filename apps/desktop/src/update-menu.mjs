@@ -9,7 +9,7 @@ import { UPDATE_DIALOG_WORDS } from './i18n/update-dialogs.mjs';
  * The check takes the menu's language (one of Studio's, i18n/language.mjs `appLanguage`).
  * @param {{ controller: { check: () => Promise<any>, restart: () => Promise<{ ok: boolean, error?: string }> },
  *           showMessage: (options: Electron.MessageBoxOptions) => Promise<{ response: number }>, focusWindow: () => void,
- *           productName?: string, offer?: { notes: () => string } | null }} options
+ *           productName?: string, offer?: { notes: () => string, present?: () => boolean } | null }} options
  * `offer`: updates that download only when the person says (updates.mjs `updatesUrl`): one found is offered with Update,
  * which downloads and installs it (`restart`), its progress in the top bar.
  */
@@ -41,6 +41,7 @@ export function createManualUpdateCheck({ controller, showMessage, focusWindow, 
         if (!result.ok && words.errors[result.error]) await say({ type: 'warning', message: words.notRestarting, detail: error(result.error) });
       } else if (offer && state.status === 'available') {
         focusWindow();
+        if (offer.present?.()) return;
         const { response } = await say({
           type: 'info', message: fill(words.available, { version }), detail: offer.notes() || fill(words.availableDetail),
           buttons: [words.update, words.later], defaultId: 0, cancelId: 1,

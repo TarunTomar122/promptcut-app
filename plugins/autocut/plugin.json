@@ -1086,6 +1086,20 @@
           "command": "broll-remove",
           "run": "actions.mjs#brollRemove"
         },
+        "reference-shots": {
+          "title": { "en": "Study reference shots" },
+          "description": "Inspect a project video or the file returned by reference-video. Get a VIDEO.md breakdown, estimated cuts and a numbered storyboard. Local analysis only. Leaves the timeline unchanged.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": { "file": { "type": "string", "minLength": 1, "maxLength": 8192 } },
+            "required": ["file"],
+            "additionalProperties": false
+          },
+          "args": ["file"],
+          "command": "reference-shots",
+          "run": "actions.mjs#referenceShots"
+        },
         "reference-video": {
           "title": { "en": "Inspect a reference video" },
           "description": "Get a viewing copy of a public reference in the project cache for your own inspection. Leaves the timeline unchanged. Long sources may be excerpted.",

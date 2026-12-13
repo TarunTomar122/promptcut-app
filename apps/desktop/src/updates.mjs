@@ -66,7 +66,7 @@ export function startUpdates({ updatesUrl = '', bundleId = '', credentials = () 
   let failed = false;
   /* a new check starts clean: registered before the controller's, so the state it publishes says so */
   feed.on('checking-for-update', () => { failed = false; });
-  const shown = (state) => (server ? { ...state, ask: true, failed } : state);
+  const shown = (state) => (server ? { ...state, ask: true, failed, notes: state.availableVersion ? feed.notes().slice(0, 2000) : '' } : state);
 
   const logFile = join(dataDir, 'logs', 'updates.log');
   let logged = '';
@@ -167,7 +167,15 @@ export function startUpdates({ updatesUrl = '', bundleId = '', credentials = () 
     restart: server ? update : controller.restart,
     manualCheck: createManualUpdateCheck({
       controller: server ? { check: controller.check, restart: update } : controller, productName, showMessage, focusWindow: focus,
-      offer: server ? { notes: feed.notes } : null,
+      offer: server ? {
+        notes: feed.notes,
+        present: () => {
+          const win = getWindow();
+          if (!win || win.isDestroyed()) return false;
+          onState({ ...shown(controller.snapshot()), showOffer: true });
+          return true;
+        },
+      } : null,
     }),
     channel: () => channel,
     /**

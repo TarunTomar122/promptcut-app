@@ -12,6 +12,9 @@ import { api } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { RELEASE, WHATS_NEW_EVENT, compareVersions, releaseNotes, type NoteKind, type ReleaseNotes } from '@/lib/whats-new';
 
+import { studioHost } from '@/lib/host';
+import { DesktopUpdates } from './DesktopUpdates';
+
 const KINDS: readonly NoteKind[] = ['new', 'improved', 'fixed'];
 const KIND_ICON: Record<NoteKind, React.ReactNode> = {
   new: <Sparkles size={14} aria-hidden />,
@@ -19,7 +22,11 @@ const KIND_ICON: Record<NoteKind, React.ReactNode> = {
   fixed: <Wrench size={14} aria-hidden />,
 };
 
-export function WhatsNew() {
+export function WhatsNew({ home }: { home: boolean }) {
+  return studioHost?.update?.onState ? <DesktopUpdates home={home} /> : <StudioNotes />;
+}
+
+function StudioNotes() {
   const t = useT();
   const [shown, setShown] = React.useState<ReleaseNotes | null>(null);
   /** the version to mark seen when closed (after an update), null when opened on asking */

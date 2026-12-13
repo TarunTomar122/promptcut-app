@@ -152,6 +152,14 @@ export const en = {
   },
   /* the app's update, ready to install (Promptcut's top bar, in an app that has updates: lib/host.ts `update`) */
   update: {
+    newTitle: "A new version of Promptcut is ready",
+    installedLabel: "What’s new",
+    offerLabel: "Update available",
+    install: "Update and restart",
+    done: "Got it",
+    hide: "Hide",
+    starting: "Starting download…",
+    downloadProgress: "Downloading · {percent}%",
     cardTitle: "New version {version}",
     cardNote: "Restart to update, or it installs when you quit.",
     later: "Later",

@@ -1,4 +1,5 @@
 /** Project browser: sidebar folders, history, path, and direct file selection. */
+import { UpdateButton } from './UpdateButton';
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import { DropStart } from './DropStart';
 import { HomeLibrary, HomeStart, type HomeSelection } from './HomeStart';
@@ -696,7 +697,7 @@ export function ProjectsView({
             })}
           </nav>
           {/* at the bar's right, as the editor's own buttons are: New project, with the other ways in its menu */}
-          {barEnd ? <><span className="side-page-fill" />{barEnd}</> : null}
+          {barEnd ? <><span className="side-page-fill" /><UpdateButton />{barEnd}</> : null}
         </SidePageBar>
         {/* the place's head in a folder: its name, New at its right. At the top level the start (DropStart) is the head */}
         {folderId ? <SidePageHead

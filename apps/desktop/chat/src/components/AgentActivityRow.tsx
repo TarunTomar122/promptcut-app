@@ -431,7 +431,7 @@ function ActRow({ item, inCard = false }: { item: AgentActivityItem; inCard?: bo
   const technical = useDeveloperMode();
   const command = !technical && item.label === 'act.command.run';
   const detail = item.detail ?? '';
-  const activity = /reference-video/.test(detail) ? 'Reading the reference' : /promptcut look/.test(detail) ? 'Checking frames'
+  const activity = /reference-shots/.test(detail) ? 'Studying shots and timing' : /reference-video/.test(detail) ? 'Reading the reference' : /promptcut look/.test(detail) ? 'Checking frames'
     : /promptcut render/.test(detail) ? 'Rendering video' : /ffprobe/.test(detail) ? 'Checking media' : 'Working on the project';
   const t = useT();
   return (

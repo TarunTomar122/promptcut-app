@@ -394,6 +394,8 @@ export interface HostUpdateState {
   checkedAt: number | null;
   error: string | null;
   /** an update that downloads only when the person clicks Update (the app's release server): `failed`, the last click did not work */
+  notes?: string;
+  showOffer?: boolean;
   ask?: boolean;
   failed?: boolean;
 }

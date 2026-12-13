@@ -29,6 +29,7 @@ export function styleRequest(input: StyleRequest): string {
     'Reference: ' + quote(input.reference),
     sources('My material', input.clips, 'assets'),
     sound + (input.edit !== 'music' ? ' If music fits, use my material or the library. Leave out the reference audio.' : ''),
+    'Study the shot breakdown and storyboard if available. Adapt the timing and layers to my footage and brief.',
     input.length && `Target length: ${input.length} seconds.`,
     input.briefPath && 'Read my creative brief: ' + quote(input.briefPath),
     input.localReference && 'Downloaded reference for analysis: ' + quote(input.localReference),

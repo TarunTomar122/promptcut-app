@@ -64,3 +64,15 @@ test('with an offer (updates that wait for a click), an available update asks, a
     assert.equal(restarts, started);
   }
 });
+
+test('a manual check offers the update once in Studio, falling back to native if unavailable', async () => {
+  for (const visible of [true, false]) {
+    const calls = [];
+    await createManualUpdateCheck({
+      controller: { check: async () => ({ status: 'available', availableVersion: '0.6.0' }), restart: () => assert.fail() },
+      offer: { notes: () => 'Plain text', present: () => { calls.push('studio'); return visible; } },
+      showMessage: async m => { calls.push(m.detail); return { response: 1 }; }, focusWindow() {},
+    })();
+    assert.deepEqual(calls, visible ? ['studio'] : ['studio', 'Plain text']);
+  }
+});

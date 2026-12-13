@@ -115,7 +115,7 @@ test("OpenCode: every skill denied but its own, Promptcut's and those let in; Pi
   const config = JSON.parse(oc.env.OPENCODE_CONFIG_CONTENT);
   /* Promptcut's own first, a skill after those it builds on (how a film is written, its media, its canvas); then the project's brand and
      lyric-pv and the one installed from Discover */
-  const names = ['promptcut-film', 'promptcut-media', 'promptcut-canvas', 'promptcut-autocut', 'promptcut-best-moments',
+  const names = ['promptcut-film', 'promptcut-media', 'promptcut-canvas', 'promptcut-autocut', 'promptcut-best-moments', 'promptcut-broll-animation',
     'promptcut-footage-search', 'promptcut-punch-in', 'promptcut-screen-zoom', 'promptcut-speed-loading',
     'project-brand', 'local-lyric-pv', 'promptcut-replicate'];
   assert.deepEqual(config.permission.skill, { '*': 'deny', 'customize-opencode': 'allow', ...Object.fromEntries([...names, 'research'].sort().map((n) => [n, 'allow'])) });
@@ -123,6 +123,9 @@ test("OpenCode: every skill denied but its own, Promptcut's and those let in; Pi
   assert.match(config.skills.paths[0], /agent-skills[\\/].+[\\/]skills$/);
   const pi = await sessionSkills('byok', { cwd: w.project, home: w.home, dataDir: w.dataDir, mine: join(w.promptcutHome, 'skills'), prefsHome: w.promptcutHome });
   assert.deepEqual(pi.piSkills.names, names);
+  const film = readFileSync(join(pi.piSkills.paths[0], 'promptcut-film', 'SKILL.md'), 'utf8');
+  assert.match(film, /promptcut reference-shots/);
+  assert.match(film, /numbered storyboard/);
   const kimi = await sessionSkills('kimi', { cwd: w.project, home: w.home, dataDir: w.dataDir, mine: join(w.promptcutHome, 'skills'), prefsHome: w.promptcutHome });
   assert.deepEqual(kimi.log.promptcut, names);
   assert.equal(kimi.log.filtered, false);

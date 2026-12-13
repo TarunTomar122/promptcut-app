@@ -12,6 +12,7 @@ import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host
 import { showWhatsNew } from '@/lib/whats-new';
 
 import { hasNotes } from '../WhatsNew';
+import { showUpdate, DESKTOP_RELEASE } from '@/lib/desktop-release';
 import { api, type StudioVersion } from '@/api';
 import { AgentsSection } from './AgentsSection';
 import { Onboarding, useSpeechSetup } from '../onboarding/Onboarding';
@@ -336,7 +337,7 @@ function AppAboutGroup() {
     : errorText;
   const control = !s ? null
     : s.status === 'current' ? <SettingsButton onClick={check}>{t('settings.about.check')}</SettingsButton>
-    : s.ask && s.availableVersion && (s.status === 'available' || s.failed || s.error === 'install-failed' || s.error === 'unsure') ? <SettingsButton variant="primary" onClick={restart}>{t('update.update')}</SettingsButton>
+    : s.ask && s.availableVersion && (s.status === 'available' || s.failed || s.error === 'install-failed' || s.error === 'unsure') ? <SettingsButton variant="primary" onClick={showUpdate}>{t('update.update')}</SettingsButton>
     : s.status === 'error' ? <SettingsButton onClick={check}>{t('settings.about.appRetry')}</SettingsButton>
     : s.status === 'ready' ? <SettingsButton variant="primary" onClick={restart}>{t('update.restart')}</SettingsButton>
     : null;
@@ -348,7 +349,7 @@ function AppAboutGroup() {
         description={description}
         control={control}
       >
-        {hasNotes(s?.version) ? <WhatsNewLink /> : null}
+        {s?.version === DESKTOP_RELEASE.version ? <WhatsNewLink /> : null}
         {s?.status === 'downloading' ? (
           <div className="h-1 overflow-hidden rounded-full bg-[var(--bg-field)]" role="progressbar" aria-valuenow={Math.round(s.progress)} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full rounded-full bg-[var(--accent)] transition-[width]" style={{ width: `${Math.max(2, s.progress)}%` }} />

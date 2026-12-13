@@ -7,12 +7,13 @@ import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import * as React from 'react';
 import { ArrowDownToLine, Loader2, X } from 'lucide-react';
 import { useT } from '@/i18n';
+import { showUpdate, LATER_KEY } from '@/lib/desktop-release';
 import { useHostUpdate } from '@/lib/host';
 import styles from './UpdateNotice.module.css';
 
 const WAITING = { 'agent-busy': 'update.agentBusy', exporting: 'update.exporting', 'install-failed': 'update.installFailed', unsure: 'update.unsure', failed: 'update.failed', paused: 'update.paused' } as const;
 const INSTALL_WAITING = { 'agent-busy': 'update.waitAgent', exporting: 'update.waitExport' } as const;
-const LATER_KEY = 'promptcut.update.later';
+
 
 export function UpdateNotice() {
   const t = useT();
@@ -42,7 +43,7 @@ export function UpdateNotice() {
           <X size={13} aria-hidden />
         </button>}
       </div>
-      {!installing && !downloading && <button type="button" className={styles.restart} data-update-restart onClick={() => void restart()}>{t(available ? 'update.update' : 'update.restart')}</button>}
+      {!installing && !downloading && <button type="button" className={styles.restart} data-update-restart onClick={available ? showUpdate : () => void restart()}>{t(available ? 'update.update' : 'update.restart')}</button>}
     </section>
   );
 }

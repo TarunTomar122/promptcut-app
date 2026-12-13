@@ -12,6 +12,7 @@ test('reference and footage stay distinct, regardless of URL, format or audio pr
     for (const edit of ['auto', 'voice', 'music'] as const) {
       const message = styleRequest({ ...request, reference, edit });
       for (const value of [reference, ...request.clips, request.brief!, request.briefPath!, '45 seconds', 'editable']) assert.ok(message.includes(value));
+      assert.match(message, /shot breakdown and storyboard/);
       assert.doesNotMatch(message, /promptcut |like-video|preset|module|recipe/);
       if (edit === 'voice') assert.match(message, /Keep my voice/);
     }
