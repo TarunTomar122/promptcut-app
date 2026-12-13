@@ -43,7 +43,7 @@ import { useAgentWorking } from '../lib/agent-working';
 import { startWork, useAutoRun } from '../lib/auto-run';
 import { useLiveEdit } from '../lib/live-edit';
 import { LiveEditLayer } from './LiveEditLayer';
-import { CopyFootage, FootageStatus } from './CopyFootage';
+import { CopyFootage, FootageStatus, OriginalStrip, useOriginalPreview } from './CopyFootage';
 import { FirstHints } from './FirstHints';
 import { EditShowLayer } from './EditShowLayer';
 import { ProcessingVeil, RunStatus, runIsStatus } from './ProcessingVeil';
@@ -5038,12 +5038,14 @@ export function ProjectView({ projectId, onProject }: {
   const stage = layoutFilm?.stage ?? { w: 1920, h: 1080 };
   stageRef.current = stage;
   const empty = !film.film?.tracks.some((tr) => tr.clips.length);
-  const copyingStyle = autoRun?.operation === 'reel' || autoRun?.operation === 'like-video';
+  const copyingStyle = (autoRun?.operation === 'reel' || autoRun?.operation === 'like-video')
+    && !autoRun.stopped && !autoRun.note && !autoRun.failed;
   const pendingFootage = React.useMemo(() => {
     if (!empty) return [];
     return (listing?.files ?? []).filter(f => (f.kind === 'video' || f.kind === 'image' || f.kind === 'audio')
       && /^assets\/[^/]+$/i.test(f.path) && !fromLibrary(f.path));
   }, [empty, listing]);
+  const originalPreview = useOriginalPreview(projectId, pendingFootage, mediaSources);
   /* the canvas (the stage in film.html), from the viewer's ratio button or the inspector: another shape
      keeps the canvas's short side (canvasFor; a typed size is that size), and every picture on it is scaled by one
      factor into the new canvas, centered, in the same edit (one undo). Laying the film out again for the new canvas
@@ -6464,8 +6466,8 @@ export function ProjectView({ projectId, onProject }: {
                             target={libraryPreviewBar} onLetGo={letGoTrial} onAdd={libraryTrial.kind === 'group' ? undefined : () => addTried(libraryTrial)} onTemplateState={onTemplateState}
                             onDownloadFailed={onLibraryDownloadFailed} /> : null}
                         </div>
-                        {pendingFootage.length && !fullscreen && !libraryTrial && !coverLiveOn && !filmProblem ? (
-                          <CopyFootage key={projectId} sources={mediaSources} projectId={projectId} files={pendingFootage} />
+                        {originalPreview && !fullscreen && !libraryTrial && !coverLiveOn && !filmProblem ? (
+                          <CopyFootage key={projectId} {...originalPreview} />
                         ) : null}
                         {!viewerReady && !empty && !previewError && !filmProblem ? (
                           <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black">
@@ -6778,7 +6780,9 @@ export function ProjectView({ projectId, onProject }: {
                     onSelectedChange={onTimelineSelected}
                     waveUrl={waveUrl}
                     history={timelineHistory}
-                    {...(pendingFootage.length ? { emptyHint: copyingStyle || agentWorking ? 'Creating your edit · The timeline will appear here.' : 'Your footage is ready · Your edit will appear here.' } : {})}
+                    emptyContent={originalPreview && !filmProblem && (
+                      <OriginalStrip originals={originalPreview} working={copyingStyle || agentWorking} />
+                    )}
                     status={timelineStatus}
                     {...tools.timeline}
                     rulerMenu={timelineRulerMenu}

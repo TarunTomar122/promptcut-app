@@ -36,6 +36,11 @@ export interface FilmSound { clip: string; src: string; stream?: number; at: num
 export declare class FilmPage {
   static open(browser: Browser, origin: string, entry: string, opts?: { scale?: number; size?: { w: number; h: number } | null; transparent?: boolean; black?: boolean; readyMs?: number; offline?: boolean; network?: PageNetwork; waitMs?: number; onVideoNotShown?: () => Promise<boolean> }): Promise<FilmPage>;
   page: Page;
+  browser: Browser;
+  origin: string;
+  entry: string;
+  cdp: import('playwright-core').CDPSession;
+  externalRequests: Set<string>;
   meta: FilmMeta;
   problems: Array<{ kind: string; message: string }>;
   /**

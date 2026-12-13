@@ -783,7 +783,7 @@ export interface TimelineProps {
   history?: TimelineHistory;
   /** Work going on by itself, or what it just set (ProcessingVeil's RunStatus): said in the toolbar's status place. */
   status?: React.ReactNode;
-  emptyHint?: string;
+  emptyContent?: React.ReactNode;
   /** Selection, when owned outside (the Inspector). Kept internally without it. */
   selected?: readonly string[];
   onSelectedChange?: (ids: readonly string[]) => void;
@@ -1131,7 +1131,7 @@ export const Timeline = React.memo(function Timeline({
   waveUrl,
   history,
   status,
-  emptyHint,
+  emptyContent,
   selected: selectedProp,
   onSelectedChange,
   onTargetChange,
@@ -5544,18 +5544,14 @@ export const Timeline = React.memo(function Timeline({
               </div>
             ) : null}
             {!hasLanes && !landings.length ? (
-              /* empty timeline: a dashed drop hint. Drops are handled on the whole right column, so dropping on the
-                 hint adds the first clip and its track. */
-              <div className="flex h-full items-center" style={{ marginLeft: coverInset }}>
-                <div
-                  data-timeline-empty=""
-                  className="pointer-events-none flex h-[70px] max-h-full w-full items-center gap-4 rounded-[8px] border border-dashed border-[var(--border-strong)] bg-[var(--tl-empty-drop)] px-6"
-                >
-                  <Film size={16} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
-                  <p className="text-[12px] font-medium text-[var(--text)]">
-                    {emptyHint ?? t('plugin.cut.timeline.emptyStudio')}
-                  </p>
-                </div>
+              /* The whole column still accepts drops while the originals are shown. */
+              <div className="flex h-full items-center" style={{ marginLeft: coverInset }} data-timeline-empty="">
+                {emptyContent || (
+                  <div className="pointer-events-none flex h-[70px] max-h-full w-full items-center gap-4 rounded-[8px] border border-dashed border-[var(--border-strong)] bg-[var(--tl-empty-drop)] px-6">
+                    <Film size={16} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
+                    <p className="text-[12px] font-medium text-[var(--text)]">{t('plugin.cut.timeline.emptyStudio')}</p>
+                  </div>
+                )}
               </div>
             ) : (
               <div

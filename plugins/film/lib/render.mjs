@@ -7,6 +7,8 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { clipKind, FILM_FILE } from './film-doc.mjs';
 import { alphaCompositeFilter, broken, chipDelivery, encoders, FRAMES_709, hardwareEncoder, holdsQuality, prores709, unheld } from 'promptcut/kernel/encoders';
 import { memoryError } from 'promptcut/kernel/browser-memory';
+import { forwardMix } from './forward-mix.mjs';
+import { macPlan, macExport, macParts, MacFallback } from './mac-export.mjs';
 import { encoderWait } from './encoder-wait.mjs';
 import { FilmPage, launch, SOFTWARE_GL } from './host.mjs';
 import { exactRate, ffmpegRate } from './rate.mjs';
@@ -90,6 +92,15 @@ export function outOfMemory(e, workers) {
 }
 
 export async function render(args, opts = {}) {
+  try { return await renderPass(args, opts); }
+  catch (e) {
+    if (!(e instanceof MacFallback) || opts.signal?.aborted) throw e;
+    if (process.env.PROMPTCUT_EXPORT_TRACE) console.error('Metal fallback', e.cause);
+    return await renderPass(args, { ...opts, metal: false });
+  }
+}
+
+async function renderPass(args, opts) {
   const started = Date.now();
   /* how far the work before the first frame has got, 0 to 1, for a host to show (Studio's export) */
   const prepared = (/** @type {number} */ k) => opts.onPrepare?.(k);
@@ -226,7 +237,12 @@ export async function render(args, opts = {}) {
      High, Master and camera cleanup have dedicated intermediates; one that can't be made is drawn as it is, and said. Made before the
      footage is looked at: a graded clip's copy is what is read straight (direct.mjs), and what its frame is drawn
      from when the two are compared */
-  const grades = film ? filmGrades(root, film, source).map(g => ({ ...g, ...cameraGrade(g.luts, opts.camera) })) : [];
+  const native = !range && samples === 1 && film === FILM_FILE
+    ? await macPlan(probe, opts, rate).catch(error => {
+      if (process.env.PROMPTCUT_EXPORT_TRACE) console.error('Metal plan', error);
+      return null;
+    }) : null;
+  const grades = !native && film ? filmGrades(root, film, source).map(g => ({ ...g, ...cameraGrade(g.luts, opts.camera) })) : [];
   /** @type {string[]} the videos of grades that failed: played as they are, so they may need a copy as they are */
   const ungraded = [];
   if (grades.length) {
@@ -403,13 +419,13 @@ export async function render(args, opts = {}) {
      it can be, its pages drawn alone only when they change (compose.mjs); reading footage straight (direct.mjs) is
      for a stage that one plain video fills, and is what is left when nothing is composed. Decided before any frame is
      drawn, from the film and a frame of each way it composes a clip drawn both ways */
-  const composing = opts.compose !== false && opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && samples === 1 && !frameHolds
+  const composing = !native && opts.compose !== false && opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && samples === 1 && !frameHolds
     ? await composeFilm({ browser, site, entry, root, dir, renderer, timeline: film === FILM_FILE ? opts.timeline : undefined, scale, size, rate, f0, f1, end, second,
       workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0, each)),
       graded: directGrade }).catch(() => null)
     : null;
-  const footage = !composing && canDirect ? await runDirect().catch(() => null) : null;
-  await probe.film.close().catch(() => {});
+  const footage = !native && !composing && canDirect ? await runDirect().catch(() => null) : null;
+  if (!native) await probe.film.close().catch(() => {});
   prepared(0.5);
   const inChunks = (/** @type {{ a: number, b: number }} */ run) => Array.from({ length: Math.ceil((run.b - run.a) / (CHUNK_SECONDS * second)) }, (_, i) => ({ a: run.a + i * CHUNK_SECONDS * second, b: Math.min(run.b, run.a + (i + 1) * CHUNK_SECONDS * second) }));
   /** @type {Set<{ a: number, b: number }>} the chunks composed here */
@@ -418,7 +434,7 @@ export async function render(args, opts = {}) {
      export shows frames coming within seconds of its start, not once ten seconds' pictures are drawn */
   const composedIn = (/** @type {{ a: number, b: number }} */ run) => (run.a === f0 && run.b - run.a > 2 * second
     ? [{ a: run.a, b: run.a + second }, ...inChunks({ a: run.a + second, b: run.b })] : inChunks(run));
-  const chunks = composing
+  const chunks = native ? macParts(native) : composing
     ? composing.runs.flatMap((run) => { if (!run.composed) return chunksOf(run.a, run.b, fps, opts.partSeconds); const made = composedIn(run); for (const c of made) composedChunks.add(c); return made; })
     : footage
       ? straightRuns(footage, f0, f1, fps, end, { grid: second, least: second }).flatMap((run) => (run.straight ? inChunks(run) : chunksOf(run.a, run.b, fps, opts.partSeconds)))
@@ -432,7 +448,7 @@ export async function render(args, opts = {}) {
   /* the browsers draw the rest: as many as those frames are worth. (Named apart from keeps-change's drawnFrames, which
      the check below calls: a count of this name hid it, and every master drawn by the tabs went to the processor's
      encoder, its check failing at once) */
-  const rawFramesToDraw = chunks.reduce((n, c) => n + (plans.has(c) || composedPlans.has(c) ? 0 : c.b - c.a), 0);
+  const rawFramesToDraw = native ? 0 : chunks.reduce((n, c) => n + (plans.has(c) || composedPlans.has(c) ? 0 : c.b - c.a), 0);
   const framesToDraw = Math.max(1, rawFramesToDraw);
   const needPagesNow = rawFramesToDraw > 0 || Boolean(opts.keepsChange && !clearFormat);
   const workers = Math.max(1, Math.min(pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), framesToDraw, each)), framesToDraw, chunks.length));
@@ -442,7 +458,7 @@ export async function render(args, opts = {}) {
      for a render of more than a moment those that seek slowly (seekable.mjs). A film's video clips load only when
      their time comes, so they are read from film.html (a page drawn around the project's film, as a burned-in
      subtitle export is, reads the project's); a page's own videos are the ones it asked for */
-  if (opts.seekable !== false) {
+  if (!native && opts.seekable !== false) {
     /* a video only ever graded plays its graded copy: it needs no other; a file whose every frame in this render is
        read straight needs no copy: no browser plays it */
     const read = composing?.film.layers ?? footage?.layers ?? [];
@@ -487,7 +503,7 @@ export async function render(args, opts = {}) {
   /* chunks a render that stopped drew with alpha, or without the chip after it gave up, are drawn on so */
   if (clearFormat && store.kept === settingsFor(clearFormat)) { clear = true; format = clearFormat; encoder = encoderOf(format.video); }
   else if (chip && store.kept === settingsFor(own)) { onChip = false; format = own; encoder = encoderOf(own.video); }
-  let reused = 0;
+  let reused = 0, videoParts;
   let done = 0;
   let drawn = 0;
   /** frames read straight from their footage (direct.mjs) */
@@ -564,7 +580,9 @@ export async function render(args, opts = {}) {
     }
     if (targetLufs != null) {
       const wav = join(audioDir, 'mix.wav');
-      await mix(clips, to - from, wav, ['-c:a', 'pcm_f32le'], { signal: audioSignal });
+      const linear = native && await forwardMix(clips, to - from, wav, audioSignal);
+      if (!linear) await mix(clips, to - from, wav, ['-c:a', 'pcm_f32le'], { signal: audioSignal });
+      if (process.env.PROMPTCUT_EXPORT_TRACE && linear) console.error('Single-pass audio ready');
       audioStatus('loudness');
       loud = await toLoudness(wav, sound, codec, { lufs: targetLufs, peak: ceiling, signal: audioSignal });
     } else await mix(clips, to - from, sound, codec, { limit: true, signal: audioSignal });
@@ -863,7 +881,17 @@ export async function render(args, opts = {}) {
       await drawAll(format);
     };
     try {
-      await drawChecked();
+      if (native) {
+        await store.start(settingsFor(format) + ':metal2');
+        try {
+          videoParts = await macExport(probe, native, work, chunks.map(c => ({ ...c, out: store.drawing(c) })), opts, used);
+          for (const chunk of chunks) store.finished(chunk, used);
+          composedFrames = drawn = done = total;
+        } catch (cause) {
+          opts.signal?.throwIfAborted();
+          throw new MacFallback('Native render unavailable', { cause });
+        }
+      } else await drawChecked();
     } catch (e) {
       /* the chip's encoder gave up partway (a driver, a size it does not take): the frames again without it, and the
          rest of this launch does without it. One held to a quality is first given its bitrate, as it was before it
@@ -956,12 +984,14 @@ export async function render(args, opts = {}) {
     ...(heldFrames ? { heldFrames } : {}),
     ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) } : {}),
     ...(clearFormat ? { clear } : {}),
+    ...(videoParts && opts.dependencies ? {videoParts} : {}),
     ...(opts.dependencies ? { dependencies: [...used.keys()].filter((file) => !file.startsWith(work)),
       dependencySignatures: [...used].filter(([file]) => !file.startsWith(work)),
       cacheable: !ungraded.length && [probe.film, ...tabs].every((p) => p.externalRequests.size === 0) } : {}),
     lines: [
       `→ ${shown(out)}`,
       `  ${total} frames · ${fmt(to - from)} at ${Number(fps.toFixed(3))} fps · ${size.w}×${size.h}${samples > 1 ? ` · ${samples} samples/frame` : ''}${alpha ? ' · alpha' : ''} · ${workers} worker${workers > 1 ? 's' : ''} · ${encoder} · ${seconds.toFixed(1)} s`,
+      ...(native ? [`  ${total} frames composed with Metal`] : []),
       ...(straightFrames ? [`  ${straightFrames} of them read straight from the footage`] : []),
       ...(composedFrames && composing ? [`  ${composedFrames} of them composed by ffmpeg, the pages over them drawn ${composing.drawnPictures()} time${composing.drawnPictures() === 1 ? '' : 's'}`] : []),
       ...loudnessLines(targetLufs, loud, opts.silent, ceiling),

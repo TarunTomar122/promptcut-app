@@ -69,6 +69,13 @@ if (!process.argv.includes('--no-build')) {
   execFileSync(process.execPath, [vite, 'build', '--config', 'shell/vite.config.ts', '--logLevel', 'warn'], { cwd: desktop, stdio: 'inherit' });
   /* the editor Studio serves (studio/ui/dist), built from the source here, with its own vite */
   const studio = resolve(desktop, '../../packages/promptcut');
+  if (process.platform === 'darwin' && process.arch === 'arm64') {
+    const built = spawnSync('/bin/bash', [join(studio, 'native', 'build-export.sh')], { stdio: 'inherit' });
+    if (built.status !== 0) {
+      rmSync(join(studio, '.dev', 'mac-export'), { force: true });
+      console.warn('Metal export helper unavailable. Using the standard renderer.');
+    }
+  }
   const studioVite = join(dirname(createRequire(join(studio, 'package.json')).resolve('vite/package.json')), 'bin', 'vite.js');
   execFileSync(process.execPath, [studioVite, 'build', '--config', 'studio/ui/vite.config.ts', '--logLevel', 'warn'], { cwd: studio, stdio: 'inherit' });
 }

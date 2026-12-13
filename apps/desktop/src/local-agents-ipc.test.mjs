@@ -9,14 +9,18 @@ import { codexSessionConfig, sessionInstructions } from './agents.mjs';
 import { withSystemPreferences } from './pi-config.mjs';
 import { learningsNote, stripPreferences } from 'promptcut/learnings';
 
-test('project chat prefers native helpers and keeps timeline changes with the main agent', () => {
+test('project chat requests automatic parallel work and keeps timeline changes with the main agent', () => {
   const folder = mkdtempSync(join(tmpdir(), 'pc-chat-preferences-'));
   const preferences = chatPreferences(folder, learningsNote([{ text: 'Keep the opening' }]));
   const instructions = sessionInstructions(null, preferences);
   const codex = codexSessionConfig(instructions, { theirs: 'Keep it short.' });
   const [system, user] = withSystemPreferences([{ role: 'system', content: 'Edit' }, { role: 'user', content: 'Go' }], preferences);
   for (const text of [instructions, codex.developer_instructions, system.content]) {
-    assert.equal(text.split('prefer using native subagents').length, 2);
+    assert.equal(text.split('use native subagents automatically').length, 2);
+    assert.match(text, /independent work can run in parallel and the provider permits it/);
+    assert.match(text, /quick fix, a single dependent task or unavailable helpers, work directly/);
+    assert.match(text, /Until any required approval, keep all work read-only/);
+    assert.match(text, /Helpers must not delegate further/);
     assert.match(text, /Only the main agent changes the timeline/);
     assert.match(text, /Keep the opening/);
     assert.match(text, /Plan first in this project/);

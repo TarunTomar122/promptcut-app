@@ -1,11 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.18',
-  title: 'From recordings to a first cut',
+  version: '0.5.19',
+  title: 'Faster exports and easier clip controls',
   features: [
-    { name: 'Edit multiple recordings', detail: 'Start with videos, photos and voiceovers together. Ask for a first cut you can play and change on the timeline.' },
-    { name: 'Cut by line', detail: 'Find a take across recordings, trim pauses and balance voices.' },
-    { name: 'Preview music', detail: 'Listen to a song without starting the timeline or moving the playhead.' },
+    { name: 'Faster Mac exports', detail: 'Export supported 1080p H.264 edits faster on Apple Silicon. After a caption fix, reuse unchanged sections.' },
+    { name: 'Linked clip controls', detail: 'Resize, crop or adjust the color of a video while its audio stays linked.' },
+    { name: 'Preview your footage', detail: 'Browse your original clips while the first edit is being made.' },
   ],
 };
 

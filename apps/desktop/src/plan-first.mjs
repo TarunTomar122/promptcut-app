@@ -12,7 +12,7 @@ import { readSessions } from './chat-store.mjs';
 /** @typedef {'big' | 'always' | 'never'} PlanFirst */
 
 const SAID = {
-  big: 'big changes (the default: a plan first for a bigger change only)',
+  big: 'big changes (the default: do clear, reversible edits now. Plan only for major unresolved changes to an existing edit)',
   always: 'always (a plan first for every change to the film, however small)',
   never: 'never (no plan: make the changes they ask for)',
 };

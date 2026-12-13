@@ -72,7 +72,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
-import { recentExports, inputStamp } from './repeat-export.mjs';
+import { recentExports, inputStamp, captionReceipts } from './repeat-export.mjs';
 import { constants as fsConstants, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir, setPriority, tmpdir } from 'node:os';
@@ -644,7 +644,7 @@ export async function projectSizes(root) {
  * idle. Studio started by `promptcut open` runs below already (main.mjs); the desktop app's does not.
  * @param {import('node:child_process').ChildProcess} proc
  */
-const below = (proc) => { try { if (proc.pid) setPriority(proc.pid, 10); } catch { /* not allowed here: as it is */ } };
+const below = (proc, priority = 10) => { try { if (proc.pid) setPriority(proc.pid, priority); } catch { /* not allowed here: as it is */ } };
 
 /**
  * ffmpeg, stopped when `signal` aborts. `input`: what it reads from its standard input.
@@ -1099,6 +1099,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   /** @type {ExportJob[]} */
   const jobs = [];
   const recent = recentExports();
+  const sections = captionReceipts();
   /** @type {WeakMap<ExportJob, [string,string][]>} */
   const dependenciesOf = new WeakMap();
   /* Keep only the destination for a possible retry. The original film text is released with the render. */
@@ -1261,6 +1262,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           ...(cpu ? { keepsChange: { ...cpu.format, pix: pixOf(cpu.format) } } : {}),
           ...(quality === 'master' ? { fine: true } : {}),
           ...(!ask.bitrate && quality === 'high' && (codec === 'h264' || codec === 'hevc') ? { delivery: true } : {}),
+          ...(!clip && !burn && !alpha && size.w === stage.w && size.h === stage.h && encoder === 'h264_videotoolbox' && held
+            && quality === 'high' && !ask.bitrate ? { metal: true } : {}),
           ...(camera ? { camera: { mode: camera.mode, marker: camera.marker } } : {}),
           ...(ask.bitrate ? { partSeconds: PART_SECONDS } : {}), ...(clip || burn ? { root } : {}), ...(clip ? {} : { timeline }) } };
       };
@@ -1290,7 +1293,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           } else {
             /* named by the file it makes, not the partial one: an export the app quit or crashed in is resumed by the next
                (render-resume.mjs); one cancelled here leaves nothing */
-            const rendered = await renderTo(job, target, part, { ...opts, resumeAs: out, dependencies: true }, signal);
+            const caption = opts.metal && timeline && !job.retryOf && !ask.range && !ask.ranges
+              ? readFilmFile(timeline).doc?.tracks.find(t=>t.captions && !t.hidden)?.captions?.src : undefined;
+            const receipt = caption ? await sections(root,ask,timeline,caption) : null;
+            const rendered = await renderTo(job, target, part, { ...opts, resumeAs: out, dependencies: true, priorParts:receipt?.parts }, signal);
+            await receipt?.remember(rendered);
             if (rendered.cacheable && rendered.dependencySignatures && !burn && !clip) dependenciesOf.set(job, rendered.dependencySignatures);
             selectedRanges = rendered.ranges ?? null;
             credits = rendered.credits;
@@ -2527,8 +2534,9 @@ function render(args, opts) {
   return new Promise((done, fail) => {
     if (signal?.aborted) return fail(new Error('cancelled'));
     const child = startRenderWorker([], ['ignore', 'inherit', 'pipe', 'ipc']);
-    /* before it is told what to render, so every browser and encoder it starts starts below too */
-    below(child);
+    // Use normal scheduling for hardware delivery, including the audio mix.
+    // Browser-heavy exports continue to run at reduced priority.
+    below(child, opts.metal && process.arch === 'arm64' && process.platform === 'darwin' ? 0 : 10);
     let said = '';
     child.stderr?.on('data', (d) => { said = (said + d).slice(-4000); process.stderr.write(d); });
     let settled = false;

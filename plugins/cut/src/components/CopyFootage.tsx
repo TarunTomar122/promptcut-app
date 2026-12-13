@@ -1,23 +1,35 @@
 import * as React from 'react';
 import { appHost, type MediaSources, type ProjectFile } from 'promptcut/studio';
 import { useVideoPlayback } from 'promptcut/studio/react';
-import { Bell, BellRing, Film } from 'lucide-react';
+import { AudioLines, Bell, BellRing, ChevronLeft, ChevronRight, Film, Image as Photo, Sparkles } from 'lucide-react';
+import { stillHasSmallCopy, stillThumbUrl } from '../lib/still-thumbs';
 import styles from './CopyFootage.module.css';
 
-/** Preview imports without inserting, moving the film playhead or starting audio.
- * Unmounting the project or completing the first edit retires this player. */
-export function CopyFootage({ projectId, files, sources }: {
-  projectId: string; files: readonly ProjectFile[];
+type Originals = {
+  projectId: string;
+  files: readonly ProjectFile[];
   sources: MediaSources;
-}) {
-  const [choice, choose] = React.useState((): string => {
+  file: ProjectFile;
+  choose: (path: string) => void;
+};
+
+export function useOriginalPreview(projectId: string, files: readonly ProjectFile[], sources: MediaSources): Originals | null {
+  const initial = React.useMemo((): string => {
     try {
       const hint = JSON.parse(localStorage.getItem('promptcut.firstImport') || 'null');
       if (hint?.project === projectId && typeof hint.path === 'string' && Date.now() - hint.at < 600000) return hint.path;
     } catch { /* Show the first available import instead. */ }
     return '';
-  });
-  const file = files.find(f => f.path === choice) ?? files[0]!;
+  }, [projectId]);
+  const [picked, setPicked] = React.useState<{ project: string; path: string }>();
+  const choice = picked?.project === projectId ? picked.path : initial;
+  const file = files.find(f => f.path === choice) ?? files[0];
+  return file ? { projectId, files, sources, file, choose: path => setPicked({ project: projectId, path }) } : null;
+}
+
+/** Preview imports without inserting, moving the film playhead or starting audio.
+ * Unmounting the project or completing the first edit retires this player. */
+export function CopyFootage({ projectId, files, sources, file, choose }: Originals) {
   // A film URL can start serving a proxy between range requests. Keep this
   // player on one file, including when the user seeks after a long pause.
   const playback = useVideoPlayback(file, sources);
@@ -83,5 +95,50 @@ export function FootageStatus() {
       {on ? <BellRing size={14}/> : <Bell size={14}/>}
       {failed ? 'Retry notification setting' : on ? 'Edit alerts on' : 'Notify when ready'}
     </button>}
+  </div>;
+}
+
+// A small window into the imports. Paging only changes the source viewer.
+// Keep the animation independent of the playback clock and the job's progress.
+const pageSize = 5;
+export function OriginalStrip({ originals, working }: { originals: Originals; working: boolean }) {
+  const { projectId, files, sources, file, choose } = originals;
+  const first = Math.floor(files.indexOf(file) / pageSize) * pageSize;
+  const shown = files.slice(first, first + pageSize);
+  const pages = files.length > pageSize;
+  return <div className={styles.wait} data-original-strip="" data-working={working}>
+    <div className={styles.reel} role="group" aria-label="Preview originals" onPointerDown={e => e.stopPropagation()}>
+      {pages && <button type="button" className={styles.arrow} aria-label="Previous originals" disabled={!first}
+        onClick={() => choose(files[first - pageSize]!.path)}><ChevronLeft size={15}/></button>}
+      <div className={styles.film}>
+        <div className={styles.frames}>
+          {shown.length < 3 && <span className={styles.wing} aria-hidden />}
+          {shown.map(item => {
+            const src = item.kind === 'video' ? sources.poster?.(item)
+              : item.kind === 'image' && stillHasSmallCopy(item.path) ? stillThumbUrl(projectId, item.path, item.mtimeMs) : undefined;
+            const Icon = item.kind === 'audio' ? AudioLines : item.kind === 'image' ? Photo : Film;
+            return <button type="button" key={item.path} className={styles.frame} title={'Preview ' + item.name}
+              aria-label={'Preview ' + item.name} aria-pressed={item === file} onClick={() => choose(item.path)}>
+              <Icon size={18} aria-hidden />
+              {src && <span key={src} className={styles.poster} aria-hidden style={{ backgroundImage: `url("${src}")` }}>
+                <img alt="" src={src} draggable={false} decoding="async"
+                  onLoad={e => { const img = e.currentTarget; img.classList.toggle(styles.portrait!, img.naturalHeight > img.naturalWidth); }}
+                  onError={e => { e.currentTarget.hidden = true; }} />
+              </span>}
+            </button>;
+          })}
+          {shown.length < 3 && <span className={styles.wing} aria-hidden />}
+        </div>
+        <div className={styles.wave} aria-hidden />
+        {working && <div className={styles.scan} aria-hidden />}
+      </div>
+      {pages && <button type="button" className={styles.arrow} aria-label="Next originals" disabled={first + pageSize >= files.length}
+        onClick={() => choose(files[first + pageSize]!.path)}><ChevronRight size={15}/></button>}
+    </div>
+    <div className={styles.caption} role="status">
+      {working && <Sparkles size={14} aria-hidden />}
+      <strong>{working ? 'Creating your edit' : 'Your footage is ready'}</strong>
+      <span>{files.length === 1 ? file.name : files.length + ' originals'}</span>
+    </div>
   </div>;
 }

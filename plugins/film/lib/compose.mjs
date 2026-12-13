@@ -60,7 +60,7 @@ const WORTH = 0.8;
 const CHECKS = 5;
 
 /** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
-const pageLayers = () => {
+export const pageLayers = (allowTranslation = false) => {
   const E = /** @type {any} */ (window).__filmEditor;
   const spans = new Map(/** @type {any} */ (window).__filmSpans().map((/** @type {any} */ s) => [s.id, s]));
   const flat = (/** @type {string} */ v) => !v || v === 'none' || v === 'normal' || v === 'auto';
@@ -99,8 +99,8 @@ const pageLayers = () => {
       const frames = effect.getKeyframes();
       const value = frames[0]?.scale;
       if (!value || !/^-?[\d.]+(?: [\d.]+)?$/.test(value) || frames[0].offset !== 0 || frames.at(-1)?.offset !== 1) return false;
-      return frames.every((/** @type {any} */ f) => f.scale === value && ['auto', 'replace'].includes(f.composite)
-        && Object.keys(f).every((key) => ['scale', 'offset', 'computedOffset', 'easing', 'composite'].includes(key)));
+      return frames.every((/** @type {any} */ f) => f.scale === value && f.translate === frames[0].translate && ['auto', 'replace'].includes(f.composite)
+        && Object.keys(f).every((key) => (allowTranslation && key === 'translate') || ['scale', 'offset', 'computedOffset', 'easing', 'composite'].includes(key)));
     })();
     names.forEach((name, i) => {
       if (name === 'none' || heldScale) return;
@@ -194,10 +194,10 @@ export function positionOf(css) {
 }
 
 /** What ffprobe says of a file's picture, null when it has none, undefined on a failed probe. @param {string} file @returns {Promise<Record<string, any> | null | undefined>} */
-function probed(file) {
+export function probed(file) {
   return new Promise((done) => {
     execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
-      'stream=codec_name,pix_fmt,width,height,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range,view_ids_available:stream_tags=alpha_mode', '-of', 'json', file],
+      'stream=codec_name,pix_fmt,width,height,start_time,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range,view_ids_available:stream_tags=alpha_mode', '-of', 'json', file],
     { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
       try { done(error ? undefined : JSON.parse(String(stdout)).streams?.[0] ?? null); } catch { done(undefined); }
     });
@@ -215,7 +215,7 @@ function probed(file) {
  */
 export async function composeLayers(film, { root, entry, browser, renderer = '', timeline, graded }) {
   const doc = readFilmFile(timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8')).doc;
-  const facts = doc && await film.page.evaluate(pageLayers).catch(() => null);
+  const facts = doc && await film.page.evaluate(pageLayers, false).catch(() => null);
   if (!doc || !facts || facts.depth !== 'none' || facts.picture !== 'none') return null;
   const rgb = /^rgba?\((\d+), (\d+), (\d+)(?:, 1)?\)$/.exec(facts.ground);
   const ground = rgb ? `0x${rgb.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : facts.ground === 'rgba(0, 0, 0, 0)' ? '0x000000' : null;

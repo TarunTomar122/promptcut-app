@@ -70,11 +70,16 @@ test("`promptcut --help` in the app leaves out what is never run there: opening 
   }
 });
 
-test('in the app Plan first follows the project\'s setting: a bigger change (or any, under always) is planned in a `[[plan]]` block; a small clear one is just done', () => {
+test('Plan first depends on the unresolved decision, including for edits with many steps', () => {
   const app = systemPrompt('app');
   assert.match(app, /Your instructions give this project's Plan first: `big changes` \(default\), `always` or `never`\./);
-  assert.match(app, /Under `never`, or for a small, clear change \("delete the clip at 2:14"\) under `big changes`, just do it\./);
-  assert.match(app, /Otherwise \(several edits, B-roll, a recut, music, many clips; under `always`, any change\) first reply with only a plan between lines `\[\[plan\]\]` and `\[\[\/plan\]\]`/);
+  assert.match(app, /Under `always`, plan before any edit. Under `never`, execute the request directly/);
+  assert.match(app, /Once a plan is approved, carry it out without asking again/);
+  assert.match(app, /Under `big changes`, do clear, reversible edits immediately, even across many clips/);
+  assert.match(app, /Plan only when a major choice about an existing edit is unresolved/);
+  assert.match(app, /first cut on a blank timeline.*assemble it directly unless `always`/);
+  assert.match(app, /In every mode, ask before spending their money or throwing away hours of their work/);
+  assert.match(app, /reply with only a plan between lines `\[\[plan\]\]` and `\[\[\/plan\]\]`/);
   assert.match(app, /at most 6 numbered steps in plain words, each where \(m:ss\) and what\. Change nothing until they say go ahead\./);
   assert.ok(!/don't present a plan/i.test(app), 'no rule against plans left over');
   /* a terminal has no card to show it in, nor a project setting */

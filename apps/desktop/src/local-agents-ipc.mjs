@@ -74,12 +74,13 @@ import { turnOutcome } from './turn-notices.mjs';
 // answers never need to start helpers or inspect the project.
 export function chatPreferences(project, saved = '') {
   const delegation = standingNote(
-    'For substantial edits, prefer using native subagents for independent work whenever available and permitted. '
-    + 'Handle quick edits directly. Respect Plan first, spending limits and the person’s instructions. '
-    + 'Give each helper the relevant timeline range, surrounding footage and style direction. '
-    + 'Ask them to report back with findings or uniquely named new assets. Only the main agent changes the timeline and existing files. '
-    + 'Wait for their results, review them against the latest edit, then apply and verify the requested changes in Studio before reporting completion. '
-    + 'If delegation is unavailable, do the work yourself.',
+    'For each editing request, use native subagents automatically when independent work can run in parallel and the provider permits it. '
+    + 'Start one or two helpers early, without waiting for a separate request. For example, have one scout cutaways while you tighten dialogue, '
+    + 'or compare different recordings in parallel for a first cut. Give each a distinct task, source or range and the relevant brief. '
+    + 'Keep making progress on your own part. For a quick fix, a single dependent task or unavailable helpers, work directly. '
+    + 'Respect the person’s instructions, Plan first, permissions and spending limits. Until any required approval, keep all work read-only. '
+    + 'Helpers must not delegate further. They return findings or uniquely named new assets. Only the main agent changes the timeline and existing files. '
+    + 'Review their results against the latest edit, finish any missing work yourself and verify the result in Studio.',
   );
   return delegation + saved + planFirstInstruction(projectPlanFirst(project));
 }

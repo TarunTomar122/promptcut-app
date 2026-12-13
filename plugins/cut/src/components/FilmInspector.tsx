@@ -334,9 +334,34 @@ export const FilmInspector = React.memo(function FilmInspector({
   /* frames are counted at the project's rate: the panel shows them anew when it changes */
   useTimecodeFps();
   const layer = element && element.kind !== 'clip' ? element : null;
-  const clip = !layer && clips?.length === 1 ? clips[0]! : null;
   const many = !layer && clips && clips.length > 1 ? clips : null;
   const stageSize = stage ?? FILM_DEFAULT_STAGE;
+  // linkedSpan (via manySpeedOf) requires a complete, aligned, unlocked link.
+  // A muted picture paired with its detached sound has one set of visual
+  // controls. Keep the real selection for retiming, fades and sound edits.
+  const { magnet, linkage } = useTimelinePrefs();
+  const speeds = React.useMemo(
+    () => (many && onEditClips && manySpeedOf ? manySpeedOf(many) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- manySpeedOf reads the current timeline switches
+    [onEditClips, manySpeedOf, many, magnet, linkage],
+  );
+  const linkedPicture = speeds?.linked && many?.length === 2 && volumeTargets(many, links).length === 1
+    ? many.find(b => b.kind === 'video' && isPicture(b)) : null;
+  const clip = !layer && clips?.length === 1 ? clips[0]! : linkedPicture;
+  const multiSections = many ? (
+    <MultiClipSections
+      blocks={many}
+      links={links}
+      speeds={speeds}
+      onEdit={onEditClips}
+      stage={stageSize}
+      {...(fades ? { fades } : {})}
+      {...(clipLookOf ? { clipLookOf } : {})}
+      {...(onPreviewLook ? { onPreviewLook } : {})}
+      {...(colorHost ? { colorHost } : {})}
+      {...(templateSection ? { templateSection } : {})}
+    />
+  ) : null;
 
   return (
     <InspectorReadOnly.Provider value={locked && Boolean(layer || clip || many)}>
@@ -369,6 +394,7 @@ export const FilmInspector = React.memo(function FilmInspector({
           <ClipPanel
             key={clip.id}
             block={clip}
+            linkedControls={multiSections}
             onMain={mainTrack != null && parseFilmDocLoc(clip.loc ?? '')?.track === mainTrack}
             {...(speedFloorOf ? { speedFloor: speedFloorOf(clip) } : {})}
             geometry={geometry && geometry.kind === 'clip' && geometry.loc === clip.loc ? geometry : null}
@@ -395,18 +421,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             visionStatus={visionStatus} visionPreview={visionPreview}
           />
         ) : many ? (
-          <MultiClipPanel
-            blocks={many}
-            links={links}
-            {...(manySpeedOf ? { manySpeedOf } : {})}
-            onEdit={onEditClips}
-            stage={stageSize}
-            {...(fades ? { fades } : {})}
-            {...(clipLookOf ? { clipLookOf } : {})}
-            {...(onPreviewLook ? { onPreviewLook } : {})}
-            {...(colorHost ? { colorHost } : {})}
-            {...(templateSection ? { templateSection } : {})}
-          />
+          <InspectorWorkspace kind="multiple">{multiSections}</InspectorWorkspace>
         ) : transition ? (
           <TransitionPanel t={t} pick={transition} />
         ) : geometry?.kind === 'group' && geometry.group ? (
@@ -1439,9 +1454,10 @@ function clipsLook(
  * can only be looked at.
  */
 function ClipPanel({
-  block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
+  linkedControls, block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
   onMaskAsked, fades, propsHostOf, motion, fps = 30, visionStatus, visionPreview, colorHost,
 }: {
+  linkedControls: React.ReactNode;
   colorHost?: ColorHost;
   visionStatus?: VisionStatusReader;
   visionPreview?: PreviewRenderControl;
@@ -1525,7 +1541,7 @@ function ClipPanel({
           {/* a page's properties first: what it offers to change */}
           {/* a line of words of the library's text component: its own text, word art and motion; any other page its properties */}
           {/* a template of the library first: its places, its words, picked whole */}
-          {templateSection?.([block])}
+          {!linkedControls && templateSection?.([block])}
           {isFilterLayer(block.src) && lookOf && loc ? (
             <FilterLayerSection css={lookOf.css} onPreview={(css) => onPreviewLook?.(loc, css)}
               onCommit={(css) => commit([{ loc, prop: 'style', value: css }])} />
@@ -1542,6 +1558,7 @@ function ClipPanel({
           {/* a video's few controls first (volume, speed, zoom, fit or fill); the full sections under them fold away */}
           {quick ? (
             <QuickSection
+              pictureOnly={Boolean(linkedControls)}
               t={t}
               block={block}
               onMain={onMain}
@@ -1554,6 +1571,7 @@ function ClipPanel({
               commit={commit}
             />
           ) : null}
+          {linkedControls}
           {picture && own && geo ? (
             <ClipPositionSection
               t={t}
@@ -1588,7 +1606,7 @@ function ClipPanel({
             );
           })() : null}
           {/* the fades right under the place: used on most clips */}
-          {docLoc && block.clipId ? <FadeSection t={t} blocks={[block]} fades={fades} commit={commit} /> : null}
+          {!linkedControls && docLoc && block.clipId ? <FadeSection t={t} blocks={[block]} fades={fades} commit={commit} /> : null}
           {/* how it comes in, goes out and moves while shown */}
           {motionSection?.(block)}
           {look ? (
@@ -1633,8 +1651,8 @@ function ClipPanel({
               )}
             </>
           ) : null}
-          {block.anchor?.move || block.anchor?.resize === 'end' ? <TimingSection t={t} block={block} onMain={onMain} {...(speedFloor != null ? { speedFloor } : {})} commit={commit} /> : null}
-          {blockHasVolume(block) ? (
+          {!linkedControls && (block.anchor?.move || block.anchor?.resize === 'end') ? <TimingSection t={t} block={block} onMain={onMain} {...(speedFloor != null ? { speedFloor } : {})} commit={commit} /> : null}
+          {!linkedControls && blockHasVolume(block) ? (
             <Section id="sound" title={t('plugin.cut.inspector.sound')}>
               <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))}
                 onUnmute={() => commit([{ loc: block.loc!, prop: 'clipMute', value: false }])} />
@@ -1652,7 +1670,7 @@ function ClipPanel({
               t={t}
             />
           ) : null}
-          {block.src && replaceEntries && block.clipId ? (
+          {!linkedControls && block.src && replaceEntries && block.clipId ? (
             <Section id="source" title={t('plugin.cut.inspector.workspace.source')}>
               <p className="break-all text-[12px] text-[var(--text-muted)]">{block.src}</p>
               <ReplaceButton block={block} entries={replaceEntries} t={t} />
@@ -2309,12 +2327,11 @@ function placedOf(block: TimelineBlock, stage: { w: number; h: number }): Placed
  * there), they align to each other and space out evenly; their look and their volume change on all at once.
  * "Mixed" where they differ.
  */
-function MultiClipPanel({
-  blocks, links, manySpeedOf, onEdit, stage, clipLookOf, onPreviewLook, fades, templateSection, colorHost,
+function MultiClipSections({
+  blocks, links, speeds, onEdit, stage, clipLookOf, onPreviewLook, fades, templateSection, colorHost,
 }: {
   links?: ReadonlyMap<string, string> | undefined;
-  /** Their speed, set on all of them at once (FilmInspector manySpeedOf). */
-  manySpeedOf?: (blocks: readonly TimelineBlock[]) => ManySpeed | null;
+  speeds: ManySpeed | null;
   colorHost?: ColorHost;
   fades?: ReadonlyMap<string, FadeMs>;
   templateSection?: (blocks: readonly TimelineBlock[]) => React.ReactNode;
@@ -2347,14 +2364,7 @@ function MultiClipPanel({
     }
   }
   const look = targets.length === blocks.length ? clipsLook(targets, commit, onPreviewLook) : null;
-  /* the magnet and linkage decide what follows the clips: worked out again when they are switched */
-  const { magnet, linkage } = useTimelinePrefs();
   const fps = useTimecodeFps();
-  const speeds = React.useMemo(
-    () => (onEdit && manySpeedOf ? manySpeedOf(blocks) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read through readTimelinePrefs by manySpeedOf
-    [onEdit, manySpeedOf, blocks, magnet, linkage],
-  );
 
   const sounds = volumeTargets(blocks, links);
   const linkedAudio = sounds !== blocks && sounds.every(b => b.kind !== 'video' && blockHasVolume(b));
@@ -2418,7 +2428,7 @@ function MultiClipPanel({
   };
 
   return (
-    <InspectorWorkspace kind="multiple">
+    <>
       {refusal ? (
         <RefusalBanner message={refusal} onDismiss={() => setRefusal(null)} t={t} />
       ) : null}
@@ -2537,7 +2547,7 @@ function MultiClipPanel({
           </> : null}
         </Section>
       ) : null}
-    </InspectorWorkspace>
+    </>
   );
 }
 
@@ -2737,8 +2747,9 @@ const ZOOM_SLIDER_MAX = 300;
  * not): how loud it is, how fast, how close (a punch-in: its box scaled around its middle, as the stage's corner drag
  * would), and whether the picture fits the frame or fills it. Each writes what its full section writes, one undo step.
  */
-function QuickSection({ t, block, onMain, speedFloor, look, zoom, commit }: {
+function QuickSection({ t, pictureOnly, block, onMain, speedFloor, look, zoom, commit }: {
   t: T;
+  pictureOnly: boolean;
   block: TimelineBlock;
   onMain: boolean;
   speedFloor?: number;
@@ -2751,7 +2762,7 @@ function QuickSection({ t, block, onMain, speedFloor, look, zoom, commit }: {
   const magnet = useTimelinePrefs().magnet && onMain;
   const loc = block.loc!;
   const k = block.speed ?? 1;
-  const speed = block.anchor?.trimFrom != null && clipCanSpeed(block);
+  const speed = !pictureOnly && block.anchor?.trimFrom != null && clipCanSpeed(block);
   const fitValue = look?.common((read) => {
     const v = read('object-fit') ?? 'contain';
     return v === 'cover' || v === 'fill' ? v : 'contain';
@@ -2780,7 +2791,7 @@ function QuickSection({ t, block, onMain, speedFloor, look, zoom, commit }: {
     return { percent, part, write };
   })() : null;
   /* a video whose sound is off here (it plays on its own audio track, as Auto Cut's does) has no volume to quick-set */
-  const sound = blockHasVolume(block) && linearVolumeOf(block) > 0.001;
+  const sound = !pictureOnly && blockHasVolume(block) && linearVolumeOf(block) > 0.001;
   if (!sound && !speed && !zoomOf && !look) return null;
   return (
     <Section id="quick" title={t('plugin.cut.inspector.workspace.tabs.properties')} bare>

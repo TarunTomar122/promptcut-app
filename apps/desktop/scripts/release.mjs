@@ -129,7 +129,7 @@ cpSync(productFile, join(stage, 'node_modules/promptcut/product.json'));
 /* 2b. ffmpeg, Whisper, the headless browser and Node, for the platform and chip built for */
 const runtime = join(work, 'runtime');
 if (arch === 'arm64') {
-  for (const script of ['release-camera.sh', 'release-master.sh']) {
+  for (const script of ['release-camera.sh', 'release-master.sh', 'build-export.sh']) {
     run('/bin/bash', [join(protocol, 'native', script), join(runtime, 'camera'), arch]);
   }
 }

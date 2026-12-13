@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { signature } from '../lib/render-resume.mjs';
-import { recentExports, inputStamp } from './repeat-export.mjs';
+import { recentExports, inputStamp, captionReceipts } from './repeat-export.mjs';
 
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'repeat-video-'));
@@ -105,4 +105,33 @@ test('relinking media invalidates a finished export even if the old source still
   assert.notEqual(await inputStamp(root, ask, 'cut'), first);
   await rm(manifest);
   assert.equal(await inputStamp(root, ask, 'cut'), key);
+});
+
+test('only the redrawable VTT may change between two section receipts in the same queue',async t=>{
+  const {root,src,ask,out}=await fixture(t);
+  const vtt='captions/words.vtt', file=join(root,vtt), overlay=join(root,'title.html');
+  await mkdir(join(root,'captions'));
+  await writeFile(file,'hello');
+  await writeFile(overlay,'first');
+  const sections=captionReceipts();
+  const get=()=>sections(root,ask,'cut',vtt);
+  const parts=[{base:'captions',key:'pixels'}];
+  const result={cacheable:true,videoParts:parts,dependencySignatures:[src,file,out].map(f=>[f,signature(f)])};
+  await (await get()).remember(result);
+  await writeFile(file,'hello!');
+  assert.equal((await get()).parts,parts);
+  assert.equal((await captionReceipts()(root,ask,'cut',vtt)).parts,undefined);
+  assert.equal((await sections(root,ask,'another film',vtt)).parts,undefined);
+  assert.equal((await sections(root,{...ask,fps:60},'cut',vtt)).parts,undefined);
+  assert.equal(await sections(root,ask,'cut','captions/../title.html'),null);
+  await writeFile(out,'another linked input');
+  assert.equal((await get()).parts,undefined);
+  await writeFile(out,'before');
+  assert.equal((await get()).parts,parts);
+  await writeFile(overlay,'new title');
+  assert.equal((await get()).parts,undefined);
+  const inFlight=await get();
+  await writeFile(src,'changed while rendering');
+  await inFlight.remember(result);
+  assert.equal((await get()).parts,undefined);
 });

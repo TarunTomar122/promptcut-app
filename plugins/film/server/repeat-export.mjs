@@ -14,7 +14,7 @@ async function stamp(path) {
 // Include audio-only inputs (which need not be requested by a browser),
 // LUTs, captions and new files. Skip volatile app state and validate the
 // renderer's concrete dependencies separately, including missing paths.
-export async function inputStamp(root, ask, timeline) {
+export async function inputStamp(root, ask, timeline, omit = null) {
   if (!timeline || /(?:^|[\s/"'=(])\.(?:promptcut|git)\//i.test(timeline) || ask.kind !== 'video' || !['h264','hevc'].includes(ask.codec ?? 'h264') ||
       ask.clip || ask.cover || ask.sidecar || ask.burnSubtitles) return null;
   try {
@@ -29,7 +29,7 @@ export async function inputStamp(root, ask, timeline) {
         if (++count > 4000) throw new Error('Large project');
         const file = join(dir, item.name);
         if (item.isDirectory()) await walk(file);
-        else if (item.isFile()) files.push(file);
+        else if (item.isFile()) { if(file !== omit) files.push(file); }
         else throw new Error('Nonregular file');
       }
     }
@@ -90,5 +90,30 @@ export function recentExports() {
         }
       } catch { /* The user may have moved the finished file. */ }
     },
+  };
+}
+
+// Only the latest render in this Studio can skip drawing unchanged overlays.
+// Check the entire project and concrete dependencies again. The one omitted
+// VTT file is always redrawn and each part includes its actual caption pixels.
+export function captionReceipts() {
+  let previous;
+  return async (root, ask, timeline, src) => {
+    if (typeof src !== 'string' || !/^captions\/[^/\\]+\.vtt$/i.test(src)) return null;
+    const omit = join(root,src);
+    const key = await inputStamp(root,ask,timeline,omit);
+    if (!key) return null;
+    const valid = entry => entry?.key===key && entry.sources.every(([file,was])=>was && signature(file)===was);
+    const prior = valid(previous) ? previous : null;
+    return {
+      parts: prior?.parts,
+      async remember(result) {
+        if (!result.cacheable || !result.videoParts || !result.dependencySignatures) return;
+        const inputs = new Map([...(prior?.sources ?? []), ...result.dependencySignatures]);
+        inputs.delete(omit);
+        const receipt = {key, sources:[...inputs], parts:result.videoParts};
+        if (key===await inputStamp(root,ask,timeline,omit) && valid(receipt)) previous=receipt;
+      }
+    };
   };
 }
