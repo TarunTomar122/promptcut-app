@@ -177,10 +177,14 @@ test('sound-find keeps the good sounds with their source, turns down the rest, a
   assert.deepEqual([page.kept.length, page.turned.length], [1, 4]);
   /* the same new file twice in one page: downloaded once */
   let fetched = 0;
-  const twice = { ...OPENVERSE.results[0], url: 'https://cdn.example.org/a3.mp3' };
+  const twice = { ...OPENVERSE.results[0], title: null, url: 'https://cdn.example.org/a3.mp3' };
   const dup = await findOnline(root, { term: 'whoosh', n: 2, json: async () => ({ results: [twice, { ...twice, id: 'again' }] }),
     download: async (url) => { fetched++; return { bytes: readFileSync(s.whoosh), ext: 'wav', type: 'audio/wav', url }; } });
   assert.deepEqual([fetched, dup.kept.length, dup.kept[1]?.already], [1, 2, true]);
+  const reread = await findOnline(root, { term: 'whoosh', n: 1, json: async () => ({ results: [twice] }),
+    download: async () => { throw new Error('not again'); } });
+  assert.ok(dup.kept[1].title);
+  assert.equal(dup.kept[1].title, reread.kept[0].title);
 });
 
 test('Openverse live search finds a free whoosh', { skip: process.env.PROMPTCUT_LIVE_OPENVERSE !== '1' || !hasFfmpeg, timeout: 120_000 }, async (t) => {

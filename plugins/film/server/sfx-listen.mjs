@@ -40,6 +40,7 @@ const round = (/** @type {number} */ n, digits = 3) => Math.round(n * 10 ** digi
 export function sfxFeatures(pcm, rate = LISTEN_RATE) {
   const hop = Math.max(1, Math.round(rate * HOP));
   const step = hop / rate;
+  /** @type {number[]} */
   const powers = [];
   let peak = 0, all = 0, high = 0, clippedSamples = 0, flat = 0, previous = 0;
   /* two one-pole high-pass stages at 4 kHz */

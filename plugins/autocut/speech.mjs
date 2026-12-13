@@ -1,4 +1,4 @@
-import { nativeWhisper } from 'promptcut/kernel/whisper-cli';
+import { nativeWhisper, whisperPcm } from 'promptcut/kernel/whisper-cli';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -20,9 +20,9 @@ export async function withScratch(run) {
   finally { await rm(tmp, { recursive: true, force: true }); }
 }
 
-export async function probeVideo(file) {
+export async function probeVideo(file, signal) {
   const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries',
-    'format=duration,start_time:stream=codec_type,width,height,duration:stream_side_data=rotation', '-of', 'json', '-i', file]);
+    'format=duration,start_time:stream=codec_type,width,height,duration:stream_side_data=rotation', '-of', 'json', '-i', file], { signal });
   const { streams, format } = JSON.parse(stdout);
   const video = streams.find((stream) => stream.codec_type === 'video' && stream.width && stream.height);
   if (!video) throw new Error('Auto Cut needs a video clip.');
@@ -54,58 +54,7 @@ export async function readSpeech(file, from, duration, tmp, signal) {
   return { pcm, ...measureSpeech(pcm) };
 }
 
-/** Group Whisper's token fragments and use attention timing when the native model supplies it. */
-export function whisperWords(result) {
-  const words = [];
-  for (const segment of result.transcription ?? []) {
-    let word = null;
-    for (const { text, offsets, t_dtw: dtw, t_dtw_start: dtwStart } of segment.tokens ?? []) {
-      if (/^\s*(\[_|<\|)/.test(text)) continue;
-      const anchor = dtw >= 0 ? dtw / 100 : null;
-      const begin = dtwStart >= 0 ? dtwStart / 100 : null;
-      const start = Number.isFinite(offsets?.from) ? offsets.from / 1000 : anchor;
-      const end = Number.isFinite(offsets?.to) ? offsets.to / 1000 : anchor;
-      if (start == null || end == null) continue;
-      if ((/^\s/.test(text) && wordKey(text)) || !word) {
-        word = { text: text.trim(), start, end, first: anchor, last: anchor, begin };
-        words.push(word);
-      } else {
-        word.text += text.trim();
-        word.end = Math.max(word.end, end);
-        if (anchor !== null && wordKey(text)) word.last = anchor;
-      }
-    }
-  }
-  return words.map(({ text, start, end, first, last, begin }, i) => {
-    if (first == null || last < first) return { text, start, end };
-    if (begin != null && begin <= last) return { text, start: begin, end: last };
-    // Older whisper-cli reports one attention anchor per token. Bound its looser token offsets by neighboring anchors.
-    const previous = words[i - 1]?.last;
-    const next = words[i + 1]?.first;
-    const left = previous != null && previous < first ? (first + previous) / 2 : first - 0.3;
-    const right = next != null && next > last ? (next + last) / 2 : last + 0.22;
-    return { text, start: Math.max(left, first - 0.3, Math.min(start, first - 0.03)),
-      end: Math.min(right, last + 0.22, Math.max(end, last + 0.035)) };
-  });
-}
-
-function wav(pcm) {
-  const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-  const header = Buffer.alloc(44);
-  header.write('RIFF');
-  header.writeUInt32LE(data.length + 36, 4);
-  header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(SAMPLE_RATE, 24);
-  header.writeUInt32LE(SAMPLE_RATE * 2, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(data.length, 40);
-  return Buffer.concat([header, data]);
-}
+export { whisperWords } from 'promptcut/kernel/whisper-cli';
 
 /** The first piece heard, and then each, in seconds (about: each ends in the quiet nearest). */
 const FIRST_PIECE = 60;
@@ -191,27 +140,7 @@ async function hear(pcm, tmp, signal, preserveFillers, quick = false) {
   const cli = await nativeWhisper();
   let words;
   if (cli) {
-    await rm(path + '.json', { force: true });
-    await writeFile(path + '.wav', wav(pcm));
-    const { command, model } = cli;
-    const args = ['-m', model, '-f', path + '.wav', '-ojf', '-of', path, '-np'];
-    // Flash attention hides the attention weights needed for token alignment.
-    if (/large-v3-turbo/i.test(model)) args.push('-dtw', 'large.v3.turbo', '-nfa');
-    // The CLI uses its English model setting by default. Preserve disfluencies in the raw transcript.
-    if (preserveFillers) args.push('--prompt', DISFLUENT_PROMPT, '--carry-initial-prompt');
-    if (quick) args.push('-bs', '1');
-    const run = () => exec(command, args, { signal, timeout: 600_000, killSignal: 'SIGKILL', maxBuffer: 16 << 20 });
-    try {
-      await run();
-    } catch (error) {
-      if (signal?.aborted || error.signal !== 'SIGABRT' || !args.includes('-dtw')) throw error;
-      // A very short final attention window can abort DTW's median filter.
-      const padded = new Int16Array(pcm.length + SAMPLE_RATE);
-      padded.set(pcm);
-      await writeFile(path + '.wav', wav(padded));
-      await run();
-    }
-    words = whisperWords(JSON.parse(await readFile(path + '.json', 'utf8')));
+    words = await whisperPcm(cli, pcm, path, signal, { prompt: preserveFillers ? DISFLUENT_PROMPT : '', quick });
   } else {
     const floats = Float32Array.from(pcm, (sample) => sample / 32768);
     await writeFile(path + '.f32', Buffer.from(floats.buffer));

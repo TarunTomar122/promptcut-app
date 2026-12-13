@@ -4,7 +4,7 @@ import { applyOps } from '@promptcut/film';
 import { readVtt } from '@promptcut/film/page';
 import type { Op } from '@promptcut/film/page';
 import {
-  planRetime, planSpeeds, retimeMarkers, retimeRange, retimeVtt, retimedSpeed, retimedStyle, slowestSpeeds,
+  linkedSpan, linkedTrackLocked, planLinkedDuration, planRetime, planSpeeds, retimeMarkers, retimeRange, retimeVtt, retimedSpeed, retimedStyle, slowestSpeeds,
 } from './clip-retime.ts';
 import type { EditClip, EditModel, EditTrack } from '@promptcut/film/page';
 
@@ -198,4 +198,50 @@ test('caption cues and their words\' timestamps, and the film\'s markers, follow
   assert.deepEqual(retimeMarkers([{ id: 'm', t: 55, color: 'blue' }, { id: 'n', t: 3, clip: 'a', color: 'red' }], 1.1), [
     { id: 'm', t: 50, color: 'blue' }, { id: 'n', t: 3, clip: 'a', color: 'red' },
   ]);
+});
+
+test('a linked duration trims the playing range at each speed and carries later clips with their gaps', () => {
+  const m = model(
+    { role: 'video', clips: [['v', 0, 3, { link: 'k', speed: 2, inMs: 2000 }], ['next', 3, 5]] },
+    { role: 'audio', clips: [['a', 0, 3, { link: 'k', inMs: 4000 }], ['more', 4, 6]] },
+  );
+  const sw = { magnet: true, linkage: true };
+  const plan = planLinkedDuration(m, ['a', 'v'], 1500, true, sw)!;
+  assert.deepEqual(after(m, plan), [[['v', 0, 1.5], ['next', 1.5, 3.5]], [['a', 0, 1.5], ['more', 2.5, 4.5]]]);
+  const out = filmAfter(m, plan);
+  assert.deepEqual(clipIn(out, 'v').time, [2, 5]);
+  assert.deepEqual(clipIn(out, 'a').time, [4, 5.5]);
+  const held = planLinkedDuration(m, ['v', 'a'], 2000, false, { magnet: false, linkage: true })!;
+  assert.deepEqual(after(m, held), [[['v', 0, 2], ['next', 3, 5]], [['a', 0, 2], ['more', 4, 6]]]);
+  assert.equal(planLinkedDuration(m, ['a', 'v'], 4000, false, { magnet: false, linkage: true }), null);
+});
+
+test('duration requires all linked streams, room in every source and unlocked matching edges', () => {
+  const m = model(
+    { role: 'video', clips: [['v', 0, 3, { link: 'k' }]] },
+    { role: 'audio', clips: [['a', 0, 3, { link: 'k', sourceMs: 4000 }]] },
+    { role: 'audio', clips: [['b', 0, 3, { link: 'k' }]] },
+  );
+  const ids = ['v', 'a', 'b'];
+  assert.equal(linkedSpan(m, ids), 3000);
+  assert.equal(linkedSpan(m, ['v', 'a']), null);
+  assert.equal(planLinkedDuration(m, ids, 4100, true, { magnet: true, linkage: true }), null);
+  m[1]!.locked = true;
+  assert.equal(linkedSpan(m, ids), null);
+  m[1]!.locked = false;
+  m[1]!.clips[0]!.startMs = 500;
+  assert.equal(linkedSpan(m, ids), null);
+  m[1]!.clips[0]!.startMs = 0;
+  delete m[1]!.clips[0]!.link;
+  assert.equal(linkedSpan(m, ids), null);
+});
+
+test('a locked half prevents linked timing changes without blocking unrelated clips', () => {
+  const m = model([['v', 0, 3], ['b', 3, 6]], { role: 'audio', locked: true, clips: [['a', 0, 3]] });
+  m[0]!.clips[0]!.link = m[1]!.clips[0]!.link = 'sync';
+  assert.ok(linkedTrackLocked(m, ['v']));
+  assert.equal(linkedTrackLocked(m, ['b']), false);
+  assert.equal(planLinkedDuration(m, ['v', 'a'], 2000, true, { linkage: true, magnet: true }), null);
+  m[1]!.locked = false;
+  assert.equal(linkedTrackLocked(m, ['v']), false);
 });

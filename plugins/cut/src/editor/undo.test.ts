@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '@promptcut/film';
 import type { Film, Op } from '@promptcut/film/page';
-import { inverse } from './undo.ts';
+import { historyOps, inverse } from './undo.ts';
 
 /* Undo is worked out from the films before and after an edit, by clip id: every edit the timeline, the inspector and
    the picture make must come back exactly. */
@@ -148,4 +148,56 @@ test('a caption track put in is taken out by undo; one taken out comes back wher
   const drop: Op[] = [{ op: 'uncaptions', src: zh.src }];
   const dropped = applyOps(structuredClone(hidden), drop) as Film;
   assert.deepEqual(applyOps(structuredClone(dropped), inverse(hidden, dropped, drop)), hidden);
+});
+
+test('undo and redo keep another writer’s subtitle on the same title page', () => {
+  const original = film([{ id: 'opening', src: 'opening.html' }]);
+  const headline = { at: '#display', text: 'Your people' };
+  const subtitle = { at: '#notes', text: 'Part two' };
+  const edit = props(['opening', 'overrides', [headline]]);
+  const after = apply(original, edit);
+  const incoming = film([{ id: 'opening', src: 'opening.html', overrides: [headline, subtitle] }]);
+  const undone = apply(incoming, inverse(original, after, edit));
+  assert.deepEqual(undone.tracks[0].clips[0].overrides, [subtitle]);
+  assert.deepEqual(apply(undone, historyOps(original, edit)).tracks[0].clips[0].overrides, [subtitle, headline]);
+});
+
+test('undoing text preserves a newer style on the same layer, its siblings and the clip fade', () => {
+  const make = (overrides: unknown[]) => film([{ id: 'card', src: 'card.html', overrides }]);
+  const base = { at: '.word', n: 2 };
+  const one = { at: '.word', n: 1, text: 'One' };
+  const manual = { ...base, text: 'Two', style: { color: 'red' } };
+  const fade = { fade: [0.2, 0.1] };
+  const original = make([one]);
+  const edit = props(['card', 'overrides', [one, manual]]);
+  const undo = inverse(original, apply(original, edit), edit);
+  const live = make([fade, one, { ...manual, style: { color: 'red', left: '10px' } }]);
+  const undone = apply(live, undo);
+  assert.deepEqual(undone, make([fade, one, { ...base, style: { left: '10px' } }]));
+  assert.deepEqual(apply(undone, historyOps(original, edit)), live);
+  const replaced = make([fade, { ...base, text: 'Second', style: { color: 'blue' } }]);
+  assert.deepEqual(apply(replaced, undo), replaced);
+  assert.deepEqual(apply(replaced, historyOps(original, edit)), replaced);
+});
+
+test('undo and redo a reset without losing a newer edit or affecting the same selector in a copy', () => {
+  const photo = { at: 'img', copy: 'first', style: { content: 'url(a.jpg)' } };
+  const other = { at: 'img', copy: 'other', style: { content: 'url(b.jpg)' } };
+  const make = (overrides: unknown[]) => film([{ id: 'card', src: 'card.html', overrides }]);
+  const original = make([photo]);
+  const reset: Op[] = [{ op: 'fields', clip: 'card', fields: { overrides: null } }];
+  const undo = inverse(original, apply(original, reset), reset);
+  const back = apply(make([other]), undo);
+  assert.deepEqual(back, make([other, photo]));
+  assert.deepEqual(apply(back, historyOps(original, reset)), make([other]));
+});
+
+test('undo a whole selection in place after unlinking multiple full tracks', () => {
+  const row = (prefix: string, src: string) => Array.from({ length: 80 }, (_, i) => ({
+    id: prefix + i, src, at: i, time: [i, i + 1], attrs: { 'data-link': 'pair' + i },
+  }));
+  const f = film(row('v', 'take.mp4'), row('a', 'sound.wav'));
+  const unlink = props(...f.tracks.flatMap(t => t.clips.map(c => [c.id, 'link', null] as [string, string, null])));
+  const after = roundTrip(f, unlink);
+  assert.equal(after.tracks[0].clips[0].attrs?.['data-link'], undefined);
 });

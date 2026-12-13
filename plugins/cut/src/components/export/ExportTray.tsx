@@ -1,5 +1,5 @@
 import { readKeptValue } from 'promptcut/kernel/brand-compat';
-import { Ban, Check, CircleAlert, FolderOpen, Loader2, Play, X } from 'lucide-react';
+import { Ban, Check, CircleAlert, FolderOpen, Loader2, Play, RotateCcw, X } from 'lucide-react';
 import React from 'react';
 
 import { Popover } from 'promptcut/studio/ui';
@@ -7,7 +7,7 @@ import { Popover } from 'promptcut/studio/ui';
 import { useT } from 'promptcut/studio/react';
 import { appHost as studioHost, projectEvents, studioConnection } from 'promptcut/studio';
 import {
-  basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, listExports, openExport,
+  basenameOf, cancelExport, endedHeadline, formatBytes, formatDuration, jobIsActive, latestAttempts, listExports, mergeExportJobs, openExport, retryExport,
   revealExport, type ExportJob,
 } from '@promptcut/film/page';
 
@@ -37,7 +37,7 @@ export interface ExportTrayHandle {
 /**
  * `onError`: a finished export that could not be opened or shown (its file moved or deleted since), in a sentence.
  */
-export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void }>(function ExportTray({ projectId, onError }, ref) {
+export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onCompare: (job: ExportJob) => void; savedRevision: () => Promise<string | undefined>; onError?: (message: string) => void }>(function ExportTray({ projectId, onCompare, savedRevision, onError }, ref) {
   const t = useT();
   const fileAction = (run: Promise<void>) => { void run.catch(() => onError?.(t('plugin.cut.exportTray.fileGone'))); };
   const [jobs, setJobs] = React.useState<ExportJob[]>([]);
@@ -46,93 +46,116 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
   const trigger = React.useRef<HTMLButtonElement>(null);
   const panel = React.useCallback((node: HTMLElement | null) => { node?.focus({ preventScroll: true }); }, []);
   const [dismissed, setDismissed] = React.useState<Set<string>>(() => closedOf(projectId));
-  /* Cancel was pressed: said at once, before the server's word that it is stopping arrives */
-  const [cancelAsked, setCancelAsked] = React.useState<Set<string>>(() => new Set());
-  const cancelling = (job: ExportJob) => jobIsActive(job) && (job.cancelling || cancelAsked.has(job.id));
-  const cancel = (job: ExportJob) => {
-    setCancelAsked((s) => new Set(s).add(job.id));
-    void cancelExport(projectId, job.id).catch(() => setCancelAsked((s) => { const next = new Set(s); next.delete(job.id); return next; }));
+  const pending = React.useRef(new Set<string>());
+  const [busy, setBusy] = React.useState(new Set<string>());
+  const [issues, setIssues] = React.useState<Record<string, string>>({});
+  const cancelling = (job: ExportJob) => jobIsActive(job) && (job.cancelling || busy.has(job.id));
+  const jobsRef = React.useRef(jobs);
+  jobsRef.current = jobs;
+  const refresh = React.useRef<() => void>(() => {});
+  const act = async (job: ExportJob) => {
+    if (pending.current.has(job.id) || cancelling(job)) return;
+    pending.current.add(job.id);
+    setBusy(new Set(pending.current));
+    setIssues(prev => ({ ...prev, [job.id]: '' }));
+    const cancel = jobIsActive(job);
+    try {
+      if (cancel) {
+        await cancelExport(projectId, job.id);
+      } else {
+        const saved = await savedRevision();
+        const revision = job.kind === 'project' ? undefined : saved;
+        const retry = await retryExport(projectId, job.id, revision);
+        setJobs(prev => mergeExportJobs(prev, [retry]));
+      }
+    } catch (error) {
+      const message = cancel ? t('plugin.cut.exportTray.cancelFailed')
+        : error instanceof Error && 'code' in error && error.code === 'export-edit-changed'
+          ? t('plugin.cut.exportTray.changed') : t('plugin.cut.exportTray.retryFailed');
+      setIssues(prev => ({ ...prev, [job.id]: message }));
+    } finally {
+      pending.current.delete(job.id);
+      setBusy(new Set(pending.current));
+      refresh.current();
+    }
   };
 
   /* in an app with tabs: this project's tab shows how far its exports have got (none running: nothing) */
   const running = jobs.filter(jobIsActive);
   const share = running.length ? Math.floor((running.reduce((sum, j) => sum + (j.progress ?? 0), 0) / running.length) * 100) / 100 : null;
   const current = running.find((job) => job.status === 'running' && !cancelling(job));
-  /* the export's one bar, from its start to its end (not a step's own) */
-  const pct = current ? overallPercent(current) : null;
+  // Keep the native progress value on the whole export. The visible label
+  // can show the current step without making an inactive tab jump backwards.
+  const grading = current?.phase === 'preparing' && current.grades;
+  const pct = grading ? Math.floor(100 * gradeFraction(grading)) || (grading.processed ? 0 : null)
+    : current && current.phase !== 'preparing' && current.progress > 0 ? overallPercent(current) : null;
   const currentPhase = current ? phaseLabel(current, t) : '';
-  const exportStage = pct == null && running.length
-    ? currentPhase || t(running.some(cancelling) ? 'plugin.cut.exportTray.cancelling' : 'plugin.cut.exportTray.queued') : null;
+  const percentage = pct != null ? `${pct || '<1'}%` : '';
+  const gradeStage = grading && current
+    ? t(current.ask?.kind === 'video' && current.ask.cameraFinish ? 'plugin.cut.exportTray.cleaningShort' : 'plugin.cut.exportTray.gradingShort')
+      + (percentage ? ' ' + percentage : '')
+    : null;
+  const exportStage = gradeStage ?? (pct == null && running.length
+    ? currentPhase || t(running.some(cancelling) ? 'plugin.cut.exportTray.cancelling' : 'plugin.cut.exportTray.queued') : null);
+  const overall = current ? overallPercent(current) / 100 : share;
   React.useEffect(() => {
-    studioHost?.tabs?.report({ exporting: pct == null ? share : pct / 100, exportStage });
-  }, [share, pct, exportStage]);
-
-  const merge = React.useCallback((incoming: readonly ExportJob[], seed = false) => {
-    setJobs((prev) => {
-      /* Queue responses can arrive after live progress for the same job. */
-      const known = new Map(prev.map((j) => [j.id, j]));
-      const next = incoming.map((j) => {
-        const prior = known.get(j.id);
-        return prior && (seed || (!jobIsActive(prior) && jobIsActive(j))) ? prior : j;
-      });
-      const ids = new Set(next.map((j) => j.id));
-      return [...next, ...prev.filter((j) => !ids.has(j.id))];
-    });
-  }, []);
+    studioHost?.tabs?.report({ exporting: overall, exportStage });
+  }, [overall, exportStage]);
 
   React.useImperativeHandle(ref, () => ({
     push: (queued) => {
-      merge(queued, true);
-      if (queued.length) setOpen(true);
+      const here = queued.filter(job => job.project === projectId);
+      if (!here.length) return;
+      setJobs(prev => mergeExportJobs(prev, here));
+      setOpen(true);
     },
-  }), [merge]);
+  }), [projectId]);
 
-  /* when the project opens: exports still running from before are still shown; then every change as it happens */
+  // The stream is immediate. Reconcile a missed final event on focus, reconnect
+  // or while a job is quiet. Only work already known at read time can be lost.
   React.useEffect(() => {
-    setJobs([]);
-    setOpen(false);
-    setDismissed(closedOf(projectId));
-    setCancelAsked(new Set());
     let live = true;
-    void listExports(projectId).then((r) => {
-      if (!live) return;
-      setJobs((prev) => {
-        const known = new Set(prev.map((j) => j.id));
-        return [...prev, ...r.exports.filter((j) => !known.has(j.id))];
-      });
-    }).catch(() => {});
-    /* the film library tells its pages of each export as it goes (plugins/film/server.mjs) */
+    let lastEvent = 0;
+    let lastRead = 0;
+    let checking = false;
+    const read = async () => {
+      if (checking || !live) return;
+      checking = true;
+      lastRead = Date.now();
+      const active = new Map(jobsRef.current.filter(jobIsActive).map(j => [j.id, j.version]));
+      try {
+        const result = await listExports(projectId);
+        if (live) setJobs(prev => mergeExportJobs(prev, result.exports, { active, stopped: t('plugin.cut.exportTray.studioStopped') }));
+      } catch { /* Recheck active work when the connection returns. */ }
+      finally { checking = false; }
+    };
+    refresh.current = read;
     const stop = projectEvents(projectId, (event) => {
       if (event.type !== 'plugin' || event.plugin !== 'film') return;
-      const said = event.data as { type?: string; job?: ExportJob } | null;
-      if (said?.type !== 'export' || !said.job) return;
-      if (said.job.project === projectId) merge([said.job]);
+      const data = event.data as { type?: string; job?: ExportJob } | null;
+      const job = data?.job;
+      if (data?.type !== 'export' || !job || job.project !== projectId) return;
+      lastEvent = Date.now();
+      setJobs(prev => mergeExportJobs(prev, [job]));
     });
-    return () => { live = false; stop(); };
-  }, [projectId, merge]);
-
-  /* Studio back after it was away: what it says now, and an export it no longer knows (it stopped while that ran, and
-     its exports went with it) ended, said so, instead of "preparing" for ever */
-  React.useEffect(() => {
-    let was = studioConnection.get();
-    return studioConnection.subscribe(() => {
-      const now = studioConnection.get();
-      const back = now === 'up' && was !== 'up';
-      was = now;
-      if (!back) return;
-      void listExports(projectId).then((r) => {
-        const there = new Map(r.exports.map((j) => [j.id, j]));
-        setJobs((prev) => prev.map((j) => {
-          if (!jobIsActive(j)) return j;
-          const known = there.get(j.id);
-          if (known) return known;
-          return { ...j, status: 'failed', phase: null, etaMs: null, cancelling: false, error: t('plugin.cut.exportTray.studioStopped'), finishedAt: Date.now() };
-        }));
-      }).catch(() => {});
+    const disconnect = studioConnection.subscribe(() => {
+      if (studioConnection.get() === 'up') void read();
     });
+    window.addEventListener('focus', read);
+    void read();
+    const timer = window.setInterval(() => {
+      if (jobsRef.current.some(jobIsActive) && (Date.now() - lastEvent > 3500 || Date.now() - lastRead > 15000)) void read();
+    }, 4000);
+    return () => {
+      live = false;
+      stop();
+      disconnect();
+      window.removeEventListener('focus', read);
+      window.clearInterval(timer);
+    };
   }, [projectId, t]);
 
-  const visible = jobs.filter((j) => !dismissed.has(j.id));
+  const visible = latestAttempts(jobs).filter((j) => !dismissed.has(j.id));
   if (!visible.length) return null;
 
   const active = visible.filter(jobIsActive);
@@ -141,11 +164,13 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
 
   const headline = ended ? ended.text
     : stopping === active.length ? t('plugin.cut.exportTray.cancelling')
-      : t('plugin.cut.exportTray.running').replace('{n}', String(active.length - stopping));
-  const badge = pct != null ? `${pct}%` : exportStage || visible.length;
+      : active.length === 1 ? t('plugin.cut.exportTray.oneRunning')
+        : t('plugin.cut.exportTray.running').replace('{n}', String(active.length - stopping));
+  const badge = gradeStage || percentage || exportStage || visible.length;
   const detail = currentPhase || exportStage;
-  const statusLabel = [headline, detail === headline ? '' : detail, pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
-  const icon = !ended ? <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" />
+  const statusLabel = [headline, detail === headline ? '' : detail, percentage].filter(Boolean).join(' · ');
+  const icon = !ended ? <Loader2 size={14} className="shrink-0 animate-spin motion-reduce:animate-none text-[var(--accent)]" />
+    : ended.tone === 'warn' ? <CircleAlert size={14} className="shrink-0 text-[var(--warn)]" />
     : ended.tone === 'err' ? <CircleAlert size={14} className="shrink-0 text-[var(--err)]" />
       : ended.tone === 'muted' ? <Ban size={14} className="shrink-0 text-[var(--text-faint)]" />
         : <Check size={14} className="shrink-0 text-[var(--ok)]" />;
@@ -163,10 +188,10 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
       </button>
     }>
       <section ref={panel} id={id} tabIndex={-1} data-export-queue="" aria-label={headline}
-        className="pointer-events-auto flex max-h-[var(--popover-max-h)] w-[min(340px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border outline-none border-[var(--border)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)]">
+        className="pointer-events-auto flex max-h-[var(--popover-max-h)] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border outline-none border-[var(--border)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)]">
         <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-3.5 py-2.5">
           {icon}
-          <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--text)]">{headline}</span>
+          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--text)]" role="status">{headline}</span>
           {!active.length && (
             <button
               type="button"
@@ -182,18 +207,23 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
           {visible.map((job) => (
             <li key={job.id} className="border-b border-[var(--border)] px-3.5 py-2.5 last:border-b-0">
               <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--text)]">{job.label || job.kind}</span>
+                <span title={job.ask?.name || job.name} className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--text)]">
+                  {job.ask?.name || job.name || job.label || job.kind}
+                </span>
+                {(job.ask?.name || job.name) && job.label && <span className="max-w-[32%] truncate text-[12px] text-[var(--text-muted)]">{job.label}</span>}
                 {jobIsActive(job) ? (
                   <button
                     type="button"
                     disabled={cancelling(job)}
-                    onClick={() => cancel(job)}
+                    onClick={() => void act(job)}
                     className="shrink-0 rounded-md px-1.5 py-0.5 text-[12px] text-[var(--text-muted)] transition enabled:hover:bg-[var(--bg-hover)] enabled:hover:text-[var(--err)] disabled:cursor-default disabled:opacity-50"
                   >
                     {t('plugin.cut.exportTray.cancel')}
                   </button>
                 ) : job.status === 'done' && job.outputs[0] ? (
                   <span className="flex shrink-0 items-center gap-0.5">
+                    {job.label === 'Preview' && job.ask?.kind === 'video' && job.ask.range && ['h264','hevc'].includes(job.ask.codec) &&
+                      <button type="button" data-check-export="" className="rounded-md px-1.5 py-1 font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)]" onClick={()=>{setOpen(false);onCompare(job);}}>Compare</button>}
                     <button
                       type="button"
                       onClick={() => fileAction(openExport(projectId, job.id))}
@@ -213,18 +243,51 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                       <FolderOpen size={13} />
                     </button>
                   </span>
+                ) : (job.status === 'failed' || job.status === 'cancelled') && (job.filmRev || job.kind === 'project') ? (
+                  <button type="button" disabled={busy.has(job.id)} aria-busy={busy.has(job.id)}
+                    title={t('plugin.cut.exportTray.retryHint')} onClick={() => void act(job)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--bg-hover)] px-2 py-1 text-[12px] font-medium text-[var(--accent)] enabled:hover:bg-[var(--bg-pressed)] disabled:opacity-60">
+                    {busy.has(job.id) ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : <RotateCcw size={12} />}
+                    {t('plugin.cut.exportTray.retry')}
+                  </button>
                 ) : null}
               </div>
-              <JobLine job={job} cancelling={cancelling(job)} t={t} />
+              <JobLine job={job} cancelling={Boolean(cancelling(job))} t={t} />
+              {job.status === 'done' && (job.reusedFrom || job.colorSkipped) &&
+                <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+                  {job.colorSkipped
+                    ? <span role="alert" className="leading-snug text-[var(--warn)]">{t('plugin.film.exportTray.colorSkipped')}</span>
+                    : <span className="truncate text-[var(--text-muted)]" title={job.reusedFrom}>Unchanged · copied from {job.reusedFrom}</span>}
+                  <button type="button" disabled={busy.has(job.id)} onClick={() => void act(job)}
+                    className="shrink-0 rounded-md px-1 py-1 font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)] disabled:opacity-60">{t('plugin.film.exportTray.renderAgain')}</button>
+                </div>}
+              {issues[job.id] && !cancelling(job) &&
+                <p role="alert" className="mt-2 text-[12px] leading-snug text-[var(--err)]">{issues[job.id]}</p>}
             </li>
           ))}
         </ul>
+        {active.length > stopping && <p className="shrink-0 border-t border-[var(--border)] px-3.5 py-2 text-[12px] text-[var(--text-muted)]">
+          {t('plugin.cut.exportTray.background')}
+        </p>}
       </section>
     </Popover>
   );
 });
 
-const phaseLabel = (job: ExportJob, t: (key: string) => string) => t(`plugin.cut.exportTray.phase.${job.phase ?? 'preparing'}`);
+function gradeFraction(grades: NonNullable<ExportJob['grades']>) {
+  return grades.estimated && grades.processed ? Math.min(.99, grades.processed / grades.estimated)
+    : grades.done / Math.max(1, grades.total);
+}
+
+const phaseLabel = (job: ExportJob, t: (key: string) => string) => {
+  if (job.phase === 'preparing' && job.grades) {
+    const cleaning = job.ask?.kind === 'video' && job.ask.cameraFinish;
+    const title = t(cleaning ? 'plugin.cut.exportTray.cleaning' : 'plugin.cut.exportTray.grading');
+    if (job.grades.total > 1 && !job.grades.done) return title + ' · ' + t('plugin.cut.exportTray.sections').replace('{count}', String(job.grades.total));
+    return job.grades.total > 1 ? `${title} · ${job.grades.done}/${job.grades.total}` : title;
+  }
+  return t(`plugin.cut.exportTray.phase.${job.phase ?? 'preparing'}`);
+};
 
 /** The whole export's progress, 0 to 99 while it runs (100 is done). */
 function overallPercent(job: ExportJob) {
@@ -238,8 +301,11 @@ const STALLED_MS = 30_000;
 /** A clock for a running export: the time since it began, and whether its progress has stood still a long while. */
 function useRunningClock(job: ExportJob) {
   const [now, setNow] = React.useState(Date.now);
-  const moved = React.useRef({ progress: job.progress, at: Date.now() });
-  if (job.progress !== moved.current.progress) moved.current = { progress: job.progress, at: Date.now() };
+  const processed = job.grades?.processed ?? job.grades?.done;
+  const moved = React.useRef({ progress: job.progress, phase: job.phase, processed, at: Date.now() });
+  if (job.progress !== moved.current.progress || job.phase !== moved.current.phase || processed !== moved.current.processed) {
+    moved.current = { progress: job.progress, phase: job.phase, processed, at: Date.now() };
+  }
   React.useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -254,15 +320,26 @@ function useRunningClock(job: ExportJob) {
  */
 function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
   const { elapsed, stalled } = useRunningClock(job);
-  const pct = overallPercent(job);
-  const drawing = job.framesTotal > 0 && job.framesDone > 0 && job.framesDone < job.framesTotal;
-  const preparing = !job.framesDone && (job.phase == null || job.phase === 'preparing');
-  const finishing = job.framesTotal > 0 && job.framesDone >= job.framesTotal;
-  const status = stalled ? t('plugin.cut.exportTray.stalled')
-    : preparing ? phaseLabel(job, t)
-      : finishing ? t('plugin.cut.exportTray.almostDone')
-        : t('plugin.cut.exportTray.exporting');
-  const left = drawing ? (job.etaMs != null ? t('plugin.cut.exportTray.remaining').replace('{time}', formatDuration(job.etaMs)) : t('plugin.cut.exportTray.estimating')) : '';
+  // Grading can take longer than encoding. The fixed preparation weight
+  // in the whole-job estimate says very little about this phase.
+  const grades = job.phase === 'preparing' ? job.grades : undefined;
+  const fraction = grades ? gradeFraction(grades) : 0;
+  const pct = grades ? Math.floor(100 * fraction) : overallPercent(job);
+  const phaseTime = Date.now() - (job.phaseAt ?? job.startedAt ?? job.at);
+  const remaining = stalled || !grades ? 0 : grades.estimated ? grades.remainingMs ?? 0
+    : grades.done >= 2 && fraction > 0 && fraction < .99 && phaseTime > 4000
+      ? phaseTime * (1 - fraction) / fraction : 0;
+  const drawing = job.phase === 'rendering' && job.framesTotal > 0 && job.framesDone < job.framesTotal;
+  const measured = grades ? fraction > 0 : job.phase !== 'preparing' && job.progress > 0 && Number.isFinite(job.progress);
+  const status = phaseLabel(job, t);
+  const frames = drawing ? t('plugin.cut.exportTray.frames').replace('{done}', String(job.framesDone)).replace('{total}', String(job.framesTotal)) : '';
+  const cleaning = job.phase === 'preparing' && job.grades?.processed
+    ? job.grades.processed === 1 ? '1 source frame processed'
+      : t('plugin.cut.exportTray.processed').replace('{count}', job.grades.processed.toLocaleString()) : '';
+  const left = remaining > 1000 ? '~' + formatDuration(Math.round(remaining)) + ' left in this step'
+    : drawing && !stalled && job.etaMs != null && job.etaMs >= 1000
+    ? t('plugin.cut.exportTray.remaining').replace('{time}', formatDuration(job.etaMs))
+    : t('plugin.cut.exportTray.elapsed').replace('{time}', formatDuration(elapsed));
   const details = [
     job.framesTotal ? `${job.framesDone}/${job.framesTotal}` : '',
     job.rate ? `${job.rate.toFixed(job.rate < 10 ? 1 : 0)} fps` : '',
@@ -272,18 +349,21 @@ function RunningLine({ job, t }: { job: ExportJob; t: (k: string) => string }) {
   return (
     <div className="mt-2" title={details || undefined}>
       {job.software ? <p className="mb-1.5 text-[12px] leading-snug text-[var(--warn)]">{t('plugin.cut.exportTray.software')}</p> : null}
-      <div className="flex items-baseline justify-between gap-2 tabular-nums">
-        <span className="text-[20px] font-semibold leading-none text-[var(--text)]">{pct}%</span>
-        <span className="text-[12px] text-[var(--text-muted)]">{left}</span>
+      <div className="flex items-center justify-between gap-2 tabular-nums text-[13px]">
+        <span role="status" data-export-phase={job.phase ?? 'preparing'} className="text-[var(--text)]">{status}</span>
+        {measured && <span className="font-semibold text-[var(--text)]">{grades ? (pct || '<1') + '% of step' : (pct || '<1') + '%'}</span>}
       </div>
-      <div role="progressbar" aria-label={status} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
-        className="mt-2 h-[4px] overflow-hidden rounded-full bg-[var(--bg-field)]">
-        <div className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[600ms] ease-linear motion-reduce:transition-none" style={{ width: `${Math.max(pct, 1)}%` }} />
+      <div role="progressbar" aria-label={status} aria-valuemin={0} aria-valuemax={100} aria-valuenow={measured ? pct : undefined}
+        className="mt-2 h-[5px] overflow-hidden rounded-full bg-[var(--bg-field)]">
+        <div className={measured ? 'h-full rounded-full bg-[var(--accent)] transition-[width] duration-300 ease-linear motion-reduce:transition-none'
+          : 'h-full animate-pulse rounded-full bg-[var(--accent)] opacity-35 motion-reduce:animate-none'}
+          style={measured ? { width: `${Math.max(pct, 1)}%` } : undefined} />
       </div>
-      <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[12px] tabular-nums">
-        <span role="status" data-export-phase={job.phase ?? 'preparing'} className={stalled ? 'text-[var(--warn)]' : 'text-[var(--text-faint)]'}>{status}</span>
-        <span className="shrink-0 text-[var(--text-faint)]">{t('plugin.cut.exportTray.elapsed').replace('{time}', formatDuration(elapsed))}</span>
+      <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[12px] tabular-nums text-[var(--text-muted)]">
+        <span>{frames || cleaning || (job.audioPhase && job.audioPhase !== job.phase ? t(`plugin.cut.exportTray.phase.${job.audioPhase}`) : '')}</span>
+        <span className="shrink-0">{left}</span>
       </div>
+      {stalled && <p role="status" className="mt-1 text-[12px] text-[var(--warn)]">{t('plugin.cut.exportTray.stalled')}</p>}
     </div>
   );
 }

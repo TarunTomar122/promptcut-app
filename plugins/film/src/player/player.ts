@@ -240,6 +240,7 @@ export class Player {
    * each file's decoded sound (`decoded` once it is), and the version of the file it was decoded from (undefined: not
    * known then); 'stream' for one too long to decode (LONG_SOUND), played by a media element
    */
+  private retryAudio = false;
   private buffers = new Map<string, { version: number | undefined; buffer: Promise<AudioBuffer | 'stream' | null>; decoded?: AudioBuffer | null }>();
   private origin = '';
   private versionOf: (src: string) => number | undefined = () => undefined;
@@ -322,7 +323,7 @@ export class Player {
         continue;
       }
       const url = this.soundUrl(s);
-      const entry: { version: number | undefined; buffer: Promise<AudioBuffer | 'stream' | null>; decoded?: AudioBuffer | null } = { version, buffer: (async (): Promise<AudioBuffer | 'stream' | null> => {
+      const decode = async (): Promise<AudioBuffer | 'stream' | null> => {
         const done = await this.slot(key);
         const got = await soundOf(url).finally(done);
         if (!(got instanceof ArrayBuffer)) return got;
@@ -335,8 +336,23 @@ export class Player {
           const copy = await soundOf(copyOf(url)).finally(again);
           return copy instanceof ArrayBuffer ? ctx.decodeAudioData(copy) : copy;
         }
-      })()
-        .catch(() => null)
+      };
+      // A failed request is not a silent recording. Keep callers on the same
+      // promise during one retry, and allow a later Play to repair an outage.
+      // A real 204 (no audio track) resolves normally and stays cached.
+      const entry: { version: number | undefined; buffer: Promise<AudioBuffer | 'stream' | null>; decoded?: AudioBuffer | null } = { version, buffer: decode()
+        .catch(async (): Promise<AudioBuffer | 'stream' | null> => {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          if (this.closed || this.buffers.get(key) !== entry) return null;
+          return decode();
+        })
+        .catch(() => {
+          if (this.buffers.get(key) === entry) {
+            this.buffers.delete(key);
+            this.retryAudio = true;
+          }
+          return null;
+        })
         .then((got) => { entry.decoded = got === 'stream' ? null : got; return got; }) };
       this.buffers.set(key, entry);
       fetched = true;
@@ -616,6 +632,10 @@ export class Player {
    * not hold the film: it plays on the page's clock at once, and the sound joins where it is when it may.
    */
   play(t = this.time()) {
+    if (this.retryAudio) {
+      this.retryAudio = false;
+      this.fetchSounds();
+    }
     this.stopNodes();
     if (t >= this.duration - 1e-3) t = 0;
     const go = ++this.starts;

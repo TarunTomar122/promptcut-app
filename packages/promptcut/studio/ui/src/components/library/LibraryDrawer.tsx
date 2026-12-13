@@ -12,6 +12,7 @@
  * Enter or its "+" puts it in the film where the try showed it; a drag puts it where it is let go. A star keeps
  * it among the favorites, for every project.
  */
+import { SoundEffects } from './SoundEffects';
 import { readKeptValue } from '../../../../../src/brand-compat.mjs';
 import { onRevealInLibrary, takeRevealed, type Revealed } from '@/lib/library-reveal';
 import React from 'react';
@@ -149,10 +150,13 @@ const sectionOf = (line: string): TextSection | null =>
 /** Auto Cut's tab: Promptcut's Modules */
 const MODULES = 'autocut';
 /** A video just started from the drop screen: the drawer opens on its Modules (where the cut's progress is), whatever was picked before. */
-export function showModulesNext(): void { SHOWN.picked = false; SHOWN.cat = MODULES as Category; }
+export function showModulesNext(projectId: string): void {
+  SHOWN.project = projectId;
+  SHOWN.cat = MODULES as Category;
+}
 
 const SHOWN = {
-  picked: false,
+  project: null as string | null,
   cat: 'media' as Category, group: {} as Partial<Record<Category, string>>,
   /* the line picked in each category, by its key */
   line: {} as Partial<Record<Category, string>>,
@@ -256,8 +260,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const categories = arrangedCategories(withTabs(CATEGORIES, tabs), arranged ?? (inPromptcutApp() ? { order: [], off: [...APP_CATEGORIES_OFF] } : null))
     .filter((c) => c.on && c.id !== 'captions' && !(inPromptcutApp() && APP_CATEGORIES_HIDDEN.includes(c.id)) && (c.id !== 'voice' || recorder) && (covers ? COVER_CATEGORIES.includes(c.id) : c.id !== 'cover' && c.id !== 'coverPicture'))
     .sort((a, b) => (covers ? COVER_CATEGORIES.indexOf(a.id) - COVER_CATEGORIES.indexOf(b.id) : Number(b.id === MODULES) - Number(a.id === MODULES))).map((c) => c.id);
-  /* Promptcut: its Modules (Auto Cut's tab) come first and, in its app, are what the drawer opens on until another is picked */
-  const [shownCat, setCat] = React.useState<Category>(() => (studioHost?.panel && !SHOWN.picked && !only && !browse && !covers && categories.includes(MODULES) ? MODULES : SHOWN.cat));
+  // Auto Cut is an explicit tool. A chat edit can have dozens of timeline
+  // segments, none of which needs a second cut just to open the project.
+  const [shownCat, setCat] = React.useState<Category>(() =>
+    SHOWN.cat === MODULES && SHOWN.project !== projectId ? 'media' : SHOWN.cat);
   /* one turned off while it was shown: the media in its place */
   const cat: Category = only ?? (categories.includes(shownCat) ? shownCat : categories.includes('media') ? 'media' : categories[0] ?? 'media');
   /* the plugin whose tab is shown */
@@ -353,7 +359,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   }, [dismissRef, closePreview, stopHover, picked, tried, player.item]);
   /* the voice-over opened while recording: on the recording */
   const show = (next: Category) => {
-    SHOWN.cat = next; SHOWN.picked = true; setCat(next); setGroup(next === 'voice' && recording ? RECORD : firstLine(next)); setLineKey(SHOWN.line[next]); setQuery(''); setSource(''); closePreview();
+    SHOWN.cat = next; SHOWN.project = projectId; setCat(next); setGroup(next === 'voice' && recording ? RECORD : firstLine(next)); setLineKey(SHOWN.line[next]); setQuery(''); setSource(''); closePreview();
   };
   /* a category asked for from elsewhere (the Community's page of a thing in it): shown, as the drawer opens or after */
   const showRef = React.useRef<(asked: Revealed) => void>(() => {});
@@ -711,8 +717,12 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   const drawn = page.key === pageKey ? page.count : pageSize;
   const list = React.useRef<HTMLDivElement>(null);
   const nextPage = React.useRef<HTMLDivElement>(null);
+  // Writing scrollTop forces a layout of every newly mounted card. Only a
+  // grid the user has actually scrolled can need resetting on a filter change.
+  const scrolledList = React.useRef<HTMLDivElement | null>(null);
   React.useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = 0;
+    if (list.current && scrolledList.current === list.current) list.current.scrollTop = 0;
+    scrolledList.current = null;
     setPage((prior) => prior.key === pageKey ? prior : { key: pageKey, count: pageSize });
   }, [pageKey, pageSize]);
   React.useEffect(() => {
@@ -1216,7 +1226,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         ) : null}
       </div>}
       {/* a plugin's tab: its surface, the whole of the drawer under the categories */}
-      {tab ? (
+      {cat === 'sound' && projectId && !browse && inPromptcutApp() ? (
+        isShown && !covered ? <SoundEffects key={projectId} project={projectId}
+          ms={playhead?.projectId === projectId ? playhead.ms : 0} onPreview={onPreviewStart} /> : null
+      ) : tab ? (
         <div className="flex min-h-0 flex-1" data-library-tab={tab.id}>
           {projectId ? <PluginSurface id={tab.id} page={tab.page} files={tab.files} program={tab.program} runs={tab.runs} inApp={tab.inApp} element={tab.element} projectId={projectId} folder={folder} keep /> : null}
         </div>
@@ -1265,6 +1278,9 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
             : cat === 'cover' || cat === 'coverPicture' ? (covers && CoversPane ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group} /> : null)
             : (
             <>
+              {cat === 'transition' && projectId && !browse && inPromptcutApp() && categories.includes('sound') &&
+                <button type="button" className="mx-3 mt-2 rounded-lg bg-[var(--bg-field)] px-3 py-2 text-left text-xs font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)]"
+                  onClick={() => show('sound')}>Choose transition sound →</button>}
               {/* a page has its own way back instead */}
               <div className="flex gap-2 px-3 pb-2 pt-2.5">
                 <label data-drawer-search="" className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-[var(--bg-field)] px-2.5 text-[var(--text-muted)] focus-within:ring-1 focus-within:ring-[var(--accent)]">
@@ -1281,6 +1297,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
               {/* a click on nothing lets the picked thing go */}
               <div
                 ref={list}
+                onScroll={(event) => { scrolledList.current = event.currentTarget; }}
                 className={`min-h-0 flex-1 overflow-y-auto px-3 pt-0.5 ${!previewBar && player.item ? 'pb-3' : FOOT_ROOM}`}
                 onClick={(e) => { if (e.target === e.currentTarget) closePreview(); }}
                 /* a thing double-clicked: the asset viewer (the Library's), among the things shown here */

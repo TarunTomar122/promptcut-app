@@ -99,7 +99,7 @@
         },
         "sound-sfx": {
           "title": {"en": "Place a sound effect or cue sheet"},
-          "description": "Place one effect by timeline second or timed transcript word, or place a whole cue sheet. Each effect lands on its cue by its own sound: a hit's first transient, a whoosh's peak. Keeps effects quiet and spaced. Cue times are absolute film seconds.",
+          "description": "Place one effect by timeline second or timed transcript word, or place a whole cue sheet. Each effect lands on its cue by its own sound: a hit's first transient, a whoosh's peak. Transition sounds default to a -16 dBFS peak. Choose the level for the scene. Cue times are absolute film seconds.",
           "effects": "write",
           "command": "sound-sfx",
           "args": ["id"],
@@ -112,7 +112,7 @@
               "at": {"type": "number", "description": "Timeline second.", "minimum": 0},
               "word": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timed word or phrase in the project transcript."},
               "near": {"type": "number", "description": "Resolve a repeated word near this timeline second.", "minimum": 0},
-              "peak": {"type": "number", "description": "Peak target in dBFS.", "minimum": -32, "maximum": -27},
+              "peak": {"type": "number", "description": "Peak target in dBFS.", "minimum": -48, "maximum": -6},
               "shutter": {"type": "boolean", "description": "This beat is a camera shutter. Required for clicks."},
               "cues": {
                 "type": "array", "description": "Cue sheet as JSON or a project JSON file. Entries have id and at or word, or are [at, id, peak].", "minItems": 1, "maxItems": 100,
@@ -122,7 +122,7 @@
                     "at": {"type": "number", "description": "Timeline second.", "minimum": 0},
                     "word": {"type": "string", "minLength": 1, "maxLength": 500, "description": "Timed word or phrase in the project transcript."},
                     "near": {"type": "number", "description": "Resolve a repeated word near this timeline second.", "minimum": 0},
-                    "peak": {"type": "number", "description": "Peak target in dBFS.", "minimum": -32, "maximum": -27},
+                    "peak": {"type": "number", "description": "Peak target in dBFS.", "minimum": -48, "maximum": -6},
                     "shutter": {"type": "boolean", "description": "This beat is a camera shutter. Required for clicks."}
                   } },
                   { "type": "array", "minItems": 2, "maxItems": 3 }

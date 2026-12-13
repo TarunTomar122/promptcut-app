@@ -1087,6 +1087,24 @@ function clipOfTag(tag, where, problems) {
   return problems.length > before ? null : raw;
 }
 
+function viewportPixels(m) {
+  const content = m.attrs.find((a) => a.name === 'content')?.value ?? '';
+  const w = Number(/(?:^|[,;\s])width\s*=\s*(\d+)/i.exec(content)?.[1]);
+  const h = Number(/(?:^|[,;\s])height\s*=\s*(\d+)/i.exec(content)?.[1]);
+  return { w, h };
+}
+
+/** Fixed layout size declared by an authored page. A responsive page inherits its host's stage. */
+export function pageViewport(head) {
+  for (const m of markup(head)) {
+    if (m.name === 'body' || (m.name === 'head' && m.type === 'close')) break;
+    if (m.type !== 'open' || m.name !== 'meta' || m.attrs.find((a) => a.name === 'name')?.value.toLowerCase() !== 'viewport') continue;
+    const { w, h } = viewportPixels(m);
+    return w > 0 && w <= PAGE_SIZE_MAX && h > 0 && h <= PAGE_SIZE_MAX ? { w, h } : null;
+  }
+  return null;
+}
+
 /**
  * Read a film.html: the value it says (clips named, see readFilm), checked, or every problem in it, each with the
  * line it is on. `layout` is where each part of the value is in the text, for filmHtml to write over.
@@ -1128,9 +1146,7 @@ export function readFilmFile(text) {
     if (m.name === 'base') problems.push(`${at(m)}: a film has no <base>: its clips' files are relative to ${FILM_FILE}.`);
     if (m.name === 'meta' && m.attrs.find((a) => a.name === 'name')?.value.toLowerCase() === 'viewport') {
       viewport = m;
-      const content = m.attrs.find((a) => a.name === 'content')?.value ?? '';
-      const w = Number(/(?:^|[,;\s])width\s*=\s*(\d+)/i.exec(content)?.[1]);
-      const h = Number(/(?:^|[,;\s])height\s*=\s*(\d+)/i.exec(content)?.[1]);
+      const { w, h } = viewportPixels(m);
       if (!(w > 0 && h > 0)) problems.push(`${at(m)}: the viewport is the film's frame, in px: <meta name="viewport" content="width=1920, height=1080">.`);
       else stage = { w, h };
     }

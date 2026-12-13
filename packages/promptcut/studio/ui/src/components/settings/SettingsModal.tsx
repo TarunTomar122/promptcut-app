@@ -14,7 +14,7 @@ import { showWhatsNew } from '@/lib/whats-new';
 import { hasNotes } from '../WhatsNew';
 import { api, type StudioVersion } from '@/api';
 import { AgentsSection } from './AgentsSection';
-import { Onboarding } from '../onboarding/Onboarding';
+import { Onboarding, useSpeechSetup } from '../onboarding/Onboarding';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSegmented, SettingsSwitch } from './ui';
 import { useThemeMode, type ThemeMode } from './theme';
@@ -26,8 +26,8 @@ import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, Large
  * A page of Settings: Promptcut's own only. A plugin's settings, its keyboard shortcuts among them, are its own, opened
  * from its toolbar at the top bar's right (components/settings/PluginSettings), never mixed in here.
  */
-export type SettingsSection = 'general' | 'agents' | 'developer' | 'setup';
-type OwnSection = Exclude<SettingsSection, 'setup'>;
+export type SettingsSection = 'general' | 'agents' | 'developer' | 'setup' | 'speech';
+type OwnSection = Exclude<SettingsSection, 'setup' | 'speech'>;
 
 /* the nav, in groups: Promptcut's own, then help (Agents only inside an app with a chat: lib/host.ts `agents`;
    Developer always, for its diagnostics). Read as it is shown: the app may give Studio its host after this module
@@ -66,6 +66,8 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
   const [section, setSectionNow] = React.useState<SettingsSection>(opening ?? 'general');
   const [resumeSetup, setResumeSetup] = React.useState(false);
   const onboarding = studioHost?.onboarding;
+  // The dedicated dialog opens directly, without briefly mounting the previous Settings page.
+  const speechSetup = useSpeechSetup(open && opening === 'speech', onClose);
   /* a page under General (Storage), opened from its row; any other section shown leaves it */
   const [sub, setSub] = React.useState<'storage' | null>(null);
   const setSection = (id: SettingsSection) => { setSectionNow(id); setSub(null); };
@@ -85,10 +87,11 @@ export function SettingsModal({ open, onClose, section: opening }: SettingsModal
   const nav = ownNav().map((group) => ({ ...group, sections: group.sections.filter((id) => !needle || words[id].includes(needle)) }))
     .filter((group) => group.sections.length > 0 || (group.group === 'help' && setupFound));
   const found = nav.flatMap((group) => group.sections);
-  const showing = section !== 'setup' && found.includes(section) ? section : found[0] ?? null;
+  const showing = section !== 'setup' && section !== 'speech' && found.includes(section) ? section : found[0] ?? null;
   const iconOf = (id: OwnSection) => SECTION_ICON[id];
 
   if (!open) return null;
+  if (opening === 'speech') return speechSetup;
   if (section === 'setup' && onboarding) {
     return <Onboarding host={onboarding} resume={resumeSetup} onClose={onClose}
       onAgents={() => { setResumeSetup(true); setQuery(''); setSection('agents'); }} />;

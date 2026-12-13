@@ -108,3 +108,12 @@ test('what is selected: its things, the range marked and the moment, each a refe
     ['p1', ['film.html#s3'], 'film.html#t=1,2', 'film.html#t=3', { viewer: true }]);
   assert.equal(filmSelection('p1', { time: 0, refs: [] }).range, null);
 });
+
+test('a spot gives chat a bounded section without changing hand-marked ranges', () => {
+  const bounded = filmReference({ ...range, bounded: true });
+  assert.match(bounded.facts ?? '', /12.600–17.200 s, keep edits inside this section/);
+  assert.doesNotMatch(bounded.facts ?? '', /marked by hand/);
+  assert.equal(bounded.link, filmReference(range).link);
+  assert.equal(filmReference({ ...range, bounded: true, start: 3.1, end: 8.05 }).label, '3.1–8.05 s');
+  assert.equal(filmReference({ ...range, bounded: true, start: 3.1, end: 3.125 }).label, '3.1–3.125 s');
+});

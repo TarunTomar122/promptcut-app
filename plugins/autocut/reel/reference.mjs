@@ -3,7 +3,7 @@
  * project, then studied. Its picture: length, shape, where it cuts (ffmpeg's scene detection), how long its shots are
  * and whether it opens on a burst of very short cuts. Its sound: music or speech, the song's tempo and beat grid, and
  * the sharp hits of its first seconds (dsp.mjs), so the new reel's flashes cut where its clicks are. Its song is kept
- * as the new reel's music (`assets/<name>.m4a`). A contact sheet of its shots goes to the person's own AI agent, which
+ * only when requested. A contact sheet of its shots goes to the person's own AI agent, which
  * answers its style as a recipe: the title's and labels' pattern, the ending, the grade's warmth, the pacing.
  */
 import { createHash } from 'node:crypto';
@@ -13,6 +13,10 @@ import { basename, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { HttpError, readable } from 'promptcut/plugin-server';
 import { ensureYtDlp, freshYtDlp } from 'promptcut/kernel/yt-dlp';
+import { envelope } from './same-recording.mjs';
+import { measure } from './clips.mjs';
+import { musicProfile } from '../like-video/music-match.mjs';
+import { readSheet, reelBands } from '../visual.mjs';
 import { askAgent } from '../agent.mjs';
 import { beatTimes, burstsOf, estimateTempo, fitBeatGrid, flashCuts, sharpOnsets, shotStats, soundKind, spectralFlux } from './dsp.mjs';
 import { ffmpegBytes, ffmpegRun, label, mediaFacts, paste, picture, readPcm, shrink, writeJpeg } from './media.mjs';
@@ -187,6 +191,9 @@ export async function analyseReference(file, dir, { signal } = {}) {
   if (details) await writeJpeg(details, detailPath, signal);
   return {
     duration: r3(facts.duration), w: facts.w, h: facts.h, fps: Math.round(facts.fps * 100) / 100, shape: facts.shape,
+    sample: pcm?.length ? envelope(pcm.subarray(0, SR * 10), SR) : null,
+    profile: pcm?.length ? musicProfile(pcm) : null,
+    look: measure(Buffer.concat(frames.filter(Boolean).map((f) => shrink(f, 100).data))),
     cuts, stats: { ...stats, lengths: undefined }, shotLengths: stats.lengths,
     sound: { ...sound, bpm: grid?.bpm ?? null, period: grid?.period ?? null, first: grid?.first ?? null, clarity: grid?.clarity ?? 0 },
     grid, hits: hits.slice(0, 80), bursts: bursts.map(({ clicks, ...b }) => ({ ...b, count: clicks.length })), flash,
@@ -226,14 +233,16 @@ export function describeReference(a, info = {}) {
   return lines.filter(Boolean).join('\n');
 }
 
+// No visual analysis means only timing and audio were measured. Don't invent
+// a diary, timestamps, a sign-off or a grade for an unrelated reference.
 export const DEFAULT_RECIPE = Object.freeze({
   format: '',
-  title: { example: '', font: 'serif', case: 'lower', subtitle: true, subtitleExample: '', size: 'large', align: 'center', line: 38, shots: 0 },
-  labels: { left: 'time', right: 'activity', layout: 'sides', clock: '12h', line: 62, case: 'lower', color: '#ffffff', examples: [] },
-  ending: 'thank u for watching :)',
-  warmth: 50,
+  title: { example: '', font: 'serif', case: 'as-is', subtitle: false, subtitleExample: '', size: 'large', align: 'center', line: 38, shots: 0 },
+  labels: { left: 'none', right: 'none', layout: 'sides', clock: '12h', line: 62, case: 'lower', color: '#ffffff', examples: [] },
+  ending: '',
+  warmth: 0,
   sponsor: '',
-  story: 'a day in order, morning to night',
+  story: '',
   pace: '',
 });
 
@@ -249,7 +258,7 @@ export function recipePrompt(analysis, info) {
     describeReference(analysis, info),
     '',
     'Describe its style as a recipe another editor can follow:',
-    '- format: what kind of reel it is, in a few words ("day in the life vlog", "travel montage").',
+    '- format: the actual subject and structure in a few words.',
     '- title: the words on screen at the start. "example": its text exactly as shown; "font": "serif" or "sans";',
     '  "case": "lower" when it is all lower case, else "as-is"; "subtitle": whether a smaller line sits under it;',
     '  "subtitleExample": that line\'s text; "size": "large" (big display type, a few words filling the width) or',
@@ -259,10 +268,12 @@ export function recipePrompt(analysis, info) {
     '  "activity" (what is happening), "place", or "none"; "line": how far down the screen they sit, in % (50 is the',
     '  middle); "layout": "sides" (two on one line, one each side of the middle) or "stacked" (both',
     '  centred, one above the other); "clock": "12h" (10:37am) or "24h" (22:37); "case";',
-    '  "examples": two or three label pairs exactly as shown, e.g. [["10:37am","studying w medly"]].',
+    '  "examples": label pairs exactly as shown or [] if absent.',
     '  If the shots carry no labels, say "none" for both.',
     '  "color": the labels\' text colour as a hex code (pure white is #ffffff; a cream or warm white is not).',
     '- ending: the closing words on the last shot exactly as shown ("" when there are none).',
+    '- preset: closest grade, one of clean-natural, golden-room, teal-orange, portra-film, moody-night, bright-airy, seventies-faded, classic-chrome, none.',
+    '- title.color: the title ink as a six digit hex color, separate from the smaller labels.',
     '- warmth: how warm the grade looks, 0 (neutral) to 100 (strongly warm, orange).',
     '- sponsor: one sentence on any sponsor or brand segment (what is shown, how long), or "".',
     '- story: one sentence on how the shots are ordered and what they show.',
@@ -270,7 +281,7 @@ export function recipePrompt(analysis, info) {
     '',
     'Answer with one JSON object only, no other text:',
     '{"format":"…","title":{"example":"…","font":"serif","case":"lower","subtitle":true,"subtitleExample":"…","size":"large","align":"center","line":38,"shots":3},',
-    ' "labels":{"left":"time","right":"activity","layout":"sides","clock":"12h","line":50,"case":"lower","color":"#ffffff","examples":[["…","…"]]},',
+    ' "labels":{"left":"none","right":"none","layout":"sides","clock":"12h","line":50,"case":"lower","color":"#ffffff","examples":[]},',
     ' "ending":"…","warmth":40,"sponsor":"…","story":"…","pace":"…"}',
   ].join('\n');
 }
@@ -291,17 +302,18 @@ export function parseRecipe(answer) {
   const examples = Array.isArray(v.labels.examples) ? v.labels.examples.filter((p) => Array.isArray(p)).slice(0, 4).map((p) => p.slice(0, 2).map((s) => text(s, 40))) : [];
   return {
     format: text(v.format, 80),
-    title: { example: text(v.title.example, 80), font: v.title.font === 'sans' ? 'sans' : 'serif', case: v.title.case === 'as-is' ? 'as-is' : 'lower',
+    ...(['clean-natural','golden-room','teal-orange','portra-film','moody-night','bright-airy','seventies-faded','classic-chrome','none'].includes(v.preset) ? { preset: v.preset } : {}),
+    title: { ...(/^#[a-f0-9]{6}$/i.test(v.title.color) ? { color: String(v.title.color) } : {}), example: text(v.title.example, 80), font: v.title.font === 'sans' ? 'sans' : 'serif', case: v.title.case === 'as-is' ? 'as-is' : 'lower',
       subtitle: v.title.subtitle !== false, subtitleExample: text(v.title.subtitleExample, 100),
       size: v.title.size === 'small' ? 'small' : 'large', align: v.title.align === 'left' ? 'left' : 'center',
       line: Number.isFinite(titleLine) ? Math.round(Math.max(10, Math.min(85, titleLine))) : 38,
       shots: Number.isFinite(titleShots) ? Math.round(Math.max(0, Math.min(40, titleShots))) : 0 },
-    labels: { left: SIDES.includes(v.labels.left) ? v.labels.left : 'time', right: SIDES.includes(v.labels.right) ? v.labels.right : 'activity',
+    labels: { left: SIDES.includes(v.labels.left) ? v.labels.left : 'none', right: SIDES.includes(v.labels.right) ? v.labels.right : 'none',
       layout: v.labels.layout === 'stacked' ? 'stacked' : 'sides', clock: v.labels.clock === '24h' ? '24h' : '12h',
       line: Number.isFinite(line) ? Math.round(Math.max(15, Math.min(85, line))) : 62, case: v.labels.case === 'as-is' ? 'as-is' : 'lower',
       color: /^#[0-9a-f]{6}$/i.test(String(v.labels.color ?? '')) ? String(v.labels.color).toLowerCase() : '#ffffff', examples },
     ending: typeof v.ending === 'string' ? text(v.ending, 60) : DEFAULT_RECIPE.ending,
-    warmth: Number.isFinite(warmth) ? Math.round(Math.max(0, Math.min(100, warmth))) : 50,
+    warmth: Number.isFinite(warmth) ? Math.round(Math.max(0, Math.min(100, warmth))) : 0,
     sponsor: text(v.sponsor, 240), story: text(v.story, 240), pace: text(v.pace, 240),
   };
 }
@@ -311,7 +323,9 @@ export async function askRecipe(analysis, info, { signal, ask = askAgent } = {})
   const images = [analysis.pictures.sheet, analysis.pictures.words].filter(Boolean);
   const answer = await ask(recipePrompt(analysis, info), parseRecipe, { signal, images });
   if (answer.value) return { recipe: answer.value, by: answer.by };
-  return { recipe: structuredClone(DEFAULT_RECIPE), by: 'rules', why: answer.why };
+  const seen = await readSheet(analysis.pictures.words, 4, 1, signal);
+  const local = seen && reelBands(seen, DEFAULT_RECIPE);
+  return { recipe: local ?? structuredClone(DEFAULT_RECIPE), by: local ? 'local' : 'rules', why: answer.why };
 }
 
 export { beatTimes };

@@ -9,7 +9,6 @@ import React from 'react';
 import { Captions, Images, Music, Scissors, Smartphone, Type, type LucideIcon } from 'lucide-react';
 import { useT } from '@/i18n';
 import beaver from './beaver-wave.webp';
-import { desktopBridge } from '@/lib/desktop-bridge';
 import { shownAgents, useLocalAgents } from '@/state/local-agent-store';
 
 /** What a creator asks once the footage is cut. */
@@ -36,13 +35,12 @@ export function ProjectStarters({ onPrompt }: { onPrompt?: (text: string) => voi
         <h2 className="promptcut-display text-[26px] leading-[28px] text-[var(--text)]">{t('starter.title')}</h2>
         {noAi ? (
           <p className="max-w-[300px] text-[13px] leading-5 text-[var(--text-muted)]" data-starter-no-ai="">
-            {t('starter.noAi')}{' '}
-            <button type="button" onClick={() => desktopBridge()?.openSettings?.('agents')} className="text-[var(--text)] underline underline-offset-2">{t('starter.noAiConnect')}</button>
+            {t('starter.noAi')}
           </p>
         ) : null}
       </div>
       {onPrompt ? (
-        <div className={`shrink-0 pb-1 ${noAi ? "opacity-50" : ""}`} data-starter-prompts="">
+        <div className="shrink-0 pb-1" data-starter-prompts="">
           <div className="grid grid-cols-2 gap-1.5">
             {IDEAS.map(({ id, Icon }) => (
               <button key={id} type="button" data-idea={id} onClick={() => onPrompt(t(`starter.ideas.${id}.prompt`))}

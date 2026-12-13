@@ -138,3 +138,44 @@ test('a canvas-only chat turn is undone: all boards return, with unrelated Studi
     assert.equal(readFileSync(join(dir, '.promptcut', 'settings.json'), 'utf8'), 'later settings');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('changed clips link back to the timeline, including shared page revisions without a film rewrite', async () => {
+  const dir = project();
+  try {
+    const invoke = chatIpc(dir);
+    const start = turnId => invoke('desktop:chat:snapshot', { project: dir, turnId });
+    const end = async turnId => (await invoke('desktop:chat:changes', { project: dir, turnId })).files;
+    const title = join(dir, 'opening.html');
+    const film = join(dir, 'film.html');
+    const html = '<!doctype html><html><head><meta name="viewport" content="width=960,height=540"></head><body><section><iframe id="start" src="opening.html#t=0,2"></iframe><iframe id="end" src="opening.html#t=0,2" at="3"></iframe></section></body></html>';
+    await start('create');
+    writeFileSync(title, '<h1>First attempt</h1>');
+    writeFileSync(film, html);
+    const links = files => files.flatMap(file => file.links ?? []);
+    assert.deepEqual(links(await end('create')), ['film.html#start', 'film.html#end']);
+    await start('retime');
+    writeFileSync(film, html.replace('at="3"', 'at="4"'));
+    assert.deepEqual(links(await end('retime')), ['film.html#end']);
+    await start('artwork');
+    writeFileSync(title, '<h1>Final title</h1>');
+    assert.deepEqual(links(await end('artwork')), ['film.html#start', 'film.html#end']);
+    await start('remove');
+    writeFileSync(film, html.replace(/<iframe id="end".*?<\/iframe>/, ''));
+    assert.deepEqual(links(await end('remove')), []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('changing only captions and a grade links the affected track and shot', async () => {
+  const dir = project();
+  try {
+    const invoke = chatIpc(dir);
+    writeFileSync(join(dir, 'film.html'), '<!doctype html><html><head><meta name="viewport" content="width=960,height=540"></head><body>' +
+      '<section><track kind="captions" src="words.vtt"></section>' +
+      '<section><video id="take" src="video.mp4#t=0,3" style="--pc-lut: url(look.cube)"></video></section></body></html>');
+    await invoke('desktop:chat:snapshot', { project: dir, turnId: 'grade' });
+    writeFileSync(join(dir, 'words.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nMorning');
+    writeFileSync(join(dir, 'look.cube'), 'TITLE "Warmer"');
+    const { files } = await invoke('desktop:chat:changes', { project: dir, turnId: 'grade' });
+    assert.deepEqual(files.flatMap(file => file.links ?? []), ['film.html#take', 'film.html#captions=words.vtt']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

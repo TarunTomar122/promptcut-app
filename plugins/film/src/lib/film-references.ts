@@ -37,7 +37,7 @@ export type FilmRef = (
   | { kind: 'layer'; label: string; loc: string | null; clipId: string | null; text: string | null; tag: string | null; time?: number; box?: StageBox; source?: string | null }
   | { kind: 'region'; time: number; box: StageBox; clipIds: string[]; texts: string[] }
   | { kind: 'time'; time: number }
-  | { kind: 'range'; start: number; end: number; clipIds: string[] }
+  | { kind: 'range'; start: number; end: number; clipIds: string[]; bounded?: boolean }
   | { kind: 'track'; track: number; label: string; clipIds: string[] }
   | { kind: 'subtitle'; start: number; end: number; text: string; lang?: string | null; index?: number; words?: Array<{ text: string; start: number; end: number }> }
 ) & { image?: ReferenceImage };
@@ -49,6 +49,9 @@ const KINDS: ReadonlySet<string> = new Set(['clip', 'layer', 'region', 'time', '
 const { clock, id: referenceId } = references;
 
 const span = (start: number, end: number) => `${start.toFixed(1)}–${end.toFixed(1)} s`;
+/* A B-roll request has exact boundaries. Rounding can change a cut or make a short spot appear empty. */
+const rangeSpan = (ref: Extract<FilmRef, { kind: 'range' }>) =>
+  ref.bounded ? `${Number(ref.start.toFixed(3))}–${Number(ref.end.toFixed(3))} s` : span(ref.start, ref.end);
 const words = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 /** The words, cut with an ellipsis past `max`. */
 const clipped = (text: string, max: number) => {
@@ -130,7 +133,7 @@ function pillOf(ref: FilmRef): Pick<Reference, 'label' | 'detail' | 'icon' | 'to
     case 'layer': return { label: ref.text ? words(ref.text, 40) : ref.label, icon: 'pointer', tone: PICTURE };
     case 'region': return { label: ref.texts[0] ? words(ref.texts[0], 40) : ref.clipIds.join(', ') || `${Math.round(ref.box.w)}×${Math.round(ref.box.h)}`, icon: 'crop', tone: PICTURE };
     case 'time': return { label: clock(ref.time), icon: 'clock', tone: TIME };
-    case 'range': return { label: span(ref.start, ref.end), icon: 'brackets', tone: TIME };
+    case 'range': return { label: rangeSpan(ref), icon: 'brackets', tone: TIME };
     case 'track': return { label: ref.label || `${ref.track}`, icon: 'rows' };
     case 'subtitle': return { label: clipped(ref.text, 40) || span(ref.start, ref.end), icon: 'quote', tone: 'var(--clip-text)' };
   }
@@ -171,7 +174,7 @@ function cardOf(ref: FilmRef): ReferenceCard {
       row('at', clock(ref.time));
       break;
     case 'range':
-      row('span', span(ref.start, ref.end));
+      row('span', rangeSpan(ref));
       clips(ref.clipIds);
       break;
     case 'track':
@@ -215,7 +218,7 @@ export function filmFactsOf(ref: FilmRef, stage?: { w: number; h: number } | nul
     ].filter(Boolean).join(' · ');
     case 'time': return `moment ${sec(ref.time)}`;
     case 'range': return [
-      `range ${ref.start.toFixed(3)}–${ref.end.toFixed(3)} s, marked by hand: a guide to where, not exact edges`,
+      `range ${ref.start.toFixed(3)}–${ref.end.toFixed(3)} s, ${ref.bounded ? 'keep edits inside this section' : 'marked by hand: a guide to where, not exact edges'}`,
       ref.clipIds.length ? `clips ${ref.clipIds.join(', ')}` : null,
     ].filter(Boolean).join(' · ');
     case 'track': return [

@@ -21,8 +21,10 @@ export function modulesFor(recipe, { broll = 0, mirror = false } = {}) {
   const why = {};
   const pauses = recipe.pauses ? `its pauses run ${recipe.pauses.median} s (75 % under ${recipe.pauses.p75} s)` : 'its sound could not be read';
   why.cuts = `${recipe.pace} pace: ${pauses}`;
-  const captions = recipe.captions.style === 'none' ? { on: false, style: 'quiet' } : { on: true, style: recipe.captions.style };
-  why.captions = recipe.captions.style === 'none' ? 'it has no captions' : `${recipe.captions.style} captions, as it has`;
+  const { position, ...type } = recipe.captions;
+  const line = type.line ?? (position === 'top' ? 16 : position === 'middle' ? 50 : null);
+  const captions = type.style === 'none' ? { on: false, style: 'quiet' } : { on: true, ...type, ...(line ? { line } : {}) };
+  why.captions = recipe.captions.style === 'none' ? 'it has no captions' : `${recipe.captions.style} captions at ${line ?? 90}% of the frame`;
   const look = recipe.look.preset === 'none' ? { on: false } : { on: true, preset: recipe.look.preset, strength: lookStrength(recipe.look) };
   why.look = recipe.look.preset === 'none' ? 'it has no visible grade' : `${recipe.look.preset} at ${look.strength} % (its warmth ${recipe.look.warmth} of 100)`;
   const level = recipe.music.under ? recipe.music.level ?? 'medium' : 'medium';

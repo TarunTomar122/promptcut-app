@@ -62,7 +62,7 @@ export function InspectorWorkspace({ kind, children, label, footer: ownFooter }:
 }) {
   const t = useT();
   const locked = React.useContext(InspectorReadOnly);
-  const [preferred, setPreferred] = React.useState<string>(() => rememberedTabs.get(kind) ?? (kind === 'text' ? 'text' : 'properties'));
+  const [preferred, setPreferred] = React.useState<string>(() => rememberedTabs.get(kind) ?? (kind === 'text' ? 'text' : kind === 'audio' ? 'sound' : 'properties'));
   const added = React.useContext(AddedTabs);
   const [sections, setSections] = React.useState<ReadonlySet<string>>(() => new Set());
   const scroll = React.useRef<HTMLDivElement>(null);

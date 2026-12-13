@@ -62,7 +62,10 @@ export async function ffmpegRun(args, { signal, input } = {}) {
     proc.stderr.on('data', (d) => { err += d; });
     proc.on('error', reject);
     proc.on('close', (code) => (code === 0 ? resolve(undefined) : reject(new Error(`ffmpeg: ${err.trim().slice(-300) || `exit ${code}`}`))));
-    if (input) proc.stdin.end(input);
+    if (input) {
+      proc.stdin.on('error', reject);
+      proc.stdin.end(input);
+    }
   });
 }
 

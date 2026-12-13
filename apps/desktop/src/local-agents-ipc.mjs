@@ -54,7 +54,8 @@ import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
 import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
 import { loggedBlocks, logsDir, openLog as openRawLog } from './chat-store.mjs';
-import { stripPreferences } from 'promptcut/learnings';
+import { withDirection } from 'promptcut/kernel/broll-direction';
+import { standingNote, stripPreferences } from 'promptcut/learnings';
 import { planFirstInstruction, projectPlanFirst } from './plan-first.mjs';
 
 /**
@@ -68,6 +69,20 @@ const openLog = (project, turnId, onError, part) => {
 };
 import { loginShellVariables } from './environment.mjs';
 import { turnOutcome } from './turn-notices.mjs';
+
+// Only project chat sessions receive this preference. Probes and one-shot
+// answers never need to start helpers or inspect the project.
+export function chatPreferences(project, saved = '') {
+  const delegation = standingNote(
+    'For substantial edits, prefer using native subagents for independent work whenever available and permitted. '
+    + 'Handle quick edits directly. Respect Plan first, spending limits and the person’s instructions. '
+    + 'Give each helper the relevant timeline range, surrounding footage and style direction. '
+    + 'Ask them to report back with findings or uniquely named new assets. Only the main agent changes the timeline and existing files. '
+    + 'Wait for their results, review them against the latest edit, then apply and verify the requested changes in Studio before reporting completion. '
+    + 'If delegation is unavailable, do the work yourself.',
+  );
+  return delegation + saved + planFirstInstruction(projectPlanFirst(project));
+}
 
 const TURN_LOG_MAX = 5000;
 /** how long a question or permission waits for an answer before the system tells the person (noticeAsking) */
@@ -193,6 +208,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (promptcut's problems.mjs), for its report */
+  const directionsHome = readEnv('PROMPTCUT_SHARED_HOME', env) || readEnv('PROMPTCUT_HOME', env) || undefined;
   const problems = readEnv('PROMPTCUT_HOME', env) ? problemsFile(readEnv('PROMPTCUT_HOME', env)) : undefined;
   const noteProblem = (entry, step, e, turnId = null) => recordProblem(agentProblem(entry, step, e, turnId), { file: problems });
   /** a session's skills and MCP servers: Promptcut's, and of the person's own those let in (agent-skills.mjs) */
@@ -344,7 +360,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
         resume,
         /* the person's saved rules as they are now, and the project's Plan first (plan-first.mjs), with its system
            instructions: read only as a session starts */
-        preferences: `${learnings?.note() ?? ''}${planFirstInstruction(projectPlanFirst(cwd))}`,
+        preferences: chatPreferences(cwd, learnings?.note()),
         binDir,
         fallbackDir,
         /* its name to Studio, by the chat's conversation: the `promptcut` commands it runs say so, and Studio tells it
@@ -438,7 +454,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     /* the error as the agent sent it (ACP's code, message and data), for the turn log */
     let raw = null;
     try {
-      const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text }, ...images];
+      const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text: await withDirection(text, entry.cwd, directionsHome, meta?.turn ? meta.turn.broll ?? null : undefined) }, ...images];
       const stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, recover });
       result = { ok: true, stopReason: turn?.stopRequested ? 'cancelled' : stopReason };
     } catch (e) {
@@ -513,7 +529,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const images = entry.info?.promptCapabilities?.image ? imageBlocks(opts?.images) : [];
     const text = String(opts?.text ?? '');
     noted(opts, 'steer', { text, images: images.length, prompt: loggedBlocks(entry.cwd, [{ type: 'text', text }, ...images]) });
-    const outcome = await entry.session.steer([{ type: 'text', text }, ...images]);
+    const outcome = await entry.session.steer([{ type: 'text', text: await withDirection(text, entry.cwd, directionsHome, entry.turn?.meta?.turn ? entry.turn.meta.turn.broll ?? null : undefined) }, ...images]);
     noted(opts, 'steer-answer', { outcome });
     return { ok: outcome === 'injected', outcome };
   });

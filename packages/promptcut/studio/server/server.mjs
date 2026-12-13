@@ -29,7 +29,7 @@ import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, ins
 import { mediaReferences } from '../../src/media-links.mjs';
 import { MediaError, frame, loudness, playableSound, playsAsIs, poster, probe, soundsOfVideoFiles, strip, stripPicture, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, log, recoverVersions, restoreLost, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
-import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
+import { compareTurn, keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
 import { createHistoryPreviews } from './history-previews.mjs';
 import { ownHost, servable, startPages } from './pages.mjs';
@@ -38,7 +38,7 @@ import { HttpError, cookie, json, readJson } from './http.mjs';
 import { acceptWebSocket } from './websocket.mjs';
 import {
   ProjectError, createFolder, createProject, deleteFolder, deleteProject, duplicateProject, libraryRoot, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary,
-  agentKeyOf, moveProjectToFolder, openProject, projectById, renameFolder, renameProject, setOnSidebar, studioHome, studioKey, TOOL_DIR, unlistProject,
+  agentKeyOf, moveProjectToFolder, openProject, projectById, registeredProject, renameFolder, renameProject, setOnSidebar, studioHome, studioKey, TOOL_DIR, unlistProject,
 } from './projects.mjs';
 import { FetchError, createFetches } from './fetch-repo.mjs';
 import { envNames, providerKey, readSettings, sealKeysWith, sealPlainKeys } from './keys.mjs';
@@ -47,7 +47,7 @@ export { vaultSealer } from './keys.mjs';
 import { BrowseError, browseFolder, browsePlaces } from './browse.mjs';
 import { pickFiles, pickFolder } from './folder-picker.mjs';
 import { PROXY_HEIGHTS, readPrefs, writePrefs } from './prefs.mjs';
-import { ensurePlayback, ensureProxies, playChecks, readyProxy } from './proxies.mjs';
+import { ensurePlayback, ensureProxies, playChecks, playedVideos, readyProxy } from './proxies.mjs';
 import { stopVisionDownloads } from '../../src/vision-assets.mjs';
 import { createWatchers } from './watch.mjs';
 import { projectMissing } from './project-presence.mjs';
@@ -55,7 +55,7 @@ import { installedFonts } from './fonts.mjs';
 import { addTextFont, isFontFile, projectFonts, resolveIn } from './project-fonts.mjs';
 import { busyInPlugins, closePlugins, fromPlugins, historyHooks, noteFor, noteSaid, openedByPlugins, playedByPlugins, projectCoverReader, tellPlugins, watchedByPlugins } from './plugin-hooks.mjs';
 import { CoverError, clearCover, readCover, readCoverBody, setCover, setCoverFromFile } from './cover.mjs';
-import { BUILT_IN, libraryFavorites, libraryFile, libraryIndex, libraryVoices, withPairs, setLibraryFavorites } from './library.mjs';
+import { BUILT_IN, effectTile, libraryFavorites, libraryFile, libraryIndex, libraryVoices, withPairs, setLibraryFavorites } from './library.mjs';
 import { createMediaIndexer, mediaSummary } from './media-index.mjs';
 import { carryMade, madeView } from './media-made.mjs';
 import { pluginOfSkill, pluginStates, pluginsDir, removePlugin, setPluginOn, setWorkbenchOrder, setWorkbenchStart, workbenchOrder, workbenchStart } from '../../src/plugins.mjs';
@@ -161,11 +161,8 @@ const STRIPS_AHEAD = 16;
  * @param {string} root
  */
 async function stripsSoon(root) {
-  const uses = new Map();
-  for (const { path } of await playedByPlugins(root)) {
-    if (clipKind(path) === 'video' && servable(root, path)) uses.set(path, (uses.get(path) ?? 0) + 1);
-  }
-  const ahead = [...uses.keys()].sort((a, b) => uses.get(b) - uses.get(a)).slice(0, STRIPS_AHEAD);
+  const { uses } = playedVideos(await playedByPlugins(root), path => servable(root, path));
+  const ahead = [...uses].sort((a, b) => b[1] - a[1]).slice(0, STRIPS_AHEAD).map(([path]) => path);
   const said = ahead.join('\n');
   if (!ahead.length || stripsBegun.get(root) === said) return;
   stripsBegun.set(root, said);
@@ -765,6 +762,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const type = /** @type {Record<string, string>} */ ({ '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf' })[extname(file).toLowerCase()];
         if (!type) return sendMedia(req, res, file, { check: true });
         res.writeHead(200, { 'content-type': type, 'cache-control': 'private, no-cache' });
+        if (parts[2] === 'effects' && type.startsWith('text/html') && url.searchParams.get('tile') === 'still') {
+          return res.end(effectTile(readFileSync(file, 'utf8')));
+        }
         return res.end(readFileSync(file));
       }
       if (parts[1] === 'favorites' && parts.length === 2) {
@@ -815,11 +815,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* the plugins' actions as an agent's tools, for a project (src/mcp-server.mjs, what `promptcut mcp` serves over standard
        input and output): the Model Context Protocol over HTTP (Streamable HTTP, answered as JSON, no stream of its own),
        which the desktop app gives each agent session in the project with the agents' key (GET mcp/door, the person's:
-       its address and the headers it is reached with). Each action runs apart, in the project's folder; one that spends
+       its address and the headers it is reached with). Actions run apart unless a built-in write needs Studio's timeline history. One that spends
        or sends runs once the agent asked the person and calls it with `_confirmed`, as over `promptcut mcp` */
     if (parts[0] === 'mcp' && (parts.length === 1 || (parts.length === 2 && parts[1] === 'door'))) {
       const id = url.searchParams.get('project');
-      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+      const project = id ? await registeredProject(id) : null;
       if (parts[1] === 'door') {
         if (req.method !== 'GET') throw new HttpError(405, 'GET it');
         if (caller !== 'person') throw new HttpError(403, 'only the person gives an agent its door');
@@ -831,20 +831,19 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const { answerMcp } = await import('../../src/mcp-server.mjs');
       const body = await readJson(req, 1 << 20);
       const said = /** @type {string[]} */ ([]);
-      const answer = (/** @type {unknown} */ message) => answerMcp(message, { cwd: project.path, run: 'promptcut', say: (line) => said.push(line), apart: true });
+      const answer = (/** @type {unknown} */ message) => answerMcp(message, { invoke: pluginServers.invoke, cwd: project.path, run: 'promptcut', say: (line) => said.push(line), apart: true });
       const answers = (Array.isArray(body) ? await Promise.all(body.map(answer)) : [await answer(body)]).filter(Boolean);
       /* notifications alone (initialized): accepted, nothing to answer */
       if (!answers.length) { res.writeHead(202).end(); return; }
       return json(res, 200, Array.isArray(body) ? answers : answers[0]);
     }
     /* the plugins' actions (src/actions.mjs), for a project: listed (GET /api/actions?project=<id>), and run, as a page or
-       another plugin asks (POST /api/actions/<plugin>/<action>?project=<id>, { input, confirmed }), apart, in the
-       project's folder; one that spends or sends runs once the page says the person agreed (`confirmed`) */
+       another plugin asks (POST /api/actions/<plugin>/<action>?project=<id>, { input, confirmed }), as through MCP. One that spends or sends runs once the page says the person agreed (`confirmed`) */
     if (parts[0] === 'actions' && (parts.length === 1 && req.method === 'GET' || (parts.length === 3 || parts.length === 4) && req.method === 'POST')) {
       const id = url.searchParams.get('project');
-      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+      const project = id ? await registeredProject(id) : null;
       if (id && !project) throw new HttpError(404, 'no such project');
-      const { actionTable, runAction } = await import('../../src/actions.mjs');
+      const { actionTable } = await import('../../src/actions.mjs');
       const table = await actionTable({ project: project?.path ?? null });
       if (req.method === 'GET') {
         return json(res, 200, { actions: table.map((a) => ({ id: a.id, plugin: a.plugin, name: a.name, title: a.title, description: a.description, effects: a.effects, input: a.input, ...(a.command ? { command: a.command } : {}) })) });
@@ -857,7 +856,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* the person's yes is theirs to give: an agent asks them (its tool's own way), and never says it for them */
       if (confirmed === true && caller === 'agent') throw new HttpError(403, 'only the person says yes to what costs money or sends something out');
       const said = /** @type {string[]} */ ([]);
-      const answer = await runAction(action, input ?? {}, { project: project?.path ?? null, cwd: project?.path ?? studioHome(), run: 'promptcut', say: (line) => said.push(line), confirmed: confirmed === true, apart: true });
+      const answer = await pluginServers.invoke(action, input ?? {}, { project: project?.path ?? null, cwd: project?.path ?? studioHome(), run: 'promptcut', say: (line) => said.push(line), confirmed: confirmed === true, apart: true });
       return json(res, 200, { ...answer, said });
     }
     /* one of Promptcut's own plugins' app icon (icon.svg, .png or .webp in its folder: src/skills.mjs appIconIn) */
@@ -935,7 +934,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        of it (`update`) or no longer has it (`retired`); `catalog`: when Discover's index was last read */
     if (parts[0] === 'skills' && parts.length === 1 && req.method === 'GET') {
       const id = url.searchParams.get('project');
-      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) : null;
+      const project = id ? await registeredProject(id) : null;
       const skills = listSkills({ project: project?.path ?? null });
       const catalog = readCatalog();
       const standing = installedStanding(catalog);
@@ -1058,7 +1057,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* a skill of the project shown (`?project=`), or the library's, by its uid; Promptcut's own with `core` */
     const skillAt = async (/** @type {string} */ uid, { core = false } = {}) => {
       const id = url.searchParams.get('project');
-      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) : null;
+      const project = id ? await registeredProject(id) : null;
       return [...(core ? coreSkills() : []), ...listSkills({ project: project?.path ?? null })].find((k) => k.uid === uid)
         ?? (core ? catalogSkills().find((k) => k.uid === uid) ?? null : null);
     };
@@ -1127,7 +1126,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const skill = await skillAt(decodeURIComponent(parts[1]));
       if (!skill?.page) throw new HttpError(404, 'no such plugin');
       const id = url.searchParams.get('project');
-      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+      const project = id ? await registeredProject(id) : null;
       try { setPluginWrites(skill, project, on); } catch (e) { throw new HttpError(409, /** @type {Error} */ (e).message); }
       return json(res, 200, { writes: on });
     }
@@ -1139,7 +1138,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const skill = await skillAt(decodeURIComponent(parts[1]));
       if (!skill?.program && !skill?.element) throw new HttpError(404, 'no such plugin');
       const id = url.searchParams.get('project');
-      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+      const project = id ? await registeredProject(id) : null;
       try { setPluginRuns(skill, project, on); } catch (e) { throw new HttpError(409, /** @type {Error} */ (e).message); }
       if (!on) pluginPrograms.stop(skill.uid);
       return json(res, 200, { runs: on });
@@ -1151,7 +1150,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const program = skill?.program;
       if (!skill || !program) throw new HttpError(404, 'no such plugin');
       const id = url.searchParams.get('project');
-      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+      const project = id ? await registeredProject(id) : null;
       if (!project) throw new HttpError(404, 'no such project');
       if (keeps(new Set(skillsOff()), skill)) throw new HttpError(409, 'This plugin is off.');
       if (revocationOf(skill)) throw new HttpError(409, 'Promptcut withdrew this plugin: it does not run.');
@@ -1176,7 +1175,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const on = (await readJson(req))?.on;
       if (typeof on !== 'boolean') throw new HttpError(400, 'on: true or false');
       const id = url.searchParams.get('project');
-      const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+      const project = id ? await registeredProject(id) : null;
       if (!project) throw new HttpError(404, 'no such project');
       const skill = listSkills({ project: project.path }).find((k) => k.uid === decodeURIComponent(parts[1]));
       if (!skill || skill.source !== 'project') throw new HttpError(404, 'no skill of this project by that name');
@@ -1457,6 +1456,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const { agent, session, files } = /** @type {{ agent?: string, session?: string, files?: import('./history-turns.mjs').TurnFile[] }} */ (await readJson(req, 4 << 20));
         return json(res, 200, await keepTurn(project.path, history[1], { agent, session, files: files ?? [] }));
       }
+      if (history[0] === 'turns' && history.length === 3 && history[2] === 'comparison' && req.method === 'GET') {
+        return json(res, 200, { comparison: await compareTurn(project.path, history[1]) });
+      }
       if (history[0] === 'turns' && history.length === 3 && history[2] === 'undo' && req.method === 'POST') {
         /* files about to be put back: the plugins that keep something of them let it go (plugin-hooks.mjs `replaced`) */
         const told = await historyHooks();
@@ -1517,19 +1519,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* the footage the project's plugins play most first (plugin-hooks.mjs `played`: the film's clips): its proxy is
          made first, the one a scrub needs most. What they play of each (a long video gets a proxy of those parts,
          proxies.mjs): the stretches played, null for all */
-      const uses = new Map();
-      /** @type {Map<string, [number, number][] | null>} */
-      const played = new Map();
-      for (const { path, time } of playedList) {
-        if (clipKind(path) !== 'video' || !servable(project.path, path)) continue;
-        paths.add(path);
-        uses.set(path, (uses.get(path) ?? 0) + 1);
-        if (played.get(path) !== null) played.set(path, time ? [...(played.get(path) ?? []), time] : null);
-      }
+      const { uses, played } = playedVideos(playedList, path => servable(project.path, path));
+      for (const path of uses.keys()) paths.add(path);
       const videos = [...paths].sort((a, b) => (uses.get(b) ?? 0) - (uses.get(a) ?? 0));
       const told = Array.isArray(undecoded) ? undecoded.filter((rel) => typeof rel === 'string' && paths.has(rel)) : [];
       const [states, checks] = await Promise.all([
-        ensureProxies(project.path, videos, proxies.height, { on: proxies.on, undecoded: told, played }),
+        ensureProxies(project.path, videos, proxies.height, {
+          on: proxies.on, undecoded: told, played,
+          onReady: () => watchers.emit(project.path, { type: 'proxy-ready' }),
+        }),
         playChecks(project.path, videos),
       ]);
       return json(res, 200, { on: proxies.on, height: proxies.height, states, checks });
@@ -1956,7 +1954,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
    */
   async function programRoute(req, res, uid, rest, url) {
     const id = String(readAppHeader(req.headers, 'project') ?? url.searchParams.get('project') ?? '');
-    const project = id ? (await listProjects()).find((p) => p.id === id && !p.missing) ?? null : null;
+    const project = id ? await registeredProject(id) : null;
     if (!project) throw new HttpError(400, 'The plugin request needs a project. Open a project in Studio and try again.');
     /* the project's own plugins too: one it brings is another plugin in every project */
     const skill = listSkills({ project: project.path }).find((k) => k.uid === uid);

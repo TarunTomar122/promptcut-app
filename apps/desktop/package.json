@@ -1,6 +1,6 @@
 {
   "name": "@promptcut/desktop",
-  "version": "0.5.13",
+  "version": "0.5.15",
   "private": true,
   "type": "module",
   "productName": "Promptcut",

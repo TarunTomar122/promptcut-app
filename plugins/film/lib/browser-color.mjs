@@ -139,7 +139,9 @@ async function patches(kind, dir) {
     kind.transfer && `transfer=${kind.transfer}`, `colormatrix=${kind.matrix}`, `range=${kind.range === 'tv' ? 'limited' : 'full'}`].filter(Boolean).join(':'), '-tag:v', 'hvc1']
     : ['-c:v', 'libx264', '-profile:v', 'high', '-qp', '1', '-preset', 'veryslow',
       ...(kind.primaries ? ['-color_primaries', kind.primaries] : []), ...(kind.transfer ? ['-color_trc', kind.transfer] : []), '-colorspace', kind.matrix, '-color_range', kind.range];
-  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', '30', '-i', 'pipe:0', '-vf', `setparams=${tags},loop=59:1:0`, ...vui, '-pix_fmt', pix, join(dir, 'patches.mp4')], raw);
+  // The calibration image never changes. Four identical frames still
+  // cover both calibration seeks (0.5s and 1s) and preserve the 2s duration.
+  await run(['-f', 'rawvideo', '-pix_fmt', pix, '-s', `${w}x${h}`, '-r', '2', '-i', 'pipe:0', '-vf', `setparams=${tags},loop=3:1:0`, ...vui, '-pix_fmt', pix, join(dir, 'patches.mp4')], raw);
   return { name: 'patches.mp4', w, h };
 }
 

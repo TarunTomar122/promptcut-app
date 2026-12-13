@@ -13,7 +13,17 @@ import { clearVideoLut, drawVideoLut, holdVideoLut, largestLut, setVideoSplit, h
    that is gone never does, so a dropped load says nothing */
 const own = new URL(location.href);
 own.searchParams.set('film-host', '0');
-const readOwn = () => fetch(own, { cache: 'no-store' }).then((r) => r.text());
+const readOwn = async () => {
+  const response = await fetch(own, { cache: 'no-store' });
+  // A new edit can arrive between loading the frame and reading its source.
+  // The 409 body is Studio's notification page, never the film to parse.
+  if (response.status === 409 && own.searchParams.has('film-rev') && window.__filmRevisionStale) {
+    window.__filmRevisionStale();
+    return new Promise(() => {}); // Studio replaces this frame with the current revision.
+  }
+  if (!response.ok) throw new Error(`Could not read film.html (HTTP ${response.status})`);
+  return response.text();
+};
 const ownText = await readOwn().catch(() => new Promise((done) => setTimeout(done, 500)).then(readOwn));
 const read = readFilmFile(ownText);
 /* what the tracks and the stage are not (the styles, the fonts): changed, the film is loaded again, not changed in
@@ -25,7 +35,7 @@ const styleOf = (text) => {
   for (const k of keyframeBlocks(out).reverse()) out = out.slice(0, k.start) + out.slice(k.end);
   return out;
 };
-const head = styleOf(filmHead(ownText));
+const head = styleOf(read.layout ? ownText.slice(0, read.layout.bodyStart) + ownText.slice(read.layout.bodyEnd) : filmHead(ownText));
 if (!read.doc) throw new Error(read.problems.length === 1 ? read.problems[0] : `film.html has ${read.problems.length} problems:\n  ${read.problems.join('\n  ')}`);
 let doc = read.doc;
 /* the film's keyframes as they are now: played inside pages too, by their elements' tweaks (overrides.mjs), and
@@ -37,7 +47,7 @@ registerEffects(window);
 const stage = { ...doc.stage };
 Object.assign(document.body.style, { width: stage.w + 'px', height: stage.h + 'px', margin: '0', overflow: 'hidden', position: 'relative' });
 /* the clips' elements, in the order the file has them (the reading above checked that is all a track holds) */
-const CLIP_TAGS = new Set(['iframe', 'video', 'img', 'audio']);
+const CLIP_TAGS = new Set(['iframe', 'video', 'img', 'audio', 'pc-sound', 'pc-frame']);
 const sections = [...document.body.children].filter((el) => el.localName === 'section');
 const elements = sections.map((s) => { s.style.display = 'contents'; return [...s.children].filter((el) => CLIP_TAGS.has(el.localName)); });
 /* the file written again while this page loaded (an editor's edit lands in a few writes): the page as it came and the
@@ -79,6 +89,7 @@ const captionLayers = [];
 let captionBase = null;
 /** The text component's fonts and motions loading (see syncCaptions). */
 let captionText = null;
+let captionMotions = new Map();
 
 /** A gate that runs what is given to it when fewer than `most` of its runs are going. */
 function gate(most) {
@@ -100,28 +111,33 @@ const limited = gate(6);
 const factsBySrc = new Map();
 function factsOf(src, needPicture = false) {
   const href = url(src).href;
-  const key = needPicture ? `video\0${href}` : href;
-  if (!factsBySrc.has(key)) {
-    factsBySrc.set(key, limited(() => new Promise((ok) => {
-      /* a video element reads a sound's length too; its file is let go once read */
+  // Linked camera and voice tracks share the original's metadata read. Only
+  // the picture needs the host fallback for a decodable audio-only stream.
+  if (!factsBySrc.has(href)) {
+    factsBySrc.set(href, limited(() => new Promise((ok) => {
       const m = document.createElement('video');
       m.preload = 'metadata'; m.muted = true;
-      const done = (facts) => { m.removeAttribute('src'); m.load(); ok(facts); };
-      m.onloadedmetadata = async () => {
-        const facts = { duration: m.duration, w: m.videoWidth, h: m.videoHeight };
-        /* A playable audio stream can fire loadedmetadata even when the video codec is unsupported. */
-        if (needPicture && !(facts.w && facts.h)) {
-          const source = await hostFacts(href);
-          if (source?.w && source.h) { facts.w = source.w; facts.h = source.h; }
-        }
-        done(facts);
+      const done = (facts) => {
+        m.onloadedmetadata = m.onerror = null;
+        m.removeAttribute('src'); m.load();
+        ok(facts);
       };
-      /* a file the browser cannot read (ProRes footage, a codec it has no decoder for): what the host says it is */
+      m.onloadedmetadata = () => done({ duration: m.duration, w: m.videoWidth, h: m.videoHeight });
       m.onerror = () => { void hostFacts(href).then(done); };
       const facts = new URL(href);
       facts.searchParams.set('film-facts', '1');
       m.src = facts.href;
     })));
+  }
+  const metadata = factsBySrc.get(href);
+  if (!needPicture) return metadata;
+  const key = `video\0${href}`;
+  if (!factsBySrc.has(key)) {
+    factsBySrc.set(key, metadata.then(async facts => {
+      if (!facts || (facts.w && facts.h)) return facts;
+      const picture = await limited(() => hostFacts(href));
+      return picture?.w && picture.h ? { ...facts, w: picture.w, h: picture.h } : facts;
+    }));
   }
   return factsBySrc.get(key);
 }
@@ -423,7 +439,8 @@ const SEEK_TRIES = 3;
  * is done. Not knowing, a frame presented before the seek is done is taken for the old one when it is nearer where the
  * video was. Whether the frame was seen on screen (false: every try ran out, or the file has no picture).
  */
-async function showVideoAt(v, t, frame = null) {
+async function showVideoAt(c, t, frame = null) {
+  const v = c.el;
   /* a seek still under way (the start a video was woken at, see wake): its `seeked` and its frame would be taken for
      this one's, and the picture captured was the earlier time's */
   if (v.seeking) await new Promise((done) => { v.addEventListener('seeked', done, { once: true }); setTimeout(done, 10000); });
@@ -439,6 +456,15 @@ async function showVideoAt(v, t, frame = null) {
   /* the same time again (to the microsecond the element keeps): no seek, nothing new to present (a seek there would
      present nothing, and the wait would run out) */
   if (!v.seeking && Math.abs(v.currentTime - t) < SAME_TIME && v.readyState >= 2) return true;
+  /* The host seeks 1 ms into the requested frame. A newly loaded video
+     can already be there. Seeking there again yields no presentation callback
+     until a retry. Require the actual decoded AND presented frame to agree. */
+  if (!v.seeking && v.paused && v.readyState >= 2 && frame && c.presented != null
+    && Math.abs(v.currentTime - t - SEEK_IN) < SAME_TIME
+    && c.presented <= t + .002 && t + SEEK_IN - c.presented < frame * 1.25) {
+    const held = frameHeld(v);
+    if (held != null && sameFrame(held, (c.presented - (v.__filmFrom ?? 0)) * 1e6)) return true;
+  }
   const before = v.currentTime;
   let sought = false;
   /* the frame a seek to t lands in starts at most a frame before t (and the seek goes a millisecond in, see host.mjs),
@@ -758,11 +784,12 @@ function follow(c) {
   if (c.following || typeof v.requestVideoFrameCallback !== 'function') return;
   c.following = true;
   const note = (/** @type {number} */ _now, /** @type {{ mediaTime: number }} */ meta) => {
+    if (v !== c.el) return;
     c.presented = meta.mediaTime + (v.__filmFrom ?? 0);
     c.onPresented?.();
-    v.requestVideoFrameCallback(note);
+    c.frameCallback = v.requestVideoFrameCallback(note);
   };
-  v.requestVideoFrameCallback(note);
+  c.frameCallback = v.requestVideoFrameCallback(note);
 }
 
 /**
@@ -774,10 +801,10 @@ function follow(c) {
 async function onScreen(c, want, first = PRESENT_MS) {
   const v = c.el;
   const frame = await frameOf(c);
-  if (!frame || !c.following) return;
+  if (!frame || !c.following || c.el !== v) return;
   /* the frame a seek to want lands in, as showVideoAt tells it */
   const right = () => c.presented != null && c.presented <= want + 0.002 && want + 0.001 - c.presented < frame * 1.25;
-  const still = () => c.lastWant === want && v.paused && !v.seeking;
+  const still = () => c.el === v && c.lastWant === want && v.paused && !v.seeking;
   for (let tries = 1; ; tries++) {
     if (right() || !still()) return;
     const shown = await new Promise((done) => {
@@ -810,7 +837,7 @@ function getReady(c, lead, rate) {
 function stopRolling() {
   for (const c of clips) {
     if (c.kind !== 'video') continue;
-    if (!c.el.paused) c.el.pause();
+    if (c.el.paused === false) c.el.pause();
     c.steer = 0; c.off = 0;
   }
   stopPageFootage();
@@ -1107,9 +1134,24 @@ function clipHref(c) {
  * and sought after decodes two frames for one picture, and takes half as long again. Resolves once its first frame is
  * there (or it failed: a frame of it then shows nothing). A page is opened (see wakePage).
  */
+function mountVideo(c) {
+  const item = c.el;
+  if (item.localName !== 'pc-frame') return;
+  const video = document.createElement('video');
+  for (const attr of item.attributes) if (attr.name !== 'src') video.setAttributeNode(attr.cloneNode());
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'none';
+  item.replaceWith(video);
+  c.deferred = true;
+  c.el = c.node = video;
+  forget();
+}
+
 function wake(c, from = null) {
   if (c.awake) return c.awake;
   if (c.kind === 'page') return wakePage(c);
+  mountVideo(c);
   const v = c.el;
   v.preload = 'auto';
   /* the frames it puts on screen are followed from its first, and how long they last asked for (see glanceOnce, onScreen) */
@@ -1206,6 +1248,7 @@ function undecoded(src) {
  * until the new one is ready (holdVideoLut, gradeLive): no blank frame, no frame without its grade.
  */
 function rest(c, hold = false) {
+  if (c.el?.localName === 'pc-frame') return;
   if (c.kind === 'page') { restPage(c); return; }
   c.awake = null;
   c.wakeAbort?.abort();
@@ -1421,7 +1464,7 @@ function pageLoaded(c) {
  * at t, and let none rest unless far too many are awake (a scrub: the rest is done once it stops, see draw).
  */
 function near(t, { only = false, playing = false, scrub = false } = {}) {
-  nearOf('video', AWAKE_MAX, t, only);
+  nearOf('video', AWAKE_MAX, t, only, WAKE_AHEAD, playing);
   if (scrub) dwell(t);
   else nearOf('page', PAGES_AWAKE, t, only, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD);
 }
@@ -1518,13 +1561,35 @@ async function prime(c, t) {
   } catch { /* its error is said when a frame of it is drawn for someone */ }
 }
 
-function nearOf(kind, max, t, only, ahead = WAKE_AHEAD) {
+// Release the native control tree as well as the decoder when a previously
+// lazy clip leaves the working set. Never replace a visible or pending frame.
+function retireVideo(c, live) {
+  // During a live handover the next draw can retire the departing picture.
+  // Exact seeks replace it synchronously, so release even a large jump now.
+  if (c.deferred && live && (c.seen || c.shown || c.glancing || c.onPresented)) return false;
+  rest(c);
+  if (!c.deferred) return true;
+  const v = c.el;
+  if (c.frameCallback != null) v.cancelVideoFrameCallback?.(c.frameCallback);
+  c.frameCallback = null;
+  c.following = false;
+  const item = document.createElement('pc-frame');
+  for (const attr of v.attributes) item.setAttributeNode(attr.cloneNode());
+  v.replaceWith(item);
+  c.el = c.node = item;
+  forget();
+  return true;
+}
+
+function nearOf(kind, max, t, only, ahead = WAKE_AHEAD, playing = false) {
   const off = (c) => (t < c.at ? c.at - t : t >= c.end ? t - c.end : 0);
   const all = clips.filter((c) => c.kind === kind);
-  const wanted = all
-    .filter((c) => !c.hidden && !c.disabled && !c.missing && (only ? off(c) === 0 : t < c.at ? c.at - t <= ahead : t - c.end <= WAKE_BEHIND))
+  // Distance is zero on both sides of a cut. A seek needs the incoming
+  // clip only. Waking the outgoing decoder at its end stalls snapped drags.
+  const wanted = only ? all.filter(c => activeAt(c, t)) : all
+    .filter((c) => !c.hidden && !c.disabled && !c.missing && (t < c.at ? c.at - t <= ahead : t - c.end <= WAKE_BEHIND))
     .sort((a, b) => off(a) - off(b));
-  const on = wanted.filter((c) => off(c) === 0).length;
+  const on = only ? wanted.length : wanted.filter((c) => off(c) === 0).length;
   /* Outside the normal loading window, prepare only the nearest page. */
   const early = ahead > WAKE_AHEAD ? wanted.findIndex((c) => c.at - t > WAKE_AHEAD) : -1;
   const pages = kind === 'page';
@@ -1565,7 +1630,7 @@ function nearOf(kind, max, t, only, ahead = WAKE_AHEAD) {
   let over = keep.size + awake.length - (only ? 2 * max : max);
   for (const c of awake) {
     if (cueing.has(c)) continue;
-    if ((!only && (c.hidden || c.disabled || off(c) > KEEP)) || over > 0) { rest(c); over--; }
+    if (((!only && (c.hidden || c.disabled || off(c) > KEEP)) || over > 0) && retireVideo(c, only || playing)) over--;
   }
 }
 
@@ -1699,7 +1764,7 @@ const LIVE_SIZE = 33;
 /* a grade dragged in an editor: a coarser LUT, baked several times faster, so the picture follows the slider; the
    written grade comes at LIVE_SIZE once the drag is let go */
 const DRAFT_SIZE = 17;
-/** @type {Map<string, Promise<{ size: number, data: Float32Array, key: string, rev: string } | null>>} each grade's live LUT, by its ask and its files' revision */
+/** @type {Map<string, { rev: string, baked: Promise<{ size: number, data: Float32Array } | null> }>} by ordered LUT URLs */
 const liveGrades = new Map();
 /** @type {Map<number, (lut: { size: number, data: Float32Array } | null) => void>} */
 const liveWaiting = new Map();
@@ -1720,19 +1785,21 @@ function liveBake(files, texts = {}, key = '', size = LIVE_SIZE, kept = false) {
 }
 /** The files a grade's ask names, as urls. */
 const askFiles = (ask) => new URLSearchParams(ask).getAll('lut').map((lut) => new URL(lut, location.href).href);
-function liveGrade(ask) {
-  const rev = gradeRev(ask), key = `${ask}\n${rev}`;
-  if (!liveGrades.has(key)) {
-    /* those of its files as they were are let go */
-    for (const k of [...liveGrades.keys()]) if (k.startsWith(`${ask}\n`)) liveGrades.delete(k);
-    const baked = liveBake(askFiles(ask), {}, ask).then((lut) => {
-      /* one that could not be made is tried again the next time it is wanted */
-      if (!lut && liveGrades.get(key) === baked) liveGrades.delete(key);
-      return lut ? { ...lut, rev } : null;
-    });
-    liveGrades.set(key, baked);
+async function liveGrade(ask) {
+  // The host's video copy depends on the source and trim. The live worker
+  // only sees the ordered colour files. Share those points and their GPU
+  // texture across cuts, retaining each clip's own key for liveNow.
+  const files = askFiles(ask);
+  const key = JSON.stringify(files);
+  const rev = gradeRev(ask);
+  let entry = liveGrades.get(key);
+  if (entry?.rev !== rev) {
+    entry = { rev, baked: liveBake(files) };
+    liveGrades.set(key, entry);
   }
-  return liveGrades.get(key);
+  const lut = await entry.baked;
+  if (!lut && liveGrades.get(key) === entry) liveGrades.delete(key);
+  return lut ? { ...lut, key: ask, rev } : null;
 }
 
 /**
@@ -1853,6 +1920,9 @@ function gradeLater(c) {
   c.graded = undefined;
   /* what a wake asked before the change comes too late */
   c.gradeGen = (c.gradeGen ?? 0) + 1;
+  // Sleeping clips pick up the current files in wake(). Applying a look
+  // to the whole track must not start encoding the entire film.
+  if (!c.awake) return;
   gradeQueue.add(c);
   if (!gradeTimer) gradeTimer = setTimeout(gradeSome, 120);
 }
@@ -1861,7 +1931,7 @@ function gradeSome() {
   let n = 0;
   for (const c of gradeQueue) {
     gradeQueue.delete(c);
-    if (c.kind !== 'video' || !clips.includes(c)) continue;
+    if (!c.awake || c.kind !== 'video' || !clips.includes(c)) continue;
     syncGrade(c, true);
     if (++n >= 2) break;
   }
@@ -1874,7 +1944,9 @@ function pollGrade(ask) {
   if (polling.has(ask)) return;
   polling.add(ask);
   const again = async () => {
-    if (!clips.some((c) => c.kind === 'video' && c.graded === ask)) { polling.delete(ask); return; }
+    // A sleeping cut asks again on wake. Polling it here would keep the
+    // host encoding every cut passed over by the playhead indefinitely.
+    if (!clips.some((c) => c.kind === 'video' && c.awake && c.graded === ask)) { polling.delete(ask); return; }
     const said = await askGrade(ask);
     if (said?.making) { setTimeout(again, GRADE_POLL_MS); return; }
     if (!said?.src) { polling.delete(ask); return; }
@@ -2210,8 +2282,8 @@ async function load(row, track, ti, el) {
     if (kind === 'sound') c.el = null;
   } else if (kind === 'sound') {
     /* a sound is heard in the mix (see hear), never by its element */
-    el.pause?.();
-    el.preload = 'none';
+    if (el.localName === 'audio') { el.pause(); el.preload = 'none'; }
+    else el.hidden = true;
     c.el = null;
     const facts = await factsOf(row.src);
     if (!facts && !(await mustBeThere(row.src))) c.missing = true;
@@ -2231,8 +2303,7 @@ async function load(row, track, ti, el) {
       if (c.anim) await animate(c, c.at, true);
     }
   } else if (kind === 'video') {
-    el.muted = true; el.playsInline = true;
-    rest(c);
+    if (el.localName === 'video') { el.muted = true; el.playsInline = true; rest(c); }
     const facts = await factsOf(row.src, true);
     if (!facts && !(await mustBeThere(row.src))) c.missing = true;
     c.native = facts?.duration ?? NaN;
@@ -2291,6 +2362,7 @@ let lengthNow = null;
 const loading = (async () => {
   const captionsRead = syncCaptions(doc);
   clips.push(...await loadAll(doc.tracks.flatMap((track, ti) => track.clips.map((row, ci) => ({ row, track, ti, el: elements[ti][ci] })))));
+  elements.length = 0;
   lengthNow = null;
   await captionsRead;
   await hear();
@@ -2388,6 +2460,7 @@ const LEFT_OUT = 'left out';
 async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sampling = PREVIEW) {
   if (c.kind === 'sound') return;
   const on = activeAt(c, t);
+  if (on && c.kind === 'video') mountVideo(c);
   const serial = draws;
   /* a page whose own videos are followed (see videoShown): in the picture as the last frame was drawn, an exact one,
      read before this frame shows, hides or fades it */
@@ -2423,7 +2496,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     c.drawnLut = null;
     c.keptSince = undefined;
     if (play && c.awake && c.at > t && c.at - play.now < CUE_AHEAD * play.rate) getReady(c, c.at - play.now, play.rate);
-    else { if (!c.el.paused) c.el.pause(); c.lastWant = c.cued = undefined; }
+    else { if (c.el.paused === false) c.el.pause(); c.lastWant = c.cued = undefined; }
     return;
   }
   if (c.kind === 'still') {
@@ -2447,7 +2520,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
       gradeLive(c);
       return true;
     }
-    if (!c.el.paused) c.el.pause();
+    if (c.el.paused === false) c.el.pause();
     c.lastWant = want;
     await loaded(c);
     if (videoEffectsOn(c)) {
@@ -2462,7 +2535,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
        the page's): the same t drew two pictures */
     if (appears) await frames(2);
     /* one without a picture (a sound in a video clip) has no frame to show */
-    if (await showVideoAt(c.el, want, await frameOf(c))) videoSeen.shown++;
+    if (await showVideoAt(c, want, await frameOf(c))) videoSeen.shown++;
     else if (c.el.videoWidth > 0) videoSeen.unshown++;
     gradeLive(c);
     return;
@@ -2534,6 +2607,36 @@ function held(c, local) {
 /* ── caption tracks (SPEC §1 Captions): a track's <track>, its WebVTT cues drawn over the tracks below it ── */
 
 
+// Keyframe names share the document namespace even when cue selectors are
+// scoped. A library "pop" using transform can erase the placement of an
+// unrelated animated clip. Give each sheet its own names once, at load time.
+// Use CSSOM so durations, easing, strings and other shorthand values survive.
+function scopeCaptionMotions(sheet, prefix, inherited) {
+  const names = new Map(inherited);
+  const styles = [];
+  function visit(rules) {
+    for (const rule of rules) {
+      if (rule instanceof CSSKeyframesRule) {
+        const name = rule.name;
+        const scoped = prefix + name;
+        names.set(name, scoped);
+        rule.name = scoped;
+      } else if (rule instanceof CSSStyleRule) styles.push(rule.style);
+      else if (typeof CSSGroupingRule !== 'undefined' && rule instanceof CSSGroupingRule) visit(rule.cssRules);
+    }
+  }
+  if (sheet) visit(sheet.cssRules);
+  for (const style of styles) {
+    for (const prop of ['animation-name', '--in', '--loop', '--out']) {
+      const value = style.getPropertyValue(prop);
+      if (!value) continue;
+      const scoped = value.replace(/[^,\s]+/g, name => names.get(name) ?? name);
+      if (scoped !== value) style.setProperty(prop, scoped, style.getPropertyPriority(prop));
+    }
+  }
+  return names;
+}
+
 /** The caption tracks of `value`, each with its layer and its file read: those gone taken out. */
 async function syncCaptions(value) {
   if (!captionBase && value.tracks.some((t) => t.captions)) {
@@ -2542,7 +2645,17 @@ async function syncCaptions(value) {
     document.head.append(captionBase);
     /* the library text's fonts and motions: a caption's look can be any of its looks */
     const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '__film/caption-text.css' });
-    captionText = new Promise((done) => { link.onload = done; link.onerror = done; });
+    captionText = new Promise((done) => {
+      link.onload = () => {
+        try {
+          captionMotions = scopeCaptionMotions(link.sheet, 'pc-caption-library-');
+        } finally {
+          /* A stylesheet the browser cannot inspect must not leave the first frame waiting forever. */
+          done();
+        }
+      };
+      link.onerror = done;
+    });
     document.head.append(link);
   }
   const want = value.tracks.flatMap((track, ti) => (track.captions && !(renderRanges && track.hidden) ? [{ ti, track }] : []));
@@ -2586,6 +2699,7 @@ async function readCaptions(layer) {
   layer.cues = vtt.cues;
   layer.regions = new Map(vtt.regions.map((r) => regionBox(r)).map((r) => [r.id, r]));
   layer.css.textContent = cueCss(vtt.styles.join('\n'), `[data-film-captions="${layer.ti}"]`);
+  scopeCaptionMotions(layer.css.sheet, `pc-caption-${layer.ti}-`, captionMotions);
   /* the fonts it names, loaded before a frame is drawn with them (they are shown only once loaded) */
   const named = vtt.styles.join('\n');
   await Promise.all([...document.fonts].filter((f) => named.includes(f.family.replace(/^["']|["']$/g, ''))).map((f) => f.load().catch(() => null)));
@@ -2744,9 +2858,17 @@ window.__filmOverrides = () => clips.filter((c) => (c.overrides?.length || c.fad
 /* ── for an editor: change the film in place, find what is under a point, show a tweak before it is kept ── */
 
 /** A clip's element as film.html holds it (film-doc's clipTag), for a clip an edit added; its file is not loaded yet. */
-function element(row) {
+function element(row, deferVideo) {
+  if (kindOf(row) === 'sound') {
+    const item = document.createElement('pc-sound');
+    item.hidden = true;
+    return item;
+  }
   const shell = document.createElement('template');
-  shell.innerHTML = clipTag(row);
+  const tag = clipTag(row);
+  // A large edit delivered to an open project should cost the same as
+  // opening it. Avoid constructing thousands of idle native players here.
+  shell.innerHTML = deferVideo ? tag.replace(/^<video\b/, '<pc-frame').replace(/<\/video>$/, '</pc-frame>') : tag;
   const el = document.importNode(shell.content.firstElementChild, true);
   if (el.localName === 'video' || el.localName === 'audio') el.preload = 'none';
   /* a page opens when it is loaded (see wakePage), a few at a time */
@@ -2797,12 +2919,13 @@ async function change(value, look) {
   const kept = (row) => { const c = byId.get(row.id); return c && c.src === row.src && c.kind === kindOf(row) ? c : null; };
   /* each new element right after the one before it on its track, where that one is */
   const fresh = [];
-  let before = null;
+  let before = null, videos = 0;
   rows.forEach(({ row, track, ti }, i) => {
     if (i === 0 || rows[i - 1].ti !== ti) before = null;
+    const deferVideo = kindOf(row) === 'video' && ++videos > AWAKE_MAX;
     const c = kept(row);
     if (c) { if (c.node.parentElement === sections[ti]) before = c.node; return; }
-    const el = element(row);
+    const el = element(row, deferVideo);
     if (before) before.after(el); else sectionOf(ti, track).prepend(el);
     before = el;
     fresh.push({ row, track, ti, el });
@@ -2994,6 +3117,8 @@ window.__filmEditor = {
     },
     updated: null,
     woke: null,
+    /** Times when the set of visible subtitles can change, for caption-only export analysis. */
+    captionBoundaries: () => captionLayers.flatMap((l) => l.hidden ? [] : l.cues.flatMap((cue) => [cue.start, cue.end])).sort((a, b) => a - b),
     /** The caption cues on the picture now, each with its element (`.cue`, its text in `.cue-text`), top track first. */
     captions: () => captionLayers.filter((l) => !l.hidden).sort((a, b) => a.ti - b.ti)
       .flatMap((l) => [...l.on].map(([cue, el]) => ({ track: l.ti, src: l.src, id: cue.id, locked: l.locked, el }))),

@@ -50,7 +50,21 @@ export function filmVideoParts(root, film, { timeline, renderRanges } = {}) {
       const time = clip.time?.length === 2 && clip.time.every(Number.isFinite) ? /** @type {[number, number]} */ ([clip.time[0], clip.time[1]]) : null;
       const before = played.get(file);
       if (before === null) continue;
-      played.set(file, time ? [...(before ?? []), time] : null);
+      if (!time) { played.set(file, null); continue; }
+      const spans = before ?? [];
+      // Ranges are in edit time. Map only the overlap back to the source,
+      // including reversed footage. partsOf pads each interval for seeking.
+      if (renderRanges?.length) {
+        const span = clipSpan(clip, NaN);
+        const start = clip.at ?? 0;
+        for (const [a, b] of renderRanges) {
+          const left = Math.max(0, a - start), right = Math.min(span.length, b - start);
+          if (right <= left) continue;
+          const x = sourceAt(span, left, clip, NaN), y = sourceAt(span, right, clip, NaN);
+          spans.push([Math.min(x, y), Math.max(x, y)]);
+        }
+      } else spans.push(time);
+      played.set(file, spans);
     }
   }
   return played;
@@ -113,15 +127,13 @@ function fileSeconds(file) {
  */
 export async function shownTimes(grades, { fps, duration, renderRanges }) {
   if (!(fps > 0) || !(duration > 0) || !Number.isFinite(duration)) return;
-  /** @type {number[]} the film's moments drawn: every frame, its last a moment before the end (render.mjs) */
-  const moments = [];
+  // Walk only frames inside a clip. A full film's worth of times per
+  // clip was quadratic in the number of cuts on a long recording.
   const near = 2 / fps;
-  const drawn = (/** @type {number} */ t) => !renderRanges?.length || renderRanges.some(([a, b]) => t >= a - near && t <= b + near);
   const frames = Math.ceil(duration * fps);
-  for (let f = 0; f <= frames; f++) {
-    const t = Math.min(f / fps, duration - 1e-4);
-    if (drawn(t)) moments.push(t);
-  }
+  const windows = (renderRanges?.length ? renderRanges : [[0, duration]])
+    .map(([a, b]) => ({ start: a - near, end: b + near }))
+    .sort((a, b) => a.start - b.start);
   for (const grade of grades) {
     if (!grade.clips?.length) continue;
     /** @type {number[]} */
@@ -137,10 +149,21 @@ export async function shownTimes(grades, { fps, duration, renderRanges }) {
       try { span = clipSpan(clip, native); } catch { known = false; break; }
       const at = Number(clip.at ?? 0);
       if (!Number.isFinite(at) || !(span.length > 0)) { known = false; break; }
-      for (const t of moments) {
-        const local = t - at;
-        if (local < -near || local > span.length + near) continue;
-        times.push(sourceAt(span, Math.min(Math.max(0, local), span.length), clip, native));
+      let last = -1;
+      for (const window of windows) {
+        const start = Math.max(at - near, window.start);
+        const end = Math.min(at + span.length + near, window.end);
+        // Round outwards and check at the original floating-point times.
+        // Include the final frame clamped just before duration, exactly once.
+        const first = Math.max(last + 1, Math.floor(start * fps) - 1);
+        const stop = Math.min(frames, Math.ceil(end * fps) + 1);
+        for (let f = first; f <= stop; f++) {
+          const t = Math.min(f / fps, duration - 1e-4);
+          const local = t - at;
+          if (t < window.start || t > window.end || local < -near || local > span.length + near) continue;
+          times.push(sourceAt(span, Math.min(Math.max(0, local), span.length), clip, native));
+          last = f;
+        }
       }
     }
     if (known) grade.times = times;

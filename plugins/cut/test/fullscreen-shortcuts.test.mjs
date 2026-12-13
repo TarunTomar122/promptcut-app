@@ -38,7 +38,7 @@ test('preview fullscreen and tooltips follow the active keys, in a custom scheme
     await fullscreen.hover();
     await page.getByRole('tooltip').filter({ hasText: 'Full screen' }).waitFor();
     assert.match(await page.getByRole('tooltip').textContent(), /~/);
-    const linkage = page.getByRole('button', { name: /^Linkage/ });
+    const linkage = page.getByRole('button', { name: /^Move overlays with footage/ });
     const before = await linkage.getAttribute('aria-pressed');
     await page.keyboard.press('Backquote');
     await page.waitForFunction(() => !!document.fullscreenElement);

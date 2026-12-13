@@ -428,11 +428,16 @@ function ActGroup({ items }: { items: AgentActivityItem[] }) {
  * on click.
  */
 function ActRow({ item, inCard = false }: { item: AgentActivityItem; inCard?: boolean }) {
+  const technical = useDeveloperMode();
+  const command = !technical && item.label === 'act.command.run';
+  const detail = item.detail ?? '';
+  const activity = /reference-video/.test(detail) ? 'Reading the reference' : /promptcut look/.test(detail) ? 'Checking frames'
+    : /promptcut render/.test(detail) ? 'Rendering video' : /ffprobe/.test(detail) ? 'Checking media' : 'Working on the project';
   const t = useT();
   return (
     <div className={inCard ? 'min-w-0' : STEP_CARD} data-step-card={inCard ? undefined : ''}>
-      <ActivityLine Icon={ACT_ICONS[item.label] ?? Layers} label={t(actCopyKey(item.label, item.pending))} query={item.query}
-        detail={item.detail} since={item.pending ? item.startedAt : undefined} activity={item} />
+      <ActivityLine Icon={ACT_ICONS[item.label] ?? Layers} label={command ? (item.pending ? activity : 'Project step complete') : t(actCopyKey(item.label, item.pending))} query={item.query}
+        detail={command ? undefined : item.detail} since={item.pending ? item.startedAt : undefined} activity={item} />
       {item.asset || item.ask?.status ? (
         <div className="pb-2 pl-9 pr-2 text-[13px] leading-5">
           {item.asset ? <AssetPreview asset={item.asset} /> : null}
@@ -760,3 +765,5 @@ function PendingElapsed({ startedAt }: { startedAt: AgentActivityItem['startedAt
     </span>
   );
 }
+
+import { useDeveloperMode } from '@/lib/developer';

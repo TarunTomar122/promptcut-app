@@ -1,30 +1,19 @@
-/**
- * The Launch film template: a card in the home page's Templates row that opens a dialog where the person gives the video
- * of them talking about their product (needed), screen recordings of the product, its name and a logo (each if they
- * like). On "Make my launch film" a project is made, everything brought in (the talk into assets/, the recordings into
- * assets/screens/, the logo into assets/brand/), Auto Cut's launch route started (POST plugins/autocut/projects/:id/launch;
- * it answers when the film is made, so it is not waited for) and the editor opened on the project with Modules showing,
- * where the Auto edit panel follows the run by its request id. The dialog is ReelStart's, its chrome shared.
- */
+/** Bring the talk, product demos and branding into a project for the editing agent. */
 import * as React from 'react';
 import { Image as ImageIcon, Loader2, Plus, Upload, X } from 'lucide-react';
-import { api, call } from '@/api';
-import { openProject } from '@/lib/navigate';
+import { api } from '@/api';
+import { studioHost } from '@/lib/host';
 import { usePlugins } from '@/lib/plugins';
-import { showModulesNext } from './library/LibraryDrawer';
-import { bringIn, isPicture, isVideo, lengthOf, mmss, QUICK_ANSWER_MS } from './ReelStart';
+import { handOffEdit, launchRequest, type EditRequest } from '@/lib/edit-request';
+import { bringIn, isPicture, isVideo, lengthOf, mmss, UnconfirmedStart } from './ReelStart';
 import cards from './DropStart.module.css';
 import reel from './ReelStart.module.css';
 import styles from './LaunchStart.module.css';
 import { pictureOfTwo } from './DropStart';
 
 const PLUGIN = 'autocut';
-/* what the launch route takes (server.mjs LAUNCH_INPUT) */
 const MOST_RECORDINGS = 20;
 const NAME_LENGTH = 80;
-/** The request the launch film was started with, kept per project so the Auto edit panel can start it again after a failure. */
-export const launchRequestKey = (projectId: string) => `promptcut.launch.${projectId}`;
-
 type Picked = { key: string; file: File; url: string; seconds: number | null };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
@@ -65,7 +54,7 @@ export function LaunchStart() {
       >
         <span className={cards.templateArt} aria-hidden>
           <img src={`/api/plugins/${PLUGIN}/templates/launch-poster-${art}.jpg`} alt="" draggable={false} />
-          <span className={cards.templateUse}>Use template</span>
+          <span className={cards.templateUse}>Add your footage</span>
           <span className={cards.templateText}>
             <span className={cards.templateName}>Launch film</span>
             <span className={cards.templateAbout}>Archive film · your screens · your product</span>
@@ -77,7 +66,7 @@ export function LaunchStart() {
   );
 }
 
-export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: () => void }) {
+export function LaunchDialog({ initial, initialBrief = '', onClose }: { initial: File[]; initialBrief?: string; onClose: () => void }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
   const heading = React.useRef<HTMLHeadingElement>(null);
   const titleId = React.useId();
@@ -91,11 +80,13 @@ export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: (
   type Board = { talk: Picked | null; screens: Picked[]; sure: boolean };
   const [board, setBoard] = React.useState<Board>({ talk: null, screens: [], sure: true });
   const { talk, screens } = board;
+  const [brief, setBrief] = React.useState(initialBrief);
   const [name, setName] = React.useState('');
   const [logo, setLogo] = React.useState<Picked | null>(null);
   const [note, setNote] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = React.useState<EditRequest | null>(null);
   const [pending, setPending] = React.useState(0);
   const [showAll, setShowAll] = React.useState(false);
   const lock = React.useRef(false);
@@ -204,10 +195,10 @@ export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: (
   }, [unread]);
 
   const product = name.trim().slice(0, NAME_LENGTH);
-  const ready = Boolean(talk) && pending === 0;
+  const ready = Boolean(studioHost?.conversations?.startEdit) && Boolean(talk) && pending === 0;
 
   async function make() {
-    if (lock.current || !talk || pending) return;
+    if (lock.current || !talk || !ready) return;
     lock.current = true;
     setError(null);
     let made: string | null = null;
@@ -233,29 +224,14 @@ export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: (
         logoPath = (await bringIn(base, [logo.file], 'assets/brand'))[0];
         if (!logoPath) throw new Error('Your logo could not be brought in.');
       }
-      setBusy('Starting your launch film…');
-      const requestId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `launch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
-      const body = { requestId, source, ...(recordings.length ? { screenRecordings: recordings } : {}), ...(product ? { name: product } : {}), ...(logoPath ? { logo: logoPath } : {}) };
-      try { localStorage.setItem(launchRequestKey(project.id), JSON.stringify(body)); } catch { /* the panel just can't offer to start it again */ }
-      /* the route answers when the film is made: not waited for, but a refusal that comes at once is said here */
-      const run = call(`plugins/${PLUGIN}/${base}/launch`, { method: 'POST', json: body });
-      const early = await Promise.race([
-        run.then(() => null, (e: unknown) => (e instanceof Error ? e : new Error(String(e)))),
-        new Promise<null>((resolve) => { setTimeout(() => resolve(null), QUICK_ANSWER_MS); }),
-      ]);
-      if (early) throw early;
-      run.catch(() => { /* the Auto edit panel says how it ended */ });
+      setBusy('Opening editing chat…');
+      const request = { projectId: project.id, firstSource: recordings[0], message: [launchRequest(source, recordings, product, logoPath), brief.trim()].filter(Boolean).join('\n') };
       made = null;
-      showModulesNext();
-      openProject(project.id);
+      if (!await handOffEdit(studioHost?.conversations?.startEdit, request)) { setUnconfirmed(request); return; }
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      /* a project left without its film is taken away again; everything picked stays here to try again */
-      if (made) {
-        try { localStorage.removeItem(launchRequestKey(made)); } catch { /* nothing kept */ }
-        await api.deleteProject(made).catch(() => {});
-      }
+      if (made) await api.deleteProject(made).catch(() => {});
     } finally {
       setBusy(null);
       lock.current = false;
@@ -272,6 +248,7 @@ export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: (
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); } }}
     >
+      {unconfirmed ? <UnconfirmedStart request={unconfirmed} titleId={titleId} onClose={onClose} /> : (
       <div
         className={styles.wrap} data-over={over || undefined}
         onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); setOver(true); } }}
@@ -369,17 +346,19 @@ export function LaunchDialog({ initial, onClose }: { initial: File[]; onClose: (
 
         <footer className={`${reel.actions} ${styles.actions}`}>
           <span className={error ? reel.footError : reel.footNote} role={error ? 'alert' : 'status'}>
-            {error ?? (busy ? <><Loader2 size={14} className={reel.spin} aria-hidden />{busy}</> : pending ? <><Loader2 size={14} className={reel.spin} aria-hidden />Reading your files…</> : note ?? (!ready ? 'Add the video of you talking to start' : 'Takes a few minutes. It opens in the editor while it’s made.'))}
+            {error ?? (busy ? <><Loader2 size={14} className={reel.spin} aria-hidden />{busy}</> : pending ? <><Loader2 size={14} className={reel.spin} aria-hidden />Reading your files…</> : note ?? (!studioHost?.conversations?.startEdit ? 'Open Promptcut desktop to edit with your agent.' : !ready ? 'Add the video of you talking to start' : 'Follow the edit in chat.'))}
           </span>
           <button type="button" className={reel.secondary} onClick={onClose} disabled={Boolean(busy)}>Cancel</button>
           <button type="button" className={`${reel.primary} ${styles.go}`} onClick={() => void make()} disabled={!ready || Boolean(busy)} data-make-launch="">Make my launch film</button>
         </footer>
 
+        {initialBrief.trim() && <label>Editing brief<textarea style={{display:'block',width:'100%',padding:10,borderRadius:10,background:'var(--bg-field)'}} rows={2} value={brief} onChange={e=>setBrief(e.target.value)} /></label>}
         <input ref={allInput} type="file" accept="video/*,image/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) sortIn(f); }} />
         <input ref={talkInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickTalk(f); }} />
         <input ref={screenInput} type="file" accept="video/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; addScreens(f.filter((x) => x.size > 0 && isVideo(x))); }} />
         <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickLogo(f); }} />
       </div>
+      )}
     </dialog>
   );
 }

@@ -36,6 +36,33 @@ const kept = (seek) => readdirSync(seek).filter((f) => !f.endsWith('.used') && f
 /** A video's frame times, as its packets give them. */
 const times = (file) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file]).toString().trim().split('\n').map(Number).sort((a, b) => a - b);
 
+test('delivery shares identical ordered shot operations while keeping revisions, different settings and sources separate', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-shot-keys-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'a.mp4'), other = join(dir, 'b.mp4');
+  writeFileSync(file, 'video'); writeFileSync(other, 'video');
+  const shot = (id, slope) => {
+    const path = join(dir, `${id}.ctf`);
+    writeFileSync(path, `<ProcessList version="2.5" id="${id}">
+      <ASC_CDL inBitDepth="32f" outBitDepth="32f" style="Fwd"><SOPNode><Slope>${slope} 1 0.5</Slope><Offset>0 0 0</Offset><Power>1 1 1</Power></SOPNode></ASC_CDL>
+    </ProcessList>`);
+    return path;
+  };
+  const a = shot('one', 1.25), b = shot('two', 1.25), c = shot('three', 1.15);
+  const key = (luts, src = file, fine = false, from = 1) => gradeKey(dir, src, luts, fine, { from, to: 4 }, undefined, !fine);
+  assert.ok(key([a]));
+  assert.equal(key([a]), key([b]));
+  assert.equal(key([a], file, true), key([b], file, true));
+  assert.notEqual(key([a]), key([a], file, true));
+  assert.notEqual(gradeKey(dir, file, [a]), gradeKey(dir, file, [b]), 'preview still tracks each file');
+  assert.notEqual(key([a]), key([c]));
+  assert.notEqual(key([a, c]), key([c, b]));
+  assert.notEqual(key([a]), key([b], other));
+  assert.notEqual(key([a]), key([a], file, false, 2));
+  shot('two', 1.25001);
+  assert.notEqual(key([a]), key([b]));
+});
+
 test('a video with key frames far apart gets a copy with the same frames at the same times; one that seeks fast does not', ffmpeg, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-'));
   try {
@@ -134,6 +161,30 @@ test('a video whose frames are not on its frame rate\'s grid (30.3 a second, as 
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a short VFR insert keeps its source timestamps without making a player proxy for the rest of the take', { ...ffmpeg, timeout: 60_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-insert-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'stock.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=96x54:rate=30000/1001:duration=30',
+    '-vf', "select='not(eq(mod(n,7),3))'", '-fps_mode', 'vfr', '-c:v', 'libx264', '-preset', 'ultrafast',
+    '-g', '100', '-keyint_min', '100', '-sc_threshold', '0', file]);
+  const used = /** @type {[number, number][]} */ ([[5.271, 6.338], [17.12, 18.29]]);
+  assert.equal((await copyNeed(file, { played: [[0, 21]] }))?.parts, undefined, 'keep a full copy for most of a take');
+  assert.ok((await copyNeed(file, { played: used }))?.parts);
+  const copy = (await seekableCopies([file], dir, { fine: true, played: new Map([[file, used]]) })).get(file);
+  assert.ok(copy);
+  assert.match(copy, /-p[0-9a-f]{8}-fine\.mp4$/);
+  assert.equal(madeCopy(file, dir), null);
+  const all = times(file), kept = times(copy);
+  assert.ok(kept.length < all.length / 2);
+  for (const [from, to] of used) {
+    const inside = (/** @type {number} */ v) => v >= from && v < to;
+    const a = all.filter(inside), b = kept.filter(inside);
+    assert.equal(a.length, b.length);
+    assert.ok(a.length > 10 && a.every((v, i) => Math.abs(v - b[i]) < 0.00005));
   }
 });
 
@@ -534,6 +585,38 @@ const gradientOf = (/** @type {(x: number, y: number) => number[]} */ at, w, h) 
   return { step: Math.round(step * 100) / 100, bands: Math.round((banded / rise) * 100) / 100 };
 };
 
+test('an untagged SD clip keeps the live LUT colours in its graded copy while HD and explicit tags win', ffmpeg, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-matrix-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const luts = [cube(join(dir, 'identity.cube'), 17, (r, g, b) => [r, g, b])];
+  // Same YUV values in all four sources. Decoding the green as BT.709 gives
+  // about 216 rather than 255. A wrong matrix remains visible through a LUT.
+  for (const [size, tag, expected] of [
+    ['640x360', null, 255], ['1280x720', null, 216],
+    ['640x360', 'bt709', 216], ['1280x720', 'smpte170m', 255],
+  ]) {
+    const file = join(dir, size + '-' + tag + '.mp4');
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=lime:s=' + size + ':r=24:d=0.5',
+      '-pix_fmt', 'yuv420p', '-c:v', 'libx264',
+      // Tag after encoding so ffmpeg doesn't convert the test pixels.
+      ...(tag ? ['-bsf:v', 'h264_metadata=matrix_coefficients=' + (tag === 'bt709' ? 1 : 6)] : []), file]);
+    const key = gradeKey(dir, file, luts);
+    const copy = (await gradedCopies([{ file, luts }], dir)).get(key);
+    assert.ok(copy);
+    const green = rgbAt(copy, 0.125, 64, 36)(32, 18)[1];
+    assert.ok(Math.abs(green - expected) < 6, [size, tag, green, expected].join(' '));
+    if (!tag && size === '640x360') {
+      // Copies made before the SD fix didn't carry a grade version.
+      const note = JSON.parse(readFileSync(copy + '.used', 'utf8'));
+      delete note.grade;
+      writeFileSync(copy + '.used', JSON.stringify(note));
+    }
+  }
+  assert.equal((await sweepSeek(dir, { force: true })).files, 0);
+  assert.equal((await sweepSeek(dir, { force: true, now: Date.now() + 2 * DAY })).files, 1,
+    'only the previous generation ages out after a day');
+});
+
 test('a video clip graded by a LUT is drawn through a copy graded at its own bit depth: its colour as the LUT says, a gradient without the bands of grading after 8 bits', { ...ffmpeg, timeout: 240_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-graded-'));
   try {
@@ -721,6 +804,38 @@ console.log([...copies.values()][0] ?? '');`;
   }
 });
 
+test('clean and bright preserve portrait VFR timing, keep separate looks and reject HDR', ffmpeg, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-camera-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'vertical.mp4');
+  // Deliberately not whole Metal workgroups on either axis.
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x808080:size=98x174:rate=30:duration=2',
+    '-vf', "select='not(eq(mod(n,8),2))'", '-fps_mode', 'vfr', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
+  const grades = /** @type {const} */ (['clean', 'bright']);
+  const progress = /** @type {number[][]} */ ([]);
+  const processed = /** @type {number[]} */ ([]);
+  const copies = await gradedCopies(grades.map(camera => ({ file, luts: [], camera })), dir,
+    { progress: (done, total) => progress.push([done, total]), cameraProgress: n => processed.push(n) });
+  assert.equal(processed.at(-1), times(file).length * 2);
+  assert.ok(processed.every((n, i) => n > (processed[i - 1] ?? 0)));
+  assert.deepEqual(progress, [[0, 2], [1, 2], [2, 2]]);
+  const levels = grades.map(camera => {
+    const key = gradeKey(dir, file, [], false, null, camera);
+    assert.ok(key);
+    const copy = copies.get(key);
+    assert.ok(copy);
+    assert.deepEqual(times(copy), times(file));
+    return rgbAt(copy, 0.5, 98, 174)(49, 87)[0];
+  });
+  assert.ok(Math.abs(levels[0] - 128) < 4);
+  assert.ok(levels[1] - levels[0] >= 12 && levels[1] - levels[0] < 19);
+  const hdr = join(dir, 'hdr.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-c', 'copy', '-bsf:v', 'h264_metadata=transfer_characteristics=16:colour_primaries=9:matrix_coefficients=9', hdr]);
+  let rejected = false;
+  const skipped = await gradedCopies([{ file: hdr, luts: [], camera: 'clean' }], dir, { failed: () => { rejected = true; } });
+  assert.ok(rejected && skipped.size === 0);
+});
+
 test('a list naming a color transform file is evaluated whole into one LUT: the copy is graded by it, and changing a file makes another', { ...ffmpeg, timeout: 120_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-seekable-ctf-'));
   try {
@@ -739,7 +854,16 @@ test('a list naming a color transform file is evaluated whole into one LUT: the 
     /* 128 (mid grey) by the CDL's slopes: red up a quarter, blue halved */
     assert.ok(Math.abs(r - 160) < 6 && Math.abs(g - 128) < 6 && Math.abs(b - 64) < 6, `graded by the file: ${r},${g},${b}`);
     assert.ok(readdirSync(join(dir, '.promptcut/cache/seek')).some((f) => /^grade-[0-9a-f]{16}\.cube$/.test(f)), 'the list baked into one LUT');
+    const other = join(dir, 'other.ctf');
+    const tables = () => readdirSync(join(dir, '.promptcut/cache/seek')).filter(f => /^grade-.*\.cube$/.test(f));
+    writeFileSync(other, ctf(1.25).replace('id="t"', 'id="another-take"'));
+    const next = await gradedCopies([{ file, luts: [other] }], dir, { delivery: true });
+    assert.equal(tables().length, 1, 'identical operations share a table, even with different CTF ids');
+    assert.equal(next.size, 1);
+    assert.ok(!next.has(key), 'the High intermediate is separate from preview');
     writeFileSync(join(dir, 'warm.ctf'), ctf(1));
+    await gradedCopies([{ file, luts }], dir);
+    assert.equal(tables().length, 2, 'a changed slope needs its own table');
     assert.notEqual(gradeKey(dir, file, luts), key, 'a file changed in place makes another copy');
     writeFileSync(join(dir, 'bad.ctf'), '<ProcessList><Nonsense/></ProcessList>');
     const failed = [];
@@ -994,7 +1118,7 @@ test('a graded copy says its file and its LUTs: the one of a LUT changed in plac
     const first = /** @type {string} */ ((await gradedCopies([{ file, luts: [lut] }], dir)).get(before));
     const source = statSync(file), look = statSync(lut);
     assert.deepEqual(JSON.parse(readFileSync(`${first}.used`, 'utf8')),
-      { v: 4, file, size: source.size, mtimeMs: source.mtimeMs, luts: [{ file: lut, size: look.size, mtimeMs: look.mtimeMs }] });
+      { v: 4, file, size: source.size, mtimeMs: source.mtimeMs, grade: 3, luts: [{ file: lut, size: look.size, mtimeMs: look.mtimeMs }] });
     /* the preview asks for it by its key alone: used, and what it is a copy of stays written */
     assert.equal(gradedCopy(dir, before), first);
     assert.equal(JSON.parse(readFileSync(`${first}.used`, 'utf8')).file, file);
@@ -1037,5 +1161,28 @@ test('a project copied elsewhere (its cache with it, its files\' times kept) pla
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+for (const scale of [90000, 1000000]) test(`a graded trim preserves sub-millisecond frame boundaries on a ${scale} Hz clock`, ffmpeg, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-grade-clock-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'take.mp4');
+  // Offset the first frame of the trim by a fraction of a millisecond.
+  // Rounding this edit to a millisecond can advance a frame at a cut.
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=4',
+    '-vf', `settb=1/${scale},setpts=PTS+mod(N\\,7)*11`, '-fps_mode', 'passthrough', '-enc_time_base', `1:${scale}`,
+    '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-video_track_timescale', String(scale), file]);
+  const luts = [cube(join(dir, 'look.cube'), 2, (r, g, b) => [r, g, b])];
+  const range = { from: 1, to: 3 };
+  const wanted = times(file).filter(n => n >= range.from && n < range.to).map(n => n - range.from);
+  assert.ok(wanted[0] > 0 && wanted[0] < 0.0005);
+  for (const options of [{ fine: true }, { delivery: true }]) {
+    const copies = await gradedCopies([{ file, luts, range }], dir, options);
+    assert.equal(copies.size, 1);
+    const got = times([...copies.values()][0]);
+    assert.equal(got.length, wanted.length);
+    const error = Math.max(...wanted.map((n, i) => Math.abs(n - got[i])));
+    assert.ok(error < 0.000002, JSON.stringify({ options, error }));
   }
 });

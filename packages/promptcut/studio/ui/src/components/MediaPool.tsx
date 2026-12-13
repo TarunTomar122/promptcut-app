@@ -27,6 +27,8 @@ import {
   MoreHorizontal,
   LibraryBig,
   Loader2,
+  CircleAlert,
+  Check,
   ArrowUpDown,
   Bookmark,
   BookmarkPlus,
@@ -87,6 +89,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { FolderArt } from './FolderArt';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { CLEAR, KIND_ICON, MediaPreview, useNearViewport } from './MediaPreview';
+import { createMediaImports, fileImports, type ImportProgress, type MediaImports } from '@/lib/media-imports';
 import { useMediaImage } from '@/lib/media-queue';
 import { Tooltip } from './Tooltip';
 import { recycleRefusalWords, type RecycleRefusal } from '@/lib/recycle';
@@ -140,9 +143,9 @@ function loadView(projectId: string): ViewState {
 type Item = { type: 'folder'; rel: string; name: string; count: number; covers: WorkspaceResource[] } | { type: 'file'; file: WorkspaceResource };
 
 /** An import's progress, per file (its index in the import): 0..1, and where it landed once it is in. */
-export type ImportProgress = (file: number, ratio: number, landed?: string) => void;
+export type { ImportProgress };
 /** A file on its way in: a card of its own in the folder it goes to, its progress inside, until the listing has it. */
-type Upload = { id: string; name: string; into: string; kind: WorkspaceResourceKind; ratio: number; preview?: string; landed?: string };
+type Upload = { id: string; name: string; into: string; kind: WorkspaceResourceKind; ratio: number; preview?: File; queued?: boolean; landed?: string };
 let uploadSeq = 0;
 
 /** What a page round the pane can ask of it (`browser.commands`). */
@@ -165,6 +168,7 @@ export interface MediaPoolProps {
    * progress 0..1 and, once it is in, where it landed. Reject with an Error whose message the pane shows (else "Upload
    * failed, please retry").
    */
+  imports?: MediaImports;
   onImport: (files: File[], folder: string, onProgress: ImportProgress) => Promise<unknown>;
   /** Rename or move a file or folder (project-relative `from` → `to`); its clips follow. */
   onMove: (from: string, to: string) => Promise<MediaResult>;
@@ -299,6 +303,7 @@ export function MediaPool({
   selectedPath,
   onSelectFile,
   onFolderChange, onSearchChange,
+  imports: projectImports,
   onImport,
   onMove,
   onMoveCheck,
@@ -363,7 +368,21 @@ export function MediaPool({
   const [creating, setCreating] = React.useState(false);
   const [menu, setMenu] = React.useState<{ x: number; y: number; flipTo?: number; items: ContextMenuEntry[]; dense?: boolean } | null>(null);
   const [confirm, setConfirm] = React.useState<{ targets: { path: string; folder: boolean }[]; name: string } | null>(null);
-  const [uploads, setUploads] = React.useState<Upload[]>([]);
+  const imports = React.useMemo(() => projectImports ?? createMediaImports(), [projectImports, projectId]);
+  const entries = React.useSyncExternalStore(imports.subscribe, imports.snapshot);
+  const running = entries.find(e => e.state === 'running');
+  const queued = entries.filter(e => e.state === 'queued');
+  const failures = entries.filter(e => e.state === 'failed');
+  const [transfers, setTransfers] = React.useState<Upload[]>([]);
+  const uploads = React.useMemo<Upload[]>(() => [
+    ...transfers,
+    ...entries.filter(e => e.state !== 'failed').map(e => {
+      const kind = e.folder ? 'other' as const : resourceKindOf(e.name);
+      return { id: e.id, name: e.name, into: e.into, kind, ratio: e.ratio, queued: e.state === 'queued',
+        ...(e.landed ? { landed: e.landed } : {}),
+        ...(kind === 'image' && typeof e.source !== 'string' ? { preview: e.source } : {}) };
+    }),
+  ], [entries, transfers]);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [dropTarget, setDropTarget] = React.useState<string | null>(null);
   const [osDrag, setOsDrag] = React.useState(false);
@@ -531,65 +550,38 @@ export function MediaPool({
   /** The folder an item is in ('' the top, where the pages are shown). */
   const hereOf = (key: string) => (key.startsWith(`${root}/`) ? relDir(assetRel(key)) : '');
 
-  const importFiles = async (list: File[], intoRel = at) => {
+  const importFiles = (list: File[], intoRel = at) => {
     if (!list.length) return;
     if (browser?.protectedPath?.(folderPath(intoRel))) { setNotice(t('assetLibrary.externalReadOnly')); return; }
     setNotice(null);
-    /* a card each, at once, where it goes: a picture shows itself while it is sent */
-    const batch: Upload[] = list.map((file) => {
-      const kind = resourceKindOf(file.name);
-      return { id: `upload-${++uploadSeq}`, name: file.name, into: intoRel, kind, ratio: 0, ...(kind === 'image' ? { preview: URL.createObjectURL(file) } : {}) };
-    });
-    setUploads((all) => [...all, ...batch]);
-    try {
-      /* into the open folder (the top of assets/ unless the person went into one), or the folder they were dropped on */
-      await onImport(list, folderPath(intoRel), (i, ratio, landed) => {
-        const id = batch[i]?.id;
-        setUploads((all) => all.map((u) => (u.id === id ? { ...u, ratio, ...(landed ? { landed } : {}) } : u)));
-      });
-    } catch (e) {
-      setNotice(e instanceof Error && e.message ? e.message : t('assets.uploadFailed'));
-      /* what did not get in goes; what did stays until the listing has it */
-      dropUploads((u) => batch.some((b) => b.id === u.id) && !u.landed);
-    }
+    imports.add(fileImports(list, intoRel, folderPath(intoRel), onImport));
   };
-  /**
-   * Media on this computer, picked in the system's dialog, copied in or linked where it is kept (a NAS): a card each
-   * while it comes. Where there is no dialog, an import is the browser's pick.
-   */
+  const picking = React.useRef(false);
   const bringFrom = async (mode: 'auto' | 'link', folder: boolean, intoRel = at) => {
+    if (picking.current) return;
     if (browser?.protectedPath?.(folderPath(intoRel))) { setNotice(t('assetLibrary.externalReadOnly')); return; }
     if (!onPick || !onBring) { inputRef.current?.click(); return; }
     setNotice(null);
-    const paths = await onPick(t(mode === 'auto' ? 'media.pickImport' : folder ? 'media.pickLinkFolder' : 'media.pickLink'), folder);
-    if (paths === 'no-dialog') { if (mode === 'auto' && !folder) inputRef.current?.click(); else setNotice(t('media.noDialog')); return; }
-    const batch: Upload[] = paths.map((path) => {
-      const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-      return { id: `upload-${++uploadSeq}`, name, into: intoRel, kind: folder ? 'other' : resourceKindOf(name), ratio: -1 };
-    });
-    setUploads((all) => [...all, ...batch]);
-    for (const [i, path] of paths.entries()) {
-      const id = batch[i]!.id;
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        const [landed] = await onBring([path], folderPath(intoRel), mode);
-        setUploads((all) => all.map((u) => (u.id === id ? { ...u, ratio: 1, ...(landed ? { landed } : {}) } : u)));
-      } catch (e) {
-        setNotice(e instanceof Error && e.message ? e.message : t('assets.uploadFailed'));
-        dropUploads((u) => u.id === id);
-      }
-    }
+    picking.current = true;
+    try {
+      const paths = await onPick(t(mode === 'auto' ? 'media.pickImport' : folder ? 'media.pickLinkFolder' : 'media.pickLink'), folder);
+      if (paths === 'no-dialog') { if (mode === 'auto' && !folder) inputRef.current?.click(); else setNotice(t('media.noDialog')); return; }
+      imports.add(paths.map(path => ({
+        source: path, name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, into: intoRel, folder, link: mode === 'link',
+        send: async () => (await onBring([path], folderPath(intoRel), mode))[0],
+      })));
+    } catch { setNotice(t('media.pickFailed')); }
+    finally { picking.current = false; }
   };
-  /** Take cards away (a picture's preview let go with them). */
-  const dropUploads = React.useCallback((gone: (u: Upload) => boolean) => {
-    setUploads((all) => {
-      if (!all.some(gone)) return all;
-      for (const u of all) if (gone(u) && u.preview) URL.revokeObjectURL(u.preview);
-      return all.filter((u) => !gone(u));
-    });
-  }, []);
   const uploadsRef = React.useRef(uploads);
   uploadsRef.current = uploads;
+  const dropUploads = React.useCallback((gone: (u: Upload) => boolean) => {
+    const ids = new Set(uploadsRef.current.filter(gone).map(u => u.id));
+    if (!ids.size) return;
+    imports.remove(ids);
+    setTransfers(all => all.some(gone) ? all.filter(u => !gone(u)) : all);
+  }, [imports]);
+  const landedCount = uploads.filter(u => u.landed).length;
   /* a card gives way to the file once the listing has it (or a while after it landed, if it never shows here); what
      came in is selected and scrolled to, so it is found among many */
   React.useEffect(() => {
@@ -604,14 +596,12 @@ export function MediaPool({
       gridRef.current?.querySelector(`[data-media-key="${CSS.escape(arrived[arrived.length - 1]!)}"]`)?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [media, dropUploads]);
-  const landedCount = uploads.filter((u) => u.landed).length;
+  }, [media, dropUploads, landedCount]);
   React.useEffect(() => {
     if (!landedCount) return undefined;
     const timer = window.setTimeout(() => dropUploads((u) => Boolean(u.landed)), 5000);
     return () => window.clearTimeout(timer);
   }, [landedCount, dropUploads]);
-  React.useEffect(() => () => { for (const u of uploadsRef.current) if (u.preview) URL.revokeObjectURL(u.preview); }, []);
   /** Files on their way into a folder or one inside it: their progress together, for its cover. */
   const progressInto = (rel: string) => {
     const going = uploads.filter((u) => u.into === rel || u.into.startsWith(`${rel}/`));
@@ -659,17 +649,17 @@ export function MediaPool({
     setTransferring(true); setNotice(t(mode === 'copy' ? 'resourceCenter.copying' : 'resourceCenter.linking'));
     let succeeded = 0; let failed = false;
     const batch: Upload[] = paths.map(path => ({ id: `upload-${++uploadSeq}`, name: path.split('/').at(-1)!, into: intoRel, kind: 'other', ratio: -1 }));
-    setUploads(all => [...all, ...batch]);
+    setTransfers(all => [...all, ...batch]);
     try {
       for (const [index, path] of paths.entries()) {
         const id = batch[index]!.id;
         try {
           const [landed] = await browser.transfer([path], folderPath(intoRel), mode);
           if (landed) succeeded += 1;
-          setUploads(all => all.map(upload => upload.id === id ? { ...upload, landed, ratio: 1 } : upload));
+          setTransfers(all => all.map(upload => upload.id === id ? { ...upload, landed, ratio: 1 } : upload));
         } catch (error) {
           failed = true; setNotice(error instanceof Error ? error.message : t('resourceCenter.transferFailed'));
-          dropUploads(upload => upload.id === id);
+          setTransfers(all => all.filter(upload => upload.id !== id));
         }
       }
       if (!failed) setNotice(t(mode === 'copy' ? 'resourceCenter.copied' : 'resourceCenter.linked').replace('{n}', String(succeeded)).replace('{folder}', intoRel.split('/').at(-1) || topName));
@@ -1022,6 +1012,7 @@ export function MediaPool({
   const [fontsTick, setFontsTick] = React.useState(0);
   React.useEffect(() => { void document.fonts?.ready.then(() => setFontsTick((n) => n + 1)); }, []);
   const hint = t('media.searchShort');
+  const projectBar = Boolean(projectImports) && !browser;
   const uploadWord = t(browser ? 'media.import' : 'media.upload');
   const words = React.useMemo((): BarWords | null => {
     const ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
@@ -1032,7 +1023,8 @@ export function MediaPool({
   }, [hint, uploadWord, fontsTick, rootEl]);
   /* the fullest bar that fits (lib/media-bar); before the pane is measured, the full one */
   const bar = paneWidth > 0 && words
-    ? barLayout(paneWidth, words, 5, Boolean(query))
+    // Project imports sit beside the folder path. The four toolbar icons occupy four button slots.
+    ? barLayout(paneWidth, words, projectBar ? 3 : 5, Boolean(query))
     : { field: true, uploadWord: true, tight: false, cramped: false };
   const tight = bar.tight;
   const [searchOpen, setSearchOpen] = React.useState(false);
@@ -1093,6 +1085,11 @@ export function MediaPool({
     return out;
   }, [scopedFiles]);
 
+  const focusTools = () => rootEl?.querySelector<HTMLElement>('[data-browser-toolbar]')?.focus({ preventScroll: true });
+  const openImport = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (onPick && onBring) { if (links) barMenu(e, importMenu); else void bringFrom('auto', false); }
+    else inputRef.current?.click();
+  };
   const toolbarItem = chosen.length === 1 ? itemByKey.get(chosen[0]) : undefined;
   const toolbarMenu = chosen.length > 1 ? manyMenu(chosen) : toolbarItem?.type === 'file' ? fileMenu(toolbarItem.file) : toolbarItem?.type === 'folder' ? folderMenu(toolbarItem.rel) : blankMenu;
 
@@ -1111,6 +1108,7 @@ export function MediaPool({
          its "+" does; ⌘A picks everything shown; Esc lets go */
       onKeyDown={(e) => {
         if (renaming || confirm) return;
+        if ((e.target as HTMLElement).matches('[data-browser-toolbar]')) { e.stopPropagation(); return; }
         if (browser?.explorer && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'f') {
           e.preventDefault(); e.stopPropagation();
           const field = e.currentTarget.querySelector<HTMLInputElement>('[data-explorer-toolbar] input:not([type=file])');
@@ -1216,13 +1214,13 @@ export function MediaPool({
         {browser.explorer.tools}
         <input ref={inputRef} type="file" multiple className="hidden" onChange={e => { const list = [...(e.target.files ?? [])]; e.target.value = ''; void importFiles(list); }} />
       </div> : <>
-      <div data-browser-toolbar="" className={`relative flex shrink-0 items-center pb-1.5 pt-2.5 ${tight ? 'gap-0.5 px-2' : 'gap-1 px-2.5'}`}>
+      <div data-browser-toolbar="" role="group" tabIndex={-1} aria-label={t('media.tools')} className={`relative flex shrink-0 items-center pb-1.5 pt-2.5 ${tight ? 'gap-0.5 px-2' : 'gap-1 px-2.5'}`}>
         {/* one field throughout: opened over the bar it is restyled, not made again, so it keeps the focus; there, its
             see-through fill is laid on the pane's own, so the buttons under it do not show */}
         {bar.field || searching ? (
           <label className={`flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-[var(--bg-hover)] px-2 text-[12.5px] text-[var(--text-muted)] ${searching ? `absolute top-2.5 z-10 ${tight ? 'inset-x-2' : 'inset-x-2.5'} [background:linear-gradient(var(--bg-hover),var(--bg-hover)),var(--bg-panel)]` : 'flex-1'}`}>
             <Search size={13} className="shrink-0" />
-            <input autoFocus={!bar.field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={hint}
+            <input autoFocus={!bar.field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={hint} aria-label={t('media.search')}
               onFocus={() => { if (bar.cramped) setSearchOpen(true); }}
               onBlur={() => { if (!query) setSearchOpen(false); }}
               onKeyDown={(e) => { if (e.key === 'Escape' && searching) { setQuery(''); setSearchOpen(false); e.currentTarget.blur(); } }}
@@ -1242,15 +1240,14 @@ export function MediaPool({
             </button>
           </Tooltip>
         )}
-        {/* bringing media in is what this pane is for: the one labeled button, right after the search */}
-        <Tooltip label={t(readOnly ? 'assetLibrary.externalReadOnly' : 'media.import')} side="bottom">
+        {!projectBar ? <Tooltip label={t(readOnly ? 'assetLibrary.externalReadOnly' : 'media.import')} side="bottom">
           <button type="button" aria-label={t('media.import')} disabled={readOnly} aria-haspopup={onPick && onBring ? 'menu' : undefined}
-            onClick={(e) => (onPick && onBring ? (links ? barMenu(e, importMenu) : void bringFrom('auto', false)) : inputRef.current?.click())}
+            onClick={openImport}
             className={`flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md disabled:opacity-40 bg-[var(--bg-pressed)] text-[12.5px] font-medium text-[var(--text)] transition hover:bg-[var(--border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-strong)] ${bar.uploadWord ? 'px-2.5' : 'w-7'}`}>
             <Upload size={13} strokeWidth={2.2} />
             {bar.uploadWord ? uploadWord : null}
           </button>
-        </Tooltip>
+        </Tooltip> : null}
         {/* Saved, the person's own library for every project: the pane shows it in place of the project's media, and back */}
         {onScope ? (
           <BarButton label={t(inSaved ? 'saved.back' : 'saved.title')} on={inSaved} onClick={() => onScope(inSaved ? 'project' : 'saved')}>
@@ -1286,7 +1283,7 @@ export function MediaPool({
           <>
             <button type="button" onClick={() => setAt('')} {...dropProps('')}
               className={`shrink-0 rounded px-1 ${at ? 'text-[var(--text-muted)] hover:text-[var(--text)]' : 'font-medium text-[var(--text)]'} ${dropTarget === '' ? 'bg-[var(--bg-hover)] ring-1 ring-[var(--accent)]' : ''}`}>
-              {topName}
+              {projectBar && !at ? t('media.allMedia') : topName}
             </button>
             {crumbs.map((name, i) => {
               const rel = crumbs.slice(0, i + 1).join('/');
@@ -1303,6 +1300,13 @@ export function MediaPool({
             })}
           </>
         )}
+        {projectBar ? (
+          <button type="button" onClick={openImport} aria-haspopup={onPick && onBring && links ? 'menu' : undefined}
+            className="ml-auto inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-[var(--accent)] px-2 text-xs font-medium text-[var(--on-accent)] hover:brightness-95 focus-visible:outline-2 focus-visible:-outline-offset-2">
+            <Plus aria-hidden size={13} strokeWidth={2.2} />{t('media.addFiles')}
+            {onPick && onBring && links ? <ChevronDown aria-hidden size={12} /> : null}
+          </button>
+        ) : null}
       </div> : null}
 
       {missing > 0 && onFindMissing ? (
@@ -1313,6 +1317,41 @@ export function MediaPool({
         </div>
       ) : null}
 
+      {running ? (
+        <div data-import-progress="" className="mx-2.5 mb-1 mt-1.5 flex shrink-0 items-start gap-2 rounded-md bg-[var(--bg-hover)] px-2.5 py-2 text-[12px]">
+          <Loader2 aria-hidden size={14} className="mt-0.5 shrink-0 text-[var(--accent)] motion-safe:animate-spin" />
+          <div className="min-w-0 flex-1">
+            <div role="status" className="flex items-baseline gap-1 text-[var(--text)]">
+              <span className="shrink-0 font-medium">{t(running.link ? 'media.linking' : 'media.importing')}</span>
+              <span className="truncate" title={running.name}>{running.name}</span>
+            </div>
+            {queued.length > 0 ? (
+              <div className="mt-0.5 flex items-baseline justify-between text-[var(--text-muted)]">
+                <span>{t('media.waitingCount').replace('{n}', String(queued.length))}</span>
+                <button type="button" className="rounded px-1 text-[var(--text)] hover:underline focus-visible:outline-2"
+                  onClick={() => { focusTools(); imports.remove(new Set(queued.map(e => e.id))); }}>{t('media.skipQueued')}</button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {failures.length > 0 ? (
+        <div className="mx-2.5 mb-1 mt-1.5 max-h-28 shrink-0 space-y-1 overflow-y-auto">
+          {failures.map(entry => (
+            <div key={entry.id} data-import-failed="" className="flex items-start gap-2 rounded-md bg-[var(--bg-hover)] px-2 py-2 text-[12px]">
+              <CircleAlert aria-hidden size={14} className="mt-0.5 shrink-0 text-[var(--err)]" />
+              <div role="alert" className="min-w-0 flex-1">
+                <div title={entry.name} className="truncate font-medium text-[var(--text)]">{entry.name}</div>
+                <div className="mt-0.5 text-[var(--text-muted)] [overflow-wrap:anywhere]">{entry.unconfirmed ? t('media.importUnknown') : entry.error || t('media.importFailed')}</div>
+              </div>
+              {!entry.unconfirmed ? <button type="button" className="shrink-0 rounded px-1 font-medium text-[var(--accent)] hover:underline focus-visible:outline-2"
+                aria-label={t('media.importRetry') + ' ' + entry.name} onClick={() => { focusTools(); imports.retry(entry.id); }}>{t('media.importRetry')}</button> : null}
+              <button type="button" className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text)] focus-visible:outline-2"
+                aria-label={t('media.dismiss') + ' ' + entry.name} onClick={() => { focusTools(); imports.remove(new Set([entry.id])); }}><X size={13} /></button>
+            </div>
+          ))}
+        </div>
+      ) : null}
       {notice ? (
         <div role="status" data-browser-notice="" className="mx-2.5 mb-2 flex shrink-0 items-start gap-2 rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[12px] text-[var(--text-muted)]">
           <span className="min-w-0 flex-1">{notice}</span>
@@ -1690,7 +1729,7 @@ function FileTile(p: {
         <>
           <span className={`${pictured ? ROW_THUMB : ROW_ICON} pointer-events-none`}>
             {!pictured ? <span className="absolute inset-0 flex items-center justify-center text-[var(--text-muted)]"><FileIcon size={17} strokeWidth={1.6} /></span> : p.file.kind === 'mg' ? <PagePoster file={p.file} sources={p.sources} /> : <MediaPreview file={p.file} sources={p.sources} />}
-            {addedBadge ? <span className="absolute inset-x-0.5 top-0.5 z-10 flex">{addedBadge}</span> : null}
+            {p.addedLabel ? <span data-media-added="" className="absolute bottom-0.5 right-0.5 rounded-full bg-black/70 p-0.5 text-white"><Check size={10} strokeWidth={3} aria-label={p.addedLabel} /></span> : null}
             {p.file.proxy && p.file.proxy.state !== 'ready' && p.file.proxy.state !== 'failed' ? <UploadBar ratio={p.file.proxy.state === 'making' ? p.file.proxy.ratio ?? 0 : -1} /> : null}
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
@@ -1762,22 +1801,30 @@ function UploadBar({ ratio }: { ratio: number }) {
   /* below 0: how much is in is not known (a copy made on this computer): the bar pulses */
   return (
     <span className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-1 bg-black/35">
-      <span className={`block h-full bg-[var(--accent)] transition-[width] duration-200 ${ratio < 0 ? 'animate-pulse' : ''}`} style={{ width: `${ratio < 0 ? 100 : Math.round(ratio * 100)}%` }} />
+      <span className={`block h-full bg-[var(--accent)] transition-[width] duration-200 ${ratio < 0 ? 'motion-safe:animate-pulse' : ''}`} style={{ width: `${ratio < 0 ? 100 : Math.round(ratio * 100)}%` }} />
     </span>
   );
 }
 
 /** A file on its way in, where it will be: a picture shows itself, anything else its icon; its progress inside. */
 function UploadTile({ upload, row }: { upload: Upload; row: boolean }) {
-  const pct = upload.ratio < 0 ? '' : `${Math.round(upload.ratio * 100)}%`;
+  const t = useT();
+  const [preview, setPreview] = React.useState<string>();
+  React.useEffect(() => {
+    if (!upload.preview) return;
+    const url = URL.createObjectURL(upload.preview);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [upload.preview]);
+  const pct = upload.queued ? t('media.queued') : upload.ratio < 0 ? '' : `${Math.round(upload.ratio * 100)}%`;
   const Icon = KIND_ICON[upload.kind];
-  const picture = upload.preview
-    ? <img src={upload.preview} alt="" className="absolute inset-0 h-full w-full object-contain opacity-45" />
+  const picture = preview
+    ? <img src={preview} alt="" className="absolute inset-0 h-full w-full object-contain opacity-45" />
     : <span className="absolute inset-0 flex items-center justify-center"><Icon size={row ? 14 : 24} className="text-[var(--text-faint)]" /></span>;
   if (row) {
     return (
       <div className={ROW} data-media-upload="">
-        <span className={ROW_THUMB}>{picture}<UploadBar ratio={upload.ratio} /></span>
+        <span className={ROW_THUMB}>{picture}{upload.queued ? null : <UploadBar ratio={upload.ratio} />}</span>
         <span className="block min-w-0 flex-1 truncate text-[12.5px] text-[var(--text-muted)]" style={KEEP_SPACES}>{upload.name}</span>
         <span className={COL_DUR}>{pct}</span>
       </div>
@@ -1787,9 +1834,9 @@ function UploadTile({ upload, row }: { upload: Upload; row: boolean }) {
     <div className="min-w-0 cursor-default select-none" data-media-upload="">
       <div className="pt-[7px]">
         <div className={`${TILE_BOX} bg-[var(--bg-hover)] ring-transparent`}>
-          {picture}
-          <span className="absolute inset-0 flex items-center justify-center text-[12px] font-medium tabular-nums text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.7)]">{pct}</span>
-          <UploadBar ratio={upload.ratio} />
+          {pct && !preview ? null : picture}
+          {pct ? <span className="absolute inset-0 flex items-center justify-center bg-[var(--bg-raised)]/85 text-[12px] font-medium tabular-nums text-[var(--text-muted)]">{pct}</span> : null}
+          {upload.queued ? null : <UploadBar ratio={upload.ratio} />}
         </div>
       </div>
       <div className="mt-1 min-w-0 px-0.5">

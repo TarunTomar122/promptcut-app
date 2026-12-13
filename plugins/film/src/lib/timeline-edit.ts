@@ -25,6 +25,7 @@ import type { TimelineTrack } from './timeline-layout';
 import { MIN_BLOCK_MS, newTrackSide } from './timeline-drag.ts';
 import { frameMs } from './timecode.ts';
 import { filmClipKind } from './film.ts';
+import { trimSpokenCue } from './caption-edits.ts';
 
 /** Clips closer than this are touching: film.html rounds each time alone, to the millisecond. */
 export const TOUCH_MS = 1;
@@ -57,6 +58,8 @@ export interface EditClip {
   link?: string;
   /** A caption track's cue (lib/caption-blocks): it goes onto caption tracks only. */
   cue?: boolean;
+  timedText?: string;
+  generatedBroll?: boolean;
 }
 
 export interface EditTrack {
@@ -69,6 +72,8 @@ export interface EditTrack {
   role?: 'mg' | 'video' | 'audio';
   /** A caption track: its clips are its cues, and only cues go onto it. */
   captions?: boolean;
+  /** A generated dip backing sits below V1 but is not the main picture. */
+  transitionBacking?: boolean;
   clips: EditClip[];
 }
 
@@ -82,8 +87,8 @@ export interface Switches { magnet: boolean; linkage: boolean }
 export const NO_SWITCHES: Switches = { magnet: false, linkage: false };
 
 /** The main picture track (V1): caption rows keep their cues and never take the main track's magnet. */
-export function mainTrackOf(model: readonly Pick<EditTrack, 'index' | 'role' | 'captions'>[]): number | null {
-  const pictures = model.filter((t) => t.index >= 0 && t.role !== 'audio' && !t.captions);
+export function mainTrackOf(model: readonly Pick<EditTrack, 'index' | 'role' | 'captions' | 'transitionBacking'>[]): number | null {
+  const pictures = model.filter((t) => t.index >= 0 && t.role !== 'audio' && !t.captions && !t.transitionBacking);
   return pictures.length ? Math.max(...pictures.map((t) => t.index)) : null;
 }
 
@@ -103,11 +108,23 @@ export function hostOf(main: Pick<EditTrack, 'clips'>, clip: { startMs: number }
  * music bed under several shots) belongs to the film's time, not to a shot, and stays where it is.
  */
 export function ridesOn(main: Pick<EditTrack, 'clips'>, clip: { startMs: number; endMs: number }): boolean {
-  if (!hostOf(main, clip)) return false;
-  const cuts = new Set(main.clips.flatMap((c) => [c.startMs, c.endMs]));
-  let crossed = 0;
-  for (const cut of cuts) if (cut > clip.startMs + TOUCH_MS && cut < clip.endMs - TOUCH_MS) crossed += 1;
-  return crossed <= 1;
+  return ridingHost(main)(clip) != null;
+}
+
+/** One index per edit. A shared boundary counts once, even where shots overlap or a track has gaps. */
+function ridingHost(main: Pick<EditTrack, 'clips'>) {
+  const cuts = [...new Set(main.clips.flatMap(c => [c.startMs, c.endMs]))].sort((a, b) => a - b);
+  return (clip: Pick<EditClip, 'startMs' | 'endMs'>) => {
+    let lo = 0, hi = cuts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (cuts[mid]! <= clip.startMs + TOUCH_MS) lo = mid + 1;
+      else hi = mid;
+    }
+    /* The second boundary strictly inside the clip disqualifies it. Keep hostOf's first-match rule. */
+    if (lo + 1 < cuts.length && cuts[lo + 1]! < clip.endMs - TOUCH_MS) return null;
+    return hostOf(main, clip);
+  };
 }
 
 /** Where a track goes: one in film.html, or a new one opened at that place. */
@@ -152,12 +169,17 @@ export function editModelOf(tracks: readonly TimelineTrack[], links?: ReadonlyMa
         : b.sourceDurMs != null ? b.sourceDurMs
           : upperRoom != null ? srcEnd + upperRoom * speed : Infinity;
       const link = links?.get(b.clipId);
+      const backing = b.src === 'transitions/white.html' || b.src === 'saved/promptcut/transitions-white-card/white.html';
+      if (!track.clips.length && backing) track.transitionBacking = true;
+      else if (track.transitionBacking && !backing) delete track.transitionBacking;
       track.clips.push({
         id: b.clipId, startMs: b.startMs, endMs: b.endMs, inMs, speed, sourceMs,
         ...(b.reverse ? { reverse: true } : {}),
         ...(still ? { still: true } : {}),
         ...(link ? { link } : {}),
         ...(b.cue ? { cue: true } : {}),
+        ...(b.timedText ? { timedText: b.timedText } : {}),
+        ...(b.generatedBroll ? { generatedBroll: true } : {}),
       });
     }
   }
@@ -229,6 +251,17 @@ function find(d: Draft, id: string): { track: EditTrack; clip: EditClip } | null
     if (clip) return { track, clip };
   }
   return null;
+}
+
+// Read only while collecting a gesture's targets, before the draft changes.
+// Preserve the order of the request (its first member determines the ripple).
+function targetsOf(d: Draft, count: number) {
+  if (count <= 2) return (id: string) => find(d, id);
+  const byId = new Map<string, { track: EditTrack; clip: EditClip }>();
+  for (const track of d.tracks) for (const clip of track.clips) {
+    if (!byId.has(clip.id)) byId.set(clip.id, { track, clip });
+  }
+  return (id: string) => byId.get(id) ?? null;
 }
 
 /** Move the head, keeping the source shown at the tail fixed. */
@@ -470,11 +503,13 @@ function ridesOf(model: EditModel, main: number | null, skip: ReadonlySet<string
   const out = new Map<string, Ride>();
   const mainTrack = model.find((track) => track.index === main);
   if (!mainTrack || mainTrack.locked) return out;
+  const riding = ridingHost(mainTrack);
   for (const track of model) {
     if (track === mainTrack || track.locked) continue;
     for (const clip of track.clips) {
-      if (skip.has(clip.id) || !ridesOn(mainTrack, clip)) continue;
-      const host = hostOf(mainTrack, clip)!;
+      if (skip.has(clip.id)) continue;
+      const host = riding(clip);
+      if (!host) continue;
       out.set(clip.id, { host: host.id, at: momentAt(host, clip.startMs) });
     }
   }
@@ -493,14 +528,20 @@ const overlap = (a: { startMs: number; endMs: number }, b: { startMs: number; en
  */
 function carry(d: Draft, rides: ReadonlyMap<string, Ride>, dropWithHost = false): void {
   if (!rides.size) return;
-  const live = (c: EditClip | undefined): c is EditClip => Boolean(c && d.tracks.some((t) => t.clips.includes(c)));
+  /* A draft can have changed tracks or split a host. Index its current pieces once, before settling. */
+  const current = new Map<string, { track: EditTrack; clip: EditClip }>();
+  for (const track of d.tracks) for (const clip of track.clips) current.set(clip.id, { track, clip });
+  const live = (c: EditClip | undefined): c is EditClip => Boolean(c && current.get(c.id)?.clip === c);
   const moved = new Set<EditClip>();
   for (const [id, ride] of rides) {
-    const at = find(d, id);
+    const at = current.get(id);
     if (!at || at.track.locked) continue;
-    const pieces = [find(d, ride.host)?.clip, d.cut.get(ride.host)].filter(live);
+    const pieces = [current.get(ride.host)?.clip, d.cut.get(ride.host)].filter(live);
     if (!pieces.length) {
-      if (dropWithHost) at.track.clips.splice(at.track.clips.indexOf(at.clip), 1);
+      if (dropWithHost) {
+        at.track.clips.splice(at.track.clips.indexOf(at.clip), 1);
+        current.delete(id);
+      }
       continue;
     }
     let to: number | null = null;
@@ -508,6 +549,58 @@ function carry(d: Draft, rides: ReadonlyMap<string, Ride>, dropWithHost = false)
     if (to == null || Math.abs(Math.max(0, to) - at.clip.startMs) < 0.5) continue;
     shiftClip(at.clip, Math.max(0, to) - at.clip.startMs);
     moved.add(at.clip);
+  }
+  if (moved.size) settle(d, moved);
+}
+
+/** Trim linked words and matching generated cutaways once, before carrying the remaining overlays. */
+function trimRiders(d: Draft, rides: Map<string, Ride>, from: number, to: number, ripple: boolean): void {
+  if (!rides.size || from >= to) return;
+  for (const track of d.tracks) {
+    if (track.locked) continue;
+    if (!track.captions) {
+      /* A generated shot covering exactly one take follows its trim. Leave a custom span,
+         an unmarked overlay or a duplicate with a different id alone. */
+      for (const c of track.clips) {
+        if (!c.generatedBroll || c.endMs <= from || c.startMs >= to) continue;
+        const ride = rides.get(c.id);
+        const host = ride && d.before.get(ride.host)?.clip;
+        if (!host || Math.abs(host.startMs - c.startMs) > TOUCH_MS || Math.abs(host.endMs - c.endMs) > TOUCH_MS) continue;
+        if (from === host.startMs && to < host.endMs) {
+          setStart(c, to);
+          if (ripple) shiftClip(c, from - to);
+        } else if (to === host.endMs && from > host.startMs) setEnd(c, from);
+        else continue;
+        rides.delete(c.id);
+      }
+      continue;
+    }
+    track.clips = track.clips.filter(c => {
+      if (!c.timedText || !rides.has(c.id) || c.endMs <= from || c.startMs >= to) return true;
+      const line = trimSpokenCue(c.timedText, c.startMs, c.endMs, from, to, ripple);
+      if (line === undefined) return true;
+      rides.delete(c.id);
+      if (!line) return false;
+      Object.assign(c, line);
+      return true;
+    });
+  }
+}
+
+/** During an overlap, incoming footage moves as a unit across its head and rest.
+ * Move its overlays and later ones by that shift, leaving the ripple's own lanes alone. */
+export function carryOverlap(d: Draft, model: EditModel, main: number, fromMs: number, deltaMs: number, lanes: ReadonlySet<number>, skip: ReadonlySet<string>): void {
+  const picture = model.find(t => t.index === main);
+  if (!picture || picture.locked) return;
+  const riding = ridingHost(picture);
+  const moved = new Set<EditClip>();
+  for (const track of d.tracks) {
+    if (track.locked || lanes.has(track.index)) continue;
+    for (const clip of track.clips) {
+      if (skip.has(clip.id) || clip.startMs < fromMs - TOUCH_MS || !riding(clip)) continue;
+      shiftClip(clip, Math.max(-clip.startMs, deltaMs));
+      moved.add(clip);
+    }
   }
   if (moved.size) settle(d, moved);
 }
@@ -522,8 +615,10 @@ function settle(d: Draft, moved: ReadonlySet<EditClip>): void {
   for (const t of [...d.tracks]) {
     /* a cue carried over another stays: its file cuts the other short */
     if (t.index < 0 || t.locked || t.index === main || t.captions) continue;
-    const kept: EditClip[] = [];
+    let kept: EditClip[] = [];
     for (const c of [...t.clips].sort((a, b) => a.startMs - b.startMs)) {
+      /* Once a clip has ended it cannot collide with this or any later start. */
+      kept = kept.filter(k => k.endMs > c.startMs + TOUCH_MS);
       const hits = kept.filter((k) => overlap(k, c));
       const going = moved.has(c) ? (hits.length ? [c] : []) : hits.filter((h) => moved.has(h));
       for (const x of going) {
@@ -644,6 +739,10 @@ function planOf(d: Draft): EditPlan {
       placed.set(id, null);
       continue;
     }
+    /* Only the cue stand-in receives rewritten word stamps. cueEditOf consumes it before film.html. */
+    if (cur.clip.cue && cur.clip.timedText && cur.clip.timedText !== was.clip.timedText) {
+      ops.push({ op: 'fields', clip: id, fields: { timedText: cur.clip.timedText } });
+    }
     const fields = changedFields(was.clip, cur.clip);
     const dest = destOf(id, cur.track);
     const right = d.cut.get(id);
@@ -713,10 +812,10 @@ export function emptyPlan(): EditPlan {
 
 /** These clips and every clip linked to one of them. */
 export function linkedIds(model: EditModel, ids: readonly string[]): string[] {
-  const clips = model.flatMap((t) => t.clips);
-  const links = new Set(clips.filter((c) => ids.includes(c.id) && c.link).map((c) => c.link));
   const out = new Set(ids);
-  for (const c of clips) if (c.link && links.has(c.link)) out.add(c.id);
+  const links = new Set<string>();
+  for (const t of model) for (const c of t.clips) if (c.link && out.has(c.id)) links.add(c.link);
+  if (links.size) for (const t of model) for (const c of t.clips) if (c.link && links.has(c.link)) out.add(c.id);
   return [...out];
 }
 
@@ -752,7 +851,16 @@ export function pairedLinks(tracks: readonly { clips: readonly PairClip[] }[]): 
 
 /** A link value no clip has yet, from `base`. */
 export function freshLink(model: EditModel, base: string, taken: ReadonlySet<string> = new Set()): string {
-  const used = new Set([...taken, ...model.flatMap((t) => t.clips.flatMap((c) => (c.link ? [c.link] : [])))]);
+  return unusedLink(base, new Set([...taken, ...linksIn(model)]));
+}
+
+function linksIn(model: EditModel): Set<string> {
+  const links = new Set<string>();
+  for (const t of model) for (const c of t.clips) if (c.link) links.add(c.link);
+  return links;
+}
+
+function unusedLink(base: string, used: ReadonlySet<string>): string {
   if (!used.has(base)) return base;
   let n = 2;
   while (used.has(`${base}-${n}`)) n++;
@@ -765,29 +873,46 @@ export function freshLink(model: EditModel, base: string, taken: ReadonlySet<str
  */
 export function planLink(model: EditModel, ids: readonly string[]): Op[] {
   if (ids.length < 2) return [];
-  const clips = model.flatMap((t) => t.clips);
-  const picked = ids.map((id) => clips.find((c) => c.id === id)).filter((c): c is EditClip => Boolean(c));
+  const byId = new Map<string, EditClip>();
+  for (const t of model) for (const c of t.clips) if (!byId.has(c.id)) byId.set(c.id, c);
+  const picked = ids.map((id) => byId.get(id)).filter((c): c is EditClip => Boolean(c));
   if (picked.length < 2) return [];
-  const others = new Set(clips.filter((c) => !ids.includes(c.id) && c.link).map((c) => c.link!));
   const kept = picked.find((c) => c.link)?.link;
-  const link = kept ?? freshLink(model, picked[0]!.id, others);
+  const link = kept ?? freshLink(model, picked[0]!.id);
   const edits = picked.filter((c) => c.link !== link).map((c) => ({ clip: c.id, prop: 'link', value: link }));
   return edits.length ? [{ op: 'props', edits }] : [];
 }
 
 /** Unlink clips: their `data-link` goes, and so does the last one's left alone with that link. */
 export function planUnlink(model: EditModel, ids: readonly string[]): Op[] {
-  const clips = model.flatMap((t) => t.clips);
-  const gone = new Set(clips.filter((c) => ids.includes(c.id) && c.link).map((c) => c.id));
-  for (const link of new Set(clips.filter((c) => gone.has(c.id)).map((c) => c.link))) {
-    const left = clips.filter((c) => c.link === link && !gone.has(c.id));
-    if (left.length === 1) gone.add(left[0]!.id);
+  if (!ids.length) return [];
+  const selected = new Set(ids);
+  const gone = new Set<string>();
+  // Keep the original operation order: selected clips in timeline order,
+  // then the last remaining partner of each affected group in that order.
+  const affected = new Set<string>();
+  const remaining = new Map<string, string | null>();
+  const linkOf = new Map<string, string>();
+  for (const t of model) for (const c of t.clips) {
+    if (!c.link) continue;
+    linkOf.set(c.id, c.link);
+    if (selected.has(c.id)) {
+      gone.add(c.id);
+      affected.add(c.link);
+    } else remaining.set(c.link, remaining.has(c.link) ? null : c.id);
+  }
+  for (const link of affected) {
+    const last = remaining.get(link);
+    if (last != null) gone.add(last);
   }
   /* a pair is linked by no attribute: each gets one of its own, so they stop pairing */
-  const linkOf = new Map(clips.map((c) => [c.id, c.link]));
-  return gone.size ? [{ op: 'props', edits: [...gone].map((clip) => ({
-    clip, prop: 'link', value: linkOf.get(clip)?.startsWith(PAIR_LINK) ? freshLink(model, `solo-${clip}`) : null,
-  })) }] : [];
+  const used = new Set(linkOf.values());
+  return gone.size ? [{ op: 'props', edits: [...gone].map((clip) => {
+    const value = linkOf.get(clip)?.startsWith(PAIR_LINK) ? unusedLink(`solo-${clip}`, used) : null;
+    // A suffix chosen here may be another selected clip's own base name.
+    if (value) used.add(value);
+    return { clip, prop: 'link', value };
+  }) }] : [];
 }
 
 /* ── gaps ── */
@@ -968,6 +1093,8 @@ export interface MoveSpec extends Partial<Switches> {
   insertAtMs?: number;
   /** A clip replaced by the one in hand, on its own track. */
   replaceId?: string;
+  /** Only for effect pages, which can hold their last frame beyond their native duration. */
+  fitEffect?: boolean;
   /** Clips going to another track (an index), or to a new one (`{ insert }`). The rest stay on theirs. */
   to?: ReadonlyMap<string, TrackDest>;
   mode: MoveMode;
@@ -1073,7 +1200,12 @@ export function planMove(model: EditModel, spec: MoveSpec): (EditPlan & { landMs
     const target = track.clips.find((c) => c.id === spec.replaceId)!;
     landMs = target.startMs;
     track.clips = track.clips.filter((c) => c !== target);
-    const diff = lenOf(leadWas) - lenOf(target);
+    const incoming = lifted.get(lead)!;
+    if (spec.fitEffect) {
+      incoming.sourceMs = Infinity;
+      incoming.endMs = incoming.startMs + lenOf(target);
+    }
+    const diff = lenOf(incoming) - lenOf(target);
     if (diff > 0 || (diff < 0 && magnet && track.index === main)) {
       rippleAt(d, target.endMs, diff, [track.index], undefined, [track.index]);
     }
@@ -1128,16 +1260,47 @@ export function planMove(model: EditModel, spec: MoveSpec): (EditPlan & { landMs
 export type EdgeKind = 'start' | 'end' | 'shift' | 'slip';
 export interface EdgeMove { id: string; kind: EdgeKind }
 
+// Closest previous end or next start. For a group, sort each affected
+// track once in the direction of travel. Stable ties keep the original
+// clip order, which matters when just one side of a roll is moving.
+function neighborsFor(count: number) {
+  const heads = new Map<EditTrack, EditClip[]>(), tails = new Map<EditTrack, EditClip[]>();
+  return (track: EditTrack, clip: EditClip, head: boolean): EditClip | undefined => {
+    const edge = (other: EditClip) => head ? -other.endMs : other.startMs;
+    const limit = (head ? -clip.startMs : clip.endMs) - TOUCH_MS;
+    if (count < 4) {
+      let best: EditClip | undefined;
+      for (const other of track.clips) {
+        if (other !== clip && edge(other) >= limit && (!best || edge(other) < edge(best))) best = other;
+      }
+      return best;
+    }
+    const sorted = head ? heads : tails;
+    let order = sorted.get(track);
+    if (!order) {
+      order = [...track.clips].sort((a, b) => edge(a) - edge(b));
+      sorted.set(track, order);
+    }
+    let lo = 0, hi = order.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (edge(order[mid]!) < limit) lo = mid + 1;
+      else hi = mid;
+    }
+    if (order[lo] === clip) lo++;
+    return order[lo];
+  };
+}
+
 /**
  * How far an edge can go, both ways: not past its source, not shorter than the shortest clip, not into a neighbor
  * on its track that is not moving along (one that is, the other side of a roll, is not a fence).
  */
-function rangeOf(track: EditTrack, c: EditClip, kind: EdgeKind, moving: ReadonlySet<string>): [number, number] {
+function rangeOf(track: EditTrack, c: EditClip, kind: EdgeKind, moving: ReadonlySet<string>, neighbor: ReturnType<typeof neighborsFor>): [number, number] {
   let lo = -Infinity;
   let hi = Infinity;
-  const others = track.clips.filter((x) => x !== c);
-  const prev = others.filter((x) => x.endMs <= c.startMs + TOUCH_MS).sort((a, b) => b.endMs - a.endMs)[0];
-  const next = others.filter((x) => x.startMs >= c.endMs - TOUCH_MS).sort((a, b) => a.startMs - b.startMs)[0];
+  const prev = kind === 'start' || kind === 'shift' ? neighbor(track, c, true) : undefined;
+  const next = kind === 'end' || kind === 'shift' ? neighbor(track, c, false) : undefined;
   const fenceStart = prev && !moving.has(`${prev.id}:end`) ? prev.endMs - c.startMs : -c.startMs;
   const fenceEnd = next && !moving.has(`${next.id}:start`) ? next.startMs - c.endMs : Infinity;
   if (kind === 'start') {
@@ -1174,19 +1337,31 @@ function applyEdge(c: EditClip, kind: EdgeKind, ms: number): void {
 export function planEdges(model: EditModel, moves: readonly EdgeMove[], deltaMs: number, sw: Switches = NO_SWITCHES): EditPlan & { deltaMs: number } {
   const d = draftOf(model);
   const rides = sw.linkage ? ridesOf(model, mainTrackOf(model), new Set(moves.map((m) => m.id))) : new Map<string, Ride>();
+  const target = targetsOf(d, moves.length);
   const live = moves
-    .map((m) => ({ m, at: find(d, m.id) }))
+    .map((m) => ({ m, at: target(m.id) }))
     .filter((x): x is { m: EdgeMove; at: { track: EditTrack; clip: EditClip } } => Boolean(x.at && !x.at.track.locked));
   const moving = new Set(live.flatMap(({ m }) => (m.kind === 'shift' ? [`${m.id}:start`, `${m.id}:end`] : [`${m.id}:${m.kind}`])));
   let lo = -Infinity;
   let hi = Infinity;
+  const neighbor = neighborsFor(live.length);
   for (const { m, at } of live) {
-    const [a, b] = rangeOf(at.track, at.clip, m.kind, moving);
+    const [a, b] = rangeOf(at.track, at.clip, m.kind, moving, neighbor);
     lo = Math.max(lo, a);
     hi = Math.min(hi, b);
   }
   /* `+ 0`: no -0 from a fence at 0 */
   const amount = (live.length ? Math.min(Math.max(deltaMs, Math.min(lo, 0)), Math.max(hi, 0)) : 0) + 0;
+  if (amount && rides.size) {
+    const main = mainTrackOf(model);
+    const picture = live.filter(({ at }) => at.track.index === main);
+    /* A roll trades footage across a cut. Only trim words on a single, unambiguous picture edge. */
+    if (picture.length === 1) {
+      const { m, at: { clip } } = picture[0]!;
+      if (m.kind === 'start' && amount > 0) trimRiders(d, rides, clip.startMs, Math.round(clip.startMs + amount), false);
+      if (m.kind === 'end' && amount < 0) trimRiders(d, rides, Math.round(clip.endMs + amount), clip.endMs, false);
+    }
+  }
   if (amount) for (const { m, at } of live) applyEdge(at.clip, m.kind, amount);
   carry(d, rides);
   return { ...planOf(d), deltaMs: amount };
@@ -1207,7 +1382,7 @@ export function planRippleTrim(
 ): EditPlan & { deltaMs: number } {
   const d = draftOf(model);
   const rides = sw.linkage ? ridesOf(model, mainTrackOf(model), new Set(ids)) : new Map<string, Ride>();
-  const parts = ids.map((id) => find(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked));
+  const parts = ids.map(targetsOf(d, ids.length)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked));
   const main = parts[0];
   if (!main) return { ...emptyPlan(), deltaMs: 0 };
   /* how much longer each gets (a head pulled left lengthens too) */
@@ -1224,6 +1399,16 @@ export function planRippleTrim(
     grow = Math.max(grow, -room);
   }
   if (!grow) return { ...planOf(d), deltaMs: 0 };
+  if (grow < 0 && rides.size) {
+    const picture = mainTrackOf(model);
+    const shots = parts.filter(p => p.track.index === picture);
+    if (shots.length === 1) {
+      const shot = shots[0]!.clip;
+      const from = edge === 'start' ? shot.startMs : Math.round(shot.endMs + grow);
+      const to = edge === 'start' ? Math.round(shot.startMs - grow) : shot.endMs;
+      trimRiders(d, rides, from, to, true);
+    }
+  }
   for (const { clip } of parts) {
     if (edge === 'start') {
       setStart(clip, clip.startMs - grow);
@@ -1265,7 +1450,7 @@ export function planSpeed(
 ): EditPlan & { slowest?: number } {
   const d = draftOf(model);
   const rides = opts.linkage ? ridesOf(model, mainTrackOf(model), new Set(ids)) : new Map<string, Ride>();
-  const parts = ids.map((id) => find(d, id)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked && !x.clip.still));
+  const parts = ids.map(targetsOf(d, ids.length)).filter((x): x is { track: EditTrack; clip: EditClip } => Boolean(x && !x.track.locked && !x.clip.still));
   const main = parts[0];
   if (!main || !(speed > 0)) return emptyPlan();
   const grow = (c: EditClip) => (lenOf(c) * c.speed) / speed - lenOf(c);
@@ -1299,17 +1484,12 @@ export function planSpeed(
  * the film's start).
  */
 function slowestOf(parts: readonly { track: EditTrack; clip: EditClip }[], head: boolean): number {
+  const neighbor = neighborsFor(parts.length);
   let slowest = 0;
   for (const { track, clip } of parts) {
-    let free: number;
-    if (head) {
-      const prev = track.clips.filter((x) => x !== clip && x.endMs <= clip.startMs + TOUCH_MS);
-      free = Math.max(0, clip.startMs - Math.max(0, ...prev.map((x) => x.endMs)));
-    } else {
-      const next = track.clips.filter((x) => x !== clip && x.startMs >= clip.endMs - TOUCH_MS);
-      if (!next.length) continue;
-      free = Math.max(0, Math.min(...next.map((x) => x.startMs)) - clip.endMs);
-    }
+    const other = neighbor(track, clip, head);
+    if (!head && !other) continue;
+    const free = Math.max(0, head ? clip.startMs - Math.max(0, other?.endMs ?? 0) : other!.startMs - clip.endMs);
     slowest = Math.max(slowest, (lenOf(clip) * clip.speed) / (lenOf(clip) + free));
   }
   return slowest;
@@ -1320,10 +1500,12 @@ function slowestOf(parts: readonly { track: EditTrack; clip: EditClip }[], head:
  * the hundredth, up; 0 when none of them has a clip after it. What the inspector's slider shades as out of reach.
  */
 export function slowestSpeed(model: EditModel, ids: readonly string[]): number {
-  const parts = ids.flatMap((id) => model.flatMap((track) => {
-    const clip = track.clips.find((c) => c.id === id);
-    return clip && !track.locked && !clip.still ? [{ track, clip }] : [];
-  }));
+  const selected = new Set(ids);
+  const parts = [];
+  for (const track of model) {
+    if (track.locked) continue;
+    for (const clip of track.clips) if (!clip.still && selected.has(clip.id)) parts.push({ track, clip });
+  }
   return Math.ceil(slowestOf(parts, false) * 100) / 100;
 }
 
@@ -1367,16 +1549,20 @@ export function planAddStreams(model: EditModel, videos: readonly Clip[], stream
 
 /** Sounds of videos' files put in under them, linked to them (`silence`: the videos silent from then on). */
 function planSounds(model: EditModel, videos: readonly Clip[], streamsOf: (video: Clip) => readonly number[], silence: boolean): Op[] {
-  let tracks: EditTrack[] = model.map((t) => ({ ...t, clips: [...t.clips] }));
-  const links = new Set<string>();
+  const tracks: EditTrack[] = model.map((t) => ({ ...t, clips: [...t.clips] }));
+  // Mutable track copies keep their identity as inserted sound tracks move
+  // later tracks down. Look up each selected source only once.
+  const sources = new Map<string, { from: EditTrack; placed: EditClip }>();
+  for (const from of tracks) for (const placed of from.clips) sources.set(placed.id, { from, placed });
+  const links = linksIn(model);
   const edits: PropEdit[] = [];
   const inserts: Op[] = [];
   for (const video of videos) {
     const streams = streamsOf(video);
-    const from = tracks.find((t) => t.clips.some((c) => c.id === video.id));
-    const placed = from?.clips.find((c) => c.id === video.id);
-    if (!from || !placed || !streams.length) continue;
-    const link = video.attrs?.['data-link'] ?? freshLink(model, video.id, links);
+    const source = sources.get(video.id);
+    if (!source || !streams.length) continue;
+    const { from, placed } = source;
+    const link = video.attrs?.['data-link'] ?? unusedLink(video.id, links);
     links.add(link);
     if (silence) edits.push({ clip: video.id, prop: 'volume', value: 0 });
     edits.push({ clip: video.id, prop: 'link', value: link });
@@ -1401,7 +1587,7 @@ function planSounds(model: EditModel, videos: readonly Clip[], streamsOf: (video
       const sound: EditClip = { ...placed, id: `${video.id}~sound${stream > 1 ? stream : ''}`, reverse: false, link };
       if (typeof track === 'number') tracks.find((t) => t.index === track)!.clips.push(sound);
       else {
-        tracks = tracks.map((t) => (t.index >= track.insert ? { ...t, index: t.index + 1 } : t));
+        for (const t of tracks) if (t.index >= track.insert) t.index++;
         tracks.push({ index: track.insert, role: 'audio', clips: [sound] });
         tracks.sort((a, b) => a.index - b.index);
       }

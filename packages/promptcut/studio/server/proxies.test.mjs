@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensurePlayback, ensureProxies, heavy, partsProxy, playType, proxySize, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
+import { ensurePlayback, ensureProxies, heavy, partsProxy, playedVideos, playType, proxySize, readyProxy, slowToScrub, sweepProxies, undecodable } from './proxies.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
@@ -228,6 +228,77 @@ test('a long video the film plays parts of gets a proxy of those parts, each fra
     const swept = await sweepProxies(root, { force: true, now: Date.now() + 2 * DAY });
     assert.equal(swept.files, 2);
     assert.equal(partsProxy(root, 'assets/long.mp4', 360, 200, 201), null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test('repeated shots check each path once per request, keeping counts, ranges and whole-file uses', () => {
+  const checked = [];
+  const clips = ['a', 'b', 'c', 'a', 'b', 'c', 'b'].map((name, i) => ({
+    path: name + '.mp4', time: i === 4 ? null : [i, i + 1],
+  }));
+  const { uses, played } = playedVideos(clips, path => { checked.push(path); return path !== 'c.mp4'; });
+  assert.deepEqual(checked, ['a.mp4', 'b.mp4', 'c.mp4']);
+  assert.deepEqual([...uses], [['a.mp4', 2], ['b.mp4', 3]]);
+  assert.deepEqual([...played], [['a.mp4', [[0, 1], [3, 4]]], ['b.mp4', null]]);
+  assert.deepEqual([...playedVideos(clips, path => path === 'c.mp4').uses], [['c.mp4', 2]]);
+});
+
+test('a short timeline excerpt of an undecodable recording is ready independently of direct playback', { skip: !hasFfmpeg && 'no ffmpeg', timeout: 90_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pc-preview-phone-'));
+  const rel = 'assets/phone.mp4';
+  try {
+    mkdirSync(join(root, 'assets'));
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=5',
+      '-f', 'lavfi', '-i', 'sine=frequency=510', '-t', '75', '-c:v', 'libx264', '-c:a', 'aac', join(root, rel)]);
+    let notifications = 0;
+    const ready = async (direct = false) => {
+      for (let i = 0; i < 360; i++) {
+        const state = direct ? await ensurePlayback(root, rel, 360) : (await ensureProxies(root, [rel], 360,
+          { played: new Map([[rel, [[13.12, 16.24]]]]), undecoded: [rel], onReady: () => { notifications++; } }))[rel];
+        assert.notEqual(state?.state, 'failed', state?.reason);
+        if (state?.state === 'ready') {
+          assert.equal(state.needed, true);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.fail('timed out waiting for the recording');
+    };
+    await ready();
+    assert.equal(notifications, 1);
+    const excerpt = partsProxy(root, rel, 360, 13, 17);
+    assert.ok(excerpt);
+    // A separate media worker may cache a miss just before the ready event.
+    // Reproduce publication without touching this module's in-memory cache.
+    const folder = join(excerpt, '..');
+    renameSync(excerpt, excerpt + '.pending');
+    utimesSync(folder, 10, 10);
+    assert.equal(partsProxy(root, rel, 360, 13, 17), null);
+    renameSync(excerpt + '.pending', excerpt);
+    assert.equal(partsProxy(root, rel, 360, 13, 17), excerpt);
+    assert.equal(partsProxy(root, rel, 360, 33, 35), null);
+    assert.equal(readyProxy(root, rel, 360), null);
+    const shorter = await ensureProxies(root, [rel], 360, { played: new Map([[rel, [[14, 15]]]]) });
+    assert.equal(shorter[rel]?.state, 'ready', 'trimming within the available frames is immediate');
+    const extended = new Map([[rel, /** @type {[number,number][]} */ ([[13.12, 20.4]])]]);
+    for (let i = 0; i < 300 && !partsProxy(root, rel, 360, 13, 21); i++) {
+      const state = (await ensureProxies(root, [rel], 360, { played: extended, onReady: () => { notifications++; } }))[rel];
+      assert.notEqual(state.state, 'failed');
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.equal(notifications, 2);
+    assert.ok(partsProxy(root, rel, 360, 13, 21));
+    assert.equal(readyProxy(root, rel, 360), null);
+    await ready(true);
+    const file = readyProxy(root, rel, 360);
+    assert.ok(file);
+    const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', file]).toString());
+    for (const type of ['video', 'audio']) {
+      assert.ok(info.streams.some((/** @type {any} */ stream) => stream.codec_type === type && Number(stream.duration) >= 74.9));
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -7,19 +7,21 @@
  * those models. Each run is a process of its own (src/local-run.mjs).
  */
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { modelEntry, modelOn, modelReady } from '../../../src/local-models.mjs';
 import { VOICES, voiceModelReady } from '../../../src/voice-model.mjs';
 import { nodeProgram } from '../../../src/node-program.mjs';
+import { nativeWhisper, whisperWav } from '../../../src/whisper-cli.mjs';
 import { ffmpeg } from '../../../src/media-tools.mjs';
 import { clamp, landing, madePicture, needed, notes, number, round, text } from './common.mjs';
 
 /** @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb */
 
 const NAME = 'Local services';
+const NATIVE = { id: 'whisper-cli', name: 'Whisper (on this computer)' };
 /** Every model it could run, by kind, the default first. */
 const ALL = /** @type {Partial<Record<Verb, { id: string, name: string }[]>>} */ ({
   asr: [{ id: 'whisper-small', name: 'Whisper Small' }, { id: 'whisper-large-v3-turbo', name: 'Whisper Large v3 Turbo' }],
@@ -72,7 +74,7 @@ function runLocal(/** @type {string[]} */ args, /** @type {AbortSignal | undefin
  * @param {string} samples @param {AbortSignal} [signal] @param {string} [model] @param {string} [prompt]
  */
 export function localSpeech(samples, signal, model = usable().asr?.at(-1)?.id, prompt) {
-  if (!model) throw new Error('Speech isn’t set up. Open Settings → Setup, or install a Whisper model in Settings → Services → Local services.');
+  if (!model) throw new Error('Speech isn’t set up. Choose Set up speech in the editor or open Settings → Setup.');
   return runLocal(['asr', model, samples, ...(prompt ? [prompt] : [])], signal);
 }
 
@@ -86,10 +88,17 @@ export default {
   /* the kinds it has a model of now (refresh), and those models */
   get verbs() { return kinds(now()); },
   get models() { return now(); },
-  ready: () => kinds(usable()).length > 0,
-  refresh: async function () { have = usable(); },
+  ready: () => kinds(now()).length > 0,
+  refresh: async function () {
+    const cli = await nativeWhisper();
+    have = usable();
+    // Preserve selected local models. A fresh install may have only the native download.
+    if (cli) have.asr = [...(have.asr ?? []), NATIVE];
+  },
   async run(verb, args, ctx) {
+    const cli = verb === 'asr' ? await nativeWhisper() : null;
     const models = usable()[verb] ?? [];
+    if (cli) models.push(NATIVE);
     const model = models.find((m) => m.id === ctx.model) ?? models[0];
     if (!model) throw new Error(`No local model for ${verb} is installed and on: install one in Studio (Settings → Services → Local services).`);
     if (verb === 'voice') return voices(args);
@@ -115,11 +124,31 @@ export default {
       }
       if (verb === 'asr') {
         const src = needed(args, 'src');
-        const samples = join(tmp, 'speech.f32');
         ctx.say(`Transcribing on this computer with ${model.name}…`);
-        await ffmpeg(['-i', join(ctx.root, src), '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', samples], { what: 'reading the speech' }).done;
-        const seconds = (await readFile(samples)).length / 4 / 16000;
-        const { text, words } = /** @type {{ text: string, words: { token: string, start: number, end: number }[] }} */ (await localSpeech(samples, ctx.signal, model.id));
+        const native = model.id === NATIVE.id && cli;
+        // Stream straight to the CLI's WAV. A long take otherwise lives in memory
+        // twice, once as raw samples and once with the WAV header prepended.
+        const path = join(tmp, 'speech');
+        const samples = path + (native ? '.wav' : '.f32');
+        const encode = (pad = false) => ffmpeg([
+          '-i', join(ctx.root, src), '-vn', '-ac', '1', '-ar', '16000',
+          ...(pad ? ['-af', 'apad=pad_dur=1'] : []),
+          // A bit-exact mono PCM WAV has a 44-byte header and no metadata chunks.
+          ...(native ? ['-map_metadata', '-1', '-bitexact', '-c:a', 'pcm_s16le', '-f', 'wav'] : ['-f', 'f32le']),
+          samples,
+        ], { what: 'reading the speech', signal: ctx.signal }).done;
+        await encode();
+        const size = (await stat(samples)).size;
+        const seconds = (native ? (size - 44) / 2 : size / 4) / 16000;
+        let text, words;
+        if (native) {
+          const timed = await whisperWav(native, path, ctx.signal, () => encode(true), { detectLanguage: true });
+          words = timed.filter(w => w.text && w.start < seconds)
+            .map(w => ({ token: w.text, start: Math.max(0, w.start), end: Math.min(seconds, w.end) }));
+          text = words.map(w => w.token).join(' ');
+        } else {
+          ({ text, words } = /** @type {{ text: string, words: { token: string, start: number, end: number }[] }} */ (await localSpeech(samples, ctx.signal, model.id)));
+        }
         return {
           files: [],
           index: [{ src, dur: round(seconds), text, words, transcribed: true }],

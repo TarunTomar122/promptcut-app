@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
-import { readVtt } from 'promptcut/kernel/webvtt';
+import { cuePlain, readVtt } from 'promptcut/kernel/webvtt';
 
 const exec = promisify(execFile);
 const ready = process.platform === 'darwin' && existsSync(process.env.PROMPTCUT_WHISPER_MODEL ??
@@ -51,15 +51,26 @@ test('macOS speech → CLI → verified timeline → reversible Studio modules a
   const caption = readVtt(await readFile(join(root, result.captions), 'utf8'));
   const pictures = doc.tracks.flatMap((track) => track.clips).filter((clip) => filmApi.kindOf(clip) === 'video');
   const sounds = doc.tracks.flatMap((track) => track.clips).filter((clip) => filmApi.kindOf(clip) === 'sound');
-  assert.equal(pictures.length, result.removed.length + 1);
+  // Removing silence at either edge shortens the take without splitting it.
+  // Check the precise retained ranges on both tracks, including edge trims.
+  const spans = [];
+  let cursor = 0;
+  for (const cut of result.removed) {
+    if (cut.start > cursor) spans.push([cursor, cut.start]);
+    cursor = cut.end;
+  }
+  if (cursor < result.duration_before) spans.push([cursor, result.duration_before]);
+  assert.deepEqual(pictures.map((clip) => clip.time), spans);
+  assert.deepEqual(sounds.map((clip) => clip.time), spans);
   assert.ok(pictures.every((clip) => clip.time?.length === 2 && clip.src === result.source && clip.volume === 0));
   assert.equal(sounds.length, pictures.length);
   assert.deepEqual(filmApi.clipFade(sounds[1]), [0.015, sounds.length > 2 ? 0.015 : 0]);
   assert.match(text, /--pc-flip-x: -1/);
   assert.match(text, /--pc-lut: url\(looks\/in-rec709.ctf\) url\(looks\/autocut-\w+.cube\) url\(looks\/out-rec709.ctf\)/);
   assert.ok(caption.cues.length > 2);
-  assert.match(caption.cues.map((cue) => cue.text).join(' '), /yellow umbrella/i);
-  assert.doesNotMatch(caption.cues.map((cue) => cue.text).join(' '), /\bum\b/i);
+  const words = caption.cues.map((cue) => cuePlain(cue.text)).join(' ');
+  assert.match(words, /yellow umbrella/i);
+  assert.doesNotMatch(words, /\bum\b/i);
 
   const project = await openProject(root);
   const studio = await startStudio({ port: 0, openBrowser: () => {} });

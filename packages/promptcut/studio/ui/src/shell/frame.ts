@@ -98,7 +98,7 @@ export function useFrame(projectId: string): Frame {
 /** What a workbench may let the shell reach of its own. Each is optional: a workbench without one is left alone. */
 export interface Wiring {
   /** Draw the picture again from the project's files: one it shows was made ready, or found again. */
-  reloadPicture?: () => void;
+  reloadPicture?: (optional?: boolean) => void;
   /** The files the film's clips play now (each clip's `src`). */
   srcsInUse?: () => readonly string[];
   /** Stop what plays: the canvas is about to be shown over the workbench. */

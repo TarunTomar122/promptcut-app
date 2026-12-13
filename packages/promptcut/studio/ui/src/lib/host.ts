@@ -48,6 +48,14 @@ export interface ConversationManagerSlot { node: HTMLElement; dismissSidebar: ()
  */
 export interface HostFirstFile { id: string; name: string; type: string; size: number; path?: string; bytes?: ArrayBuffer | Uint8Array; thumb?: string }
 
+export interface StudioAsk<Refs = Reference[]> {
+  text: string;
+  refs: Refs;
+  send?: boolean;
+  /** Tool guidance for direct requests, separate from the creator's words in the conversation. */
+  context?: string;
+}
+
 /** Files handed to the message being written (StudioHost `attach`): their bytes, then words after their pills. */
 export interface HostAttach { files: Array<{ name: string; type: string; bytes: ArrayBuffer }>; text?: string }
 
@@ -87,6 +95,8 @@ export interface StudioHost {
     list: (projectId: string) => Promise<HostConversationList>;
     listMany?: (projectIds: string[]) => Promise<Record<string, HostConversationList>>;
     open: (projectId: string, sessionId: string | null) => Promise<unknown>;
+    /** Open a new chat in an imported project. True means the tab opened, not that the edit finished. */
+    startEdit?: (projectId: string, message: string) => Promise<boolean>;
     /** change a conversation of any project (false: it could not be, as one archived or deleted while it works) */
     edit?: (projectId: string, sessionId: string, edit: HostConversationEdit) => Promise<boolean>;
     setTitleSlot: (element: HTMLElement | null) => void;
@@ -128,9 +138,9 @@ export interface StudioHost {
   /**
    * A question for the chat, written for the person: `text` in the message being written, `refs` as its references
    * (the examples' "Explain how it's made"). Sent only when the person sends it, unless `send` (a button whose words
-   * are the request, as a B-roll spot's "Make it").
+   * are the request, as a B-roll spot's "Make it"). Direct requests can include extra tool context for the agent.
    */
-  ask?: (request: { text: string; refs: Reference[]; send?: boolean }) => void;
+  ask?: (request: StudioAsk) => void;
   /**
    * Files for the message being written, as if the person had pasted them there (a frame of the film marked on the
    * viewer): each a pill at the composer's caret, then `text` after them; the composer focused, nothing sent, nothing

@@ -74,6 +74,9 @@ test('a short invalid write silently keeps the last picture and timeline until a
   const { root, page, address } = await open(t, 'Film still being written');
   const before = shown(page).getByRole('heading', { name: 'Before' });
   await before.waitFor();
+  // Let the initial preview and thumbnail requests finish before timing this
+  // short write. Otherwise renderer startup can consume the entire grace period.
+  await page.waitForLoadState('networkidle');
   await watchFilmNotices(page);
   const draft = readInvalidFilm(page, address);
   await writeFile(join(root, 'film.html'), invalidFilm);
@@ -190,6 +193,9 @@ test('the viewer shows the transport and film duration while its first frame loa
     await page.locator('[data-workspace-timeline]').waitFor({ state: 'visible' });
     assert.equal(await page.locator('[data-film-drawn]').count(), 0);
     assert.equal(await page.locator('[data-timeline-empty]').count(), 0);
+    await page.locator('[data-track-placeholder] path').first().waitFor();
+    assert.equal(await page.locator('[data-loading-timeline]').isVisible(), true);
+    assert.equal(await page.locator('[data-block-id]').count(), 0, 'no inert edit targets before the first picture');
     /* minutes and seconds, as the bar says a time (the frame-exact timecode shows while it is pointed at) */
     assert.equal(await timecode.innerText(), '0:00 / 0:04');
     assert.equal(await transport.getByRole('button', { name: 'Play', exact: true }).isEnabled(), true);
@@ -197,6 +203,11 @@ test('the viewer shows the transport and film duration while its first frame loa
     release.resolve();
     await shown(page).getByRole('heading', { name: 'Before' }).waitFor();
     assert.deepEqual(await transport.boundingBox(), box);
+    const block = page.locator('[data-block-id]').first();
+    await block.waitFor();
+    assert.equal(await page.locator('[data-track-placeholder], [data-loading-timeline]').count(), 0);
+    await block.click();
+    await block.locator('[data-block-frame]').waitFor();
   } finally { release.resolve(); }
 });
 
@@ -242,7 +253,7 @@ test('the timeline keeps its displayed revision until the new preview draws', { 
   assert.equal(await page.locator('[data-block-title="card"]').count(), 0);
 });
 
-test('the export tray shows the whole export on one bar while muxing, the step on hover and the time so far, and says it is still working when the bar stands still', { timeout: 30_000 }, async (t) => {
+test('the export tray shows the current phase and elapsed time, and reports a stall without losing progress', { timeout: 30_000 }, async (t) => {
   const { page } = await open(t, 'Export muxing status', async ({ page, address }) => {
     /* the page's clock, moved on past the 30 s a bar may stand still */
     await page.clock.install();
@@ -258,18 +269,20 @@ test('the export tray shows the whole export on one bar while muxing, the step o
   assert.match(await trigger.getAttribute('aria-label'), /Muxing media · 99%/);
   await trigger.click();
   const tray = page.locator('[data-export-queue]');
-  assert.equal(await tray.getByRole('progressbar', { name: 'Exporting' }).getAttribute('aria-valuenow'), '99');
-  assert.equal(await tray.locator('[data-export-phase="muxing"]').innerText(), 'Exporting');
+  const progress = tray.getByRole('progressbar', { name: 'Muxing media' });
+  assert.equal(await progress.getAttribute('aria-valuenow'), '99');
+  assert.equal(await tray.locator('[data-export-phase="muxing"]').innerText(), 'Muxing media');
   assert.match(await tray.locator('[title*="Muxing media"]').getAttribute('title'), /h264_videotoolbox · Muxing media/);
   /* the time so far goes on while the bar waits on the step */
   const elapsed = tray.getByText(/\d+:\d\d so far/);
   const before = await elapsed.textContent();
   await page.waitForFunction((before) => [...document.querySelectorAll('[data-export-queue] span')]
     .some((node) => /\d+:\d\d so far/.test(node.textContent) && node.textContent !== before), before);
-  /* the bar still for 30 s: not a stalled percentage alone, the tray says the export is still working */
+  const stalled = tray.getByRole('status').filter({ hasText: 'No new progress for 30 seconds' });
+  assert.equal(await stalled.count(), 0);
   await page.clock.fastForward(31_000);
-  await tray.getByRole('progressbar', { name: 'Still working: this step is taking longer than usual' }).waitFor();
-  assert.equal(await tray.getByRole('progressbar').getAttribute('aria-valuenow'), '99');
+  await stalled.waitFor();
+  assert.equal(await progress.getAttribute('aria-valuenow'), '99');
 });
 
 test('a failed edit and a failed recovery read cannot stall later disk changes or edits', { timeout: 30_000 }, async (t) => {
@@ -411,4 +424,42 @@ test('opening a project with no film yet shows a blank viewer and leaves film.ht
   assert.equal(await picture.getByRole('button').count(), 0, 'the viewer has no empty-state action');
   assert.equal(await notice(page).count(), 0, 'not said to be missing: it never was there');
   assert.equal(existsSync(join(root, 'film.html')), false, 'nothing written by opening it');
+});
+
+test('Home pauses playback and returning presents the newest background edit without resuming', { timeout: 30000 }, async t => {
+  const { root, page } = await open(t, 'Background project', async ({ page, address }) => {
+    await page.addInitScript(projectId => {
+      const tab = { id: 'a', projectId, title: 'Editing', active: true };
+      const updates = new Set(), covered = new Set();
+      const listen = set => fn => { set.add(fn); return () => set.delete(fn); };
+      window.promptcutHost = { version: 1, tabs: {
+        list: async () => ({ self: tab.id, tabs: [tab] }),
+        onChange: listen(updates), onCovered: listen(covered), onPick: () => () => {}, report: () => {},
+      } };
+      window.showTab = active => {
+        tab.active = active;
+        for (const fn of updates) fn([tab]);
+        if (!active) for (const fn of covered) fn();
+      };
+    }, address.split('/').pop());
+  });
+  await shown(page).getByRole('heading', { name: 'Before' }).waitFor();
+  const clock = '[data-viewer-timecode] [data-timecode=clock]';
+  const read = () => page.locator(clock).first().innerText();
+  const initial = await read();
+  await page.locator('[data-project-player] [data-viewer-play]').first().click();
+  await page.waitForFunction(([selector, time]) => document.querySelector(selector).innerText !== time, [clock, initial]);
+  await page.evaluate(() => window.showTab(false));
+  await page.waitForTimeout(100);
+  const paused = await read();
+  for (const name of ['intermediate', 'latest']) {
+    await writeFile(join(root, name + '.html'), card(name));
+    await writeFile(join(root, 'film.html'), film(name + '.html'));
+    await page.waitForTimeout(280);
+  }
+  await page.evaluate(() => window.showTab(true));
+  await shown(page, 'latest.html').getByRole('heading', { name: 'latest' }).waitFor({ timeout: 6000 });
+  await page.locator('[data-block-title="latest"]').waitFor();
+  await page.waitForTimeout(1100);
+  assert.equal(await read(), paused);
 });

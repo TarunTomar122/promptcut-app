@@ -297,3 +297,26 @@ test('a one-second patch has one second of PCM and stops retaining a superseded 
   assert.ok(existsSync(join(root, next.src)));
   assert.equal((await inspect(root, { start: 5, end: 7 })).lufs, untouched.lufs);
 });
+
+test('denoising preserves speech timing and the last syllable at a cut', { skip: !hasFfmpeg }, async (t) => {
+  const { root, read, write } = project(t);
+  // Two transients, the second only 10 ms before a non-block-aligned out point.
+  tone(join(root, 'clicks.wav'), '0.7*(eq(n\\,14400)+eq(n\\,47712))', 1.2);
+  write([{ clips: [{ id: 'voice', src: 'clicks.wav' }] }]);
+  for (const denoise of [false, true]) {
+    const result = await voice(root, { start: 0.1, end: 1.004, denoise });
+    if (denoise && !result.denoise) { t.diagnostic('This FFmpeg build has no afftdn'); continue; }
+    const patch = voiceEdits(read().tracks[0].clips[0]).regions[0];
+    const pcm = ffmpeg('-i', join(root, patch.src), '-ac', '1', '-ar', '48000', '-f', 'f32le', '-');
+    assert.equal(pcm.length / 4, 43392);
+    for (const expected of [9600, 42912]) {
+      let peak = 0, at = -1;
+      for (let i = expected - 2400; i < Math.min(pcm.length / 4, expected + 2400); i++) {
+        const value = Math.abs(pcm.readFloatLE(i * 4));
+        if (value > peak) { peak = value; at = i; }
+      }
+      assert.ok(peak > 0.05, 'attack lost near the cut');
+      closeTo(at, expected, 2);
+    }
+  }
+});

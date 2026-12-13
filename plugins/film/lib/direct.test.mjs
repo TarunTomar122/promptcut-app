@@ -246,3 +246,33 @@ test('a film of footage, a title and captions renders to the same frames with it
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a partial export retains original overlapping cue numbers and the top video across fractional edges', () => {
+  const shots = film([video('late', 1, 0.45, 0.7), video('early', 1, 0, 0.6)], {
+    captions: { still: true, tracks: [{ track: 0, cues: [
+      { start: 0.1, end: 0.2 }, { start: 0.5, end: 0.7 }, { start: 0.3, end: 0.6 },
+    ] }] },
+  });
+  const plan = straightPlan(shots, 4, 8, 10, 1);
+  assert.deepEqual(plan.segments.map(s => [s.file, s.frames]), [['/f/early.mp4', 2], ['/f/late.mp4', 1], [undefined, 1]]);
+  assert.deepEqual(plan.overlays.map(o => [o.key, o.at]), [['0:2', 4], ['0:1,2', 5], ['0:1', 6]]);
+});
+
+test('direct export keeps the queued cut when the same clip has since been trimmed on disk', ffmpeg, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-queued-cut-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'assets'));
+  // The two cuts look identical at the quarter and three-quarter probes. Only the queued cut opens white.
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=30:d=4',
+    '-vf', "drawbox=color=white:t=fill:enable='lt(t,0.3)'", '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', join(dir, 'assets', 'camera.mp4')]);
+  const edit = (/** @type {number[]} */ time) => filmHtml({ stage: { w: 320, h: 180 },
+    tracks: [{ clips: [{ id: 'camera', src: 'assets/camera.mp4', time, volume: 0 }] }] });
+  writeFileSync(join(dir, 'film.html'), edit([2, 4]));
+  const made = await render([dir], { timeline: edit([0, 2]), compose: false, silent: true, workers: 1,
+    onProgress() {}, fps: 30, out: join(dir, 'queued.mp4') });
+  if (process.platform === 'darwin') assert.equal(made.straight, 60, made.lines.join('\n'));
+  const frames = execFileSync('ffmpeg', ['-v', 'error', '-i', made.out, '-vf', 'scale=1:1,format=gray', '-f', 'rawvideo', '-']);
+  assert.equal(frames.length, 60);
+  assert.ok(frames[0] > 230 && frames[30] < 20, 'expected the white opening followed by black');
+});

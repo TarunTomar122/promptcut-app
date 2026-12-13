@@ -1,4 +1,4 @@
-import type { PromptDisplay, TurnAttachment } from '@promptcut/shared';
+import type { PromptDisplay, Turn, TurnAttachment } from '@promptcut/shared';
 import type { FileChange } from '@/lib/file-changes';
 import type { Balance } from '@/lib/balance';
 
@@ -13,6 +13,7 @@ export interface ProjectVersion {
   prompt: string;
   /** The message as written in the composer (with pill markers); without it, `prompt` is rendered. */
   promptDisplay?: PromptDisplay;
+  broll?: Turn["broll"];
   /** What came with the message (names and thumbnails). */
   attachments: TurnAttachment[];
   posterUrl?: string;

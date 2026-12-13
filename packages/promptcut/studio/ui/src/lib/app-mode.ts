@@ -6,7 +6,7 @@
 export const inPromptcutApp = (): boolean => globalThis.document?.documentElement?.dataset?.promptcut === 'app';
 
 /** The library's categories Promptcut's app starts with off (the person can turn them on in Settings › Advanced). */
-export const APP_CATEGORIES_OFF: readonly string[] = ['voice', 'template', 'sound', 'sticker', 'filter', 'broll'];
+export const APP_CATEGORIES_OFF: readonly string[] = ['voice', 'template', 'sticker', 'filter', 'broll'];
 
 /** Never a tab in Promptcut's app, however the library is arranged: B-roll's kit templates are the agent's to use (spots, Make it). */
 export const APP_CATEGORIES_HIDDEN: readonly string[] = ['broll'];

@@ -38,8 +38,11 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     const jobs = [];
     await page.route(`**/api/plugins/film/projects/${project.id}/exports`, async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
-      jobs.push(...route.request().postDataJSON().jobs);
-      await route.fulfill({ json: { exports: [] } });
+      const { jobs: requested, submission } = route.request().postDataJSON();
+      jobs.push(...requested);
+      await route.fulfill({ json: { exports: requested.map((job, i) => ({
+        id: submission + i, submission, kind: job.kind, status: 'queued', label: job.kind, at: Date.now(),
+      })) } });
     });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     const block = page.locator('[data-block-id]').first();
@@ -75,7 +78,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     assert.equal(await page.getByRole('button', { name: 'Time range', exact: true }).count(), 0);
     const clip = await block.boundingBox();
     const viewport = await scroll.boundingBox();
-    await page.mouse.click(clip.x + (clip.width + 1) / 4, viewport.y + 8, { button: 'right' });
+    await page.mouse.click(clip.x + (clip.width + 1) / 4, (await ruler.boundingBox()).y + 8, { button: 'right' });
     await timeRange.click();
     await page.getByRole('menuitem', { name: /Mark in/ }).click();
     await seek(3);
@@ -136,7 +139,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     const clipBefore = await block.boundingBox();
     const trackView = await scroll.boundingBox();
     const topSpace = clipBefore.y - trackView.y;
-    assert.ok(topSpace >= 36, 'the first track starts below the scrollable top padding');
+    assert.ok(topSpace >= 6 && topSpace < 8, 'the first track starts just below the marker strip');
     const readTop = () => scroll.evaluate((element) => element.scrollTop);
     const initialTop = await readTop();
     const wheelBy = async (pixels) => {
@@ -146,7 +149,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
       return (await readTop()) - initialTop;
     };
     await page.mouse.move(clipBefore.x + 20, trackView.y + 8);
-    const firstStep = await wheelBy(12);
+    const firstStep = await wheelBy(3);
     const clipAfterStep = await block.boundingBox();
     assert.equal(clipAfterStep.y, clipBefore.y - firstStep, 'the first scroll reduces the top padding');
     assert.ok(clipAfterStep.y > trackView.y, 'the first clip is still below the scrollport edge');
@@ -166,7 +169,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     await lastClip.waitFor({ state: 'visible' });
     const audioBox = await lastClip.boundingBox();
     const bottomSpace = trackView.y + trackView.height - audioBox.y - audioBox.height;
-    assert.ok(Math.abs(topSpace - bottomSpace) < 1, 'top and bottom scrollable padding have the same height');
+    assert.ok(bottomSpace >= 24 && bottomSpace < 26, 'leave space to drop another track at the bottom');
     assert.equal((await marker.boundingBox()).y, markerBefore.y);
 
     await scroll.evaluate((element) => { element.scrollTop = 0; });
@@ -239,7 +242,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
       await page.mouse.move(x + dx, y, { steps: 8 });
       await page.mouse.up();
     };
-    const emptyY = panView.y + 12;
+    const emptyY = panView.y + 3;
     const readTime = async () => Number(await ruler.getAttribute('aria-valuenow'));
     const clickAt = async (x) => { await page.mouse.click(x, emptyY); return readTime(); };
     /* Find two nearby pixels whose clicks land on different frames, then cross that boundary during one click. */
@@ -256,10 +259,10 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     await dragFrom(pressX, emptyY, 2);
     assert.equal(await readTime(), releaseFrame, 'a click with slight pointer movement seeks to the release frame');
 
-    for (const y of [panView.y - 8, panView.y + 12]) {
+    for (const y of [panView.y - 8, panView.y + 3]) {
       await page.mouse.click(panX, panRuler.y + 10);
       const start = Number(await ruler.getAttribute('aria-valuenow'));
-      const knob = await page.locator('[data-timeline] [data-zoom-bleed] [role="presentation"]').boundingBox();
+      const knob = await page.locator('[data-timeline] [data-zoom-bleed] [data-playhead-grab]').boundingBox();
       await dragFrom(knob.x + knob.width / 2, y, -70);
       assert.ok(Number(await ruler.getAttribute('aria-valuenow')) < start, 'dragging the line above the tracks scrubs at fit');
     }
@@ -268,7 +271,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     await scroll.evaluate((element) => element.scrollTo(0, 0));
     await page.mouse.click(panX, panRuler.y + 10);
     const playhead = await ruler.getAttribute('aria-valuenow');
-    for (const [y, area] of [[panView.y - 8, 'the marker strip'], [panView.y + 12, 'the top padding']]) {
+    for (const [y, area] of [[panView.y - 8, 'the marker strip'], [panView.y + 3, 'the top padding']]) {
       await scroll.evaluate((element) => { element.scrollLeft = 0; });
       await dragFrom(panX + 40, y, -80);
       assert.equal(await scroll.evaluate((element) => element.scrollLeft), 80, `dragging ${area} pans the timeline`);
@@ -279,7 +282,7 @@ test('timeline range selection, fixed markers and scrollable track padding', { t
     await scroll.evaluate((element) => element.scrollTo(0, 0));
     const secondClip = await scroll.locator('[data-block-id]').nth(1).boundingBox();
     /* Promptcut: a plain drag there marks a range; the box that picks clips is drawn with ⇧ */
-    for (const y of [panView.y + 8, panView.y - 8]) {
+    for (const y of [panView.y + 3, panView.y - 8]) {
       await page.mouse.move(panX, y);
       await page.keyboard.down('Shift');
       await page.mouse.down();

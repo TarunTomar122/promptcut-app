@@ -5,17 +5,29 @@ description: How a Promptcut film is made, and how to see it. Read it whole befo
 
 # Making a film
 
+## Editing directly
+
+Use your judgment about story, composition, type, timing and sound. You can write the project and its pages from scratch or change just the requested parts. The film is the editable deliverable. Keep shots trimmable, editable words as text, and music, voice, effects and independently movable graphics on their own tracks. Preserve existing IDs, trims and overrides on revisions. A rendered file can be a check or a source element. Keep the working layers.
+
+Studio discovers editable text and images on original pages. Stable element IDs keep those edits attached across revisions. When it helps, put values such as a colour, typeface or animation duration in named CSS variables on `:root` so the person can change them per clip. No registration step is needed.
+
+For a reference link, `promptcut reference-video "<public URL>"` can fetch a viewing copy into the project cache without editing anything. Inspect the returned file directly (for example with ffmpeg). A local reference can be inspected as is. The cache is for study only. If a download is partial, describe only what you saw. Compare representative frames and audio with the person's footage. Check what is actually visible in the opening versus recurring captions, where the subject moves, and whether text and colour work on the new footage. Read proposed speech joins in context and listen across them. A restarted thought can span several paraphrased attempts.
+
 ## The project
 
 A folder:
 - `film.html`: the film. The person edits it in Studio at any moment: read it right before you change it, and change only what you mean to. Take a file out of it before you delete the file, so the film never points at one that is gone.
 - Pages (`*.html`): pictures written as code, with the files they load by relative path.
-- `assets/`: media files (video, pictures, sound). The person sees every one in Studio: keep only what the film can use, and delete the pieces you made them from.
+- `assets/`: media files (video, pictures, sound). The person sees every one in Studio: keep scratch renders separate and preserve the person’s originals.
 - Files and folders starting with a dot (`.promptcut`, `.git`) belong to the tools: leave them.
 
 Studio can merge the person's timeline edits back into `film.html` when an outside tool overwrites it with an older copy. Before a large edit, the person can open **Version history** in Studio and choose **Save version**. To return the project to a saved version, select it there and choose **Restore this version**.
 
 ## film.html
+
+For light leaks, flares and other luminous overlays, start with the library clip’s opacity or roughly 25–35% if drawing your own. Check the frame at the brightest moment. Keep the subject visible unless a full flash is intended. Keep opacity editable on the clip.
+
+Name a track with a short descriptive `title` on its `<section>` so the person can find it on the timeline. For a soundtrack, mark the audio clip or its section with `data-sound-role="music"` (or `"sfx"` for effects) to distinguish it from the voice in Studio.
 
     <!doctype html>
     <html>
@@ -58,9 +70,11 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
   - `disabled`: the person turned the clip off: it is neither seen nor heard, and keeps its place. Leave it so.
   - `overrides`: changes made to the clip in Studio without touching its file, as a list of entries: the person's, and the keyframes Motion writes (its skill says how, when the person has it on). Keep every entry you do not mean to change.
   - `size` (page): the px a page without its own `width` and `height` is laid out at; without it, the stage's. Studio sets it when the frame changes shape. Keep it as it is; remove it only when you lay the page out again for the new frame.
-- Cut a long recording by trimming it: every clip of it is the same file with its own `#t=`. Never cut, crop or re-encode media into new files; CSS crops.
+- Keep original files intact. Use `#t=` trims and CSS crops so the person can adjust the shot. If you need a derived asset for a custom effect, keep its source and editable working files.
 
 ## A page
+
+A page of HTML and CSS can be a still title or a complete animation. Give the clip a time range in film.html, such as `src="opening.html#t=0,4"`. Studio drives CSS keyframes at clip time, including on backward seeks. If the page has scripts or embedded players, define `window.film.frame(t)` to draw it. Give editable text and images stable, descriptive HTML IDs. Studio can then show them by name in the clip inspector and keep changes tied to the right layer.
 
     <script type="module">
     window.film = {
@@ -73,7 +87,7 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
 
 **The one rule: the picture depends only on t.** The same t always draws the same picture, whatever was drawn before and in whatever order.
 
-- One shot per page: a film of five shots is five pages cut together in film.html, so the person can trim, reorder and replace each one. What the pages share (fonts, colors, a logo) goes in a file they load.
+- Put independently movable shots on the timeline so the person can trim, reorder and replace each one. A coordinated animation can share a page. What the pages share (fonts, colors, a logo) goes in a file they load.
 - Studio edits elements, not pixels: make what the person may change a DOM element.
 - Without `width` and `height`, a page is the size of the stage: lay it out for it. With them (a chart in a corner), it is that size, and its clip's style puts it in place.
 - A page's t is its own time, starting at 0. Where it sits in the film, and for how long, is film.html's.
@@ -82,7 +96,7 @@ Studio can merge the person's timeline edits back into `film.html` when an outsi
 - A heavy picture (a path tracer) takes its samples inside `frame(t, { sample, samples, preview })`, each seeded by its number: few when `preview` is true (Studio, `look`), all of them otherwise; a long frame calls `window.filmHost?.progress?.()` as it goes (SPEC.md §3).
 - A page has no sound: every sound is a clip in film.html. A shot's sound effect goes at the film second it plays: the page clip's `at`, plus the page's t, less the clip's in point (a hit at t = 2 in a clip at 5 goes at 7). When you move the page clip, move its sounds with it.
 
-The words of a sound or a video are a WebVTT beside it with the same name (`vo/1.wav` → `vo/1.vtt`): a cue per subtitle line, a timestamp tag at each word. When the first words timed this way come in, Studio adds a caption track of them to film.html by itself; never draw subtitles in a page.
+The words of a sound or a video are a WebVTT beside it with the same name (`vo/1.wav` → `vo/1.vtt`): a cue per subtitle line, a timestamp tag at each word. When the first words timed this way come in, Studio adds a caption track of them to film.html by itself. Check the timeline for that track before adding text. Keep speech timing editable there. Distinct titles, annotations and custom kinetic typography can have their own layers. Avoid doubling words on screen.
 
 ## Pointing at the film
 
@@ -146,16 +160,13 @@ from inspection when the person singles out one clip or track.
   heard. When nothing fits, `sound-find "<word>"` searches Openverse's free sounds, keeps the good ones in the
   project with their credits, and returns their IDs. The bundled CC0 effects are a fallback. For the whole edit,
   `sound-auto` finds the moments (a card, title or overlaid picture popping on, a graphic sliding in), keeps a
-  few and places the same pop or whoosh on each; `--dry` lists them first, `--remove` takes them off. Edited videos
-  put effects on graphics, not on cuts: never a whoosh on each B-roll cutaway, jump cut or punch-in (the voice
-  carries over those), and never a different sound each time. Pick one pop and one whoosh for the whole video and
-  reuse them; keep joke sounds (a till, a horn, a laugh) for a joke the person makes. Each effect lands by its
-  own sound: a hit's first transient on the cue, a whoosh's peak on the cut with its swell before it. Use one cue
-  for a cluster, leave most beats quiet, and use clicks for camera shutters with `--shutter`. The cue engine applies a 9 kHz low-pass and a −32 to −27 dBFS peak target; the sound balance then
-  sets each effect 13 dB under the voice, so leave its level alone unless the person asks. It warns above
+  few and places the same pop or whoosh on each. `--dry` lists them first and `--remove` takes them off.
+  You can also place individual audio clips directly in film.html. Choose cues, timing and texture for the
+  scene. Listen to the result with the dialogue. Whooshes and risers start at a −16 dBFS peak. Choose a level to suit the scene.
+  Explicit peaks from −48 to −6 dBFS stay set through rebalancing. It warns above
   four cues in any 30 s and refuses ten, a repeated sound within 3 s, or two identical sounds in a row.
   Use `promptcut sound-sfx --cues cues.json --start 12 --end 26` for a batch. A cue sheet can contain
-  `{"id":"whoosh","word":"now watch","near":15}` to hit the timed transcript, or `[14.25,"whoosh",-28]`
+  `{"id":"whoosh","word":"now watch","near":15}` to hit the timed transcript, or `[14.25,"whoosh",-16]`
   for an exact timeline second. Narrow the range or give a near time if the phrase repeats.
 - **Mix.** Set absolute clip gain in dB relative to the media source or add a fade in the requested range.
   Use `mute`, `unmute`, `solo` and `unsolo` to change which clips are heard in preview and export. After

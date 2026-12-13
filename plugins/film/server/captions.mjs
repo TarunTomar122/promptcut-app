@@ -23,7 +23,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { clipKind, clipSpan, declarations, kindOf, readFilmFile, soundRole } from '../lib/film-doc.mjs';
 import { probe } from 'promptcut/kernel/server/derived';
-import { readProjectFilm } from './film.mjs';
+import { readProjectSnapshot } from './film.mjs';
 import { HttpError, json, readJson } from 'promptcut/kernel/server/http';
 import { TOOL_DIR } from 'promptcut/kernel/server/projects';
 import { filmSubtitleLanguageOf, filmSubtitleLanguagesIn, isFilmSubtitleLanguage, parseFilmSubtitleStyle, sameFilmSubtitleLanguage } from './film-subtitle.mjs';
@@ -220,10 +220,16 @@ export function clipCues(lines, span, extra = {}) {
  * @param {string} root @param {import('../lib/film-doc.d.mts').FilmDoc} doc
  */
 function heardClips(root, doc) {
+  // Scope path resolution to this synchronous scan. Relinks are checked on the next read.
+  const files = new Map();
+  const inside = (/** @type {string} */ src) => {
+    if (!files.has(src)) files.set(src, inProject(root, src) !== null);
+    return files.get(src);
+  };
   const heard = doc.tracks.flatMap((track) => (track.muted || track.hidden ? [] : track.clips.filter((clip) => {
     const kind = kindOf(clip);
     /* A file's forward transcript cannot describe reversed speech. */
-    return !clip.disabled && !clip.reverse && (kind === 'sound' || kind === 'video') && !(clip.volume !== undefined && clip.volume <= 0) && inProject(root, clip.src) !== null;
+    return !clip.disabled && !clip.reverse && (kind === 'sound' || kind === 'video') && !(clip.volume !== undefined && clip.volume <= 0) && inside(clip.src);
   })));
   /* a file's transcript is the file's: its sounds placed together (a recording's microphone and computer sound, each
      a clip of its own, film.html's #track=) say its words once, whichever of them is heard */
@@ -273,7 +279,7 @@ export function transcriptOutlasts(lines, seconds) {
  *   when the clip's trim does not say it (ffprobe by default)
  */
 export async function filmCaptions(root, options = {}) {
-  const film = options.timeline === undefined ? await readProjectFilm(root) : readFilmFile(options.timeline);
+  const film = options.timeline === undefined ? await readProjectSnapshot(root) : readFilmFile(options.timeline);
   const empty = { cues: /** @type {FilmSubtitleCue[]} */ ([]), sourceLanguage: null, languages: /** @type {string[]} */ ([]), untranscribed: /** @type {string[]} */ ([]) };
   const doc = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ (film.doc);
   if (!doc) return empty;
@@ -306,13 +312,18 @@ export async function filmCaptions(root, options = {}) {
   /** @type {FilmSubtitleCue[]} */
   const cues = [];
   const untranscribed = new Set();
+  const checked = new Set();
   for (const clip of heardClips(root, doc)) {
     const said = await transcriptOf(clip.src);
-    if (!said) { if (!options.forExport && await wantsTranscript(root, clip.src)) untranscribed.add(clip.src); continue; }
+
     /* a transcript that runs on past the end of its file is not this file's any more (it was made again faster, or
        the transcript's times were moved): its lines would drift later and later and the last ones fall off. It is
        still shown, and made again with the rest (the timeline's captions button) */
-    if (!options.forExport && await transcriptOutlasts(said.lines, await lengthOf(clip.src))) untranscribed.add(clip.src);
+    if (!options.forExport && !checked.has(clip.src)) {
+      checked.add(clip.src);
+      if (said ? transcriptOutlasts(said.lines, await lengthOf(clip.src)) : await wantsTranscript(root, clip.src)) untranscribed.add(clip.src);
+    }
+    if (!said) continue;
     const native = clip.time?.length === 2 ? undefined : await lengthOf(clip.src) ?? (said.lines.at(-1)?.endMs ?? 0) / 1000;
     let span;
     try { span = clipSpan(clip, native ?? NaN); } catch { continue; }
@@ -391,7 +402,7 @@ export const CONNECT_TRANSLATOR = 'Translating subtitles needs your agent (in th
  */
 export async function translateFilmSubtitles(root, language, options) {
   if (!isFilmSubtitleLanguage(language)) throw new CaptionError(`Subtitles cannot be translated into "${language}".`, 400);
-  const film = await readProjectFilm(root);
+  const film = await readProjectSnapshot(root);
   const doc = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ (film.doc);
   /** @type {{ language: string, translated: string[], already: number, same: number, failed: { src: string, error: string }[] }} */
   const out = { language, translated: [], already: 0, same: 0, failed: [] };
@@ -432,7 +443,7 @@ export async function translateFilmSubtitles(root, language, options) {
 
 /** How one source of the project is transcribed: the kernel's transcriber (studio/server/get.mjs Transcribe). @typedef {import('promptcut/kernel/server/get').Transcribe} Transcribe */
 
-export const CONNECT_TRANSCRIBER = 'Connect a service that transcribes in Studio: Settings (the Promptcut logo at the top left) → Services.';
+export const CONNECT_TRANSCRIBER = 'Set up speech recognition in the Captions panel, then try again.';
 
 /**
  * The subtitle routes under /api/projects/:id/ (`rest` is the part after it). Returns whether it answered.
@@ -534,7 +545,7 @@ export async function subtitlesForExport(root, { timelineOnly = false, timeline 
  * @param {string} root @param {boolean} timelineOnly @param {string} [timeline]
  */
 async function captionTrackCues(root, timelineOnly, timeline) {
-  const film = timeline === undefined ? await readProjectFilm(root) : readFilmFile(timeline);
+  const film = timeline === undefined ? await readProjectSnapshot(root) : readFilmFile(timeline);
   const tracks = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ (film.doc)?.tracks ?? [];
   const visible = tracks.flatMap((t) => (t.captions && !t.hidden ? [t.captions.src] : []));
   if (timelineOnly) {

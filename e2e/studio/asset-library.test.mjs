@@ -41,13 +41,14 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {} });
     browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=swiftshader'] });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en-US', reducedMotion: 'reduce' });
+    // Exercise the expanded rail. Narrow drawers collapse folders into a menu.
+    const page = await browser.newPage({ viewport: { width: 1780, height: 960 }, locale: 'en-US', reducedMotion: 'reduce' });
     page.setDefaultTimeout(Number(process.env.PROMPTCUT_BROWSER_TIMEOUT_MS) || 8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
       if (!localStorage.getItem('promptcut.language')) localStorage.setItem('promptcut.language', 'en');
-      localStorage.setItem('promptcut.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420 }));
+      localStorage.setItem('promptcut.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 560, libraryHeight: 280, chatWidth: 580 }));
     });
     await page.route('**/api/providers', route => route.fulfill({ json: {
       providers: [{ id: 'fixture', name: 'Fixture', source: 'file', verbs: ['image'],
@@ -120,7 +121,7 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     assert.equal(await drawer.getByRole('button', { name: 'Captions', exact: true }).count(), 0, 'captions are not a kind of the drawer');
     const generation = drawer.getByRole('button', { name: 'AI generation', exact: true });
     assert.equal(await generation.count(), 0, 'generation is hidden from the media library even with a model connected');
-    for (const name of ['Voices', 'Music', 'Transitions']) {
+    for (const name of ['Record', 'Music', 'Transitions']) {
       const category = drawer.getByRole('button', { name, exact: true });
       await category.click();
       assert.equal(await category.getAttribute('aria-pressed'), 'true');
@@ -134,8 +135,8 @@ test('the library drawer: the media’s side is Import, Favorites, Library, Proj
     await section(pack).waitFor({ state: 'detached' });
     assert.equal(await readFile(join(process.env.PROMPTCUT_TRASH_DIR, logos.id, 'Dark', 'night.svg'), 'utf8'), svg('#111111'));
     await assert.rejects(readFile(join(logosDir, 'Dark', 'night.svg')), { code: 'ENOENT' });
-    await page.getByRole('button', { name: 'Switch project', exact: true }).click();
-    await page.getByRole('button', { name: /All projects/ }).click();
+    await page.getByRole('button', { name: 'Switch video', exact: true }).click();
+    await page.getByRole('button', { name: /All videos/ }).click();
     await page.locator('[data-open-recycle-bin]').click();
     const bin = page.locator('[data-recycle-bin]');
     await bin.getByText('The Recycle Bin is empty', { exact: true }).waitFor();

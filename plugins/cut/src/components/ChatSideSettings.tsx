@@ -91,7 +91,7 @@ export function ChatSideSettings({ host, tab, onTab, title, children }: {
       <button type="button" onClick={() => onTab('settings')} data-chat-side-tab="settings" data-chat-side-pill=""
         style={{ position: 'fixed', zIndex: LAYER_Z, top: box.top + 8, left: box.left + box.width - 8, transform: 'translateX(-100%)' }}
         className="flex h-7 max-w-[220px] items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3 text-[12px] font-medium text-[var(--text)] shadow-sm outline-none hover:bg-[var(--bg-hover)] focus-visible:shadow-[var(--focus-ring)]">
-        <SlidersHorizontal size={12} aria-hidden className="shrink-0" /><span className="truncate">{title ? `${title} settings` : 'Clip settings'}</span>
+        <SlidersHorizontal size={12} aria-hidden className="shrink-0" /><span className="truncate">{title || 'Settings'}</span>
       </button>, document.body,
     );
   }

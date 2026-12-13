@@ -149,11 +149,12 @@ const seen: { skills: Map<string, SkillEntry[]>; catalog: string | null } = { sk
 const skillReads = new Map<string, number>();
 /* the read of each list started last: one overtaken by a later read answers with that one's, never with what was seen before */
 const skillReading = new Map<string, Promise<SkillEntry[]>>();
+const skillPending = new Map<string, Promise<SkillEntry[]>>();
 /** The examples read last, or null. */
 export const seenCatalog = (): string | null => seen.catalog;
 /** The skills read last for a project (else for no project: the official ones and the person's own), or null. */
 /** What was last seen of the skills is let go: a plugin turned on or off changes which are on. */
-export const forgetSeenSkills = (): void => { seen.skills.clear(); };
+export const forgetSeenSkills = (): void => { seen.skills.clear(); skillPending.clear(); };
 export const seenSkills = (projectId?: string | null): SkillEntry[] | null => seen.skills.get(projectId ?? '') ?? seen.skills.get('') ?? null;
 
 /** The desktop's add dialog and Studio's gallery share the window. */
@@ -162,9 +163,10 @@ export const SKILLS_CHANGED = 'promptcut:skills-changed';
 /** Read an open gallery's skills again after an addition; a stale request must not replace the newer list. */
 export function watchSkills(projectId: string | null | undefined, changed: (skills: SkillEntry[]) => void, events: EventTarget = window): () => void {
   let revision = 0;
-  const refresh = () => {
+  const refresh = (event?: Event) => {
     const request = ++revision;
-    void sourcesApi.skills(projectId).then((skills) => { if (request === revision) changed(skills); });
+    const read = event ? sourcesApi.skills(projectId) : sourcesApi.initialSkills(projectId);
+    void read.then((skills) => { if (request === revision) changed(skills); });
   };
   events.addEventListener(SKILLS_CHANGED, refresh);
   refresh();
@@ -191,7 +193,10 @@ export const sourcesApi = {
   startFetch: (url: string) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url }).then((r) => r.job),
   fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`).then((r) => r.job),
   cancelFetch: (id: string) => call<object>(`projects/fetch/${encodeURIComponent(id)}`, 'DELETE'),
-  skills: (projectId?: string | null) => {
+  /** Simultaneous mounts can share a read. An explicit refresh must always start a new one. */
+  initialSkills: (projectId?: string | null): Promise<SkillEntry[]> =>
+    skillPending.get(projectId ?? '') ?? sourcesApi.skills(projectId),
+  skills: (projectId?: string | null): Promise<SkillEntry[]> => {
     const key = projectId ?? '', revision = (skillReads.get(key) ?? 0) + 1;
     skillReads.set(key, revision);
     const read: Promise<SkillEntry[]> = call<{ skills: SkillEntry[]; catalog?: { read: string } | null }>(`skills${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`, 'GET', undefined, 10_000)
@@ -202,6 +207,9 @@ export const sourcesApi = {
         return r.skills;
       }, () => seenSkills(projectId) ?? []);
     skillReading.set(key, read);
+    skillPending.set(key, read);
+    const clear = () => { if (skillPending.get(key) === read) skillPending.delete(key); };
+    void read.then(clear, clear);
     return read;
   },
   /** Discover's index read again from GitHub, unless read less than `fresh` ms ago (the skills it names fetched): → when,

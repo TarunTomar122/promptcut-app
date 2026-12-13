@@ -83,7 +83,7 @@ test('default video audio stays at 0 dB; a muted video keeps its waveform and ca
     const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
     await page.keyboard.press(`${mod}+z`);
     await until(async () => (await film()).tracks[0].clips[0].volume === 0, 'restore is undoable');
-    await page.locator('[data-volume-restore]').click();
+    await page.getByRole('button', { name: 'Unmute', exact: true }).click();
     await until(async () => ((await film()).tracks[0].clips[0].volume ?? 1) === 1, 'one click restores the original level');
     await until(async () => (await level.inputValue()) === '0', 'the inspector shows the restored level');
     assert.ok((await film()).tracks[0].clips.slice(1).every((c) => c.volume == null), 'other clips keep their original level');
@@ -191,6 +191,7 @@ for (const factorySettings of [false, true]) test(`video volume remains original
     await page.keyboard.press('Enter');
     await until(async () => (await clips()).length > count, 'Enter adds the media file');
     await original('media pane Enter');
+    if (await back.isVisible()) await back.click();
     const at = await landing();
     const tl = await timeline.boundingBox();
     count = (await clips()).length;
@@ -261,7 +262,7 @@ for (const factorySettings of [false, true]) test(`video volume remains original
     await level.fill('-60');
     await level.press('Enter');
     await until(async () => (await clips()).every(c => c.volume === 0), 'explicit -60 dB mutes the selection');
-    await page.locator('[data-volume-restore]').click();
+    await page.getByRole('button', { name: 'Unmute', exact: true }).click();
     await until(async () => (await clips()).every(c => (c.volume ?? 1) === 1), 'Unmute restores the whole selection');
     await original('explicit batch mute and restore');
     console.log('Volume workflow checkpoints:', JSON.stringify(checkpoints));

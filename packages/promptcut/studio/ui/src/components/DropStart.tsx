@@ -8,12 +8,11 @@ import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import * as React from 'react';
 import { AudioLines, Captions, Loader2, Scissors, Upload } from 'lucide-react';
 import { api, call } from '@/api';
-import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { usePlugins } from '@/lib/plugins';
 import { showModulesNext } from './library/LibraryDrawer';
 import { LaunchStart } from './LaunchStart';
-import { ReelStart } from './ReelStart';
+import { bringIn, ReelStart } from './ReelStart';
 import styles from './DropStart.module.css';
 import { LITE_EDIT, liteOverrides } from '../lib/lite-edit';
 export { LITE_EDIT };
@@ -49,18 +48,28 @@ export function projectNameOf(file: { name: string; lastModified?: number }): st
   return `Video, ${day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
 }
 
+/** Import every selected clip in order. If a clip is missing, never silently cut the next one. */
+export async function importFootage(projectId: string, videos: File[], setBusy: (status: string) => void) {
+  const base = `projects/${encodeURIComponent(projectId)}`;
+  setBusy(videos.length > 1 ? `Bringing in ${videos.length} clips…` : 'Bringing in your footage…');
+  return bringIn(base, videos, 'assets', (file, i) =>
+    setBusy(`Bringing in ${file.name} (${i + 1}/${videos.length})…`));
+}
+
 export function useFootageStart() {
   /* the plugin on that starts projects from footage, and its routes */
   const starter = usePlugins().find((p) => p.on && p.footageStart);
   const route = (path: string, projectId = '') => (starter ? `plugins/${encodeURIComponent(starter.id)}/${path.replace(':id', encodeURIComponent(projectId))}` : null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [savedProject, setSavedProject] = React.useState<string | null>(null);
   const [note, setNote] = React.useState<string | null>(null);
   /* one start at a time, whatever the person does meanwhile (a second drop, the picker again) */
   const lock = React.useRef(false);
 
   const start = async (files: File[], template?: string) => {
     if (lock.current) return;
+    setSavedProject(null);
     const videos = files.filter((f) => (f.type.startsWith('video/') || VIDEO.test(f.name)) && f.size > 0);
     const carried = files.find((f) => LITE_EDIT.test(f.name));
     if (!videos.length) {
@@ -74,28 +83,14 @@ export function useFootageStart() {
     const first = videos[0]!;
     const name = projectNameOf(first);
     let made: string | null = null;
+    let imported = false;
     try {
       setBusy('Making the project…');
       const project = await api.newProject(name);
       made = project.id;
-      const base = `projects/${encodeURIComponent(project.id)}`;
-      setBusy(videos.length > 1 ? `Bringing in ${videos.length} clips…` : 'Bringing in your footage…');
-      /* in the app the files' places are known: copied (or cloned) on this computer, not sent through the page */
-      const paths = videos.map((f) => studioHost?.folders?.pathOf(f) ?? '');
-      let landed: string[] = [];
-      if (paths.every(Boolean)) {
-        const answer = await call<{ landed?: unknown[] }>(`${base}/files/bring`, { method: 'POST', json: { paths, into: 'assets', mode: 'auto' } });
-        landed = (answer.landed ?? []).map(String);
-      } else {
-        for (const [i, file] of videos.entries()) {
-          setBusy(`Bringing in ${file.name} (${i + 1}/${videos.length})…`);
-          // eslint-disable-next-line no-await-in-loop
-          const answer = await call<{ path?: string; unreadable?: string }>(`${base}/files?path=${encodeURIComponent(`assets/${file.name}`)}`, { method: 'PUT', body: file });
-          if (answer.unreadable) throw new Error(`${file.name} is not a video Promptcut can read.`);
-          if (answer.path) landed.push(answer.path);
-        }
-      }
-      if (!landed.length) throw new Error('The footage could not be brought in.');
+      const landed = await importFootage(project.id, videos, setBusy);
+      // The project now has footage. A failed response from the cut may still mean it started.
+      imported = true;
       const recipe = template ?? read(RECIPE_KEY) ?? 'x-edit';
       const startAt = starter?.footageStart ? route(starter.footageStart.start, project.id) : null;
       if (startAt) {
@@ -104,19 +99,22 @@ export function useFootageStart() {
         await call(startAt, { method: 'POST', json: { source: landed[0], ...(own?.modules ? { modules: own.modules } : { recipe }), ...(overrides ? { overrides } : {}) } });
       }
       if (landed.length > 1) setNote(`The first clip is being cut; the other ${landed.length - 1} are in the project's Media.`);
-      made = null;
-      showModulesNext();
+      if (startAt) showModulesNext(project.id);
       openProject(project.id);
+      return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const reason = e instanceof Error ? e.message : String(e);
+      if (imported) setSavedProject(made);
+      setError(imported ? `${reason} Your footage is saved. Open the project to continue.` : reason);
       /* a project that never got its footage is taken away again, not left empty in the list */
-      if (made) await api.deleteProject(made).catch(() => {});
+      if (made && !imported) await api.deleteProject(made).catch(() => {});
     } finally {
       setBusy(null);
       lock.current = false;
     }
   };
-  return { starter, route, start, busy, error, note };
+  return { starter, route, start, busy, error, note, openSaved: savedProject ? () => { openProject(savedProject); } : null,
+    clearError: () => { setError(null); setSavedProject(null); } };
 }
 
 /**

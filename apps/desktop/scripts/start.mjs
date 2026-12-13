@@ -25,6 +25,9 @@ import { whisperCacheDir } from './build-whisper.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 import { devIdentity, LANE } from '../src/flavor.mjs';
 
+// macOS open also inherits the launcher's environment. An Electron-hosted
+// terminal can otherwise make the Dev app start as a Node CLI.
+delete process.env.ELECTRON_RUN_AS_NODE;
 process.env.PROMPTCUT_DESKTOP_FLAVOR = 'dev';
 let args = process.argv.slice(2).filter((a) => a !== '--no-build');
 const at = args.indexOf('--lane');

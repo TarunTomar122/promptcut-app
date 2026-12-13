@@ -75,6 +75,7 @@ export function findMoments(tracks, { stage, lengths = new Map() } = {}) {
  */
 export function sparseMoments(moments, { duration, taken = [] }, rules = {}) {
   const r = { ...SPARSE, ...rules };
+  /** @type {{ first: number, best: Moment }[]} */
   const clusters = [];
   for (const m of moments.toSorted((a, b) => a.at - b.at)) {
     const last = clusters.at(-1);
@@ -113,13 +114,15 @@ export function chooseSounds(moments, sounds, existing = []) {
     .sort((a, b) => Number(onFilm.has(b.id)) - Number(onFilm.has(a.id)) || Number(Boolean(b.named)) - Number(Boolean(a.named))
       || Number(Boolean(b.local)) - Number(Boolean(a.local)) || b.score - a.score || a.id.localeCompare(b.id))
     .slice(0, 2);
+  /** @type {Map<string, ReturnType<typeof rank>>} */
   const palette = new Map();
   const placed = [...existing];
   const cues = [], skipped = [];
   for (const moment of moments) {
-    if (!palette.has(moment.kind)) palette.set(moment.kind, rank(moment.kind));
+    let options = palette.get(moment.kind);
+    if (!options) { options = rank(moment.kind); palette.set(moment.kind, options); }
     const near = (/** @type {string} */ id) => placed.some((p) => p.id === id && Math.abs(p.at - moment.at) < REUSE);
-    const pick = palette.get(moment.kind).find((s) => !near(s.id));
+    const pick = options.find((s) => !near(s.id));
     if (!pick) { skipped.push({ at: moment.at, type: moment.type, why: `no ${moment.kind} sound to use` }); continue; }
     placed.push({ id: pick.id, at: moment.at });
     cues.push({ id: pick.id, at: moment.at, for: moment.type });

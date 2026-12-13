@@ -8,10 +8,10 @@ import { pathToFileURL } from 'node:url';
 const TAG = 'v1.8.3';
 const SOURCE = `https://github.com/ggml-org/whisper.cpp/archive/refs/tags/${TAG}.tar.gz`;
 const SHA256 = '870ba21409cdf66697dc4db15ebdb13bc67037d76c7cc63756c81471d8f1731a';
-const CACHE = join(homedir(), 'Library', 'Caches', 'Promptcut', 'whisper.cpp');
+const CACHE = process.env.PROMPTCUT_WHISPER_CACHE || join(homedir(), 'Library', 'Caches', 'Promptcut', 'whisper.cpp');
 
 // Bump the suffix when the build flags change.
-export const whisperCacheDir = (arch = process.arch) => join(CACHE, `${TAG}-${arch}-1`);
+export const whisperCacheDir = (arch = process.arch) => join(CACHE, `${TAG}-${arch}-2`);
 
 function verify(dir, arch) {
   const cli = join(dir, 'whisper-cli');
@@ -47,6 +47,9 @@ export function buildWhisper(arch = process.arch) {
       run('tar', ['-xzf', archive, '--strip-components', '1', '-C', source]);
       const build = join(work, 'build');
       run('cmake', ['-S', source, '-B', build, '-DCMAKE_BUILD_TYPE=Release',
+        // ggml assertions use __FILE__. Keep the builder's home and cache
+        // paths out of the shipped binary, including when a path has spaces.
+        ...['C', 'CXX', 'OBJC', 'OBJCXX'].map(lang => `-DCMAKE_${lang}_FLAGS=-ffile-prefix-map="${work}"=.`),
         `-DCMAKE_OSX_ARCHITECTURES=${target}`, '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0',
         '-DBUILD_SHARED_LIBS=OFF', '-DGGML_NATIVE=OFF', '-DGGML_OPENMP=OFF',
         // The ggml BLAS backend uses Accelerate symbols added in macOS 13.3.
@@ -59,6 +62,9 @@ export function buildWhisper(arch = process.arch) {
       copyFileSync(join(build, 'bin', 'whisper-cli'), join(staged, 'whisper-cli'));
       copyFileSync(join(source, 'LICENSE'), join(staged, 'LICENSE'));
       verify(staged, target);
+      if (readFileSync(join(staged, 'whisper-cli')).includes(work)) {
+        throw new Error('Whisper still contains its local build path.');
+      }
       try { renameSync(staged, dir); }
       catch (error) {
         if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;

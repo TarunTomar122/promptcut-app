@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Gauge, Repeat } from 'lucide-react';
+import { Gauge, Repeat, Volume2 } from 'lucide-react';
 import { useKeyHint, useT } from 'promptcut/studio/react';
 import { mediaButton, PLAYBACK_SPEEDS, SpeedFace, speedStep, speedText } from '@promptcut/film/page';
 import { Tooltip } from 'promptcut/studio/ui';
@@ -12,6 +12,7 @@ export type PlaybackSettings = {
   onLoop: () => void;
   speed: number;
   onSpeed: (speed: number) => void;
+  monitor?: { muted: boolean; boost: boolean; toggleMute: () => void; toggleBoost: () => void };
 };
 
 /**
@@ -92,6 +93,14 @@ export function PlaybackMenu({ size, disabled, settings }: {
         <span className="flex-1">{t('plugin.cut.viewer.speed')}</span>
       </div>
       <SpeedRow label={t('plugin.cut.viewer.speed')} speed={speed} onSpeed={onSpeed} keep={keep} />
+      {settings.monitor && (
+        <button type="button" role="switch" aria-checked={settings.monitor.boost} data-playback="boost"
+          onClick={settings.monitor.toggleBoost} onMouseDown={keep} className="pc-menu-item">
+          {icon(Volume2)}
+          <span className="flex-1 text-left">Boost preview +10 dB<span className="block text-[11px] text-[var(--menu-muted)]">Playback only</span></span>
+          <span className="text-xs">{settings.monitor.boost ? 'On' : 'Off'}</span>
+        </button>
+      )}
     </div>, document.body)}
   </>;
 }

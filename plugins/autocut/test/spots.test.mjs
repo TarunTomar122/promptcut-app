@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { systemPrompt } from 'promptcut/system-prompt';
 import { parseAgentSpots, ruleSpots, sentencesOf, spaced, spotMarker, spotPrompt } from '../spots.mjs';
 import { parseMarkers } from '../../film/markers.mjs';
 
@@ -35,17 +36,26 @@ test('sections never overlap; the earlier one stays', () => {
 test('without an agent, rules make sections of sentences that name things or give numbers', () => {
   const spots = ruleSpots(sentencesOf(said('Hey guys. So Anthropic launched Claude Code today. I feel good about it. It is 40 percent faster now and that is wild.', 0.5)), 4);
   assert.ok(spots.length >= 1);
-  assert.ok(spots.every((s) => s.to - s.from >= 6 && s.beats.length));
+  assert.ok(spots.every((s) => s.to - s.from >= 6 && s.kind === 'idea' && !spotMarker(s, 1).spot.note));
 });
 
 test('the prompt numbers every sentence and asks for sections', () => {
   const prompt = spotPrompt(sentencesOf(words), 360, 10);
   assert.match(prompt, /\[0\] \(0:00\) So Anthropic/);
   assert.match(prompt, /Up to 10 sections/);
-  assert.match(prompt, /an animation you design/);
-  assert.doesNotMatch(prompt, /B-roll style/, 'no style line when none is known');
-  const styled = spotPrompt(sentencesOf(words), 360, 10, { name: 'Notebook', about: 'Grid paper, handwriting, marker', image: 'broll-style-notebook.jpg' });
-  assert.match(styled, /The B-roll style of this video is Notebook: grid paper, handwriting, marker\. broll-style-notebook\.jpg shows it\./);
+  assert.match(prompt, /search the web/);
+  assert.match(prompt, /original animations/);
+  assert.doesNotMatch(prompt, /Notebook|template|B-roll style|"kind"/);
+});
+
+test('free-form ideas survive as editable notes, without a required template or shot type', () => {
+  const sentences = sentencesOf(words);
+  const idea = 'Follow a single job through the queue as a second worker joins it.';
+  const [spot] = parseAgentSpots(JSON.stringify([{ from: 0, to: 1, title: 'Parallel work', idea }]), sentences);
+  const marker = spotMarker(spot, 1);
+  assert.deepEqual(parseMarkers([marker])[0].spot, { kind: 'idea', note: idea });
+  assert.deepEqual(parseAgentSpots('[]', sentences), []);
+  assert.equal(parseAgentSpots('[{"from":0,"idea":""}]', sentences), null);
 });
 
 test('an answer\'s shots are its beats, an animation among them', () => {
@@ -60,4 +70,22 @@ test('a section is a yellow band marker the film keeps, its plan as the note', (
   /* an end before the start, or on a clip marker, is not a span */
   assert.deepEqual(parseMarkers([{ id: 'a', t: 3, end: 2, color: 'blue' }, { id: 'b', t: 1, end: 4, clip: 'c', color: 'red' }]),
     [{ id: 'a', t: 3, color: 'blue' }, { id: 'b', t: 1, clip: 'c', color: 'red' }]);
+});
+
+test('desktop and terminal chat can use real media or original visuals without a prescribed sequence', () => {
+  for (const surface of ['app', 'terminal']) {
+    const prompt = systemPrompt(surface);
+    assert.match(prompt, /search the web for images, video or GIFs/);
+    assert.match(prompt, /original animations and explainers/);
+    assert.match(prompt, /requested range/);
+    assert.doesNotMatch(prompt, /one shot per beat|Never search stock|screenshot-zoom|sticker words|B-roll style templates/i);
+  }
+});
+
+test('adjacent ideas follow their words without artificial padding or gaps', () => {
+  const sentences = sentencesOf(said('First. Second. Third.', 0.3));
+  const ideas = sentences.map((s, i) => ({ from: i, idea: s.text }));
+  const spots = spaced(parseAgentSpots(JSON.stringify(ideas), sentences));
+  assert.deepEqual(spots.map(s => [s.from, s.to]), [[0, .3], [.3, .6], [.6, .9]]);
+  assert.equal(parseAgentSpots('[{"from":0,"to":12,"idea":"overrun"}]', sentences), null);
 });

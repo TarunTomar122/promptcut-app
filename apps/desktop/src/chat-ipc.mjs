@@ -192,8 +192,14 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
     let undoable = false;
     try {
       const files = await turnBefore(kept.taken, kept.hold, found.files);
-      await turns.keep(dir, turnId, { files, ...(typeof agent === 'string' ? { agent } : {}), ...(typeof session === 'string' ? { session } : {}) });
+      const saved = await turns.keep(dir, turnId, { files, ...(typeof agent === 'string' ? { agent } : {}), ...(typeof session === 'string' ? { session } : {}) });
       undoable = true;
+      if (saved && typeof saved === 'object' && 'links' in saved && Array.isArray(saved.links)) {
+        for (const { path, target } of saved.links) {
+          const file = found.files.find(f => f.path === path);
+          if (file && typeof target === 'string') (file.links ??= []).push(target);
+        }
+      }
     } catch (e) { log(`desktop:chat:changes: the turn was not kept to undo: ${e.message}\n`); }
     forget(settled, turnId);
     settled.set(turnId, kept);

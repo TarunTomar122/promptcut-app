@@ -100,7 +100,7 @@ export function assetPageFit(
  * `sound: true`, an <audio> of the file: written as a <video>, it would be a picture that never draws.
  */
 export function assetClipElement(
-  file: Pick<ResourceDragItem, 'path' | 'kind' | 'endless' | 'reflows' | 'range'> & { w?: number | undefined; h?: number | undefined },
+  file: Pick<ResourceDragItem, 'path' | 'kind' | 'endless' | 'reflows' | 'range' | 'soundRole'> & { w?: number | undefined; h?: number | undefined },
   stage?: StageSize | null,
 ): Record<string, unknown> | null {
   const kind = assetClipKindOf(file);
@@ -110,6 +110,7 @@ export function assetClipElement(
   const page = kind === 'mg' ? assetPageFit(file, stage) : null;
   return {
     src,
+    ...(kind === 'audio' && file.soundRole === 'music' ? { attrs: { 'data-sound-role': 'music' } } : {}),
     ...(kind === 'audio' && filmSrcKind(src) === 'video' ? { sound: true } : {}),
     ...(isEndless(file) ? { time: [0, STILL_DROP_MS / 1000] } : {}),
     ...(file.range && file.range.outMs > file.range.inMs && !isEndless(file) ? { time: [file.range.inMs / 1000, file.range.outMs / 1000] } : {}),

@@ -636,6 +636,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
   }, [pageScale, shownScale, shown?.key, frames.length]);
 
   const showError = useSettledProblem(failed, waiting || filmUnavailable);
+  const retryPreview = <button type="button" className="mt-1 rounded bg-white/15 px-2 py-1 text-white hover:bg-white/25 focus-visible:outline" onClick={reload}>{t('plugin.film.project.previewRetry')}</button>;
   return (
     /* `data-film-drawn`: a load of the film has drawn its picture (the app waits for it as it readies a project's page
        behind the one in front: apps/desktop main.mjs) */
@@ -673,14 +674,17 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         {shown && !failed && !filmUnavailable ? children : null}
         {!shown && !failed && !filmUnavailable ? <div className="cover"><span role="status" className="text-sweep">{t('plugin.film.project.previewStageMount')}</span></div> : null}
         {showError && managed && shown && !shown.error ? (
-          <details className="absolute left-2 top-2 z-[3] max-w-[min(24rem,90%)] rounded-md bg-black/75 px-2.5 py-1.5 text-[11.5px] text-white/85">
-            <summary className="cursor-pointer">{t('plugin.film.project.previewPrevious')}</summary>
+          <div role="alert" className="absolute left-2 top-2 z-[3] max-w-[min(24rem,90%)] rounded-md bg-black/75 px-2.5 py-1.5 text-[11.5px] text-white/85">
+            <details><summary className="cursor-pointer">{t('plugin.film.project.previewPrevious')}</summary>
             <p className="mt-1 max-h-32 overflow-auto break-words text-white/65">{failed}</p>
-          </details>
+            </details>
+            {retryPreview}
+          </div>
         ) : showError ? (
           <div className="cover" role="alert">
             <div className="max-w-[420px] text-[13px] leading-relaxed text-white/70">
               <p>{t('plugin.film.project.previewFailed')}</p>
+              {retryPreview}
               {/* in Safari or Firefox the likely reason is the browser: films are drawn and exported in Chromium */}
               {!chromiumBased() ? <p className="mt-1.5">{t('plugin.film.project.previewBrowser')}</p> : null}
               {/* what went wrong as the film said it, for whoever wants it */}

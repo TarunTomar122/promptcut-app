@@ -10,7 +10,7 @@ export interface FocusedSpot {
   marker: Marker;
   /** Film ms where it starts. */
   ms: number;
-  onMake?: (id: string) => void;
+  onMake?: (id: string, direction?: string) => void;
   onRemove: (id: string) => void;
 }
 

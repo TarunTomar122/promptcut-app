@@ -159,8 +159,9 @@ async function inScratch(state, use) {
 /** The film changed while effects were planned from it: planned again (autoSfx), never placed on the old plan. */
 class StaleFilm extends Error {}
 
-async function commit(state, change, { exact = false } = {}) {
+async function commit(state, change, { exact = false, signal } = {}) {
   return changeProjectFilm(state.root, (value, current) => {
+    signal?.throwIfAborted();
     /* changed meanwhile: fine when what is heard is as it was (a title moved, a picture swapped); only a change of the
        sound itself asks for the work to be done again. Effects planned from the pictures (`exact`) need the film as it was. */
     if (state.rev !== current.rev) {
@@ -408,7 +409,9 @@ export async function sweepVoiceProxies(root, now = Date.now()) {
 }
 
 export async function voice(root, input, signal, onHistory) {
+  signal?.throwIfAborted();
   const state = await load(root, input);
+  if (input.expectedRevision && state.rev !== input.expectedRevision) throw new Error('The timeline changed before voice cleanup.');
   const { from, to } = state;
   const rows = choose(state, input, input.clip || input.clips || input.track != null ? null : DIALOGUE)
     .filter((row) => row.facts?.audio && (input.restore || row.volume > 0) && !isRoom(row.clip));
@@ -456,7 +459,7 @@ export async function voice(root, input, signal, onHistory) {
     }
     const after = await measure(root, afterRows.flatMap(sound), from, to);
     signal?.throwIfAborted();
-    const saved = await commit(state, (tracks) => applyRows(tracks, updates));
+    const saved = await commit(state, (tracks) => applyRows(tracks, updates), { signal, exact: Boolean(input.expectedRevision) });
     onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
     return { range: [from, to], clips: [...updates.keys()], before, after, denoise, ...(noise.length ? { noise } : {}) };
   });
@@ -528,7 +531,9 @@ async function heard(root, item, signal) {
 }
 
 /** The cues asked for, checked: each to a sound of the library and a second in the range. */
-async function cueList(state, pending) {
+const transitionSound = item => /whoosh|woosh|swoosh|sweep|riser|swish|transition/i.test([item.id, item.title, ...(item.tags ?? [])].join(' '));
+
+async function cueList(state, pending, auto = false) {
   const catalog = await sfxLibrary(state.root);
   const cues = [];
   for (const raw of pending) {
@@ -539,9 +544,10 @@ async function cueList(state, pending) {
     const time = cue.word ? await wordAt(state, cue.word, cue.near ?? cue.at) : cue.at ?? state.from;
     const at = seconds(time) ? ms(time) : NaN;
     if (!seconds(at) || at < state.from || at >= state.to) throw new Error(`Cue at ${at}s is outside the selected range.`);
-    const peak = cue.peak ?? item.peak ?? -30;
-    if (!Number.isFinite(peak) || peak < -32 || peak > -27) throw new Error('SFX peaks must be between -32 and -27 dBFS.');
-    cues.push({ at, id: item.id, item, peak, manual: cue.peak != null });
+    const transition = transitionSound(item);
+    const peak = cue.peak ?? (transition ? -16 : item.peak ?? -30);
+    if (!Number.isFinite(peak) || peak < -48 || peak > -6) throw new Error('SFX peaks must be between -48 and -6 dBFS.');
+    cues.push({ at, id: item.id, item, peak, manual: cue.peak != null || (transition && !auto) });
   }
   return cues;
 }
@@ -562,7 +568,7 @@ async function renderCues(state, cues, existing, { auto = false, owner = null } 
   for (const { at, id, item, peak, manual } of cues) {
     const facts = await mediaFacts(item.file);
     const { features, kind, sync } = await heard(state.root, item, signal);
-    const repeat = (uses.get(id) ?? 0) > 0;
+    const repeat = !manual && (uses.get(id) ?? 0) > 0;
     uses.set(id, (uses.get(id) ?? 0) + 1);
     const rate = 2 ** ((repeat ? (steady(`${id}@${at}:pitch`) * 2 - 1) * 1.5 : 0) / 12);
     const trim = manual ? 0 : ms(steady(`${id}@${at}:gain`) * 2 - 1);
@@ -572,6 +578,9 @@ async function renderCues(state, cues, existing, { auto = false, owner = null } 
     let span = Math.min(item.length != null ? item.length - skip : Math.min((features.end > 0 ? features.end + 0.08 : 2) - skip, lead + 3, 10),
       (facts?.duration ?? 0) - start);
     let clipAt = ms(at - lead / rate);
+    // At the opening, start the full sound at zero. Trimming a sweep
+    // to its peak can leave only milliseconds of audio.
+    if (clipAt < 0 && manual) clipAt = 0;
     if (clipAt < 0) {
       const cut = -clipAt * rate;
       start += cut; span -= cut; lead -= cut; clipAt = 0;
@@ -599,7 +608,7 @@ async function renderCues(state, cues, existing, { auto = false, owner = null } 
         ...(manual ? {} : { [MIX_GAIN]: `1:${Number(dbGain(peak + trim - max).toPrecision(6))}` }),
         ...(trim ? { 'data-sfx-trim': String(trim) } : {}), ...(auto ? { 'data-sfx-auto': 'true' } : {}),
         ...(auto && owner ? { 'data-sfx-owner': String(owner) } : {}), ...(asksCredit(item.source) ? { 'data-credit-required': 'true' } : {}),
-        ...(manual ? { 'data-sound-manual': 'true' } : {}) } });
+        ...(manual ? { 'data-sound-manual': 'true', 'data-sfx-peak': String(peak) } : {}) } });
   }
   await keepHeard(state.root);
   return additions;
@@ -693,7 +702,7 @@ async function autoSfxOnce(root, input, signal, onHistory) {
   const sheet = chosen.map((cue) => ({ at: cue.at, id: cue.id, for: cue.for }));
   if (input.dry) return { moments: moments.length, cues: sheet, skipped };
   if (!chosen.length) return finish([], { moments: moments.length, cues: [], skipped, removed: replaced.size });
-  const cues = await cueList(state, chosen);
+  const cues = await cueList(state, chosen, true);
   const warning = validateCues([...existing, ...cues]);
   return inScratch(state, async (_dir, publish) => {
     const additions = await renderCues(state, cues, existing, { auto: true, owner: input.owner }, publish, signal);
@@ -873,5 +882,51 @@ export async function inspect(root, input, signal) {
       }
     }
     return { range: [from, to], ...measured, clipping: measured.peak >= 0 && measured.peak !== null, tracks, musicUnderSpeech };
+  });
+}
+
+// The drawer and agent use the same catalog, peak normalization and cue timing.
+export async function soundChoices(root) {
+  const [film, catalog] = await Promise.all([readProjectFilm(root), sfxLibrary(root)]);
+  const roleOf = projectSoundRoles();
+  const placed = (film.doc?.tracks ?? []).flatMap(track => (track.clips ?? []).flatMap(clip => {
+    if (kindOf(clip) !== 'sound' || !(clip.attrs?.['data-sfx-id'] || roleOf(clip, track) === 'sfx')) return [];
+    const at = Number(clip.attrs?.['data-sfx-at'] ?? clip.at ?? 0);
+    return [{ id: clip.id, at, title: clip.attrs?.title || clip.src.split('/').pop(), locked: !!track.locked }];
+  }));
+  const items = catalog.map(item => ({ id: item.id, name: item.title.replace(/^Kenney /, ''),
+    transition: transitionSound(item), local: !!item.local }));
+  return { items: items.sort((a, b) => Number(b.transition) - Number(a.transition)), placed };
+}
+
+export async function previewEffect(root, id, signal) {
+  const state = { root, from: 0, to: 20 };
+  const cues = await cueList(state, [{ id, at: 12, peak: -8, shutter: true }]);
+  return inScratch(state, async dir => {
+    const file = join(dir, 'cue.wav');
+    const [clip] = await renderCues(state, cues, [], {}, async path => path.endsWith('.json') ? file + '.json' : file, signal);
+    const out = join(dir, 'preview.wav');
+    await audioFFmpeg(['-i', file, '-af', 'volume=' + clip.volume, '-c:a', 'pcm_s16le', out], signal);
+    return readFile(out);
+  });
+}
+
+export async function placeEffect(root, { id, at, peak, replace }, signal, onHistory) {
+  if (!Number.isFinite(at) || !Number.isFinite(peak)) throw new Error('Choose a time and level.');
+  const state = await load(root, {});
+  const replaced = new Set();
+  if (replace != null) {
+    const row = state.rows.find(row => row.clip.id === replace);
+    if (!row || row.kind !== 'sound' || (row.role !== 'sfx' && !row.clip.attrs?.['data-sfx-id'])
+      || row.track.locked || row.clip.attrs?.['data-locked'] === 'true' || Math.abs(hitOf(row) - at) > 0.001)
+      throw new Error('This sound moved or is locked. Choose it again.');
+    replaced.add(replace);
+  }
+  const cues = await cueList(state, [{ id, at, peak, shutter: true }]);
+  return inScratch(state, async (_dir, publish) => {
+    const additions = await renderCues(state, cues, effectsOn(state.rows, replaced), {}, publish, signal);
+    const saved = await commit(state, tracks => placeEffects(tracks, state.rows, replaced, additions), { exact: true, signal });
+    onHistory?.({ before: saved.current, after: { text: saved.text, rev: saved.rev } });
+    return { clips: said(additions) };
   });
 }

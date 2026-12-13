@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipsById, filmDiff } from './film-diff.mjs';
+import { clipsById, filmDiff, unitsOf } from './film-diff.mjs';
 
 const clip = (id, extra = {}) => ({ id, src: `${id}.html`, ...extra });
 const film = (tracks, stage = { w: 1920, h: 1080 }) => ({ stage, tracks: tracks.map((clips) => ({ clips })) });
@@ -18,4 +18,17 @@ test('what changed between two films, by clip: added, removed, edited in any of 
 
 test('the clips of a film by id, with their track', () => {
   assert.deepEqual([...clipsById(film([[clip('a')], [clip('b'), clip('c')]]))].map(([id, { t }]) => [id, t]), [['a', 0], ['b', 1], ['c', 1]]);
+});
+
+
+test('summaries omit track membership but keep flags, and merge units keep sorted neighbors', () => {
+  const original = film([[clip('c'), clip('b'), clip('a')]]);
+  const revised = film([[clip('a'), clip('c')], [clip('b')]]);
+  revised.tracks[1].muted = true;
+  assert.deepEqual(filmDiff(original, revised), { added: [], removed: [], edited: ['b'], stage: false });
+  assert.deepEqual(filmDiff(original, null), { added: [], removed: ['c', 'b', 'a'], edited: [], stage: false });
+  assert.deepEqual(filmDiff(null, null), { added: [], removed: [], edited: [], stage: false });
+  const units = unitsOf(original);
+  assert.deepEqual(units.get('track\0b'), ['a', 'c']);
+  assert.deepEqual(units.get('order'), [['a', 'b', 'c']]);
 });

@@ -186,3 +186,23 @@ test('a length past an hour keeps its hours, as the timeline names it', () => {
   assert.equal(formatSeconds(3723), '1:02:03');
   assert.equal(formatSeconds(89), '1:29');
 });
+
+test('simultaneous project panels share the initial skill list, while edits and other projects read independently', async (t) => {
+  const pending: Array<(r: Response) => void> = [];
+  t.mock.method(globalThis, 'fetch', () => new Promise<Response>((resolve) => pending.push(resolve)));
+  const first = sourcesApi.initialSkills('panel');
+  assert.equal(sourcesApi.initialSkills('panel'), first);
+  const other = sourcesApi.initialSkills('other-panel');
+  const refreshed = sourcesApi.skills('panel');
+  assert.equal(sourcesApi.initialSkills('panel'), refreshed);
+  assert.equal(pending.length, 3);
+  pending[2]!(new Response('{"skills":[{"uid":"new"}]}'));
+  pending[0]!(new Response('{"skills":[]}'));
+  pending[1]!(new Response('{"skills":[]}'));
+  assert.deepEqual(await first, [{ uid: 'new' }]);
+  assert.deepEqual(await other, []);
+  const next = sourcesApi.initialSkills('panel');
+  assert.notEqual(next, refreshed);
+  pending[3]!(new Response('{"skills":[]}'));
+  assert.deepEqual(await next, []);
+});

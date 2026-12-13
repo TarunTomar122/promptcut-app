@@ -18,7 +18,7 @@
 import * as React from 'react';
 
 import { applyDrag, dragCompanions, dragLifted, flushShiftMs, groupLaneShift, linkedIds, magnetOn, mainTrackOf, MIN_BLOCK_MS, moveDestFor, moveEditMode, planCopies, planEdges, planMove, planRippleTrim, planSpeed, ridesOf, SNAP_THRESHOLD_PX, snapTargetsFor, sourceLeftMs, timecodeFps, trimFence, type Block, type BlockMove, type DragMode, type DropBand, type DropLane, type EditModel, type EditPlan, type MoveMode, type SnapTarget, type TimelineBlock, type TimelineTrack, type TrackDest, type TrackDrop } from '@promptcut/film/page';
-import { type Op } from '@promptcut/film/page';
+import { isLibraryEffect, type Op } from '@promptcut/film/page';
 import { edgeHeld, speedDragEdge, speedForLength, speedRoomMs } from '../lib/clip-speed';
 import { fineTrimDeltaMs } from '../lib/scrub-lens';
 import { switchesOf, type TimelinePrefs } from '../lib/timeline-prefs';
@@ -282,11 +282,12 @@ export function useBlockDrag(opts: {
       ? linkedIds(model, [b.clipId]).filter((id) => id !== b.clipId).map((id) => blockOfClip.get(id)).filter(writable)
       : []);
     /* a move takes the rest of the selection (and the clips linked to it, when the selection did not already) */
+    const byBlockId = new Map(allBlocks.map((b) => [b.id, b]));
     const crowd = mode === 'move'
       ? [...new Set([
         ...dragCompanions(block.id, selected ?? latest.current.selectedIds ?? []),
         ...partnersOf(block).map((b) => b.id),
-      ])].filter((id) => id !== block.id).map((id) => allBlocks.find((b) => b.id === id)).filter(writable)
+      ])].filter((id) => id !== block.id).map((id) => byBlockId.get(id)).filter(writable)
       : [];
     const inHand = new Set([block.id, ...crowd.map((b) => b.id)]);
     const partners = mode === 'move' ? [] : partnersOf(block);
@@ -497,16 +498,21 @@ export function useBlockDrag(opts: {
       const groupOpens = grouped && onFilm.length ? opensAt ?? (
         hit.lane < 0 ? onFilm[0]!.docIndex! : hit.lane >= latest.current.lanes.length ? onFilm.at(-1)!.docIndex! + 1 : null
       ) : null;
+      const movesById = new Map(out.moves.map((mv) => [mv.id, mv]));
+      const lanesById = new Map<string, number>();
+      if (grouped && groupOpens == null) latest.current.lanes.forEach((lane, i) => {
+        for (const b of lane.blocks) if (!lanesById.has(b.id)) lanesById.set(b.id, i);
+      });
       const shift = groupOpens != null
         ? { ok: true, delta: 0, moves: [] as { id: string; trackIndex: number }[] }
         : grouped
         ? groupLaneShift([
           { id: block.id, laneIndex: homeLaneIndex, startMs: out.startMs, endMs: out.endMs, sound: isSound(block) },
           ...crowd.map((b) => {
-            const mv = out.moves.find((x) => x.id === b.id);
+            const mv = movesById.get(b.id);
             return {
               id: b.id,
-              laneIndex: latest.current.lanes.findIndex((lane) => lane.blocks.some((x) => x.id === b.id)),
+              laneIndex: lanesById.get(b.id) ?? -1,
               startMs: mv?.startMs ?? b.startMs,
               endMs: mv?.endMs ?? b.endMs,
               sound: isSound(b),
@@ -536,7 +542,7 @@ export function useBlockDrag(opts: {
       if (drop.action === 'move') to.set(block.clipId!, drop.trackIndex);
       if (drop.action === 'insert') to.set(block.clipId!, { insert: drop.at });
       for (const mv of shift.ok ? shift.moves : []) {
-        const b = mv.id === block.id ? block : crowd.find((x) => x.id === mv.id);
+        const b = mv.id === block.id ? block : byBlockId.get(mv.id);
         if (b?.clipId) to.set(b.clipId, mv.trackIndex);
       }
       if (groupOpens != null) for (const b of [block, ...crowd]) if (b.clipId) to.set(b.clipId, { insert: groupOpens });
@@ -549,7 +555,7 @@ export function useBlockDrag(opts: {
         : planMove(m, {
           ids, deltaMs: moveBy, pointerMs, to, mode: editMode, ...switchesOf(p),
           ...(insertAtMs != null ? { insertAtMs } : {}),
-          ...(replaceId ? { replaceId } : {}),
+          ...(replaceId ? { replaceId, fitEffect: isLibraryEffect(block.src) && isLibraryEffect(hovered?.block.src) } : {}),
         });
       lastPlan = plan;
       document.body.style.cursor = outside || copy ? 'copy' : 'grabbing';
@@ -564,7 +570,7 @@ export function useBlockDrag(opts: {
         moves: crowd.map((b) => ({ id: b.id, startMs: b.startMs + deltaMs, endMs: b.endMs + deltaMs })),
         ...(follows ? { following: new Map(riders.map((b) => [b.id, { startMs: b.startMs + deltaMs, endMs: b.endMs + deltaMs }])) } : {}),
         landStartMs,
-        landEndMs: landStartMs + (geom.endMs - geom.startMs),
+        landEndMs: landed?.endMs ?? landStartMs + (geom.endMs - geom.startMs),
         landMoves: crowd.map((b) => {
           const at = plan?.placed.get(b.clipId!);
           const startMs = at?.startMs ?? b.startMs + (landStartMs - geom.startMs);
@@ -657,6 +663,11 @@ export function useBlockDrag(opts: {
       if (ev.key === 'Escape') { ev.preventDefault(); cancel(); return; }
       /* ⇧ on a trim: frame by frame from here (the lens shows it), at once */
       if (ev.key === 'Shift' && trimming) {
+        // Anchor at the key event. A pointer move can arrive before the next paint
+        // and would otherwise consume the first frame of a fine trim.
+        if (ev.type === 'keydown' && !fineNow && dragging && lastEv) {
+          fineFrom = { x: lastEv.clientX, deltaMs: lastEdgeMs };
+        }
         fineNow = ev.type === 'keydown';
         if (dragging) scheduleApply();
         return;
@@ -753,10 +764,11 @@ export function useBlockDrag(opts: {
   const dismissError = React.useCallback(() => setError(null), []);
   const cancel = React.useCallback(() => cancelGesture.current?.(), []);
 
+  const previewMoves = React.useMemo(() => new Map(preview?.moves.map((move) => [move.id, move])), [preview]);
   const placedOf = React.useCallback((id: string) => {
     if (!preview) return null;
     if (preview.id === id) return { startMs: preview.startMs, endMs: preview.endMs };
-    const m = preview.moves.find((x) => x.id === id);
+    const m = previewMoves.get(id);
     if (m) return { startMs: m.startMs, endMs: m.endMs };
     const following = !preview.landed && preview.following?.get(id);
     if (following) return following;
@@ -764,7 +776,7 @@ export function useBlockDrag(opts: {
     if (!preview.ghosts.has(id)) return null;
     const ghost = preview.ghosts.get(id);
     return ghost ? { startMs: ghost.startMs, endMs: ghost.endMs } : { startMs: 0, endMs: 0, gone: true };
-  }, [preview]);
+  }, [preview, previewMoves]);
 
   /* memoized: the timeline lists this object among what decides whether its clips redraw (see Timeline rows); a
      new literal every render would redraw every clip on every render */

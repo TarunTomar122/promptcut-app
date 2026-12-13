@@ -10,7 +10,7 @@ import { readVtt } from 'promptcut/kernel/webvtt';
 import { library, PROMPTCUT_BIN } from 'promptcut/plugin-server';
 import { ffmpegRun } from '../reel/media.mjs';
 import { trackFace } from '../edit-vision.mjs';
-import { punchPoses } from '../timeline-edits.mjs';
+import { editTimeline, punchPoses } from '../timeline-edits.mjs';
 import { applyModules } from '../edit.mjs';
 import { hash, timelineCaptionVtt, writeProjectAsset } from '../layers.mjs';
 import { loadingAudio } from '../speed-loading.mjs';
@@ -57,6 +57,11 @@ test('agent punch-in follows the bundled portrait model across the existing jump
     assert.ok(list.tools.some((tool) => tool.name === `autocut_${name}` && tool.inputSchema.properties.note));
   }
   const original = await read();
+  const stop = new AbortController();
+  await assert.rejects(editTimeline(dir, 'punch-in', { note: 'Zoom in at every cut' }, {
+    signal: stop.signal, progress: () => stop.abort(),
+  }), { name: 'AbortError' });
+  assert.equal((await read()).rev, original.rev);
   const first = await call('punch-in', { note: 'Punch in on my face at the jump cuts', clipId: 'talk-0' });
   assert.deepEqual(first.clips, ['talk-1', 'talk-3']);
   const punched = await read();
@@ -68,6 +73,20 @@ test('agent punch-in follows the bundled portrait model across the existing jump
   assert.match((await read()).value.tracks[0].clips[1].style, /brightness\(1.1\)/);
   await call('punch-in', { note: 'Remove the punch-ins', clipId: 'talk-0' });
   assert.deepEqual((await read()).doc, original.doc);
+  const every = await call('punch-in', { note: 'Add zooms to all cuts' });
+  assert.deepEqual(every.clips, ['talk-1', 'talk-2', 'talk-3']);
+  const all = await read();
+  const one = await call('punch-in', { clipId: 'talk-2', note: 'Remove just this zoom' });
+  assert.equal(one.removed, 1);
+  const left = await read();
+  assert.equal(Object.keys(left.doc.keyframes).length, 2);
+  for (const i of [0, 1, 3]) assert.deepEqual(left.doc.tracks[0].clips[i], all.doc.tracks[0].clips[i]);
+  assert.deepEqual(left.doc.tracks[0].clips[2], original.doc.tracks[0].clips[2]);
+  const ambiguous = await invoke('tools/call', { name: 'autocut_punch-in', arguments: { note: 'Remove just this zoom' } });
+  assert.equal(ambiguous.isError, true);
+  assert.equal((await read()).rev, left.rev);
+  assert.equal((await call('punch-in', { clipId: 'talk-1', remove: true, onlyThisClip: true })).removed, 1);
+  assert.equal(Object.keys((await read()).doc.keyframes).length, 1);
   await film.restoreProjectFilmText(dir, (await read()).rev, punched.text);
   assert.equal((await read()).text, punched.text);
 });

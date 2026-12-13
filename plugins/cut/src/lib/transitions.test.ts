@@ -275,6 +275,57 @@ test('audio crossfade between two sounds: the incoming one\'s head on a track be
   assert.deepEqual(findTransitions(found.model, found.facts).map((x) => [x.kind, x.on, x.rest]), [['crossfade', 'x', 'y-2']]);
 });
 
+test('a downstream sound effect follows its shot through overlap, resize and removal with linkage', () => {
+  const original = film(
+    [['a', 0, 4], ['b', 4, 8], ['c', 8, 12], ['d', 12, 16]],
+    [['bed', 0, 15, { sound: true }]],
+    [['lead', 4.1, 4.2, { sound: true }], ['hit', 8, 8.3, { sound: true }], ['echo', 9, 9.1, { sound: true }]],
+    { locked: true, clips: [['fixed', 8, 8.5, { sound: true }]] },
+  );
+  const before = read(original);
+  const settings = opts({ linkage: true });
+  const add = (linkage: boolean) => apply(original, planTransition(before.model, before.facts, 'dissolve', { a: 'a', b: 'b' }, 500, opts({ linkage })));
+  const check = (value: FilmValue, at: number) => {
+    const positions = Object.fromEntries(layout(value).flat().map(([id, start]) => [id, start]));
+    assert.equal(positions.lead, r3(at - 3.9));
+    assert.deepEqual([positions.bed, positions.fixed, positions.hit, positions.echo], [0, 8, at, at + 1]);
+  };
+  check(add(false), 8);
+  const first = add(true);
+  check(first, 7.5);
+  const f = read(first);
+  const resized = apply(first, planResizeTransition(f.model, f.facts, findTransitions(f.model, f.facts)[0]!, 800, settings));
+  check(resized, 7.2);
+  const r = read(resized);
+  const restored = apply(resized, planRemoveTransition(r.model, r.facts, findTransitions(r.model, r.facts)[0]!, settings));
+  assert.deepEqual(layout(restored), layout(original));
+});
+
+test('switching a dip to an overlap clears only the old dip, including linked sound and the white page', () => {
+  const original = film(
+    [['a', 0, 4, { link: 'la' }], ['b', 4, 8, { link: 'lb' }], ['c', 8, 10]],
+    [['as', 0, 4, { sound: true, link: 'la' }], ['bs', 4, 8, { sound: true, link: 'lb' }]],
+  );
+  const first = read(original);
+  const cut = { a: 'a', b: 'b' };
+  for (const kind of ['dip-black', 'dip-white'] as const) {
+    const dipped = apply(original, planTransition(first.model, first.facts, kind, cut, 800, opts()));
+    const { model, facts } = read(dipped);
+    const dissolve = apply(dipped, planTransition(model, facts, 'dissolve', cut, 800, opts()));
+    const direct = apply(original, planTransition(first.model, first.facts, 'dissolve', cut, 800, opts()));
+    assert.deepEqual(layout(dissolve), layout(direct));
+    assert.deepEqual(fades(dissolve), { b: [0.8, 0], as: [0, 0.8], bs: [0.8, 0] });
+    const again = read(dissolve);
+    const black = apply(dissolve, planTransition(again.model, again.facts, 'dip-black', { a: 'a', b: 'b-2' }, 800, opts()));
+    assert.deepEqual(layout(black), layout(original));
+    assert.deepEqual(fades(black), { a: [0, 0.4], b: [0.4, 0], as: [0, 0.4], bs: [0.4, 0] });
+    if (kind === 'dip-white') {
+      const locked = model.map(t => t.clips.some(c => facts(c.id)?.white) ? { ...t, locked: true } : t);
+      assert.deepEqual(planTransition(locked, facts, 'dissolve', cut, 800, opts()), { error: 'locked' });
+    }
+  }
+});
+
 test('dips: half the length each side of the cut, nothing moves; to white over a white page cut in below', () => {
   const value = film([['a', 0, 4], ['b', 4, 8]], [['bg', 0, 2]]);
   const { model, facts } = read(value);

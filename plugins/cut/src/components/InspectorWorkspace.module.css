@@ -30,3 +30,18 @@
 .locked svg { flex-shrink:0; margin-top:2px; }
 /* what the panel is for, pinned under what scrolls (a B-roll spot's Make this B-roll): always in view */
 .footer { flex-shrink:0; display:flex; flex-direction:column; gap:8px; padding:12px 16px 16px; border-top:1px solid var(--border); background:var(--bg-panel); }
+
+/* A spot can open beside a short player or fill a tall sidebar. Let its direction use the
+   space above the actions. Compact only this panel when the surrounding editor stacks. */
+.workspace:has([data-spot-panel]) { container: spot / size; }
+.scroll:has(> [data-spot-panel]) { padding-bottom:0; }
+@container spot (max-height: 385px) {
+  .scroll [data-spot-panel] { padding:8px 12px; gap:6px; }
+  .scroll [data-spot-panel] > div:first-child { gap:3px; }
+  .scroll [data-spot-panel] > div:first-child > span { display:none; }
+  .scroll [data-spot-panel] h3 { font-size:14px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+  .scroll [data-spot-idea] { gap:3px; }
+  .scroll [data-spot-idea] textarea { min-height:50px; padding:6px 8px; line-height:18px; }
+  .footer:has([data-spot-actions]) { padding:7px 12px; }
+  .footer [data-spot-make-hint] { display:none; }
+}

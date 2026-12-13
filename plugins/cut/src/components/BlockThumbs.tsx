@@ -85,7 +85,7 @@ export function BlockThumbs({
       const left = firstLeft + i * thumbWidthPx;
       if ((reverse ? t <= startMs : t >= endMs) || left > visibleEnd) break;
       const shown = reverse ? Math.min(t - 1, endMs - 1) : t;
-      const shot = pickShot(times, Math.round(shown), startMs, reverse ? Math.max(startMs, endMs - 1) : endMs);
+      const shot = pickShot(times, Math.round(shown), startMs, endMs);
       const url = shot == null ? undefined : thumbs.get(shot);
       if (!url) continue;
       out.push({ left, url });

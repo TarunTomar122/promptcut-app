@@ -35,8 +35,9 @@ function firstAtLeast(sorted: readonly number[], at: number): number {
 export function pickShot(sorted: readonly number[], cellMs: number, fromMs: number, toMs: number): number | undefined {
   if (!sorted.length) return undefined;
   const want = Math.min(Math.max(cellMs, fromMs), toMs);
-  const lo = firstAtLeast(sorted, fromMs);
-  const hi = firstAtLeast(sorted, toMs + 1) - 1;
+  // Shots are keyed in whole milliseconds. The out-point belongs to the next shot.
+  const lo = firstAtLeast(sorted, Math.round(fromMs));
+  const hi = firstAtLeast(sorted, Math.round(toMs)) - 1;
   if (lo <= hi) return sorted[nearestIndex(sorted, want, lo, hi)];
   return sorted[nearestIndex(sorted, want)];
 }

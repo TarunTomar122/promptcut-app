@@ -17,8 +17,10 @@ import { clipLine, studyClips } from '../reel/clips.mjs';
 import { readPcm } from '../reel/media.mjs';
 import { frameLevels, SR } from './audio.mjs';
 
-/** Shortest talking head, in seconds: anything shorter is a clip to cut to. */
+/** Prefer long takes when choosing between sustained speech and short reactions. */
 export const TALK_LEAST = 20;
+// Below six seconds the sound classifier cannot distinguish music from a voice.
+const ROLE_WINDOW = 6;
 /** Share of its 1-second windows a talking head talks in. */
 export const TALK_SHARE = 0.55;
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -49,13 +51,13 @@ async function hearVideo(root, clip, film, signal) {
   let pcm = null;
   try { pcm = await readPcm(file, { sr: SR, most: 600, signal }); } catch (error) { if (signal?.aborted) throw error; }
   if (!pcm?.length) return { sound: false, talk: 0, role: null };
-  const role = clip.duration >= 6 ? await film.hearRole(file, [clip.path, clip.duration]).catch(() => null) : 'sfx';
+  const role = clip.duration >= ROLE_WINDOW ? await film.hearRole(file, [clip.path, clip.duration]).catch(() => null) : 'sfx';
   return { sound: true, ...talkShare(pcm), role };
 }
 
 export function rolesPrompt(clips, sheets, heard) {
   return [
-    'You are sorting a creator\'s clips for a long-form talking-head video. Look at every picture named below (use the',
+    'You are sorting a creator\'s clips for a talking-head edit of any length. Look at every picture named below (use the',
     'Read tool on each file). Each row of the sheets is one clip: four frames of it, its id in the top-left corner.',
     ...sheets.map((s) => `${basename(s.file)}: rows ${s.ids[0]}–${s.ids.at(-1)}, top to bottom`),
     '',
@@ -94,10 +96,15 @@ export function parseRoles(answer, ids) {
 
 /**
  * Each clip's role, and why (in words for the person), from what was measured (`heard`, by path) and what the agent
- * saw (`seen`, by id; null when none answered). A talking head talks for most of a clip at least TALK_LEAST long and
+ * saw (`seen`, by id; null when none answered). A talking head talks for most of a clip and
  * sounds like a voice, and the agent (when there is one) sees someone talking to the camera.
  */
 export function decideRoles(clips, heard, seen) {
+  const hasLongTake = clips.some((c) => {
+    const h = heard.get(c.path), eye = seen?.get(c.id);
+    return c.kind === 'video' && c.duration >= TALK_LEAST && h?.sound && h.talk >= TALK_SHARE
+      && (eye ? eye.role === 'talk' : h.role !== 'music');
+  });
   return clips.map((c) => {
     const h = heard.get(c.path) ?? { sound: false, talk: 0, role: null };
     const eye = seen?.get(c.id) ?? null;
@@ -109,7 +116,7 @@ export function decideRoles(clips, heard, seen) {
     /* sound in most of it; the film's ear (made for dropped sounds) can take a voice in a humming room for music, so
        it only decides when no agent has looked */
     const talks = h.talk >= TALK_SHARE;
-    const long = c.duration >= TALK_LEAST;
+    const long = c.duration >= TALK_LEAST || (!hasLongTake && c.duration >= ROLE_WINDOW && (eye?.role === 'talk' || h.role === 'voice'));
     if (eye?.role === 'talk' && talks && long) return { ...base, role: 'talk', why: `you talk to the camera in ${pct} of it${what}` };
     if (eye?.role === 'talk' && !long) return { ...base, role: 'broll', why: `a person to camera, but only ${Math.round(c.duration)} s: used as a cutaway${what}` };
     if (eye?.role === 'talk') return { ...base, role: 'broll', why: `a person to camera, but talking in only ${pct} of it${what}` };
@@ -132,29 +139,25 @@ export const isOwnSound = (path) => !/^assets\/(?:audio\/(?:vo|sfx)\/|captions\/
 /** The takes in the order they were recorded (then by name). */
 export const inRecordingOrder = (takes) => [...takes].sort((a, b) => String(a.created).localeCompare(String(b.created)) || a.path.localeCompare(b.path));
 
+// Silent cutaways must never outvote the spoken take by duration. Use the
+// same role decision as the subsequent edit, including its short-take guard.
+export async function mostlyTalking(root, clips, signal) {
+  const videos = clips.filter(c => c.kind === 'video' && c.duration >= ROLE_WINDOW);
+  if (!videos.length) return false;
+  const film = await library('film');
+  for (const c of videos) {
+    signal?.throwIfAborted();
+    const heard = new Map([[c.path, await hearVideo(root, c, film, signal)]]);
+    if (decideRoles([c], heard, null)[0].role === 'talk') return true;
+  }
+  return false;
+}
+
 /**
  * Sort the project's files (see the top of this file). `exclude`: project paths left out (the video edited like).
  * `dir`: a scratch folder for the sheets. Returns `{ talk (in recording order), broll, music, unused, by, why? }`, each
  * item with its path, role and why.
  */
-/**
- * Whether the person's clips are mostly them talking: the videos that talk for most of themselves (TALK_SHARE), are at
- * least TALK_LEAST long and sound like a voice, holding at least half of all the videos' seconds. Such footage is a
- * talking-head edit, never a music reel (that would mute their voice under a song).
- */
-export async function mostlyTalking(root, clips, signal) {
-  const videos = clips.filter((c) => c.kind === 'video');
-  const all = videos.reduce((sum, c) => sum + (c.duration || 0), 0);
-  if (!all) return false;
-  const film = await library('film');
-  let talking = 0;
-  for (const c of videos.filter((v) => v.duration >= TALK_LEAST)) {
-    const h = await hearVideo(root, c, film, signal);
-    if (h.sound && h.talk >= TALK_SHARE && h.role !== 'music') talking += c.duration;
-  }
-  return talking >= all / 2;
-}
-
 export async function sortClips(root, { exclude = [], dir, signal, ask = askAgent, onClip = () => {} } = {}) {
   const film = await library('film');
   const files = await listAssetSources(root);
@@ -186,6 +189,7 @@ export async function sortClips(root, { exclude = [], dir, signal, ask = askAgen
     else unused.push({ path: a.path, role: 'unused', why: role === 'voice' ? 'a voice without a picture' : role === 'sfx' ? 'a short sound effect' : "couldn't be heard" });
   }
   return {
+    sheets: studied.sheets,
     talk: inRecordingOrder(roles.filter((r) => r.role === 'talk')),
     broll: roles.filter((r) => r.role === 'broll'),
     music, unused, by, ...(why ? { why } : {}),

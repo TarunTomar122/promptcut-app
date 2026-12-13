@@ -1815,6 +1815,11 @@
     regraded({ paths }) { hooks()?.regraded?.(paths); return true; },
     /** How many clips on the picture do not show the color chosen for them yet (0: none; the editor says so over the picture meanwhile). */
     grading() { return hooks()?.grading?.() ?? 0; },
+    /** A short graded copy may already be on screen while the file-wide proxy is still being made. */
+    videoDecoded({ id }) {
+      return clips().some(c => c.kind === 'video' && c.shown && c.id === id &&
+        c.el?.videoWidth > 0 && c.el.readyState >= 2 && !c.el.error);
+    },
     /**
      * Show cues of a caption track moved by (dx, dy) stage px and scaled by `k` about their middle, not kept yet (`ids`
      * null: every one; none of them: in place again).
@@ -2304,6 +2309,27 @@
         editing.refit();
       }
       return true;
+    },
+    // Source files used *inside* a page (including CSS backgrounds, fonts and
+    // fetches) do not appear as timeline clips. Check only loaded pages and
+    // compare actual local requests. An unrelated import must not restart playback.
+    usesPageFiles({ paths }) {
+      const root = new URL('.', location.href);
+      const wanted = new Set(paths.map(path => new URL(path.split('/').map(encodeURIComponent).join('/'), root).pathname));
+      const matches = href => {
+        const url = new URL(href, root);
+        return url.origin === root.origin && wanted.has(url.pathname);
+      };
+      for (const c of clips()) {
+        if (c.kind !== 'page' || !c.win) continue;
+        if (c.win.performance.getEntriesByType('resource').some(entry => matches(entry.name))) return true;
+        // A file may still be loading, or have fallen out of the resource timing buffer.
+        for (const el of c.win.document.querySelectorAll('img,video,audio,source,script[src],link[href]')) {
+          const href = el.currentSrc || el.src || el.href;
+          if (typeof href === 'string' && matches(href)) return true;
+        }
+      }
+      return false;
     },
     /**
      * What a page clip shows that it can change without opening the page (its properties are made of these): the CSS

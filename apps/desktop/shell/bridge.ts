@@ -12,10 +12,11 @@
 import { exposeLegacyHost } from 'promptcut/kernel/brand-compat';
 import { flushSync } from 'react-dom';
 import type { HostSkillKept, HostSkillLook } from 'promptcut/studio-ui/lib/host.ts';
+import { revealInLibrary } from 'promptcut/studio-ui/lib/library-reveal.ts';
 import { typedAddress } from '../src/browser-policy.mjs';
 import { readAttach } from '../src/attach-limits.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'promptcut/studio-ui/lib/workspaces.ts';
-import type { HostAgent, HostAsk, HostAttach, ConversationManagerSlot, HostFfmpegStatus, HostConversationEdit, HostConversationList, HostFirstFile, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'promptcut/studio-ui/lib/host.ts';
+import type { HostAgent, HostAsk, StudioAsk, HostAttach, ConversationManagerSlot, HostFfmpegStatus, HostConversationEdit, HostConversationList, HostFirstFile, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWorkbench, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'promptcut/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -213,6 +214,9 @@ function selectConversation(request: {projectId: string; sessionId: string | nul
   setChatOpen(true);
   chatWanted();
   if (assets.open && layout.libraryDock === 'chat') setAssetsOpen(false);
+  // A project created from a Home request has material, but no timeline yet.
+  // Show those imports instead of an empty Auto panel. Respect a hidden drawer.
+  if (request.sessionId === null && request.message && assets.open && layout.libraryDock !== 'chat') revealInLibrary('media');
   if (conversationAction?.projectId === request.projectId) conversationAction.select(request.sessionId, request.message, request.files);
   else pendingConversation = request; // a cold project may still be reading its on-disk chat
 }
@@ -271,7 +275,7 @@ const unrefer = events<Reference>();
 /* a skill tried in Studio's library, to be named in the message; and "Add a skill" */
 const skillPicked = events<{ name: string; description: string; title?: string; newConversation?: boolean }>();
 const skillAdd = events<void>();
-const asked = events<{ text: string; refs: Reference[]; send?: boolean }>();
+const asked = pulse<StudioAsk>();
 /* files for the message being written (a frame marked on the viewer), with words after them: passed on, never kept */
 const attached = pulse<HostAttach>();
 /** what the pointer is over in Studio (null: nothing), for the chat to light its pills that point at it */
@@ -405,6 +409,7 @@ export const host: StudioHost = {
       return current?.projectId === id ? current : native.conversations.list(id);
     },
     listMany: native.conversations.listMany,
+    startEdit: async (id, message) => (await native.conversations.open(id, null, message)) === true,
     open: async (id, sessionId) => {
       if (id !== projectId()) return native.conversations.open(id, sessionId);
       selectConversation({ projectId: id, sessionId });
@@ -516,7 +521,7 @@ export const host: StudioHost = {
     commit: (id) => (native.skills['commit'] as unknown as (id: string) => Promise<HostSkillKept>)(id),
     discard: async (id) => { await (native.skills['discard'] as unknown as (id: string) => Promise<unknown>)(id); },
   },
-  ask: (request) => { setChatOpen(true); chatWanted(); asked.set(request); },
+  ask: (request) => { setChatOpen(true); chatWanted(); asked.emit(request); },
   /* any plugin's page code can call this: a few pictures only (src/attach-limits.mjs), refused whole otherwise, before
      anything is copied */
   attach: (request) => {

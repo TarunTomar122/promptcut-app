@@ -2,7 +2,8 @@
   "version": 2,
   "kind": "clip",
   "clip": {
-    "src": "flare-whip.html"
+    "src": "flare-whip.html",
+    "style": "opacity: 0.35"
   },
   "durationMs": 700
 }

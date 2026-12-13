@@ -37,7 +37,7 @@ export async function autoBroll(root, value, original, prepared, module, { signa
   const interval = module.amount === 'lots' ? 8 : 22;
   const enabled = new Set(module.sources);
   const folder = enabled.has('folder') ? (await listAssetSources(root)).filter(({ kind, path }) =>
-    kind === 'image' && /\.(?:png|jpe?g|webp|avif|svg)$/i.test(path)) : [];
+    kind === 'image' && !/^assets\/(?:inspiration|brief)\//i.test(path) && /\.(?:png|jpe?g|webp|avif|svg)$/i.test(path)) : [];
   const clips = [], pending = [];
   const seen = new Set();
   /* the slots, as adding the interval again and again reaches them */
@@ -72,13 +72,13 @@ export async function autoBroll(root, value, original, prepared, module, { signa
       for (const candidate of candidates) {
         const match = folder.find(({ path, source }) => token(source?.title ?? basename(path, extname(path))).split(' ').includes(candidate.term));
         if (!match) continue;
-        batch = await attempt(slotEnd, candidate, { template: 'screenshot-zoom', assets: [match.path] });
+        batch = await attempt(slotEnd, candidate, { assets: [match.path] });
         if (batch) break;
       }
       // Only use public, keyless stock here. Short spoken terms keep searches anchored to the selection.
       const candidate = candidates[0];
       if (!batch && enabled.has('web')) {
-        batch = await attempt(slotEnd, candidate, { template: 'meme-cut', fetch: [{ verb: 'image-search', term: candidate.term, via: 'openverse' }] }, true);
+        batch = await attempt(slotEnd, candidate, { fetch: [{ verb: 'image-search', term: candidate.term, via: 'openverse' }] }, true);
       }
       if (!batch && enabled.has('generated')) {
         for (const choice of candidates) {

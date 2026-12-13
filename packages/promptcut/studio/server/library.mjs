@@ -70,14 +70,14 @@ function read(name, empty) {
   return value;
 }
 
-/** @typedef {{ id: string, cat: string, group: string, kind: string, src?: string, lut?: string, sample?: string, music?: string, credit?: string, license?: string }} LibraryItem */
+/** @typedef {{ id: string, name: Record<string, string>, cid?: string, source?: { url?: string }, cat: string, group: string, kind: string, src?: string, lut?: string, sample?: string, music?: string, credit?: string, license?: string }} LibraryItem */
 
-/** @type {{ source: unknown, index: { version: number, groups: Record<string, { id: string }[]>, items: LibraryItem[], packs: [], starter: [] } } | null} */
+/** @type {{ source: unknown, index: { version: number, groups: Record<string, { id: string, name: Record<string, string> }[]>, items: LibraryItem[], packs: [], starter: [] } } | null} */
 let localIndex = null;
 
 /** The catalog of assets that are part of this installation. */
 export function libraryIndex() {
-  const own = /** @type {{ version: number, groups?: Record<string, { id: string }[]>, items: LibraryItem[] }} */ (
+  const own = /** @type {{ version: number, groups?: Record<string, { id: string, name: Record<string, string> }[]>, items: LibraryItem[] }} */ (
     read('index.json', { version: 1, groups: {}, items: [] })
   );
   if (localIndex?.source === own) return localIndex.index;
@@ -105,13 +105,13 @@ export function resolveLibraryId(id) {
   return typeof id === 'string' && libraryIndex().items.some((item) => item.id === id) ? id : null;
 }
 
-/**
- * A shipped LUT look by slug or catalog id. Resolve only against the bundled index and files.
- * @param {string} id
- */
 /** Looks shipped before the current eight, by the look that took each one's place (a project or recipe naming one keeps working). */
+/** @type {Readonly<Record<string, string>>} */
 export const LEGACY_LOOKS = Object.freeze({ 'warm-film': 'golden-room', 'pastel-film': 'portra-film', 'clean-bright': 'clean-natural', moody: 'moody-night', mono: 'classic-chrome' });
 
+/** A shipped LUT look by slug or catalog id. Resolve only against the bundled index and files.
+ * @param {string} id
+ */
 export function bundledLook(id) {
   const named = currentLibraryPath(id).replace(/^(?:promptcut\/)?luts\//, '');
   const slug = Object.hasOwn(LEGACY_LOOKS, named) ? LEGACY_LOOKS[named] : named;
@@ -172,6 +172,22 @@ export function libraryFile(/** @type {unknown} */ rel) {
   if (typeof rel !== 'string' || !rel) return null;
   const file = located(rel);
   return file && statSync(file).isFile() ? file : null;
+}
+
+/** A still of a bundled effect for the drawer. Its transparent page sits over the current
+ * project frame. Use the same frame hook as the film, without starting the standalone loop. */
+export function effectTile(/** @type {string} */ html) {
+  const hold = `<script>
+window.filmHost = true;
+window.addEventListener('load', () => {
+  window.film?.frame?.(1.25);
+  for (const animation of document.getAnimations()) {
+    animation.currentTime = 1250;
+    animation.pause();
+  }
+}, { once: true });
+</script>`;
+  return html.replace(/<head\b[^>]*>/i, tag => tag + hold);
 }
 
 /** Where the starred things are kept in the shared prefs.json. */

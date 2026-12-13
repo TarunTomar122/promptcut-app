@@ -69,3 +69,19 @@ test('a clip is replaced from its family: a sound by a sound, a picture by a pic
   assert.equal(familyOfClip({ src: 'assets/take.mp4' }), 'picture');
   assert.equal(familyOfClip({ src: 'scenes/title.html' }), 'picture');
 });
+
+test('swapping an effect updates its controls and blend while keeping user edits and timing', () => {
+  const fx: Clip = { id: 'fx', src: 'effects/light-leak.html', at: 1.5, time: [0, 9.5], style: 'opacity: 0.6',
+    attrs: { 'data-props': '[]', 'data-link': 'pair' }, overrides: [{ fade: [0.4, 0.3] }, { at: 'h1', text: 'Hi' }] };
+  const props = JSON.stringify([{ name: 'Amount', type: 'var', var: '--amount' }]);
+  const sun = replaced(fx, 9500, { path: 'effects/sun.html', kind: 'mg', durationMs: 4000,
+    effect: { attrs: { 'data-props': props }, style: 'mix-blend-mode: screen' } }).clip;
+  assert.deepEqual(sun.time, [0, 9.5]);
+  assert.equal(sun.at, 1.5);
+  assert.equal(sun.attrs?.['data-props'], props);
+  assert.match(sun.style!, /mix-blend-mode: screen/);
+  assert.deepEqual(sun.overrides, [{ fade: [0.4, 0.3] }]);
+  const lens = replaced(sun, 9500, { path: 'effects/lens.html', kind: 'mg', effect: {} }).clip;
+  assert.deepEqual(lens.attrs, { 'data-link': 'pair' });
+  assert.equal(lens.style, 'opacity: 0.6');
+});

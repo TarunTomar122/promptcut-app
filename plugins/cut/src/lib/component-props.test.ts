@@ -1,7 +1,7 @@
 import { test as it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  freshName, propOf, propValue, propsAttr, propsOf, renamedProp, withProp, withPropValue, withPropsReset, withoutProp,
+  freshName, pageFields, propOf, propValue, propsAttr, propsOf, renamedProp, withProp, withPropValue, withPropsReset, withoutProp,
   type ComponentProp,
 } from './component-props.ts';
 
@@ -54,4 +54,38 @@ it('each property is filled in as an override, and back at its default leaves no
   const moved = [...o!, { at: '#other', t: [10, 0] as [number, number] }];
   assert.deepEqual(withPropsReset(moved, [title, photo, logo, accent]), [{ at: '#other', t: [10, 0] }]);
   assert.equal(withPropsReset(o, [title, photo, logo, accent]), null);
+});
+
+it('an original page offers independent fields without writing component metadata or mutating the source', () => {
+  const controls = {
+    vars: [],
+    texts: [
+      { at: '#topTitle', label: '#topTitle', value: 'First line' },
+      { at: '.label', n: 1, label: '', value: 'One' },
+      { at: '.label', n: 2, label: '', value: 'Two' },
+    ],
+    images: [{ at: '#print', label: '#print', src: 'photo.jpg', kind: 'img' as const }],
+  };
+  const fields = pageFields(controls, { text: 'Text', image: 'Image' });
+  assert.deepEqual(fields.map(p => p.name), ['Top title', 'Text', 'Text 2', 'Print']);
+  const overrides = withPropValue([], fields[2]!, 'Second');
+  assert.equal(propValue(overrides ?? [], fields[1]!), null);
+  assert.equal(propValue(overrides ?? [], fields[2]!), 'Second');
+  assert.equal(controls.texts[2]?.value, 'Two');
+  assert.equal(withPropsReset(overrides ?? [], fields), null);
+});
+
+it('discovers design values without claiming the clip clock, internal values or arbitrary CSS', () => {
+  const vars = Object.entries({
+    '--accent': 'tomato', '--title-font': '"Inter", sans-serif', '--fade-time': '450ms',
+    '--clip-length': '5s', '--pc-speed': '1', '--_private': '88px', '--shadow': '1px 4px 9px black',
+  }).map(([name, value]) => ({ name, value }));
+  const fields = pageFields({ vars, texts: [{ at: '#accent', label: '#accent', value: 'Words' }] },
+    { text: 'Text', image: 'Image' }, v => v === 'tomato');
+  assert.deepEqual(fields.map(p => p.name), ['Accent', 'Accent 2', 'Title font', 'Fade time']);
+  const next = withPropValue(withPropValue([], fields[1]!, '#112233')!, fields[3]!, '120ms');
+  assert.equal(propValue(next!, fields[1]!), '#112233');
+  assert.equal(propValue(next!, fields[3]!), '120ms');
+  assert.equal(withPropsReset(next!, fields), null);
+  assert.equal(vars[0]!.value, 'tomato');
 });

@@ -6,7 +6,7 @@
  * stopped for it), put it back in the composer to change it, or take it out.
  */
 import React from 'react';
-import type { PromptDisplay } from '@promptcut/shared';
+import type { PromptDisplay, Turn } from '@promptcut/shared';
 import { ArrowUp, Pencil, TriangleAlert, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { PromptWithPills } from './prompt-editor';
@@ -17,13 +17,14 @@ export interface QueuedBubble {
   display: PromptDisplay | null;
   /** what the agent will read, when there are no pills to show */
   text: string;
+  broll?: Turn['broll'];
   /** the pictures of its files' pills, by pill id */
   pictures?: ReadonlyMap<string, string>;
 }
 
 export function QueuedMessages({ items, paused, canSendNow, onSendNow, onEdit, onRemove }: {
   items: readonly QueuedBubble[];
-  /** a turn failed: they wait for Send now, said in a line above them */
+  /** a turn stopped or failed: they wait for Send now, said in a line above them */
   paused: boolean;
   canSendNow: boolean;
   onSendNow: (id: string) => void;
@@ -58,6 +59,9 @@ export function QueuedMessages({ items, paused, canSendNow, onSendNow, onEdit, o
             <p className="line-clamp-4 whitespace-pre-wrap break-words text-[13.5px] leading-[1.6] text-[var(--text-muted)]">
               {item.display ? <PromptWithPills display={item.display} {...(item.pictures ? { pictures: item.pictures } : {})} /> : item.text}
             </p>
+            {item.broll && <p className="mt-1 break-words text-[11px] text-[var(--text-muted)]" title={item.broll.style?.notes}>
+              B-roll · {item.broll.style?.name ?? 'Auto'}{item.broll.once ? ' · This message' : ''}
+            </p>}
           </div>
           {/* pulled right by the buttons' own inset, so the last glyph ends where the bubble does */}
           <div className="-mr-1 flex h-6 items-center gap-0.5 text-[11.5px] text-[var(--text-faint)]">

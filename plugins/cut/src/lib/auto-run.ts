@@ -4,7 +4,7 @@
  * builds on the edit as it is by then) (Auto Cut's `apply` and `modules`, a reel, a launch film, a
  * video made like another), what it is on and why it takes the time it does (the step's own words: "6:20 of 19:40
  * heard", the last words it heard), how far through it is, about how long is left, and its stop. Read from Auto Cut's
- * events (its `progress` and `run`) and, when the page opens mid-run, from its modules route (`running`, with each
+ * events (its `progress` and `run`) and, when the page opens mid-run, from its activity route (`running`, with each
  * step as last told).
  *
  * The time left: each step's usual length for a take this long (listening and checking take longer the longer the
@@ -12,9 +12,10 @@
  * scaled by how the steps so far went against theirs.
  */
 import React from 'react';
-import { pluginApi } from 'promptcut/studio';
+import { pluginApi, projectEvents } from 'promptcut/studio';
 
 const PLUGIN = 'autocut';
+const isCopy = (operation: string) => operation === 'reel' || operation === 'like-video';
 
 /** About how many seconds a step takes, for a take of `length` seconds (null: not known yet). */
 type Cost = number | ((length: number) => number);
@@ -29,16 +30,22 @@ const STEPS: Record<string, [id: string, label: string, cost: Cost][]> = {
   reel: [['reference', 'Studying the reference reel', 25], ['clips', 'Looking at your clips', 25], ['plan', 'Planning the edit', 30], ['faces', 'Finding your face', 15], ['build', 'Building your reel', 5]],
   launch: [['cut', 'Cutting your talk', (l) => 20 + l * 0.2], ['voice', 'Cleaning your voice', (l) => 8 + l * 0.05], ['plan', 'Planning the film', 30], ['archive', 'Finding archive footage', 150],
     ['screens', 'Cutting your screen recordings', 10], ['build', 'Building the film', 10], ['music', 'Laying the music', 6]],
-  'like-video': [['reference', 'Studying the video', 60], ['clips', 'Sorting your clips', 20], ['transcribe', 'Listening to your take', (l) => 6 + l * 0.14], ['plan', 'Planning cuts', 8],
-    ['voice', 'Cleaning your voice', (l) => 8 + l * 0.05], ['spots', 'Marking spots for B-roll', 15], ['arrange', 'Placing your B-roll', 20], ['music', 'Laying your music', 5]],
+
 };
 STEPS.modules = STEPS.apply!;
+STEPS.framing = [['prepare', 'Checking clips', 0]];
+STEPS.broll = [['prepare', 'Preparing clips', 0]];
+// The speech route emits the same nested steps as Auto Cut.
+STEPS['like-video'] = [
+  ['reference', 'Studying the video', 60], ['clips', 'Sorting your clips', 20],
+  ['edit', 'Editing your footage', 0], ...STEPS.apply!, ['music', 'Adding music', 5],
+];
 /* the sound balanced by itself after an edit (a track dropped on the timeline: what it is heard, the levels set) */
 STEPS.sound = [['mix', 'Balancing the sound', 6]];
 /* your own clips in Media placed as B-roll (Auto's Arrange, by itself when new clips land) */
 STEPS.arrange = [['arrange', 'Placing your B-roll', 30]];
 /** What the run is making, for the person. */
-const MAKING: Record<string, string> = { apply: 'Editing your video', modules: 'Updating your edit', reel: 'Making your reel', launch: 'Making your launch film', 'like-video': 'Making your video', sound: 'Balancing the sound', arrange: 'Placing your B-roll' };
+const MAKING: Record<string, string> = { framing: 'Timeline edit', broll: 'B-roll', apply: 'Editing your video', modules: 'Updating your edit', reel: 'Making your reel', launch: 'Making your launch film', 'like-video': 'Making your video', sound: 'Balancing the sound', arrange: 'Placing your B-roll' };
 /** What a run that says what it did is called once done. */
 const DONE: Record<string, string> = { sound: 'Sound balanced', arrange: 'B-roll placed' };
 /** The step such a run leaves in the edit history (Auto Cut's `record`): what its Undo takes back. */
@@ -63,6 +70,7 @@ export type AutoRun = {
   /** Stop the run: what it finished is kept; it is picked up again from Auto. */
   stop: () => Promise<void>;
   stopping: boolean;
+  stopFailed?: boolean;
   /** Just stopped by the person: said for a few seconds, with where to pick it up. */
   stopped?: boolean;
   /** Just finished by itself with something to say (what the sound balance set): said for a few seconds. */
@@ -90,6 +98,8 @@ const BACKGROUND: Record<string, Set<string>> = {
   'like-video': new Set(['reference', 'clips']),
   sound: new Set(['mix']),
   arrange: new Set(['arrange']),
+  framing: new Set(['prepare']),
+  broll: new Set(['prepare']),
 };
 /** Runs that go on by themselves (no Stop: undo puts back what they set). */
 const AUTOMATIC = new Set(['sound']);
@@ -196,7 +206,8 @@ const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).
 /** The run going on in `projectId` now, or null. */
 export function useAutoRun(projectId: string | null): AutoRun | null {
   const [seen, setSeen] = React.useState<Seen | null>(null);
-  const [stopping, setStopping] = React.useState<string | null>(null);
+  const [cancel, setCancel] = React.useState<{ id: string; status: 'asking' | 'stopping' | 'failed' | 'finishing' } | null>(null);
+  const refreshActivity = React.useRef<(() => void) | null>(null);
   /* what a run that just ended says for a few seconds: stopped by the person, or what the sound balance set */
   const [note, setNote] = React.useState<{ title: string; text: string; stopped: boolean; failed?: boolean; detail?: string; undo?: string } | null>(null);
   const work = useWork(projectId);
@@ -209,42 +220,80 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
   React.useEffect(() => {
     if (!projectId) return undefined;
     let alive = true;
+    let refreshId = 0, runVersion = 0, reviewVersion = 0;
+    const reviews = new Map<string, ReturnType<typeof startWork>>();
+    const showReview = (id: string, active: boolean) => {
+      if (active && !reviews.has(id)) reviews.set(id, startWork(projectId, 'B-roll', 'Checking frames', { now: true }));
+      if (!active) { reviews.get(id)?.end(); reviews.delete(id); }
+    };
     const api = pluginApi(PLUGIN, { project: projectId });
     type Told = { status?: string; at?: number; doneAt?: number; fromAt?: number; message?: string; said?: string; fraction?: number };
-    void api.get<{ running?: { requestId?: string; operation?: string; startedAt?: number; length?: number | null; steps?: Record<string, Told> } | null }>(`projects/${encodeURIComponent(projectId)}/modules`)
+    const refresh = () => {
+      const id = ++refreshId, atRun = runVersion, atReview = reviewVersion;
+      void api.get<{ reviews?: string[]; running?: { requestId?: string; operation?: string; stopping?: boolean; finishing?: boolean; startedAt?: number; length?: number | null; steps?: Record<string, Told> } | null }>(`projects/${encodeURIComponent(projectId)}/activity`)
       .then((got) => {
+        if (!alive || id !== refreshId) return;
+        if (reviewVersion === atReview) {
+          const active = new Set(got.reviews ?? []);
+          for (const key of reviews.keys()) if (!active.has(key)) showReview(key, false);
+          for (const key of active) showReview(key, true);
+        }
+        if (runVersion !== atRun) return;
         const r = got?.running;
-        if (!alive || !r?.operation || !STEPS[r.operation] || !r.requestId || endedRuns.current.has(r.requestId)) return;
+        if (!r) { setSeen(null); setCancel(null); return; }
+        if (!r.operation || !STEPS[r.operation] || !r.requestId || endedRuns.current.has(r.requestId)) return;
+        if (r.stopping || r.finishing) setCancel({ id: r.requestId, status: r.stopping ? 'stopping' : 'finishing' });
         /* opened mid-run: each step as last told */
         const steps = new Map<string, Step>();
         for (const [id, e] of Object.entries(r.steps ?? {})) {
           steps.set(id, { status: String(e.status ?? ''), at: e.at ?? Date.now(), ...(e.doneAt ? { done: e.doneAt } : {}), ...(e.fromAt ? { fromAt: e.fromAt } : {}),
             ...(e.message ? { message: e.message } : {}), ...(e.said ? { said: e.said } : {}), ...(typeof e.fraction === 'number' ? { fraction: e.fraction } : {}) });
         }
-        setSeen((now) => (now?.requestId === r.requestId ? now : { operation: r.operation!, requestId: r.requestId!, startedAt: r.startedAt ?? Date.now(), length: r.length ?? null, steps }));
+        setSeen({ operation: r.operation, requestId: r.requestId, startedAt: r.startedAt ?? Date.now(), length: r.length ?? null, steps });
       }, () => {});
-    const stop = api.events(projectId, (data) => {
+    };
+    const stop = projectEvents(projectId, event => {
+      if (event.type === 'project') { refresh(); return; }
+      if (event.type !== 'plugin' || event.plugin !== PLUGIN) return;
+      const data = event.data;
+      const review = data as { type?: string; id?: string; active?: boolean } | null;
+      if (review?.type === 'broll-review' && review.id) {
+        reviewVersion++;
+        showReview(review.id, Boolean(review.active));
+        return;
+      }
       const e = data as { type?: string; operation?: string; requestId?: string; step?: string; status?: string; message?: string; said?: string; fraction?: number; length?: number };
       if (!e || typeof e !== 'object' || !e.operation || !STEPS[e.operation] || !e.requestId) return;
+      runVersion++;
+      if (e.type === 'stopping') {
+        if (!endedRuns.current.has(e.requestId)) setCancel({ id: e.requestId, status: 'stopping' });
+        return;
+      }
       if (e.type === 'run') {
         endedRuns.current.add(e.requestId);
         setSeen((now) => (now?.requestId === e.requestId ? null : now));
-        setStopping(null);
+        setCancel((current) => current?.id === e.requestId ? null : current);
         const ended = e as { said?: string; error?: string; title?: string; undo?: string };
         /* what a run says it did, by its own `title` (face color fixed, and its Undo) or its operation's */
         const title = ended.title ?? DONE[e.operation], undo = ended.undo ?? UNDOES[e.operation];
-        if (e.status === 'stopped') setNote({ title: 'Stopped', text: 'Stopped. Auto on the left picks it up again.', stopped: true });
+        if (e.status === 'stopped') {
+          const reviewingCopy = isCopy(e.operation) && document.querySelector('[data-library-kind="autocut"][aria-pressed="true"]');
+          setNote(reviewingCopy ? null : { title: 'Stopped', text: e.operation === 'framing' ? 'Stopped before changing your edit.' : e.operation === 'broll' ? 'B-roll stopped. Your edit is unchanged.' : 'Stopped. Open Auto to continue.', stopped: true });
+        }
         else if (e.status === 'done' && ended.said && title) setNote({ title, text: ended.said, stopped: false, ...(undo ? { undo } : {}) });
         else if (e.operation === 'sound' && e.status === 'failed') setNote({ title: 'Sound not balanced', text: 'Couldn’t balance the sound', stopped: false, failed: true, ...(ended.error ? { detail: ended.error } : {}) });
         return;
       }
       if (e.type !== 'progress' || !e.step) return;
+      if (isCopy(e.operation)) setNote((prior) => prior?.stopped ? null : prior);
       setSeen((now) => {
         /* a run that goes by itself (the sound) never takes the place of an Auto run being shown */
         if (now && now.requestId !== e.requestId && AUTOMATIC.has(e.operation!) && !AUTOMATIC.has(now.operation)) return now;
         if (endedRuns.current.has(e.requestId!)) return now;
         const s: Seen = now && now.requestId === e.requestId ? now : { operation: e.operation!, requestId: e.requestId!, startedAt: Date.now(), length: null, steps: new Map() };
-        const steps = new Map(s.steps);
+        // The same request can switch from a reel to speech analysis. Its old
+        // steps no longer describe the edit or when the timeline is locked.
+        const steps = s.operation === e.operation ? new Map(s.steps) : new Map<string, Step>();
         const was = steps.get(e.step!);
         const finished = FINISHED.includes(String(e.status));
         /* when the step began counting (told 0): its pace is measured from there */
@@ -252,10 +301,20 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
         steps.set(e.step!, { status: String(e.status), at: was?.at ?? Date.now(), ...(finished ? { done: was?.done ?? Date.now() } : {}), ...(fromAt != null ? { fromAt } : {}),
           ...(e.message ?? was?.message ? { message: e.message ?? was?.message } : {}), ...(e.said ?? was?.said ? { said: e.said ?? was?.said } : {}),
           ...(typeof e.fraction === 'number' ? { fraction: e.fraction } : was?.fraction != null ? { fraction: was.fraction } : {}) });
-        return { ...s, length: typeof e.length === 'number' ? e.length : s.length, steps };
+        return { ...s, operation: e.operation!, length: typeof e.length === 'number' ? e.length : s.length, steps };
       });
     });
-    return () => { alive = false; stop(); setSeen(null); };
+    refreshActivity.current = refresh;
+    window.addEventListener('focus', refresh);
+    refresh();
+    return () => {
+      alive = false;
+      refreshActivity.current = null;
+      window.removeEventListener('focus', refresh);
+      stop();
+      for (const review of reviews.values()) review.end();
+      setSeen(null); setNote(null); setCancel(null); endedRuns.current.clear();
+    };
   }, [projectId]);
   /* the time left counts down between events; the card shows once the run is past its first moment */
   React.useEffect(() => {
@@ -264,11 +323,31 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
     const shown = setTimeout(() => tick((n) => n + 1), SHOW_AFTER_MS + 50);
     return () => { clearInterval(timer); clearTimeout(shown); };
   }, [seen]);
+  const stopStatus = cancel && cancel.id === seen?.requestId ? cancel.status : null;
+  // A dropped completion event should not strand the editor behind a Stop button.
+  React.useEffect(() => {
+    if (!stopStatus) return;
+    const timer = setInterval(() => refreshActivity.current?.(), 4000);
+    return () => clearInterval(timer);
+  }, [stopStatus]);
   const stopRun = React.useCallback(async () => {
-    if (!projectId || !seen) return;
-    setStopping(seen.requestId);
-    try { await pluginApi(PLUGIN, { project: projectId }).post(`projects/${encodeURIComponent(projectId)}/stop`, {}); } catch { setStopping(null); }
-  }, [projectId, seen]);
+    if (!projectId || !seen || (stopStatus && stopStatus !== 'failed')) return;
+    const id = seen.requestId;
+    setCancel({ id, status: 'asking' });
+    // A completion event (or another project's run) takes precedence over a late reply.
+    const answer = (status: 'stopping' | 'finishing' | 'failed') => {
+      setCancel(current => current?.id === id && current.status === 'asking' ? { id, status } : current);
+    };
+    try {
+      const reply = await pluginApi(PLUGIN, { project: projectId }).post<{ stopped: boolean; finishing?: boolean }>(
+        `projects/${encodeURIComponent(projectId)}/stop`, { requestId: id }, AbortSignal.timeout(5000));
+      answer(reply.stopped ? 'stopping' : reply.finishing ? 'finishing' : 'failed');
+      if (!reply.stopped) refreshActivity.current?.();
+    } catch {
+      answer('failed');
+      refreshActivity.current?.();
+    }
+  }, [projectId, seen, stopStatus]);
   /* stopped, or what the sound balance set: said a few seconds, then gone */
   React.useEffect(() => {
     if (!note) return undefined;
@@ -278,7 +357,7 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
   if (seen && seenId.current !== seen.requestId) { seenId.current = seen.requestId; seenAt.current = Date.now(); }
   /* work going on now is said over a note of what just ended (an undo over "Sound balanced"), and over a run in its
      first moment (a look being applied stays said while its run starts, never blinking off) */
-  const seenQuiet = Boolean(seen) && Date.now() - seenAt.current < SHOW_AFTER_MS && Date.now() - (seen?.startedAt ?? 0) < SHOW_AFTER_MS + 2000;
+  const seenQuiet = seen && !isCopy(seen.operation) && Date.now() - seenAt.current < SHOW_AFTER_MS && Date.now() - (seen?.startedAt ?? 0) < SHOW_AFTER_MS + 2000;
   if (work && (!seen || seenQuiet || work.over)) {
     return { operation: 'work', title: work.title, step: work.step, stage: null, said: null, left: null, progress: work.progress, why: null, blocking: false,
       stop: async () => {}, stopping: false, canStop: false, quiet: Date.now() - work.at < SHOW_AFTER_MS };
@@ -297,19 +376,24 @@ export function useAutoRun(projectId: string | null): AutoRun | null {
   const state = on ? seen.steps.get(on[0]) : undefined;
   /* between steps (one done, the next not begun) the last one's word holds */
   const blocking = !BACKGROUND[seen.operation]?.has(now);
-  const left = runLeft(seen, Date.now());
+  // Reference analysis and editor calls have no reliable duration. Only show
+  // measured progress for the active step when copying a style.
+  const measuredOnly = isCopy(seen.operation) || ['broll', 'framing'].includes(seen.operation);
+  const left = measuredOnly ? null : runLeft(seen, Date.now());
   const own = running && state?.message ? state.message : null;
   /* why it takes the time it does: only while it is hearing the take (not a change that reuses what it heard) */
   const long = seen.length != null && seen.length >= 300 && Boolean(seen.steps.get('transcribe')) && seen.steps.get('transcribe')?.status !== 'skipped';
   /* seen from its start (not a page opened mid-run) and under a second in */
-  const quiet = Date.now() - seenAt.current < SHOW_AFTER_MS && Date.now() - seen.startedAt < SHOW_AFTER_MS + 2000;
+  const quiet = !measuredOnly && Date.now() - seenAt.current < SHOW_AFTER_MS && Date.now() - seen.startedAt < SHOW_AFTER_MS + 2000;
   return {
     quiet,
     operation: seen.operation, title: MAKING[seen.operation] ?? 'Working on your video',
-    step: own ?? on?.[1] ?? 'Getting started', stage: own ? on?.[1] ?? null : null,
+    step: stopStatus === 'finishing' ? 'Finishing the edit' : own ?? on?.[1] ?? 'Getting started',
+    stage: own && !stopStatus ? on?.[1] ?? null : null,
     said: running && state?.said ? state.said : null,
-    left: left && !AUTOMATIC.has(seen.operation) ? saidLeft(left.seconds) : null, progress: left?.progress ?? null,
+    left: left && !AUTOMATIC.has(seen.operation) ? saidLeft(left.seconds) : null, progress: measuredOnly ? (running ? state?.fraction ?? null : null) : left?.progress ?? null,
     why: long ? `Your video is ${mmss(seen.length!)} long: listening to all of it takes the most time, then the cuts are checked and the captions written.` : null,
-    blocking, stop: stopRun, stopping: stopping === seen.requestId, canStop: !AUTOMATIC.has(seen.operation),
+    blocking, stop: stopRun, stopping: stopStatus === 'asking' || stopStatus === 'stopping',
+    stopFailed: stopStatus === 'failed', canStop: stopStatus !== 'finishing' && !AUTOMATIC.has(seen.operation),
   };
 }

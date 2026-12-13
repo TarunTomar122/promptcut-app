@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cueNodes, cuePlain, readVtt, writeVtt } from '../../lib/captions.mjs';
 import {
-  MIN_CUE_S, addCue, keepApart, resizeCues, setCueBlock, cueRule, cutIndex, joinText, mergeCues, moveCues, placeCues, removeCues, retimeCue, setCueRule, setCueText, splitCue, withIds,
+  MIN_CUE_S, trimSpokenCue, addCue, keepApart, resizeCues, setCueBlock, cueRule, cutIndex, joinText, mergeCues, moveCues, placeCues, removeCues, retimeCue, setCueRule, setCueText, splitCue, withIds,
 } from './caption-edits.ts';
 
 const FILE = `WEBVTT
@@ -190,4 +190,31 @@ test('rewriting across timed or styled spans does not guess where new words were
     assert.equal(setCueText(v, 'c1', 'Hello world').cues[0], v.cues[0], 'unchanged words keep the original cue');
     assert.equal(setCueText(v, 'missing', 'Other').cues[0], v.cues[0], 'other cues are untouched');
   }
+});
+
+test('a trim follows word onsets, including the surviving side of a word-timed cue across a cut', () => {
+  const line = '<00:00:01.000>North <00:00:01.400>by <00:00:01.800>east';
+  const cut = (a: number, b: number, ripple = true) => trimSpokenCue(line, 1000, 2400, a, b, ripple);
+  assert.deepEqual(cut(1400, 1800), { startMs: 1000, endMs: 2000, timedText: '<00:00:01.000>North <00:00:01.400>east' });
+  assert.deepEqual(cut(1000, 1550), { startMs: 1250, endMs: 1850, timedText: '<00:00:01.250>east' });
+  assert.deepEqual(cut(1000, 1550, false), { startMs: 1800, endMs: 2400, timedText: '<00:00:01.800>east' });
+  assert.deepEqual(cut(1400, 3000), { startMs: 1000, endMs: 1400, timedText: '<00:00:01.000>North' });
+  assert.equal(cut(900, 2500), null);
+  assert.equal(cut(1050, 3000), null, 'no 50 ms caption flash');
+});
+
+test('a linked trim never guesses the words of manual, rich text or malformed captions', () => {
+  for (const line of ['North by east', '<i>North</i>', '<00:00:01.000><b>North</b>', '<00:00:01.300>A <00:00:01.100>B', '<00:00:02.400>X']) {
+    assert.equal(trimSpokenCue(line, 1000, 2400, 1200, 2500, true), undefined);
+  }
+});
+
+test('repeated IDs cannot strand caption blocks after an edit or zoom', () => {
+  const vtt = readVtt(FILE);
+  const cues = [vtt.cues[1]!, { ...vtt.cues[1]!, start: 4, end: 5 }, { ...vtt.cues[0]!, id: 'c1' }];
+  const fixed = withIds({ ...vtt, cues });
+  assert.deepEqual(fixed.cues.map(c => c.id), ['c1', 'b', 'c2']);
+  assert.deepEqual(cueRule(fixed, '::cue(#c2)'), { color: '#ffd400' });
+  assert.deepEqual(withIds(fixed), fixed);
+  assert.equal(cues[1]!.id, 'b');
 });

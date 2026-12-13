@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Loader2, Pause, Play, Plus, Volume2, VolumeX
 import { filmApi, formatTimecode, frameMs, Player, Preview, snapToFrame, stepFrames, type FilmInfo, type PreviewHandle } from '@promptcut/film/page';
 import { useT } from 'promptcut/studio/react';
 import { clampView, filmFrameUrl, momentAt, stepFor, STRIP_WHOLE, stripZoomMax, viewShowing, type StripView } from '../../lib/export-moments';
-import { EXPORT_RANGE_MAX, parseExportTime, readExportRange, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
+import { EXPORT_RANGE_MAX, exportEdgeText, parseExportTime, readExportRange, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
 import { ExportTimeInput } from './ExportTimeInput';
 import { Filmstrip, FilmstripZoom, useFilmFrames } from './MomentPicker';
 
@@ -38,6 +38,10 @@ export function RangePicker({ projectId, totalMs, fps, stage, boundaries, value,
   const [muted, setMuted] = React.useState(false);
   const sequence = React.useRef(0);
   const root = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    // Keep the scope switch and both edges in view when the picker opens.
+    root.current?.parentElement?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }, []);
   const stripRef = React.useRef<HTMLDivElement>(null);
   const [stripW, setStripW] = React.useState(0);
   const [view, setViewRaw] = React.useState<StripView>(STRIP_WHOLE);
@@ -66,7 +70,7 @@ export function RangePicker({ projectId, totalMs, fps, stage, boundaries, value,
     ...(activeRange ? [url(activeRange.fromMs)] : []),
     ...[...cells].sort((a, b) => Math.abs(a.ms - cursor) - Math.abs(b.ms - cursor)).map((cell) => url(cell.ms)),
     ...picks.flatMap((part) => part.read ? [url(part.read.fromMs)] : []),
-  ]);
+  ], root);
   const now = React.useCallback(() => player.time(), [player]);
   const seek = React.useCallback((at: number) => {
     const ms = Math.max(0, Math.min(totalMs, at));
@@ -133,11 +137,11 @@ export function RangePicker({ projectId, totalMs, fps, stage, boundaries, value,
     if (edge === 'from') {
       const from = Math.max(0, Math.min(at, totalMs - step));
       const to = Math.min(totalMs, Math.max(parseExportTime(active?.to ?? '', fps) ?? totalMs, from + step));
-      patch({ from: String(from / 1000), to: String(to / 1000) });
+      patch({ from: exportEdgeText(from, fps), to: exportEdgeText(to, fps) });
     } else {
       const to = Math.min(totalMs, Math.max(step, at));
       const from = Math.max(0, Math.min(parseExportTime(active?.from ?? '', fps) ?? 0, to - step));
-      patch({ from: String(from / 1000), to: String(to / 1000) });
+      patch({ from: exportEdgeText(from, fps), to: exportEdgeText(to, fps) });
     }
   };
   const typeEdge = (edge: 'from' | 'to', text: string) => {
@@ -149,7 +153,7 @@ export function RangePicker({ projectId, totalMs, fps, stage, boundaries, value,
     if (value.length >= EXPORT_RANGE_MAX) return;
     const next = activeRange && cursor >= activeRange.fromMs && cursor < activeRange.toMs ? activeRange.toMs : cursor;
     const from = Math.max(0, snapToFrame(next < totalMs - frameMs(1, fps) ? next : 0, fps));
-    const part = { id: `range-${Date.now()}-${++sequence.current}`, from: String(from / 1000), to: String(Math.min(totalMs, from + 3000) / 1000) };
+    const part = { id: `range-${Date.now()}-${++sequence.current}`, from: exportEdgeText(from, fps), to: exportEdgeText(Math.min(totalMs, from + 3000), fps) };
     onChange([...value, part]);
     setActiveId(part.id);
   };
@@ -213,13 +217,16 @@ export function RangePicker({ projectId, totalMs, fps, stage, boundaries, value,
   ) : null;
 
   return (
-    <div ref={root} tabIndex={0} onKeyDown={onKey} className="mt-2 grid min-w-0 gap-6 outline-none lg:grid-cols-[minmax(0,1fr)_272px]">
+    <div ref={root} tabIndex={0} onKeyDown={onKey} className="mt-2 grid min-w-0 gap-4 outline-none min-[740px]:grid-cols-[minmax(0,1fr)_212px] lg:grid-cols-[minmax(0,1fr)_272px] lg:gap-6">
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-col items-center gap-2">
           <div className="relative w-full overflow-hidden border border-[var(--border)] bg-black" aria-label={t('plugin.cut.exportCenter.rangePreview')}
-            style={{ aspectRatio: `${stage.w} / ${stage.h}`, maxWidth: `calc(min(56dvh, 620px, max(180px, 100dvh - 380px)) * ${stage.w / stage.h})` }}>
+            style={{ aspectRatio: `${stage.w} / ${stage.h}`, maxWidth: `calc(min(56dvh, 620px, max(124px, 100dvh - 460px)) * ${stage.w / stage.h})` }}>
             {folder && !failed ? <Preview ref={preview} folder={folder} stage={stage} time={now} fps={fps} onInfo={onInfo} onError={(message) => { if (message) setFailed(true); }} /> : null}
-            {!folder && !failed && <div className="absolute inset-0 flex items-center justify-center"><Loader2 size={20} className="animate-spin text-white/60" /></div>}
+            {!ready && !failed && <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-black/50 text-[12px] text-white">
+              <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />
+              {t('plugin.cut.exportCenter.frameLoading')}
+            </div>}
             {failed && <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center text-[12px] text-white/70">
               {t('plugin.cut.exportCenter.rangePreviewFailed')}
               <button type="button" onClick={() => setAttempt((n) => n + 1)} className="rounded-lg border border-white/30 px-3 py-1">{t('plugin.cut.exportCenter.rangeRetry')}</button>
@@ -248,7 +255,8 @@ export function RangePicker({ projectId, totalMs, fps, stage, boundaries, value,
           view={view}
           setView={setView}
           msPerPx={msPerPx}
-          cells={cells.map((cell) => ({ ...cell, src: frames.get(url(cell.ms)) }))}
+          frames={frames}
+          cells={cells.map((cell) => ({ ...cell, url: url(cell.ms) }))}
           cellStep={cellStep}
           totalMs={totalMs}
           fps={fps}

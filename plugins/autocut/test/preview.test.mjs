@@ -278,6 +278,33 @@ test('look cache deduplicates pending encodes, caps workers, evicts least recent
   assert.equal(await get('broken.jpg'), 'broken.jpg');
 });
 
+test('an ordinary timeline edit does not opt into Sound, an explicitly enabled project still balances', async t => {
+  const root = await fixture(t);
+  await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=30:d=3',
+    '-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=48000:d=3',
+    '-af', 'volume=0.05', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', join(root, source)]);
+  const { call, events } = await api(root);
+  const path = join(root, 'film.html');
+  const text = await readFile(path, 'utf8');
+  assert.deepEqual(await call('POST', 'live-sound', {}), { changed: false });
+  assert.equal(await readFile(path, 'utf8'), text);
+  assert.deepEqual(events, []);
+  const { withSoundSetting } = await import('../sound.mjs');
+  await writeFile(path, withSoundSetting(film, text, { on: true, music: 'medium' }));
+  const enabled = await readFile(path, 'utf8');
+  assert.deepEqual(await call('POST', 'live-sound', { revision: 'older-film' }), { changed: false });
+  assert.equal(await readFile(path, 'utf8'), enabled);
+  assert.deepEqual(events, []);
+  const revision = (await film.readProjectFilm(root)).rev;
+  const result = await call('POST', 'live-sound', { revision });
+  const mixed = await film.readProjectFilm(root);
+  assert.notEqual(mixed.rev, revision);
+  assert.deepEqual(result, { changed: true, revision: mixed.rev });
+  assert.ok(events.some(e => e.operation === 'sound' && e.status === 'running'));
+  assert.equal(events.filter(e => e.label === 'Balance sound').length, 1);
+  assert.deepEqual(await call('POST', 'live-sound', {}), { changed: false });
+});
+
 test('a look put on a cut never balances its sound behind it, even a project never balanced here: its Undo is the last step', async (t) => {
   const root = await fixture(t);
   /* a take with a voice in it (a tone where words would be) */
@@ -299,4 +326,79 @@ test('a look put on a cut never balances its sound behind it, even a project nev
   /* the check the editor asks for after any change of the film */
   assert.deepEqual(await fresh.call('POST', 'live-sound', {}), { changed: false });
   assert.deepEqual(fresh.events.filter(({ type }) => type === 'edit-step').map(({ label }) => label), ['Auto Cut'], 'the look, alone');
+});
+
+test('Home gets acceptance separately from failure and a late Stop cannot cancel a different copy', { timeout: 10000 }, async (t) => {
+  const root = await fixture(t, []);
+  const before = await film.readProjectFilm(root);
+  const ended = Promise.withResolvers();
+  const { call } = await api(root, (event) => {
+    if (event.type === 'run' && event.requestId === 'copy-1') ended.resolve(event);
+  });
+  const input = { requestId: 'copy-1', reference: 'assets/inspiration/gone.mp4' };
+  await assert.rejects(call('POST', 'like-video', { ...input, reference: '' }, { start: '1' }));
+  assert.deepEqual(await call('POST', 'like-video', input, { start: '1' }), { requestId: 'copy-1', started: true });
+  assert.deepEqual(await call('POST', 'stop', { requestId: 'previous' }), { stopped: false });
+  assert.equal((await ended.promise).status, 'failed');
+  const state = await call('GET', 'modules');
+  assert.equal(state.running, null);
+  assert.equal(state.lastRun.operation, 'like-video');
+  assert.equal(state.lastRun.requestId, input.requestId);
+  assert.equal(state.lastRun.status, 'failed');
+  assert.ok(state.lastRun.error);
+  await assert.rejects(call('POST', 'like-video', { ...input, requestId: 'copy-2' }));
+  assert.equal((await film.readProjectFilm(root)).rev, before.rev);
+});
+
+test('a cancelled or stale reel cannot replace later changes even with replacement enabled', async (t) => {
+  const { writeReel } = await import('../reel/build.mjs');
+  const root = await fixture(t);
+  const before = await film.readProjectFilm(root);
+  await inspectorStyle(root, 'opacity: 0.75');
+  const manual = await film.readProjectFilm(root);
+  const built = { value: before.value, vtt: 'WEBVTT\n' };
+  await assert.rejects(writeReel(root, built, { replace: true, expectedRev: before.rev }), /timeline changed/i);
+  await assert.rejects(writeReel(root, built, { replace: true, expectedRev: manual.rev,
+    signal: AbortSignal.abort(new Error('Stopped.')) }), /Stopped/);
+  assert.equal((await film.readProjectFilm(root)).text, manual.text);
+  await assert.rejects(readdir(join(root, 'captions')), { code: 'ENOENT' });
+});
+
+test('Launch on Home confirms acceptance, preserves validation and keeps errors available to the editor', { timeout: 10000 }, async (t) => {
+  const root = await fixture(t, []);
+  const ended = Promise.withResolvers();
+  const { call } = await api(root, (event) => {
+    if (event.type === 'run' && event.requestId === 'launch-1') ended.resolve(event);
+  });
+  const input = { requestId: 'launch-1', source: 'assets/missing.mp4' };
+  await assert.rejects(call('POST', 'launch', { ...input, source: '' }, { start: '1' }));
+  assert.deepEqual(await call('POST', 'launch', input, { start: '1' }), { requestId: 'launch-1', started: true });
+  assert.equal((await ended.promise).status, 'failed');
+  const state = await call('GET', 'modules');
+  assert.equal(state.lastRun.operation, 'launch');
+  assert.equal(state.lastRun.status, 'failed');
+  assert.ok(state.lastRun.error);
+  await assert.rejects(call('POST', 'launch', { ...input, requestId: 'launch-2' }));
+});
+
+test('Stop before the first frame settles the pending Home request and leaves the film intact', { timeout: 3500 }, async (t) => {
+  const root = await fixture(t, [], true);
+  const before = await film.readProjectFilm(root);
+  const { call } = await api(root);
+  const requestId = 'cancel-at-start';
+  const start = call('POST', 'start', { source, requestId, modules: disabled });
+  const stopped = await call('POST', 'stop', { requestId });
+  assert.equal(stopped.stopped, true);
+  assert.deepEqual(await start, { requestId, stopped: true });
+  assert.equal((await film.readProjectFilm(root)).rev, before.rev);
+  assert.equal((await call('GET', 'modules')).running, null);
+});
+
+test('a late Home request cannot start a cut over a populated timeline', async (t) => {
+  const root = await fixture(t, undefined, true);
+  const { call } = await api(root);
+  const before = await film.readProjectFilm(root);
+  await assert.rejects(call('POST', 'start', { source, requestId: 'late-start', modules: disabled }), { status: 409 });
+  assert.equal((await film.readProjectFilm(root)).rev, before.rev);
+  assert.equal((await call('GET', 'modules')).running, null);
 });

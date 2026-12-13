@@ -10,12 +10,12 @@ import { applyModules, EDITED } from '../edit.mjs';
 const film = await library('film');
 const off = { cuts: { on: false }, captions: { on: false }, broll: { on: false }, look: { on: false }, mirror: { on: false } };
 
-async function project(t) {
+async function project(t, { silent = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'promptcut-restyle-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'assets'));
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30',
-    '-f', 'lavfi', '-i', 'anullsrc=channel_layout=mono:sample_rate=48000', '-t', '8', '-c:v', 'libx264', '-c:a', 'aac', join(root, 'assets/source.mp4')]);
+    ...(silent ? [] : ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=mono:sample_rate=48000']), '-t', '8', '-c:v', 'libx264', '-c:a', 'aac', join(root, 'assets/source.mp4')]);
   await writeFile(join(root, 'film.html'), '<!doctype html><meta name="viewport" content="width=1080,height=1920"><section><video id="host" src="assets/source.mp4#t=0,8"></video></section>');
   return root;
 }
@@ -143,4 +143,39 @@ test('a look strength changed keeps its place in a hand-graded chain: the person
   assert.notEqual(now[1], was);
   assert.match(now[1], /^looks\/autocut-[a-f0-9]{24}\.cube$/);
   assert.deepEqual([now[0], now[2], now[3]], [input, own, output], 'the new look where the old one was, the correction still after it');
+});
+
+test('Sound and Mirror in one settings change keep a manual trim and share one history entry', async (t) => {
+  const root = await project(t);
+  await applyModules(root, { clipId: 'host', modules: off });
+  await film.changeProjectFilm(root, (value) => {
+    value.tracks[0].clips[0].time = [1, 6];
+    return { value };
+  });
+  const before = await film.readProjectFilm(root);
+  const history = [], steps = [];
+  const result = await applyModules(root, {
+    clipId: 'host', updateOnly: true, modules: { sound: { on: false }, mirror: { on: true } },
+  }, { progress: e => steps.push(e.step), onHistory: h => history.push(h) });
+  const after = await film.readProjectFilm(root);
+  assert.equal(result.kept, 'edits');
+  assert.deepEqual(after.value.tracks[0].clips[0].time, [1, 6]);
+  assert.match(after.value.tracks[0].clips[0].style, /--pc-flip-x:\s*-1/);
+  assert.match(after.text, /promptcut-sound" content="off:medium"/);
+  assert.deepEqual([...new Set(steps)].sort(), ['look', 'sound']);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].before.text, before.text);
+  assert.equal(history[0].after.text, after.text);
+});
+
+test('a caption setting without saved speech never falls through to a recut', async (t) => {
+  const root = await project(t, { silent: true });
+  await applyModules(root, { clipId: 'host', modules: off });
+  const before = await film.readProjectFilm(root);
+  const steps = [];
+  await assert.rejects(applyModules(root, {
+    clipId: 'host', updateOnly: true, modules: { captions: { on: true } },
+  }, { progress: e => steps.push(e) }), /New captions/);
+  assert.ok(steps.every(step => step.status === 'skipped'), 'no speech analysis or cuts ran');
+  assert.equal((await film.readProjectFilm(root)).text, before.text);
 });

@@ -4,18 +4,17 @@
  * (studio/ui/src/i18n), so these live beside the dialog rather than in the plugin's word list.
  */
 export const EXPORT_COPY = {
-  destinationTitle: 'Where is it going?',
-  videoDesc: 'Pick a destination and the size, shape and frame rate are set for you.',
+  destinationTitle: 'Video settings',
+  videoDesc: 'Choose a format. You can fine-tune the details in Advanced.',
   /* the preset cards */
-  cardOriginal: 'Original',
-  cardOriginalSub: 'your project’s shape',
+  cardOriginal: 'Project shape',
   cardYoutube: 'YouTube & X',
   cardX: 'X / Twitter',
   cardVertical: 'Shorts / Reels',
   cardCustom: 'Custom',
-  cardCustomSub: 'Your own settings',
+  cardCustomSub: 'Set manually',
   /* the plain summary of what comes out */
-  summaryTitle: 'You’ll get',
+  summaryTitle: 'Output',
   summaryPicture: 'Picture',
   summarySound: 'Sound',
   summarySubtitles: 'Subtitles',

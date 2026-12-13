@@ -34,6 +34,7 @@ import { LibraryDrawer, type LibraryActions } from '@/components/library/Library
 import { PluginsWindow } from '@/components/PluginsWindow';
 import { closePlugins, openPlugins } from '@/lib/plugins-window';
 import { sourcesApi } from '@/lib/project-sources';
+import { createMediaImports, fileImports } from '@/lib/media-imports';
 import { MediaPool, type ImportProgress } from '@/components/MediaPool';
 import { OtherProjectMedia } from '@/components/OtherProjectMedia';
 import { AssetViewer, type Viewed } from '@/components/viewer/AssetViewer';
@@ -211,7 +212,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   React.useEffect(() => {
     if (!projectId) return;
     let live = true;
-    void sourcesApi.skills(projectId).then((list) => {
+    void sourcesApi.initialSkills(projectId).then((list) => {
       const waiting = list.filter((k) => k.waits).length;
       if (live && waiting) showToast(t('assetDrawer.projectSkillsWaiting').replace('{n}', String(waiting)), { label: t('assetDrawer.reviewAndAllow'), run: () => openPlugins() });
     }, () => {});
@@ -235,7 +236,8 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       (id) => switchMedia(`library:collection:${id}`)), { id: 'lib-sep', separator: true } as const] : []),
   ];
   /* what of the library this film has taken: the Library's files in it, the film's files from it (marked both ways) */
-  const film = useProjectAssets(projectId, scopedListing);
+  // A probe, proxy or filter changes the visible listing, never which assets the project took.
+  const film = useProjectAssets(projectId, frame.rawListing);
   const kindWord = (file: WorkspaceResource) => file.kind === 'mg' ? t('assets.kindPage') : file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
   const libraryBadge = (file: WorkspaceResource) => {
     const stars = savedListing.meta[file.path]?.rating ?? 0;
@@ -244,6 +246,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   };
   /* the film's files that came from the Library: said so on their tiles */
   const filmBadge = (file: WorkspaceResource) => film.fromLibrary.has(file.path) ? `${t('assetDrawer.railLibrary')} · ${kindWord(file)}` : undefined;
+  const projectImports = React.useMemo(() => createMediaImports(frame.listFiles), [frame.listFiles]);
   const otherProjects = useOtherProjects(projectId, mediaScope.startsWith('other:'));
   /* another project's files opened (a double click): the asset viewer over the page, among the others of it */
   const [viewing, setViewing] = React.useState<{ list: Viewed[]; at: number } | null>(null);
@@ -312,6 +315,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
     <MediaPool
       key={mediaScope}
       projectId={projectId}
+      imports={projectImports}
       listing={only(kinds, scopedListing)}
       sources={mediaSources}
       usedSrcs={library?.usedSrcs}
@@ -354,7 +358,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
           <LibraryDrawer media={media} mediaScope={mediaScope} onMediaScope={switchMedia} mediaRequest={revealMedia?.seq} actions={actions}
             tried={library?.tried ?? null} templateStatus={library?.templateStatus ?? NO_STATUS} previewBar={libraryHere ? library?.preview.bar ?? null : null} previewPicture={libraryHere ? library?.preview.picture ?? null : null} dismissRef={library?.preview.dismissRef ?? noDismiss}
             onPreviewStart={libraryHere ? library?.preview.begin ?? nothing : pauseWorkbench} onDownloadFailed={onLibraryDownloadFailed} shown={paneOpen} under={pane.under} beside={pane.beside}
-            onUpload={(files, into) => { if (into === 'project') void onImport(files, 'assets', () => {}); else void savedImport(files, into, () => {}).catch((e: unknown) => toast.showError(e instanceof Error ? e.message : String(e))); }}
+            onUpload={(files, into) => { if (into === 'project') projectImports.add(fileImports(files, '', 'assets', onImport)); else void savedImport(files, into, () => {}).catch((e: unknown) => toast.showError(e instanceof Error ? e.message : String(e))); }}
             onKeep={(path, name, into) => saveFiles([{ path, name } as WorkspaceResource], into)}
             captions={library?.captions} covers={library?.covers} recorder={library?.recorder}
             projectId={projectId} folder={loaded.project.path}

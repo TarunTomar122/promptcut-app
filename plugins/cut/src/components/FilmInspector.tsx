@@ -15,7 +15,7 @@
  * banner.
  */
 import * as React from 'react';
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine, Check, CircleAlert, Copy, Diamond, Gauge, Link2, Maximize2, MessageSquarePlus, MousePointerClick, MoveHorizontal, Play, Replace, RotateCcw, Scissors, Search, Unlink2, Waypoints, X } from 'lucide-react';
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine, Check, CircleAlert, Copy, Diamond, Gauge, Link2, Maximize2, MessageSquarePlus, MousePointerClick, MoveHorizontal, Pause, Play, Replace, RotateCcw, Scissors, Search, Unlink2, Volume2, VolumeX, Waypoints, X } from 'lucide-react';
 
 import { compactScale, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmFrameOf, filmFrameRatio, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, formatTimecode, FRAME_RATES, isSvgTextTag, parseFilmDocLoc, scalePair, sourceLocBare, speedText, timecodeFps, useTimecodeFps, withDeclarations, type ClipLook, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock } from '@promptcut/film/page';
 import { isFilterLayer, isTextClip, type MotionBlur } from '@promptcut/film/page';
@@ -26,6 +26,7 @@ import { groupDragged, wrapDeg, type GroupDrag } from '../lib/stage-gesture';
 import type { OverrideGeometry } from '../lib/film-overrides';
 import { plainClipRefusal, type ClipEdit } from '../lib/film-clip-edits';
 import { clipFieldPart, clipFields, compactBox, transformOf } from '../lib/stage-clip';
+import { volumeTargets } from '../lib/clip-volume';
 import { dbToVolume, VOLUME_DB_MAX, VOLUME_DB_MIN, volumeToDb } from '../lib/loudness';
 import { useTimelinePrefs } from '../lib/timeline-prefs';
 import { ContextMenu, MenuSelect, Tooltip, type ContextMenuEntry } from 'promptcut/studio/ui';
@@ -110,6 +111,8 @@ export interface ManySpeed {
   /** How long they last together now, first start to last end (ms), and at a speed. */
   spanMs: number;
   spanAt: (speed: number) => number;
+  /** A single take with its linked audio, aligned and unlocked. */
+  linked?: { ms: number; speech: boolean; trim: (ms: number) => Promise<string | null> };
   /** Writes it; what comes back says why not (null: written). */
   onCommit: (speed: number) => Promise<string | null>;
 }
@@ -163,9 +166,11 @@ type MotionBlurControls = { value?: MotionBlur; onChange: (value: MotionBlur) =>
 export const FilmInspector = React.memo(function FilmInspector({
   element,
   clips,
+  links,
   mainTrack,
   speedFloorOf,
   manySpeedOf,
+  brollStyle,
   onRetimeFilm,
   onEditClips,
   width,
@@ -227,10 +232,12 @@ export const FilmInspector = React.memo(function FilmInspector({
    * stop at the clip after them. 0 when nothing stops it.
    */
   speedFloorOf?: (block: TimelineBlock) => number;
+  links?: ReadonlyMap<string, string> | undefined;
   /** Several clips' speed, set on all of them at once; null when none of them takes one. */
   manySpeedOf?: (blocks: readonly TimelineBlock[]) => ManySpeed | null;
   /** Opens the whole film's speed (nothing selected): Change film speed. */
   onRetimeFilm?: () => void;
+  brollStyle?: string;
   /** Writes clip properties, through the same queue as dragging on the timeline. Resolves to an error when refused. */
   onEditClips?: (edits: ClipEdit[]) => Promise<string | null>;
   /** The pane's width (dragged at the divider beside the viewer). */
@@ -390,6 +397,7 @@ export const FilmInspector = React.memo(function FilmInspector({
         ) : many ? (
           <MultiClipPanel
             blocks={many}
+            links={links}
             {...(manySpeedOf ? { manySpeedOf } : {})}
             onEdit={onEditClips}
             stage={stageSize}
@@ -404,7 +412,7 @@ export const FilmInspector = React.memo(function FilmInspector({
         ) : geometry?.kind === 'group' && geometry.group ? (
           <GroupPanel geometry={geometry} group={geometry.group} layers={layers} onEditLayers={onEditLayers} {...(onPlaceLayers ? { onPlace: onPlaceLayers } : {})} t={t} />
         ) : spot ? (
-          <SpotPanel spot={spot} {...(motion ? { seek: motion.onSeek } : {})} />
+          <SpotPanel key={spot.marker.id} styleName={brollStyle} spot={spot} {...(motion ? { seek: motion.onSeek } : {})} />
         ) : (
           <FilmPanel t={t} stage={stageSize} draft={canvasDraft} film={film ?? null} onCanvas={onCanvas} onCanvasPreview={onCanvasPreview} original={canvasOriginal ?? null} rate={rate ?? null} exportMotionBlur={exportMotionBlur} {...(onRetimeFilm ? { onRetime: onRetimeFilm } : {})} />
         )}
@@ -1499,7 +1507,7 @@ function ClipPanel({
   const propsHost = React.useMemo(
     () => (block.kind === 'mg' && docLoc && propsHostOf ? propsHostOf(block) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [propsHostOf, block.clipId, block.kind, docLoc],
+    [propsHostOf, block.clipId, block.kind, block.src, docLoc],
   );
 
   return (
@@ -1526,7 +1534,10 @@ function ClipPanel({
             /* vh is interpreted against the saved box; a live text preview refits its box on each keystroke. */
             <TextInspector host={propsHost} boxH={own ? computedGeometry(block, own, stage).h : undefined} commit={(next) => commit([{ loc: loc!, prop: 'overrides', value: (next.length ? next : null) as unknown as Record<string, unknown> | null }])} />
           ) : propsHost ? (
-            <PropertiesSection host={propsHost} commit={(next) => commit([{ loc: loc!, prop: 'overrides', value: next as unknown as Record<string, unknown> | null }])} />
+            <PropertiesSection key={`props:${block.clipId}:${block.src}`} host={propsHost}
+              onPicture={!motion || (motion.playheadMs >= block.startMs - 1 && motion.playheadMs < block.endMs)}
+              showClip={() => motion?.onSeek((block.startMs + block.endMs) / 2)}
+              commit={(next) => commit([{ loc: loc!, prop: 'overrides', value: next as unknown as Record<string, unknown> | null }])} />
           ) : null}
           {/* a video's few controls first (volume, speed, zoom, fit or fill); the full sections under them fold away */}
           {quick ? (
@@ -1625,7 +1636,8 @@ function ClipPanel({
           {block.anchor?.move || block.anchor?.resize === 'end' ? <TimingSection t={t} block={block} onMain={onMain} {...(speedFloor != null ? { speedFloor } : {})} commit={commit} /> : null}
           {blockHasVolume(block) ? (
             <Section id="sound" title={t('plugin.cut.inspector.sound')}>
-              <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))} />
+              <VolumeField value={linearVolumeOf(block)} t={t} onCommit={(apply) => commit(volumeEdits([block], apply))}
+                onUnmute={() => commit([{ loc: block.loc!, prop: 'clipMute', value: false }])} />
             </Section>
           ) : null}
           {block.kind === 'mg' && docLoc && pageChangesOf ? (
@@ -2193,7 +2205,7 @@ function SourceBar({ t, block, timecode, onSlip, onCommit, maxDurSec, trimTo }: 
 }
 
 /** Volume: dB (0 = as is) on a slider, as the ear hears it; adjusted by ear, so dragging beats typing. */
-function VolumeField({ value, onCommit, t }: { value: number | Mixed; onCommit: (apply: FieldApply) => void; t: T }) {
+function VolumeField({ value, onCommit, onUnmute, t }: { value: number | Mixed; onUnmute?: (() => void) | null; onCommit: (apply: FieldApply) => void; t: T }) {
   return (
     <>
       <SliderField
@@ -2207,8 +2219,8 @@ function VolumeField({ value, onCommit, t }: { value: number | Mixed; onCommit: 
         fieldWidth={72}
         onCommit={(_, apply) => onCommit(apply)}
       />
-      {value !== MIXED && value <= 0 ? (
-        <button type="button" data-volume-restore="" onClick={() => onCommit(() => 0)}
+      {value !== MIXED && value <= 0 && onUnmute !== null ? (
+        <button type="button" data-volume-restore="" onClick={onUnmute ?? (() => onCommit(() => 0))}
           className="mt-1 flex items-center gap-1 px-0.5 text-[12px] text-[var(--text-muted)] hover:text-[var(--text)]">
           <RotateCcw size={11} />{t('plugin.cut.timeline.menuUnmute')}
         </button>
@@ -2298,8 +2310,9 @@ function placedOf(block: TimelineBlock, stage: { w: number; h: number }): Placed
  * "Mixed" where they differ.
  */
 function MultiClipPanel({
-  blocks, manySpeedOf, onEdit, stage, clipLookOf, onPreviewLook, fades, templateSection, colorHost,
+  blocks, links, manySpeedOf, onEdit, stage, clipLookOf, onPreviewLook, fades, templateSection, colorHost,
 }: {
+  links?: ReadonlyMap<string, string> | undefined;
   /** Their speed, set on all of them at once (FilmInspector manySpeedOf). */
   manySpeedOf?: (blocks: readonly TimelineBlock[]) => ManySpeed | null;
   colorHost?: ColorHost;
@@ -2313,6 +2326,8 @@ function MultiClipPanel({
 }) {
   const t = useT();
   const [refusal, setRefusal] = React.useState<string | null>(null);
+  const [savingTrim, setSavingTrim] = React.useState<{ id: string; seconds: number } | null>(null);
+  const trimming = React.useRef(false);
   const commit = (edits: ClipEdit[]) => {
     if (!onEdit || !edits.length) return;
     setRefusal(null);
@@ -2332,15 +2347,19 @@ function MultiClipPanel({
     }
   }
   const look = targets.length === blocks.length ? clipsLook(targets, commit, onPreviewLook) : null;
-  const volumeAll = Boolean(onEdit) && blocks.every((b) => b.loc && blockHasVolume(b));
-  const volume = volumeAll && blocks.every((b) => linearVolumeOf(b) === linearVolumeOf(blocks[0]!)) ? linearVolumeOf(blocks[0]!) : MIXED;
   /* the magnet and linkage decide what follows the clips: worked out again when they are switched */
   const { magnet, linkage } = useTimelinePrefs();
+  const fps = useTimecodeFps();
   const speeds = React.useMemo(
     () => (onEdit && manySpeedOf ? manySpeedOf(blocks) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read through readTimelinePrefs by manySpeedOf
     [onEdit, manySpeedOf, blocks, magnet, linkage],
   );
+
+  const sounds = volumeTargets(blocks, links);
+  const linkedAudio = sounds !== blocks && sounds.every(b => b.kind !== 'video' && blockHasVolume(b));
+  const volumeAll = Boolean(onEdit) && sounds.every((b) => b.loc && blockHasVolume(b));
+  const volume = volumeAll && sounds.every((b) => linearVolumeOf(b) === linearVolumeOf(sounds[0]!)) ? linearVolumeOf(sounds[0]!) : MIXED;
 
   const boxEdits = (each: (p: Placed) => Partial<MgTransform>): ClipEdit[] => (allPlaced ?? []).flatMap((p) => {
     const next = compactBox({ ...p.value, ...each(p) }, p.own);
@@ -2428,6 +2447,29 @@ function MultiClipPanel({
           </Row>
         </Section>
       ) : null}
+      {speeds?.linked ? (
+        <Section id="linked-timing" title={t('plugin.cut.inspector.linkedTiming')}>
+          <NumField key={speeds.id} word label={t('plugin.cut.inspector.duration')} disabled={Boolean(savingTrim)}
+            value={savingTrim?.id === speeds.id ? savingTrim.seconds : round3(speeds.linked.ms / 1000)} min={1 / fps} step={1 / fps} unit="s" ctx={{ time: true, fps }}
+            onCommit={(seconds) => {
+              if (trimming.current) return;
+              trimming.current = true;
+              setSavingTrim({ id: speeds.id, seconds });
+              setRefusal(null);
+              void speeds.linked!.trim(Math.round(seconds * 1000)).then(failed => {
+                if (failed) setRefusal(plainClipRefusal(failed));
+              }).catch(() => setRefusal(t('plugin.cut.timeline.editFail'))).finally(() => {
+                trimming.current = false;
+                setSavingTrim(null);
+              });
+            }} />
+          <p role="status" className="px-0.5 text-[12px] leading-snug text-[var(--text-muted)]">
+            {savingTrim ? t('plugin.cut.inspector.savingTrim')
+              : speeds.linked.speech ? t(speeds.ripple ? 'plugin.cut.inspector.speechRipple' : 'plugin.cut.inspector.speechHeld')
+              : t(speeds.ripple ? 'plugin.cut.inspector.linkedRipple' : 'plugin.cut.inspector.linkedHeld')}
+          </p>
+        </Section>
+      ) : null}
       {speeds ? (
         <Section id="speed" title={t('plugin.cut.inspector.speed')}>
           <SpeedField
@@ -2445,7 +2487,7 @@ function MultiClipPanel({
             })}
           />
           <p data-speed-many="" className="px-0.5 text-[12px] leading-snug text-[var(--text-muted)]">
-            {t(speeds.ripple ? 'plugin.cut.inspector.speedManyRipple' : 'plugin.cut.inspector.speedManyHeld')}
+            {speeds.linked ? t('plugin.cut.inspector.linkedSpeed') : t(speeds.ripple ? 'plugin.cut.inspector.speedManyRipple' : 'plugin.cut.inspector.speedManyHeld')}
             {speeds.skipped ? ` ${t('plugin.cut.inspector.speedManySkipped').replace('{n}', String(speeds.skipped))}` : ''}
           </p>
           {!speeds.ripple && speeds.floor > FILM_SPEED_MIN ? (
@@ -2476,8 +2518,23 @@ function MultiClipPanel({
         </>
       ) : null}
       {volumeAll ? (
-        <Section id="sound" title={t('plugin.cut.inspector.sound')}>
-          <VolumeField value={volume} t={t} onCommit={(apply) => commit(volumeEdits(blocks, apply))} />
+        <Section id="sound" title={t(linkedAudio ? 'plugin.cut.inspector.linkedAudio' : 'plugin.cut.inspector.sound')}
+          aside={<>
+            <button type="button" data-sound-mute=""
+              className="flex h-6 items-center gap-1 rounded px-1.5 text-[12px] font-medium text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              onClick={() => commit(sounds.map(b => ({ loc: b.loc!, prop: 'clipMute', value: volume !== 0 })))}>
+              {volume === 0 ? <Volume2 size={13} /> : <VolumeX size={13} />}
+              {t(volume === 0 ? 'plugin.cut.timeline.menuUnmute' : 'plugin.cut.timeline.menuMute')}
+            </button>
+            <SectionAction label={t('plugin.cut.inspector.levelReset')} disabled={volume === 1}
+              onClick={() => commit(volumeEdits(sounds, () => 0))}><RotateCcw size={12} /></SectionAction>
+          </>}>
+          <VolumeField value={volume} t={t} onCommit={(apply) => commit(volumeEdits(sounds, apply))} onUnmute={null} />
+          {linkedAudio ? <>
+            <p className="px-0.5 text-[12px] leading-snug text-[var(--text-muted)]">{t('plugin.cut.inspector.linkedAudioHint')}</p>
+            <SubLabel>{t('plugin.cut.inspector.audioFades')}</SubLabel>
+            <FadeFields t={t} blocks={sounds} fades={fades} commit={commit} />
+          </> : null}
         </Section>
       ) : null}
     </InspectorWorkspace>
@@ -2489,7 +2546,11 @@ function MultiClipPanel({
  * to go down to nothing at their end (film.html keeps them in each clip's `overrides`, see lib/clip-fade). Each fits in
  * its clip: the other fade gives way only as far as it must.
  */
-function FadeSection({ t, blocks, fades, commit }: { t: T; blocks: readonly TimelineBlock[]; fades: ReadonlyMap<string, FadeMs> | undefined; commit: (edits: ClipEdit[]) => void }) {
+function FadeSection(props: Parameters<typeof FadeFields>[0]) {
+  return <Section id="fades" title={props.t('plugin.cut.inspector.fades')} bare><FadeFields {...props} /></Section>;
+}
+
+function FadeFields({ t, blocks, fades, commit }: { t: T; blocks: readonly TimelineBlock[]; fades: ReadonlyMap<string, FadeMs> | undefined; commit: (edits: ClipEdit[]) => void }) {
   const fps = useTimecodeFps();
   const of = (b: TimelineBlock): FadeMs => (b.clipId ? fades?.get(b.clipId) : undefined) ?? [0, 0];
   const common = (i: 0 | 1): number | Mixed => {
@@ -2506,20 +2567,22 @@ function FadeSection({ t, blocks, fades, commit }: { t: T; blocks: readonly Time
   }));
   const longest = Math.min(...blocks.map((b) => (b.endMs - b.startMs) / 1000));
   return (
-    <Section id="fades" title={t('plugin.cut.inspector.fades')} bare>
-      <Row>
-        <NumField label={t('plugin.cut.inspector.fadeIn')} word value={common(0)} min={0} max={round3(longest)} step={1 / fps} unit="s"
-          ctx={{ time: true, fps }} onCommit={(_, apply) => set(0, apply)} />
-        <NumField label={t('plugin.cut.inspector.fadeOut')} word value={common(1)} min={0} max={round3(longest)} step={1 / fps} unit="s"
-          ctx={{ time: true, fps }} onCommit={(_, apply) => set(1, apply)} />
-      </Row>
-    </Section>
+    <Row>
+      <NumField label={t('plugin.cut.inspector.fadeIn')} word value={common(0)} min={0} max={round3(longest)} step={1 / fps} unit="s"
+        ctx={{ time: true, fps }} onCommit={(_, apply) => set(0, apply)} />
+      <NumField label={t('plugin.cut.inspector.fadeOut')} word value={common(1)} min={0} max={round3(longest)} step={1 / fps} unit="s"
+        ctx={{ time: true, fps }} onCommit={(_, apply) => set(1, apply)} />
+    </Row>
   );
 }
 
 /** The transition picked on the timeline, for the inspector: its kind and length; a new length, or taken away. */
 export type TransitionPick = {
   kind: FoundKind;
+  label?: string;
+  fixed?: boolean;
+  playing: boolean;
+  onPreview: () => void;
   durationMs: number;
   onDuration: (ms: number) => Promise<string | null>;
   onRemove: () => void;
@@ -2528,24 +2591,37 @@ export type TransitionPick = {
 /** A transition picked on the timeline: its length, typed, and a button that takes it away. */
 function TransitionPanel({ t, pick }: { t: T; pick: TransitionPick }) {
   const fps = useTimecodeFps();
+  const frames = Math.max(1, Math.round(pick.durationMs * fps / 1000));
   const [refusal, setRefusal] = React.useState<string | null>(null);
   return (
     <InspectorWorkspace kind="transition">
       {refusal ? <RefusalBanner message={refusal} onDismiss={() => setRefusal(null)} t={t} /> : null}
-      <Section id="transition" title={t('plugin.cut.inspector.transition')}>
-        <Row>
+      <div className="flex flex-col gap-3 p-4">
+        <div className="flex items-center gap-2 px-0.5">
+          <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{pick.label ?? t(`plugin.cut.transitions.${pick.kind}`)}</span>
+          <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-muted)]">
+            {frames === 1 ? t('plugin.cut.inspector.transitionFrame') : t('plugin.cut.inspector.transitionFrames').replace('{n}', String(frames))}
+          </span>
+        </div>
+        {pick.fixed ? (
+          <p className="px-0.5 text-[12px] text-[var(--text-muted)]">{t('plugin.cut.inspector.transitionFixed').replace('{s}', String(round3(pick.durationMs / 1000)))}</p>
+        ) : (
           <NumField label={t('plugin.cut.inspector.transitionLength')} word value={round3(pick.durationMs / 1000)} min={1 / fps} step={1 / fps} unit="s"
             ctx={{ time: true, fps }}
             onCommit={(n) => { void pick.onDuration(Math.round(n * 1000)).then((failed) => setRefusal(failed)); }} />
-          <span />
-        </Row>
+        )}
+        <button type="button" data-transition-preview="" onClick={pick.onPreview}
+          className="flex h-8 w-full items-center justify-center gap-1.5 rounded-[var(--r-md)] bg-[var(--accent)] text-[13px] font-medium text-[var(--on-accent)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2">
+          {pick.playing ? <Pause size={13} aria-hidden /> : <Play size={13} aria-hidden />}
+          {t(pick.playing ? 'plugin.cut.inspector.transitionPause' : 'plugin.cut.inspector.transitionPreview')}
+        </button>
         <button type="button" data-transition-remove="" onClick={pick.onRemove}
           className="mt-1 flex h-7 w-full items-center justify-center gap-1.5 rounded-md border text-[12px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
           style={{ borderColor: 'var(--border)' }}>
           <X size={12} aria-hidden />
           {t('plugin.cut.inspector.transitionRemove')}
         </button>
-      </Section>
+      </div>
     </InspectorWorkspace>
   );
 }
@@ -2771,16 +2847,31 @@ const STICKER_STYLE: React.CSSProperties = {
   boxShadow: 'inset 0 0 0 1px color-mix(in srgb, #F5C542 40%, transparent)',
 };
 
+/* Chat unmounts the inspector. Keep unpublished wording with this project's marker in memory only. */
+const spotDrafts = new WeakMap<FocusedSpot['marker'], string>();
+
 /**
  * A B-roll spot clicked on the timeline (lib/spot-focus): its title, where it is (and playing that part), its plan
  * beat by beat (what to show, the sticker words on it, what is searched for or fetched), and Make this B-roll (the
  * chat is asked to make this one, components/use-editor-tools onMake) or Dismiss.
  */
-function SpotPanel({ spot, seek }: { spot: FocusedSpot; seek?: (ms: number) => void }) {
+function SpotPanel({ spot, seek, styleName }: { styleName: string | undefined; spot: FocusedSpot; seek?: (ms: number) => void }) {
   const { marker } = spot;
-  const beats = beatsOf(marker.spot?.note);
+  const freeform = marker.spot?.kind === 'idea';
+  const beats = freeform ? [] : beatsOf(marker.spot?.note);
   const play = useSpotPlayer();
-  const lengthMs = Math.max(1000, ((marker.end ?? marker.t) - marker.t) * 1000);
+  const suggestion = freeform ? marker.spot?.note ?? '' : '';
+  const [direction, setDirection] = React.useState(() => spotDrafts.get(marker) ?? suggestion);
+  const editDirection = (text: string) => {
+    spotDrafts.set(marker, text);
+    setDirection(text);
+  };
+  const make = () => {
+    spot.onMake?.(marker.id, direction === suggestion ? undefined : direction.trim());
+    spotDrafts.delete(marker);
+    focusSpot(null);
+  };
+  const lengthMs = ((marker.end ?? marker.t + 1) - marker.t) * 1000;
   const range = { startMs: spot.ms, endMs: spot.ms + lengthMs };
   /* what the panel is for, pinned under the plan (components/InspectorWorkspace footer): in view however long the
      plan is. Make this B-roll the one filled button; Dismiss quiet beside it */
@@ -2788,24 +2879,24 @@ function SpotPanel({ spot, seek }: { spot: FocusedSpot; seek?: (ms: number) => v
     <div className="flex flex-col gap-2" data-spot-actions="">
       <div className="flex gap-2">
         {spot.onMake ? (
-          <button type="button" data-spot-make="" onClick={() => { spot.onMake?.(marker.id); focusSpot(null); }}
+          <button type="button" data-spot-make="" onClick={make}
             className="h-8 flex-[2] rounded-md text-[13px] font-semibold transition hover:brightness-110"
             style={{ background: 'var(--accent)', color: 'var(--on-accent, #fff)' }}>Make this B-roll</button>
         ) : null}
-        <button type="button" data-spot-dismiss="" onClick={() => { spot.onRemove(marker.id); focusSpot(null); }}
+        <button type="button" data-spot-dismiss="" onClick={() => { spotDrafts.delete(marker); spot.onRemove(marker.id); focusSpot(null); }}
           className="h-8 flex-1 rounded-md text-[13px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">Dismiss</button>
       </div>
       {spot.onMake ? (
-        <p data-spot-make-hint="" className="m-0 text-[12px] leading-4 text-[var(--text-muted)]">Your AI editor makes it in the chat · about a minute</p>
+        <p data-spot-make-hint="" className="m-0 text-[12px] leading-4 text-[var(--text-muted)]">Follow this section’s edit in chat.</p>
       ) : null}
     </div>
   );
   return (
     <InspectorWorkspace kind="film" footer={actions}>
-      <div className="flex flex-col gap-4 px-4 pb-4 pt-4" data-spot-panel="">
+      <div className="flex min-h-full flex-col gap-4 p-4" data-spot-panel="">
         <div className="flex flex-col gap-2">
           <span className="self-start rounded-[4px] px-2 py-0.5 text-[12px] font-semibold leading-4" style={{ background: SPOT_YELLOW, color: '#111' }}>B-roll spot</span>
-          <h3 className="m-0 text-[15px] font-semibold leading-snug text-[var(--text)]">{marker.name || marker.spot?.kind || 'B-roll spot'}</h3>
+          <h3 title={marker.name || undefined} className="m-0 text-[15px] font-semibold leading-snug text-[var(--text)]">{marker.name || marker.spot?.kind || 'B-roll spot'}</h3>
           <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
             <span data-spot-range="" className="text-[12px] tabular-nums text-[var(--text-muted)]">{spotRangeText(range.startMs, range.endMs)}</span>
             {play || seek ? (
@@ -2816,6 +2907,36 @@ function SpotPanel({ spot, seek }: { spot: FocusedSpot; seek?: (ms: number) => v
             ) : null}
           </div>
         </div>
+        {spot.onMake ? (
+          <div className="flex grow flex-col gap-1.5" data-spot-idea="">
+            <div className="flex min-h-6 items-center justify-between gap-2">
+              <label htmlFor="spot-direction" className="shrink-0 text-[13px] font-medium text-[var(--text)]">Direction</label>
+              {styleName && <button type="button" aria-haspopup="dialog" data-spot-style="" title={'Project B-roll style · ' + styleName}
+                onClick={() => window.dispatchEvent(new Event('promptcut:broll-directions'))}
+                className="min-w-0 truncate rounded px-1 text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)]">
+                Style · {styleName}
+              </button>}
+              {direction || suggestion ? (
+                <button type="button" onClick={() => editDirection(direction ? '' : suggestion)}
+                  className="rounded px-1 py-0.5 text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+                  {direction ? 'Clear' : 'Restore idea'}
+                </button>
+              ) : null}
+            </div>
+            <textarea id="spot-direction" rows={2} value={direction} onChange={e => editDirection(e.target.value)}
+              placeholder={freeform ? 'Let the agent choose' : 'Override the plan below…'}
+              aria-describedby="spot-hint"
+              className="min-h-16 w-full grow resize-none rounded-lg border border-[var(--border)] bg-[var(--bg-field)] p-2.5 text-[13px] leading-5 text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline focus:outline-[var(--accent)]" />
+            <p id="spot-hint" className="m-0 text-[12px] leading-4 text-[var(--text-muted)]">
+              {freeform ? 'Leave blank to let the agent choose.' : 'Your direction overrides the saved plan.'}
+            </p>
+          </div>
+        ) : freeform && marker.spot?.note ? (
+          <div className="flex grow flex-col gap-1.5" data-spot-idea="">
+            <span className="text-[12px] font-medium text-[var(--text-muted)]">Visual idea</span>
+            <p className="m-0 whitespace-pre-wrap text-[13px] leading-5 text-[var(--text)] [overflow-wrap:anywhere]">{marker.spot.note}</p>
+          </div>
+        ) : null}
         {beats.length ? (
           <ol className="m-0 flex list-none flex-col gap-3 p-0">
             {beats.map((beat, i) => (

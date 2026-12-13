@@ -27,9 +27,11 @@ test('preview and insertion await one shared download, then a failed attempt can
 
 test('a page or a sound is dragged as a thing to take into the project; a look as what goes on a clip', () => {
   assert.deepEqual(libraryDragItem(page, 'Snow'), {
-    path: 'promptcut/effects/snow/files/snow.html', name: 'Snow', kind: 'mg', durationMs: 4000, reflows: true, saved: 'promptcut/effects/snow',
+    path: 'promptcut/effects/snow/files/snow.html', name: 'Snow', kind: 'mg', durationMs: 4000, reflows: true, overlay: true, saved: 'promptcut/effects/snow',
   });
-  const sticker = libraryDragItem({ ...page, id: 'stickers/heart', src: 'heart.html', w: 400, h: 400 }, 'Heart');
+  assert.equal(libraryDragItem({ ...page, cat: 'transition' }, 'Fade')?.overlay, true);
+  const sticker = libraryDragItem({ ...page, cat: 'sticker', id: 'stickers/heart', src: 'heart.html', w: 400, h: 400 }, 'Heart');
+  assert.equal(sticker?.overlay, undefined);
   assert.equal(sticker?.w, 400);
   assert.equal(sticker?.reflows, undefined);
   assert.deepEqual(libraryDragItem(sound, 'Whoosh'), { path: 'promptcut/sounds/whoosh.m4a', name: 'Whoosh', kind: 'audio', durationMs: 700, saved: 'promptcut/sounds/whoosh.m4a' });

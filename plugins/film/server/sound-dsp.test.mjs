@@ -39,7 +39,7 @@ test('cue density uses every sliding 30-second window and checks already placed 
 });
 
 test('dialogue fragments apply cleanup without imposing a delivery target', () => {
-  assert.match(voiceFilters().join(','), /^highpass=f=80,afftdn=nr=6:nf=-45,deesser=.*acompressor=.*equalizer=/);
+  assert.match(voiceFilters().join(','), /^highpass=f=80,.*afftdn=nr=6:nf=-45,.*deesser=.*acompressor=.*equalizer=/);
   assert.ok(!voiceFilters(false).some((f) => f.startsWith('afftdn')));
   assert.ok(!voiceFilters().some((f) => f.includes('loudnorm')));
 });

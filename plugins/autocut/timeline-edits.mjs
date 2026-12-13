@@ -162,12 +162,12 @@ export function editOptions(mode, input, last = {}) {
   const baseline = mode === 'punch-in' ? 1.18 : 1.5;
   const amount = mentioned ? Number(mentioned[1]) / (mentioned[0].includes('%') ? 100 : 1) : null;
   if (mode === 'speed-loading') return { remove, rate: input.rate ?? amount ?? (lower ? Math.max(2, (last.rate ?? 6) - 2) : last.rate ?? 6) };
-  const every = input.every ?? (/\bevery (?:jump )?cut\b/i.test(note) ? 1 : /\b(?:fewer|only some|every third)\b/i.test(note) ? 3 : last.every ?? 2);
+  const every = input.every ?? (/\b(?:(?:every|each) (?:single )?(?:jump )?cut|all (?:of )?(?:the |my )?(?:jump )?cuts)\b/i.test(note) ? 1 : /\b(?:fewer|only some|every third)\b/i.test(note) ? 3 : last.every ?? 2);
   return { remove, scale: input.scale ?? amount ?? (lower ? Math.max(1.05, fixed((last.scale ?? baseline) - (mode === 'punch-in' ? .06 : .15))) : last.scale ?? baseline), every,
     ...(mode === 'screen-zoom' ? { from: input.from ?? last.from, to: input.to ?? last.to } : {}) };
 }
 
-export async function editTimeline(root, mode, input, { progress = () => {}, signal = AbortSignal.timeout(180_000) } = {}) {
+export async function editTimeline(root, mode, input, { progress = () => {}, signal = AbortSignal.timeout(180_000), onCommit, onHistory } = {}) {
   if (input.from != null && input.to != null && input.from >= input.to) throw new HttpError(400, 'The end must be after the start.');
   const film = await library('film');
   const current = await film.readProjectFilm(root);
@@ -182,10 +182,14 @@ export async function editTimeline(root, mode, input, { progress = () => {}, sig
     const all = value.tracks.flatMap((track) => track.clips);
     const selected = all.find((clip) => clip.id === input.clipId);
     if (input.clipId && !selected) throw new HttpError(400, 'The requested clip does not exist.');
+    const removing = editOptions(mode, input).remove;
+    const justOne = mode === 'punch-in' && (input.onlyThisClip ?? (removing &&
+      /\b(?:(?:this|that|selected|current) (?:one|clip|cut|zoom|punch[- ]?in)|(?:only|just) (?:this|that|one))\b/i.test(input.note ?? '')));
+    if (justOne && (!selected || !removing)) throw new HttpError(400, 'To remove one zoom, specify its timeline clip ID and remove: true.');
     const anchor = selected?.attrs?.[OWNER] ?? selected?.id;
     const isAutoAnchor = anchor && all.some((clip) => clip.id === anchor && clip.attrs?.[STATE]);
     const hasAutoCut = !anchor && all.some((clip) => clip.attrs?.[STATE]);
-    const scope = (clip) => film.kindOf(clip) === 'video' && (mode === 'punch-in'
+    const scope = (clip) => film.kindOf(clip) === 'video' && (justOne ? clip.id === selected.id : mode === 'punch-in'
       ? anchor ? clip.id === anchor || clip.attrs?.[OWNER] === anchor || (!isAutoAnchor && clip.src === selected?.src)
         : !hasAutoCut || clip.attrs?.[STATE] || clip.attrs?.[OWNER]
       : !selected || clip.id === selected.id);
@@ -205,6 +209,13 @@ export async function editTimeline(root, mode, input, { progress = () => {}, sig
     const next = config.remove ? new Map() : mode === 'punch-in'
       ? await punch(film, value, spans, config, root, signal)
       : await screenZoom(film, value, spans, config, root, input, signal);
+    signal.throwIfAborted();
+    // A failed analysis is not a request to clear the previous framing.
+    if (!config.remove && !next.size) {
+      progress({ step: mode, status: 'done' });
+      return { revision: current.rev, clips: [], removed: 0, scale: config.scale,
+        note: 'No suitable framing was found. Existing framing and locked tracks were left unchanged.' };
+    }
     const liveNames = new Set();
     for (const track of value.tracks) track.clips = track.clips.map((clip) => {
       const updated = next.get(clip.id) ?? clip;
@@ -215,8 +226,7 @@ export async function editTimeline(root, mode, input, { progress = () => {}, sig
       value.keyframes ??= {};
       for (const name of names) if (!liveNames.has(name) && ![...next.values()].some((clip) => framing(clip, mode)?.name === name)) delete value.keyframes[name];
     }
-    result = { clips: [...next.keys()], removed: config.remove ? names.size : 0, scale: config.scale,
-      ...(!config.remove && !next.size ? { note: 'No suitable framing was found. Existing manual framing and locked tracks are skipped.' } : {}) };
+    result = { clips: [...next.keys()], removed: config.remove ? names.size : 0, scale: config.scale };
   }
   signal.throwIfAborted();
   const html = film.filmHtml(value, current.text);
@@ -224,8 +234,12 @@ export async function editTimeline(root, mode, input, { progress = () => {}, sig
   if (!checked.value || checked.problems.length) throw new HttpError(409, checked.problems.join('\n') || 'This edit did not make a readable film.');
   const change = await film.changeProjectFilm(root, (_, latest) => {
     if (latest.rev !== current.rev) throw new HttpError(409, 'The film changed during analysis. Run this again on the current edit.');
-    return html === latest.text ? null : { value };
+    signal.throwIfAborted();
+    if (html === latest.text) return null;
+    onCommit?.();
+    return { value };
   });
+  if (change && change.rev !== change.current.rev) onHistory?.({ before: change.current, after: { text: change.text, rev: change.rev } });
   progress({ step: mode, status: 'done' });
   return { revision: change?.rev ?? current.rev, ...result };
 }

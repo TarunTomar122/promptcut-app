@@ -39,10 +39,10 @@ export function toolOf(a) {
 /**
  * Answer one message of the protocol: a request's answer, or null for a notification (none is sent). `apart`: each
  * action in a process of its own, in `cwd` (Studio's door, which serves the protocol over HTTP for a project's agents).
- * @param {any} message @param {{ cwd: string, home?: string, run: string, say: (line: string) => void, apart?: boolean }} where
+ * @param {any} message @param {{ cwd: string, home?: string, run: string, say: (line: string) => void, apart?: boolean, invoke?: typeof runAction }} where
  * @returns {Promise<object | null>}
  */
-export async function answerMcp(message, { cwd, home, run, say, apart = false }) {
+export async function answerMcp(message, { cwd, home, run, say, apart = false, invoke = runAction }) {
   const { id, method, params } = message ?? {};
   const reply = (/** @type {unknown} */ result) => ({ jsonrpc: '2.0', id, result });
   const fail = (/** @type {number} */ code, /** @type {string} */ text) => ({ jsonrpc: '2.0', id, error: { code, message: text } });
@@ -67,7 +67,7 @@ export async function answerMcp(message, { cwd, home, run, say, apart = false })
       if (!action) return fail(-32602, `There is no tool ${String(name)}: a plugin that has it is off, or it is not one.`);
       const { _confirmed, ...input } = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
       try {
-        const answer = await runAction(action, input, { project, cwd, run, say, confirmed: _confirmed === true, apart });
+        const answer = await invoke(action, input, { project, cwd, run, say, confirmed: _confirmed === true, apart });
         return reply({ content: [{ type: 'text', text: answer.lines.join('\n') || (answer.ok ? 'Done.' : 'It failed.') }], isError: !answer.ok });
       } catch (e) {
         return reply({ content: [{ type: 'text', text: `${action.id}: ${e instanceof Error ? e.message : String(e)}` }], isError: true });

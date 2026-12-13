@@ -4,11 +4,14 @@ import { bringIn, HttpError } from 'promptcut/plugin-server';
 import { projectAround } from 'promptcut/kernel/project-folder';
 import { applyModules, getModules, inspectPlan } from './edit.mjs';
 import { importLook } from './layers.mjs';
+import { selectedDirection, directionNote } from 'promptcut/kernel/broll-direction';
 import { changeBroll } from './broll.mjs';
 import { wordsForRange } from './broll-words.mjs';
 import { findSpots } from './spots.mjs';
 import { makeReel } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
+import { publicUrl } from 'promptcut/kernel/public-network';
+import { fetchVideo, STUDIED, WHOLE } from './like-video/reference.mjs';
 import { makeLikeVideo } from './like-video/index.mjs';
 import { findFootage } from './footage.mjs';
 import { footageIndex } from './footage-index.mjs';
@@ -66,16 +69,40 @@ export const apply = (input, context) => action(async () => {
 function brollAction(run) {
   return (input, context) => action(() => {
     if (!context.project) throw new HttpError(400, 'Run this from the film project.');
-    return run(context.project, input);
+    return run(context.project, input, context.studio);
   });
 }
 
-export const brollWords = brollAction(wordsForRange);
-export const brollAdd = brollAction((root, input) => changeBroll(root, input, 'add'));
-export const brollReplace = brollAction((root, input) => changeBroll(root, input, 'replace'));
-export const brollRemove = brollAction((root, input) => changeBroll(root, input, 'remove'));
+export const brollWords = brollAction((root, input) => wordsForRange(root, input));
+export const brollAdd = brollAction((root, input, options) => changeBroll(root, input, 'add', options));
+export const brollReplace = brollAction((root, input, options) => changeBroll(root, input, 'replace', options));
+export const brollRemove = brollAction((root, input, options) => changeBroll(root, input, 'remove', options));
 
-export const spots = (input, context) => action(() => findSpots(context.project ?? context.cwd, { agent: input.agent !== false }));
+// Reuse the downloader without running speech analysis, classification or an edit.
+export const referenceVideo = (input, context) => action(async () => {
+  const root = context.project ?? context.cwd;
+  let url;
+  try { url = publicUrl(input.url).href; }
+  catch { throw new HttpError(400, 'Give a public video link without credentials.'); }
+  const { file, length } = await fetchVideo(root, url, { signal: context.signal });
+  return {
+    file: relative(root, file).split(sep).join('/'),
+    sourceSeconds: length,
+    ...(length > WHOLE ? { excerptSeconds: STUDIED } : {}),
+  };
+});
+
+export const direction = (_input, context) => action(async () => ({
+  direction: directionNote(await selectedDirection(context.project ?? context.cwd)) || 'Auto',
+}));
+
+export const spots = (input, context) => action(async () => {
+  const find = (signal) => findSpots(context.project ?? context.cwd, { agent: input.agent !== false, signal, onCommit: context.studio?.onCommit });
+  const found = await (context.studio ? context.studio.edit(find) : find());
+  if (found.stopped) throw new HttpError(409, 'Stopped finding B-roll ideas. Leave the markers as they are.');
+  context.studio?.onMarkers();
+  return found;
+});
 
 /* a reel made, or revised from the person's note; its shots' graded copies are left to the preview */
 export const reel = (input, context) => action(async () => (await makeReel(context.project ?? context.cwd, input,
@@ -112,7 +139,12 @@ function timelineEdit(mode) {
   return (input, context) => action(async () => {
     if (!context.project) throw new HttpError(400, 'Run this from the film project.');
     const { editTimeline } = await import('./timeline-edits.mjs');
-    return editTimeline(context.project, mode, input, { progress: progressTo(context.say) });
+    const run = signal => editTimeline(context.project, mode, input, {
+      signal, progress: progressTo(context.say), onCommit: context.studio?.onCommit, onHistory: context.studio?.onHistory,
+    });
+    const result = await (context.studio ? context.studio.edit(run) : run());
+    if (result.stopped) throw new HttpError(409, 'Stopped. The timeline was left unchanged.');
+    return result;
   });
 }
 

@@ -28,7 +28,7 @@ export const CLIP_DETAIL_COLOR = 'rgba(255, 255, 255, 0.85)';
 /** A track head's name: lighter than --text-muted on the dark theme (#adadad), darker than it on the light one. */
 export const HEAD_LABEL_COLOR = 'color-mix(in srgb, var(--text) 45%, var(--text-muted))';
 
-type NamedTrack = Pick<TimelineTrack, 'lane' | 'role' | 'kind' | 'main' | 'overlay' | 'captions' | 'text' | 'badge' | 'docIndex'> & {
+type NamedTrack = Pick<TimelineTrack, 'lane' | 'role' | 'kind' | 'main' | 'overlay' | 'captions' | 'text' | 'badge' | 'docIndex' | 'sectionTitle'> & {
   blocks: readonly Pick<TimelineBlock, 'kind' | 'cue' | 'words'>[];
 };
 
@@ -66,7 +66,9 @@ export function trackNames(tracks: readonly NamedTrack[]): Map<string, string> {
   const names = new Map<string, string>();
   for (const track of [...pictures, ...sounds]) {
     let name: string | null;
-    if (track.docIndex != null && byDoc.has(track.docIndex)) {
+    if (track.sectionTitle) {
+      name = track.sectionTitle;
+    } else if (track.docIndex != null && byDoc.has(track.docIndex)) {
       name = byDoc.get(track.docIndex)!;
     } else {
       const own = trackKindName(track);

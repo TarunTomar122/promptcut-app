@@ -9,7 +9,8 @@ import { libraryRoot, libraryRel, libraryBundleEntry, listLibrary, takeSaved } f
 import { kindOf, readable, relink } from './files.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { HttpError } from './http.mjs';
-import { listProjects, TOOL_DIR } from './projects.mjs';
+import { outerProject, settleEarlierDir } from '../../src/project-folder.mjs';
+import { listProjects, projectById, ProjectError, TOOL_DIR } from './projects.mjs';
 import { playedByPlugins } from './plugin-hooks.mjs';
 
 /** What the library knows of a file of it: its identity (what a project took from it remembers it by), and what the
@@ -489,12 +490,21 @@ export async function addLibraryAsset(
  * there (the Library page marks the first "In this film"; the chat's Assets marks the second "Library").
  * @param {unknown} projectId */
 export async function projectAssets(projectId) {
-  const project = (await listProjects()).find((p) => p.id === projectId && !p.missing);
-  if (!project) return { items: [] };
+  // This badge belongs to one open project. Avoid scanning the library and
+  // reading the covers and media facts of every other project on each change.
+  if (typeof projectId !== 'string' || !projectId) return { items: [] };
+  const project = await projectById(projectId).catch((error) => {
+    if (error instanceof ProjectError && error.status === 404) return null;
+    throw error;
+  });
+  if (!project || project.missing || outerProject(project.path) !== project.path) return { items: [] };
+  settleEarlierDir(project.path);
+  const bindings = await bindingsOf(project.path);
+  if (!bindings.length) return { items: [] };
   const catalog = await readCatalog();
   const pathOf = new Map(Object.values(catalog.items ?? {}).map((item) => [item.id, item.path]));
   const items = [];
-  for (const binding of await bindingsOf(project.path)) {
+  for (const binding of bindings) {
     const path = pathOf.get(binding.assetId) ?? binding.source;
     if (path) items.push({ path, taken: takenPaths(binding.taken) });
   }

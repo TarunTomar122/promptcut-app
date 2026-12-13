@@ -152,7 +152,7 @@ export async function open(target, opts = {}) {
       /* the film's videos graded by LUTs, as the preview and an export show them (the project's film, for a page drawn
          around it, as a render's) */
       const film = loc.isFilm ? loc.entry : opts.root ? FILM_FILE : null;
-      const options = film === FILM_FILE ? { timeline: opts.timeline, renderRanges: opts.renderRanges } : undefined;
+      const options = film === FILM_FILE ? { timeline: opts.timeline, renderRanges: opts.prepareRanges ?? opts.renderRanges } : undefined;
       /* a preview's pictures (`liveGrades`: a look, a project's cover) are drawn as Studio's preview draws them: a grade
          it draws in the page as the video plays (one .cube on an 8-bit video) is drawn there, with no copy to wait for */
       const grades = film ? filmGrades(loc.root, film, options) : [];

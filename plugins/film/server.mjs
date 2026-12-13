@@ -1,4 +1,5 @@
 // @ts-check
+import { exportProofs } from './server/export-proof.mjs';
 /**
  * The film library's server code (studio/server/plugin-servers.mjs, plugin-hooks.mjs), answered under
  * `/api/plugins/film/` while a plugin that needs the film is on, and what it tells the kernel's version history of the
@@ -49,7 +50,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
   COVERS, EditError, FILM_FILE, FRAME_RATES, changeProjectFilm, clipTag, compoundOuter, configurePersonEdits, editProjectFilm, filesWritten, isPage, noteFor, noteSaid,
-  patchProjectSettings, readPartFilm, readProjectFilm, readProjectSettings, settleProjectFilm, writePartFilm,
+  patchProjectSettings, readPartFilm, readProjectFilm, readProjectSnapshot, readProjectSettings, settleProjectFilm, writePartFilm,
 } from './lib/film-core.mjs';
 import {
   CoverFilmError, ExportError, closeCoverFilm, FILM_PAGE, FILM_PAGES, PageFrameError, SavedError, bringClip, cancelPreviews, clipFiles, fitTaken, saveClip, saveGroup, captionRoutes, closePageFrames, compoundFolder,
@@ -77,7 +78,7 @@ configurePersonEdits({ keep: keepAside });
  * @param {string} root @returns {Promise<{ path: string, time: [number, number] | null }[]>}
  */
 export async function played(root) {
-  const film = await readProjectFilm(root).catch(() => null);
+  const film = await readProjectSnapshot(root).catch(() => null);
   const out = [];
   for (const track of /** @type {{ clips: { src: unknown, time?: number[] }[] }[]} */ (film?.doc?.tracks ?? [])) {
     for (const clip of track.clips) {
@@ -155,7 +156,7 @@ export async function projectCover(root) {
  * @param {string} root @param {string} folder where its files are served @returns {Promise<Buffer | null | undefined>}
  */
 export async function poster(root, folder) {
-  const { doc } = await readProjectFilm(root);
+  const { doc } = await readProjectSnapshot(root);
   if (!doc?.tracks.some((t) => t.clips.length)) return undefined;
   return (await filmPoster(root, folder).catch(drawRefused)) ?? null;
 }
@@ -320,7 +321,8 @@ export default (studio) => {
       if (!(await answer(req, res, at, params['*'] ? `${first}/${params['*']}` : first, url))) throw new studio.HttpError(404, 'no such API');
     })]));
   const translate = (/** @type {string} */ at) => studio.translator(at);
-  const exports = exportQueue = createExports({ onChange: (job) => { const at = exportRoots.get(job.project); if (at) studio.emit(at, { type: 'export', job }); } });
+  const proofs = exportProofs();
+  const exports = exportQueue = createExports({ onChange: (job) => { proofs.record(job); const at = exportRoots.get(job.project); if (at) studio.emit(at, { type: 'export', job }); } });
   /** An export's refusal (exports.mjs ExportError) as the HTTP error it is. @param {() => unknown} run */
   const exporting = async (run) => {
     try { return await run(); } catch (e) {
@@ -366,6 +368,15 @@ export default (studio) => {
         }
         return { export: exports.start(project, withSampling(body)) };
       });
+    },
+    'GET /projects/:project/exports/:id/preview': async ({ req, res, params }) => {
+      const project = await studio.project(params.project);
+      if (!await proofs.send(params.id, project.id, req, res)) throw new studio.HttpError(404, 'Preview no longer available');
+    },
+    'POST /projects/:project/exports/:id/retry': async ({ req, params }) => {
+      const project = await studio.project(params.project);
+      const body = /** @type {{filmRev?: string}} */ (await studio.readJson(req));
+      return exporting(() => ({ export: exports.retry(project, params.id, body?.filmRev) }));
     },
     'DELETE /projects/:project/exports/:id': async ({ params }) => {
       const project = await studio.project(params.project);

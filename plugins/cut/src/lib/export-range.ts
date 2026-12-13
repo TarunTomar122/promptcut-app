@@ -1,4 +1,16 @@
-import { exactRate, timecodeSeconds, type ExportRequest } from '@promptcut/film/page';
+import { exactRate, formatTimecode, timecodeSeconds, type ExportRequest } from '@promptcut/film/page';
+
+/** Map the preview player's elapsed time to the frame the renderer sampled.
+ * The start and exclusive end round independently on the OUTPUT frame grid.
+ * At playback end the player still shows the last frame, never the next cut. */
+export function previewTimelineTime(from: number, to: number, elapsed: number, fps: number): number {
+  const rate = exactRate(fps);
+  const first = Math.round(from * rate);
+  const last = Math.max(first, Math.round(to * rate) - 1);
+  // HTML media clocks report seconds to microsecond precision.
+  const offset = Math.floor((Math.max(0, elapsed) + 1e-6) * rate);
+  return Math.min(last, first + offset) / rate;
+}
 
 export type ExportRangeDraft = { id: string; from: string; to: string };
 export type RangeDelivery = 'separate' | 'merged';
@@ -49,6 +61,17 @@ export function parseExportTime(raw: string, fps = 30): number | null {
   if (seconds >= 60 || (values.length === 3 && minutes >= 60)) return null;
   const time = ((values.length === 3 ? values[0]! * 3600 : 0) + minutes * 60 + seconds) * 1000;
   return Number.isFinite(time) ? time : null;
+}
+
+// Generated boundaries often have repeating decimals. Show the same clock
+// as the handles only when it preserves the position, including at NTSC rates.
+// Preserve off-grid edges to nanosecond precision. Typed text stays untouched.
+export function exportEdgeText(ms: number, fps: number): string {
+  const seconds = (ms / 1000).toFixed(9).replace(/\.?0+$/, '');
+  if (Number.isInteger(ms)) return seconds;
+  const code = formatTimecode(ms, { fps });
+  const parsed = parseExportTime(code, fps);
+  return parsed != null && Math.abs(parsed - ms) < 1e-6 ? code : seconds;
 }
 
 /** An invalid partial export must never silently fall back to exporting the whole film. */

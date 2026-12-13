@@ -95,6 +95,8 @@ test('editing feedback: nested video sound, overlapping group move, vertical sel
 
     await t.test('I/O marks are carried by a native drag from the source viewer onto the timeline', async () => {
       /* the clip picked before this has its settings in the library's place: the library is given back first */
+      // Leave visible space after the clip before opening its source preview.
+      await page.getByRole('button', { name: /^Zoom out/ }).first().click();
       const back = page.locator('[data-library-back]');
       if (await back.isVisible()) await back.click();
       await page.locator('[data-media-path="assets/source.mp4"]').dblclick();
@@ -120,7 +122,7 @@ test('editing feedback: nested video sound, overlapping group move, vertical sel
       await page.evaluate(() => document.addEventListener('dragstart', (e) => { window.sourceDragPayload = e.dataTransfer.getData('application/x-promptcut-resource'); }, { once: true }));
       const drop = page.locator('[data-timeline]');
       const tl = await drop.boundingBox();
-      await source.dragTo(drop, { targetPosition: { x: b.x + b.width + 100 - tl.x, y: b.y + b.height / 2 - tl.y } });
+      await source.dragTo(drop, { targetPosition: { x: Math.min(tl.width - 30, b.x + b.width + 100 - tl.x), y: b.y + b.height / 2 - tl.y } });
       assert.deepEqual(await page.evaluate(() => JSON.parse(window.sourceDragPayload).range), { inMs: 1200, outMs: 3400 });
       await until(async () => (await film()).tracks.some((tr) => tr.clips.some((c) => c.src === 'assets/source.mp4')));
       const added = (await film()).tracks.flatMap((tr) => tr.clips).find((c) => c.src === 'assets/source.mp4');

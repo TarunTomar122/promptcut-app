@@ -83,7 +83,8 @@ const referenceName = (/** @type {unknown} */ name) => typeof name === 'string' 
 export function mediaReferences(root) {
   const at = referenceFile(root);
   try {
-    const stat = statSync(at, { bigint: true });
+    const stat = statSync(at, { bigint: true, throwIfNoEntry: false });
+    if (!stat) { references.delete(at); return noReferences; }
     const stamp = `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
     const cached = references.get(at);
     if (cached?.stamp === stamp) return cached.entries;
@@ -111,12 +112,35 @@ export function changeMediaReferences(root, update) {
   references.delete(at);
 }
 
+// Look up only the path and its ancestors. A large import used to walk every
+// other alias for every file, including ordinary files. Index the versioned
+// array, never the resolved filesystem path (sources can move or go offline).
+/** @type {WeakMap<MediaReference[], Map<string, number>>} */
+const indices = new WeakMap();
+
 /** The alias covering this path, even while its source is offline. @param {string} root @param {string} abs */
 export function mediaReference(root, abs) {
   const name = relative(root, abs).split(sep).join('/');
   if (!referenceName(name)) return null;
+  const entries = mediaReferences(root);
+  if (!entries.length) return null;
+  let index = indices.get(entries);
+  if (!index) {
+    index = new Map();
+    for (let i = 0; i < entries.length; i++) {
+      const key = pathKey(entries[i].name);
+      if (!index.has(key)) index.set(key, i);
+    }
+    indices.set(entries, index);
+  }
+  // Preserve the first match in file order, including overlapping aliases.
   const key = pathKey(name);
-  const entry = mediaReferences(root).find((e) => key === pathKey(e.name) || key.startsWith(`${pathKey(e.name)}/`));
+  let first = entries.length;
+  for (let end = key.length; end > 0; end = key.lastIndexOf('/', end - 1)) {
+    const at = index.get(key.slice(0, end));
+    if (at !== undefined && at < first) first = at;
+  }
+  const entry = entries[first];
   return entry ? { entry, tail: name.slice(entry.name.length).split('/').filter(Boolean) } : null;
 }
 

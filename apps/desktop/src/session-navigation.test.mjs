@@ -34,3 +34,13 @@ test('what runs in a conversation is said with it: an agent working, or waiting 
   ], 'a', { a: 'running', b: 'waiting', c: 'other' });
   assert.deepEqual(listed.sessions.map(s => [s.id, s.state ?? null, Boolean(s.unread)]), [['a', 'running', false], ['b', 'waiting', false], ['c', null, true]]);
 });
+
+test('a held project brief can be found again without exposing its text in navigation', () => {
+  const listed = navigationSessions([
+    { id: 'saved', turns: 0, pendingStart: 'My private notes' },
+    { id: 'empty', turns: 0 },
+    { id: 'bad', turns: 0, pendingStart: {} },
+  ], 'empty');
+  assert.deepEqual(listed.sessions.map(s => s.id), ['saved']);
+  assert.equal(JSON.stringify(listed).includes('private'), false);
+});

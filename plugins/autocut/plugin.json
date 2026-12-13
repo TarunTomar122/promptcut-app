@@ -180,12 +180,26 @@
                           "bold",
                           "boxed"
                         ]
+                      },
+                      "line": { "type": "number", "minimum": 10, "maximum": 90 },
+                      "height": { "type": "number", "minimum": 2.5, "maximum": 6 },
+                      "font": { "enum": ["serif", "sans"] },
+                      "color": { "type": "string", "pattern": "^#[A-Fa-f0-9]{6}$" },
+                      "opening": {
+                        "type": "object",
+                        "properties": {
+                          "line": { "type": "number", "minimum": 10, "maximum": 90 },
+                          "color": { "type": "string", "pattern": "^#[A-Fa-f0-9]{6}$" },
+                          "font": { "enum": ["serif", "sans"] }
+                        },
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
                   },
                   "broll": {
                     "type": "object",
+                    "description": "Use only for an explicit automatic module request. For creative B-roll, choose the visuals and timing yourself with the range tools. The legacy generated source adds text stickers.",
                     "properties": {
                       "on": {
                         "type": "boolean"
@@ -215,7 +229,7 @@
                   },
                   "arrange": {
                     "type": "object",
-                    "description": "Arrange B-roll: the person's own clips in Media placed where each shows what is said, at a low volume.",
+                    "description": "Arrange the creator’s own footage and stills over the words they illustrate. New video inserts are muted to preserve the original audio.",
                     "properties": {
                       "on": {
                         "type": "boolean"
@@ -430,12 +444,26 @@
                           "bold",
                           "boxed"
                         ]
+                      },
+                      "line": { "type": "number", "minimum": 10, "maximum": 90 },
+                      "height": { "type": "number", "minimum": 2.5, "maximum": 6 },
+                      "font": { "enum": ["serif", "sans"] },
+                      "color": { "type": "string", "pattern": "^#[A-Fa-f0-9]{6}$" },
+                      "opening": {
+                        "type": "object",
+                        "properties": {
+                          "line": { "type": "number", "minimum": 10, "maximum": 90 },
+                          "color": { "type": "string", "pattern": "^#[A-Fa-f0-9]{6}$" },
+                          "font": { "enum": ["serif", "sans"] }
+                        },
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
                   },
                   "broll": {
                     "type": "object",
+                    "description": "Use only for an explicit automatic module request. For creative B-roll, choose the visuals and timing yourself with the range tools. The legacy generated source adds text stickers.",
                     "properties": {
                       "on": {
                         "type": "boolean"
@@ -575,7 +603,7 @@
           "title": {
             "en": "Add timed B-roll"
           },
-          "description": "Overlay B-roll without moving the footage or sound. Give ordered shots: a page of your own (an animation you wrote, as `page`), or a template with local assets or fetch items with a public get verb and term. cue and emphasis are spoken words in the range. Each element holds at least two seconds. Returns a contact sheet, which you must inspect before reporting success. Read the media skill for the shot schema and sourcing rules.",
+          "description": "Overlay B-roll without moving the footage or sound. For each shot use one project asset, a public fetch, or a page you design. A direct video is silent and can use sourceStart in seconds. Images and videos fit intact by default. Use fit=cover to crop. Templates are optional. cue and emphasis are spoken words in the range. Choose timing to suit the edit. Templates and emphasis need two seconds. Use distinct sourceStart excerpts to revisit footage. Returns a contact sheet, which you must inspect before reporting success. Read the media skill for the shot schema and sourcing rules.",
           "effects": "write",
           "input": {
             "type": "object",
@@ -650,6 +678,13 @@
                         "maxLength": 60
                       },
                       "maxItems": 3
+                    },
+                    "sourceStart": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "fit": {
+                      "enum": ["contain", "cover"]
                     },
                     "assets": {
                       "type": "array",
@@ -872,6 +907,13 @@
                       },
                       "maxItems": 3
                     },
+                    "sourceStart": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "fit": {
+                      "enum": ["contain", "cover"]
+                    },
                     "assets": {
                       "type": "array",
                       "items": {
@@ -1044,11 +1086,33 @@
           "command": "broll-remove",
           "run": "actions.mjs#brollRemove"
         },
+        "reference-video": {
+          "title": { "en": "Inspect a reference video" },
+          "description": "Get a viewing copy of a public reference in the project cache for your own inspection. Leaves the timeline unchanged. Long sources may be excerpted.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": { "url": { "type": "string", "minLength": 1, "maxLength": 8192 } },
+            "required": ["url"],
+            "additionalProperties": false
+          },
+          "args": ["url"],
+          "command": "reference-video",
+          "run": "actions.mjs#referenceVideo"
+        },
+        "direction": {
+          "title": { "en": "Read B-roll direction" },
+          "description": "Read this project's optional art direction for new B-roll. Auto leaves the creative choices to the editor.",
+          "effects": "read",
+          "input": { "type": "object", "properties": {}, "additionalProperties": false },
+          "command": "broll-direction",
+          "run": "actions.mjs#direction"
+        },
         "spots": {
           "title": {
             "en": "Mark B-roll spots"
           },
-          "description": "Find the places in the cut where B-roll would help (news, named products, numbers, comparisons, explanations) and mark each as a yellow band on the timeline's markers row, with the kind of visual and what to show. Makes no B-roll. Replaces the spots marked before; other markers stay. Read markers.json (.promptcut/markers.json, markers with `spot`) to see them.",
+          "description": "Mark moments where B-roll could help, each with a suggested visual idea on the timeline. Makes no B-roll. Replaces the spots marked before; other markers stay. Read markers.json (.promptcut/markers.json, markers with `spot`) to see them.",
           "effects": "write",
           "input": {
             "type": "object",
@@ -1067,7 +1131,7 @@
           "title": {
             "en": "Punch in at jump cuts"
           },
-          "description": "Add still punch-ins (one held zoom per cut, framed on the face, no movement) across an existing talking-head cut. Defaults to every other cut and 1.18×: zoomed in, then wide on the next cut. Use this for any “zoom in on the cuts” ask; never hand-write moving zooms for it. Pass the person’s note, for example “less zoom” or “remove the punch-ins”. Leaves framing you edited separately in place.",
+          "description": "Add still punch-ins (one held zoom per cut, framed on the face, no movement) across an existing talking-head cut. Defaults to every other cut and 1.18×: zoomed in, then wide on the next cut. Use this for any “zoom in on the cuts” ask; never hand-write moving zooms for it. Pass the person’s note. Set every to 1 for all cuts. To remove a single zoom, specify clipId, remove and onlyThisClip. Leaves framing you edited separately in place.",
           "effects": "write",
           "input": {
             "type": "object",
@@ -1082,6 +1146,10 @@
                 "minLength": 1,
                 "maxLength": 200,
                 "description": "Timeline clip ID. For punch-ins, an Auto Cut piece selects its talking-head cut."
+              },
+              "onlyThisClip": {
+                "type": "boolean",
+                "description": "With remove and clipId, clear just that piece of the cut, keeping the other zooms."
               },
               "remove": {
                 "type": "boolean",
@@ -1212,7 +1280,7 @@
           "title": {
             "en": "Make or revise a reel like another"
           },
-          "description": "Make a vertical reel from the project's clips in the style of an inspiration reel (a link or a project file), cut to its song: on a music reel it cuts where the reference cuts; titles and time/activity labels as the reference has them; clips in the order of the day. Or change the reel made before: `revise` is the person's note in their own words (drop or swap a shot, use the new clips, more of a part, other words), applied by the same planner on the last version, keeping the song, the cuts and everything the note does not touch; `mirror` true flips only the shots of the creator's own face (false undoes it). Replaces the film. Returns the length, shots, the clips left out and why, and `notes` on anything it could not do as asked.",
+          "description": "Optional Auto Cut recipe for explicit automation requests. Make a vertical reel from the project's clips in the style of an inspiration reel (a link or a project file), using similar music from the local library and the reference’s pacing; titles and time/activity labels as the reference has them; clips in the order of the day. Or change the reel made before: `revise` is the person's note in their own words (drop or swap a shot, use the new clips, more of a part, other words), applied by the same planner on the last version, keeping the song, the cuts and everything the note does not touch; `mirror` true flips only the shots of the creator's own face (false undoes it). Replaces the film. Returns the length, shots, the clips left out and why, and `notes` on anything it could not do as asked.",
           "effects": "write",
           "input": {
             "type": "object",
@@ -1262,7 +1330,7 @@
           "title": {
             "en": "Edit a talking head like a YouTube video"
           },
-          "description": "Edit the project's clips in the style of a long-form YouTube video (a link or a project file): finds which clips are the talking head (several takes go in recording order), which are B-roll and which is music, and why; studies the reference (how tightly it is cut, how much of it is B-roll, its captions, music under the voice, punch-ins, its look) and edits to match with Auto Cut's modules: the cut, captions, look, punch-ins, clean voice, your B-roll arranged where it fits, the music under the voice. Takes minutes. Replaces the film only with `replace`. Returns the clips' roles, the reference's style and the modules used; kept in .promptcut/like-video.json.",
+          "description": "Optional Auto Cut recipe for explicit automation requests. Edit the project's clips in the style of a long-form YouTube video (a link or a project file): finds which clips are the talking head (several takes go in recording order), which are B-roll and which is music, and why; studies the reference (how tightly it is cut, how much of it is B-roll, its captions, music under the voice, punch-ins, its look) and edits to match with Auto Cut's modules: the cut, captions, look, punch-ins, clean voice, your B-roll arranged where it fits, the music under the voice. Takes minutes. Replaces the film only with `replace`. Returns the clips' roles, the reference's style and the modules used; kept in .promptcut/like-video.json.",
           "effects": "write",
           "input": {
             "type": "object",
@@ -1375,7 +1443,7 @@
           "title": {
             "en": "Make a launch film"
           },
-          "description": "Make the talking head in the project into a launch film in the style of AI labs' launch films: the voice cut and cleaned throughout, archive montages (public domain, from the Internet Archive) under the opening and big lines, the person's screen recordings where they talk about the product, their face on the key sentences, ending on the product's name. Takes minutes. Returns the sections, the shots and the archive credits.",
+          "description": "Optional Auto Cut recipe for explicit automation requests. Make the talking head in the project into a launch film in the style of AI labs' launch films: the voice cut and cleaned throughout, archive montages (public domain, from the Internet Archive) under the opening and big lines, the person's screen recordings where they talk about the product, their face on the key sentences, ending on the product's name. Takes minutes. Returns the sections, the shots and the archive credits.",
           "effects": "write",
           "input": {
             "type": "object",

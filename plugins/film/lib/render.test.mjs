@@ -9,7 +9,7 @@ import { BrowserPool } from './browser-pool.mjs';
 import { encoders, hardwareEncoder } from 'promptcut/kernel/encoders';
 import { filmHtml } from './film-doc.mjs';
 import { launch } from './host.mjs';
-import { defaultWorkers, machine, outOfMemory, render, renderWorkerLimit, workerMemory } from './render.mjs';
+import { joinGradeWindows, cutGradeWindow, defaultWorkers, machine, outOfMemory, render, renderWorkerLimit, workerMemory } from './render.mjs';
 import { chunkFolder } from './render-resume.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -461,7 +461,9 @@ test('a render is written once: its chunks straight into the file with the sound
     writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'p', src: 'p.html', at: 0, time: [0, 1] }] }, { clips: [{ id: 'tone', src: 'tone.wav' }] }] }));
     const probe = (file) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=codec_type,nb_read_frames,duration', '-of', 'json', file], { encoding: 'utf8' })).streams;
     for (const [ext, workers] of [['.mp4', 1], ['.mp4', 2], ['.mov', 1], ['.mov', 2]]) {
-      const streams = probe((await render([dir], { out: join(dir, `w${workers}${ext}`), workers, onProgress() {} })).out);
+      const result = await render([dir], { out: join(dir, `w${workers}${ext}`), workers, dependencies: true, onProgress() {} });
+      assert.ok(result.dependencySignatures?.some(([file, sig]) => basename(file) === 'tone.wav' && sig), 'standalone audio is a render dependency');
+      const streams = probe(result.out);
       assert.equal(Number(streams.find((s) => s.codec_type === 'video')?.nb_read_frames), 30, `${ext} by ${workers}: its frames`);
       assert.ok(Math.abs(Number(streams.find((s) => s.codec_type === 'audio')?.duration) - 1) < 0.05, `${ext} by ${workers}: its sound`);
     }
@@ -625,4 +627,35 @@ test('a render at a scale between two pixels writes an even picture, and says th
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('short grade windows keep the previous and next source frames across irregular cuts', () => {
+  const range = { from: 0, to: 4 };
+  const normal = Array.from({ length: 120 }, (_, i) => i / 30);
+  assert.deepEqual(cutGradeWindow(range, 1.31, 2.31, normal), { from: 1, to: 3 });
+  assert.deepEqual(cutGradeWindow(range, 1, 2.99, normal), range);
+  assert.deepEqual(cutGradeWindow(range, 1.31, 2.31, [0, .2, .8, 1.6, 2.8, 3.1]), range);
+  assert.deepEqual(cutGradeWindow(range, 0, 0.5, normal), { from: 0, to: 1 });
+  assert.equal(cutGradeWindow(range, 1, 2, []), null);
+  assert.equal(cutGradeWindow(range, 1, 2, [1, 2]), null);
+  assert.equal(cutGradeWindow(range, 1, 2, [0, 0.5]), null);
+  assert.equal(cutGradeWindow(range, NaN, 2, normal), null);
+  assert.equal(cutGradeWindow(range, 2, 1, normal), null);
+});
+
+test('only overlapping color windows on the same footage and ordered transforms share a short pass', () => {
+  const cut = (id, from, to, file = 'a.mp4', luts = ['one.ctf', 'two.ctf']) => ({ id, range: { from, to }, grade: { file, luts } });
+  const cuts = [cut('later', 3, 6), cut('other', 2, 4, 'b.mp4'), cut('first', 1, 4), cut('end', 5, 9),
+    cut('different', 2, 4, 'a.mp4', ['two.ctf', 'one.ctf']), cut('long', 8, 11), cut('touches', 11, 13)];
+  assert.deepEqual(joinGradeWindows(cuts).map(({ id, range }) => [id, range.from, range.to]),
+    [['first', 1, 9], ['later', 1, 9], ['end', 1, 9]]);
+  assert.deepEqual(cuts[0].range, { from: 3, to: 6 });
+  const shots = [
+    { ...cut('left', 1, 3, 'a.mp4', ['left.ctf']), look: 'warm' },
+    { ...cut('right', 2, 4, 'a.mp4', ['right.ctf']), look: 'warm' },
+    { ...cut('different', 3, 5, 'a.mp4', ['third.ctf']), look: 'cool' },
+    { ...cut('other', 3, 5, 'b.mp4', ['left.ctf']), look: 'warm' },
+  ];
+  assert.deepEqual(joinGradeWindows(shots).map(({ id, range }) => [id, range.from, range.to]),
+    [['left', 1, 4], ['right', 1, 4]]);
 });

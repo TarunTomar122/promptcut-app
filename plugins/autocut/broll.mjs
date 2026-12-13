@@ -1,7 +1,7 @@
 import { currentLibraryPath } from 'promptcut/kernel/brand-compat';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { mkdtemp, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { HttpError, library, readable } from 'promptcut/plugin-server';
 import { readAssetSource, restrictions } from 'promptcut/kernel/server/asset-sources';
@@ -12,7 +12,7 @@ import { STYLED_TEMPLATES, readBrollStyle, refreshKits, withBrollStyle } from '.
 import { hash } from './layers.mjs';
 import { round } from './planner.mjs';
 import { publishBrollAssets, SOURCE_SUFFIX } from './broll-assets.mjs';
-import { withScratch } from './speech.mjs';
+import { probeVideo, withScratch } from './speech.mjs';
 import { OWNER } from './state.mjs';
 import { checkedRange, pictureSpans, wordsForRange } from './broll-words.mjs';
 
@@ -27,7 +27,7 @@ const FETCH_TEMPLATE = { 'post-shot': 'tweet-highlight', 'web-shot': 'screenshot
 const PROVIDERS = { 'post-shot': ['web-shots'], 'web-shot': ['web-shots'], 'app-icon': ['itunes'], 'gif-search': ['commons', 'openverse'],
   'image-search': ['commons', 'openverse'], 'video-search': ['commons'] };
 const CAPTURES = new Set(['web-shot', 'post-shot']);
-const MOVING = /\.(?:mp4|m4v|webm)$/i;
+const MOVING = /\.(?:mp4|m4v|mov|webm)$/i;
 const STILL = /\.(?:png|jpe?g|webp|avif|svg)$/i;
 const key = (text) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').trim();
 const seconds = (n) => `${round(n)}s`;
@@ -104,9 +104,9 @@ export function searchAhead(staged, { signal, get = runGet, limit = 8_000 } = {}
   };
 }
 
-async function inspectAsset(root, path, motionAllowed) {
+async function inspectAsset(root, path, motionAllowed, signal) {
   if (!/^assets\/(?!\.)[^\\?#]+$/iu.test(path) || (!STILL.test(path) && !(motionAllowed && MOVING.test(path)))) {
-    throw new HttpError(400, `Choose a compatible image or licensed MP4/WebM under assets/: ${path}`);
+    throw new HttpError(400, `Choose a compatible image or licensed MP4/MOV/WebM under assets/: ${path}`);
   }
   const file = readable(root, path);
   if (!(await stat(file)).isFile()) throw new HttpError(400, `No such media file: ${path}`);
@@ -124,7 +124,7 @@ async function inspectAsset(root, path, motionAllowed) {
   }
   const content = createHash('sha256');
   if (MOVING.test(path)) {
-    for await (const chunk of createReadStream(file)) content.update(chunk);
+    for await (const chunk of createReadStream(file, { signal })) content.update(chunk);
   } else {
     const bytes = await readFile(file);
     if (isAnimatedStill(bytes)) throw new HttpError(400, 'Animated B-roll images need a seekable MP4 or WebM.');
@@ -146,20 +146,29 @@ function cueAt(words, phrase, cursor, to) {
   return tokens[spot].start;
 }
 
+// Only the saved animations need a fixed hold after the last entrance.
+function templateOf(shot) {
+  const decorated = shot.region || shot.zoom || shot.labels?.length;
+  return shot.template ?? (decorated && shot.fetch?.length ? FETCH_TEMPLATE[shot.fetch[0].verb] : undefined);
+}
+
 export function planShots(shots, from, to, words) {
-  let cursor = from;
+  let cursor = from, defaultStart = from;
   const plan = shots.map((shot) => {
     if (shot.cue !== undefined && shot.start !== undefined) throw new HttpError(400, 'Use either cue or start for a shot.');
-    const start = shot.cue ? cueAt(words, shot.cue, cursor, to) : round(shot.start ?? cursor);
-    if (start < cursor || start >= to) throw new HttpError(400, 'Shot starts must be ordered within the selected range.');
-    cursor = round(start + HOLD);
+    const start = shot.cue ? cueAt(words, shot.cue, cursor, to) : round(shot.start ?? defaultStart);
+    if (!Number.isFinite(start) || start < cursor || start >= to) throw new HttpError(400, 'Shot starts must be ordered within the selected range.');
+    cursor = round(shot.end ?? start + .001);
+    defaultStart = round(shot.end ?? start + HOLD);
     return { ...shot, start };
   });
   return plan.map((shot, i) => {
     const stop = plan[i + 1]?.start ?? to;
     const end = round(shot.end ?? stop);
     const length = round(end - shot.start);
-    if (length < HOLD || end > stop) throw new HttpError(400, 'Each B-roll shot needs two seconds within its range and cannot overlap the next shot.');
+    if (!Number.isFinite(length) || length <= 0 || end > stop) throw new HttpError(400, 'Give each shot a positive duration inside its range without overlapping the next shot.');
+    if (!templateOf(shot) && !shot.emphasis) return { ...shot, end, length, accent: 0 };
+    if (length < HOLD) throw new HttpError(400, 'A template or emphasis needs two seconds within its range.');
     const emphasis = shot.emphasis ? cueAt(words, shot.emphasis, shot.start, end) - shot.start : Math.min(.55, length - HOLD);
     if (round(emphasis) > length - HOLD + 1e-7) throw new HttpError(400, 'The emphasis word needs two seconds to hold. Extend the shot or choose an earlier word.');
     return { ...shot, end, length, accent: round(emphasis) };
@@ -238,7 +247,11 @@ function overridesFor(template, shot, page, assets) {
   } else if (['tweet-highlight', 'screenshot-zoom'].includes(template)) {
     overrides.push({ at: ':root', style: { '--w': '0%', '--h': '0%', '--zoom': '1' } });
   }
-  if (template === 'screenshot-zoom' && shot.zoom !== undefined && shot.region) overrides.push(style('--zoom', String(shot.zoom)));
+  // Focus the requested region without also cropping the surrounding text or drawing a second pointer.
+  // These overrides apply only to newly placed shots, so saved edits keep their original framing.
+  if (template === 'screenshot-zoom' && shot.region) {
+    overrides.push(style('--zoom', String(shot.zoom ?? 1)), { at: '.arrow', style: { display: 'none' } });
+  }
   if (template === 'stat') {
     overrides.push(style('--value', String(shot.value)), style('--suffix', shot.suffix ?? ''), wordsAt('#source', shot.source));
   }
@@ -257,18 +270,32 @@ function boxFor(stage, shot) {
 }
 
 export async function makeBrollClips(root, value, plan, { signal, get = runGet, staged } = {}) {
-  const seen = new Set(value.tracks.flatMap((track) => track.clips.flatMap((clip) => (clip.attrs?.[KEYS] ?? '').split(' ').filter(Boolean))));
+  // A long take can supply several distinct cutaways. Keep the same content and
+  // provenance keys as old projects, checking source intervals for direct video.
+  const seen = new Map();
+  const remember = (key, range) => {
+    if (!seen.has(key)) seen.set(key, []);
+    seen.get(key).push(range);
+  };
+  for (const track of value.tracks) for (const clip of track.clips) {
+    for (const key of (clip.attrs?.[KEYS] ?? '').split(' ').filter(Boolean)) {
+      remember(key, MOVING.test(clip.src) && clip.time?.length === 2 ? clip.time : null);
+    }
+  }
+  const inspected = new Map(), probes = new Map();
   const direct = new Set(value.tracks.flatMap((track) => track.clips.map((clip) => clip.src)));
   const used = new Set(value.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
   const clips = [], assets = [], pending = [], warnings = [];
   const saved = new Map();
-  /* the project's B-roll style, on every shot made (its kit given the styles when the project took it before them) */
-  const style = await readBrollStyle(root);
-  const addKeys = (keys) => {
-    if (keys.some((item) => seen.has(item)) || new Set(keys).size !== keys.length) {
+  let kitStyle;
+  const addKeys = (keys, shot, path) => {
+    const start = shot?.sourceStart ?? 0;
+    const range = path && MOVING.test(path) && !templateOf(shot) ? [start, round(start + shot.length)] : null;
+    const repeats = (prior) => !range || !prior || (range[0] < prior[1] && prior[0] < range[1]);
+    if (keys.some((item) => seen.get(item)?.some(repeats)) || new Set(keys).size !== keys.length) {
       throw new HttpError(409, 'This B-roll asset or graphic already appears in the film. Choose a different one.');
     }
-    for (const item of keys) seen.add(item);
+    for (const item of keys) remember(item, range);
     return keys;
   };
   const prepared = [];
@@ -276,36 +303,53 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
     signal?.throwIfAborted();
     /* a page of the agent's own (an animation it designed for this moment): placed as it is, nothing fetched */
     if (shot.page !== undefined) {
-      if (shot.template || shot.assets?.length || shot.fetch?.length) throw new HttpError(400, 'A page shot takes no template, assets or fetch.');
+      if (shot.template || shot.assets?.length || shot.fetch?.length || shot.fit || shot.sourceStart != null) throw new HttpError(400, 'A page shot takes no template, assets or fetch.');
       const path = posix.normalize(String(shot.page).replace(/^\.\//, ''));
       if (!/\.html?$/i.test(path) || path === 'film.html') throw new HttpError(400, 'A page shot is an .html page of the project, other than film.html.');
       let file;
       try { file = readable(root, path); } catch (error) { throw new HttpError(400, `${path} is not a file of the project (${error.message}).`); }
       if (!(await stat(file).catch(() => null))?.isFile()) throw new HttpError(404, `There is no page ${path} in the project. Write it first.`);
       if (direct.has(path)) throw new HttpError(409, 'This page already appears in the film.');
-      prepared.push({ shot, page: path, records: [], keys: addKeys([hash(`page ${path}`)]) });
+      // Read only the header. A page can carry megabytes of embedded media.
+      const handle = await open(file, 'r');
+      let viewport;
+      try {
+        const { buffer, bytesRead } = await handle.read(Buffer.alloc(64 * 1024));
+        viewport = (await library('film')).pageViewport(buffer.toString('utf8', 0, bytesRead));
+      } finally { await handle.close(); }
+      prepared.push({ shot, page: path, viewport, records: [], keys: addKeys([hash(`page ${path}`)]) });
       continue;
     }
-    const template = shot.template ?? (shot.fetch?.[0] && FETCH_TEMPLATE[shot.fetch[0].verb]);
-    if (!Object.hasOwn(MEDIA_COUNTS, template ?? '')) throw new HttpError(400, 'Choose a B-roll template or an acquisition verb.');
-    const max = MEDIA_COUNTS[template];
+    // Older plans can imply a kit through its drawing instructions. A search alone is just media.
+    const template = templateOf(shot);
+    if (template && !Object.hasOwn(MEDIA_COUNTS, template)) throw new HttpError(400, 'Unknown B-roll template.');
+    if (template && (shot.fit || shot.sourceStart != null)) throw new HttpError(400, 'Use fit or sourceStart on a direct media shot.');
+    const max = template ? MEDIA_COUNTS[template] : 1;
     const count = (shot.assets?.length ?? 0) + (shot.fetch?.length ?? 0);
-    if (count > max || (max > 0 && count < 1)) throw new HttpError(400, `${template} needs ${max === 3 ? 'one to three assets' : 'one asset'}.`);
+    if (count > max || (max > 0 && count < 1)) throw new HttpError(400, template
+      ? `${template} needs ${max === 3 ? 'one to three assets' : 'one asset'}.`
+      : 'Supply one asset or search per shot, or design a page for a composition.');
     const labels = shot.labels ?? [];
     if ((!max && template !== 'stat' && !(shot.label || labels[0]))
       || (['list', 'versus'].includes(template) && !labels[1])) throw new HttpError(400, `Supply the words for ${template}.`);
     validateProps(template, shot);
-    const motionAllowed = ['gif-reaction', 'meme-cut'].includes(template);
+    const motionAllowed = !template || ['gif-reaction', 'meme-cut'].includes(template);
     for (const request of shot.fetch ?? []) {
       const { args } = optionsFor(request);
       await checkArgs(root, request.verb, args);
       if (!motionAllowed && ['gif-search', 'video-search'].includes(request.verb)) throw new HttpError(400, `${template} needs a still image.`);
     }
-    if (shot.assets?.some((path) => direct.has(path))) throw new HttpError(409, 'This B-roll asset already appears in the film.');
-    const records = await Promise.all((shot.assets ?? []).map((path) => inspectAsset(root, path, motionAllowed)));
+    const records = await Promise.all((shot.assets ?? []).map((path) => {
+      if (direct.has(path) && !(MOVING.test(path) && !template && shot.sourceStart != null)) {
+        throw new HttpError(409, 'This asset already appears in the film. For another video excerpt, supply sourceStart.');
+      }
+      const key = `${motionAllowed}:${path}`;
+      if (!inspected.has(key)) inspected.set(key, inspectAsset(root, path, motionAllowed, signal));
+      return inspected.get(key);
+    }));
     const keys = records.flatMap((record) => record.keys);
     if (!max) keys.push(hash(key([shot.label || labels[0], ...labels.slice(1), shot.value, shot.suffix].filter((item) => item != null).join(' '))));
-    addKeys(keys);
+    addKeys(keys, shot, records[0]?.path);
     prepared.push({ shot, template, motionAllowed, records, keys });
   }
   /* every shot's assets fetched at once (four at a time), each run to its end; then taken shot by shot, request by
@@ -319,48 +363,71 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
       try {
         signal?.throwIfAborted();
         const acquired = await acquire(staged, job.request, signal, get);
-        const record = await inspectAsset(acquired.asset.folder, acquired.asset.path, job.item.motionAllowed);
+        const record = await inspectAsset(acquired.asset.folder, acquired.asset.path, job.item.motionAllowed, signal);
         fetchedByShot[job.shotIdx][job.reqIdx] = { acquired, record };
       } catch (error) {
         fetchedByShot[job.shotIdx][job.reqIdx] = { error };
       }
     }
   }));
-  for (const [shotIdx, { shot, template, page, records, keys }] of prepared.entries()) {
+  for (const [shotIdx, { shot, template, page, viewport, records, keys }] of prepared.entries()) {
     signal?.throwIfAborted();
     if (page) {
       const stage = value.stage ?? { w: 1920, h: 1080 };
       let id = `broll-${posix.basename(page).replace(/\.html?$/i, '').replace(/[^a-z0-9-]+/gi, '-').toLowerCase()}`;
       while (used.has(id)) id += '-2';
       used.add(id);
-      clips.push({ id, src: page, at: shot.start, time: [0, shot.length], size: { ...stage }, box: boxFor(stage, shot),
+      // Layout and placement are independent. Fit the complete design, even when
+      // window.film reports a different native size once the page has loaded.
+      const box = boxFor(stage, shot) ?? { x: 0, y: 0, w: stage.w, h: stage.h };
+      clips.push({ id, src: page, at: shot.start, time: [0, shot.length], size: viewport ?? { ...stage }, box,
         attrs: { [KEYS]: keys.join(' '), title: shot.label || posix.basename(page) } });
       continue;
     }
     for (const entry of fetchedByShot[shotIdx]) {
       if (entry.error) throw entry.error;
       const { acquired: { pending: files, warning }, record } = entry;
-      keys.push(...addKeys(record.keys));
+      keys.push(...addKeys(record.keys, shot, record.path));
       records.push(record);
       pending.push(...files);
       if (warning) warnings.push(warning);
     }
-    if (!saved.has(template)) {
-      const entry = await takeSaved(root, `promptcut/broll/${template}`);
-      if (!entry.clip) throw new HttpError(500, `B-roll kit entry missing: ${template}`);
-      /* an older project's kits brought up to date first: the look its shots get by default changed */
-      await refreshKits(root);
-      saved.set(template, entry.clip);
-    }
-    const entry = saved.get(template);
     const stage = value.stage ?? { w: 1920, h: 1080 };
     const signature = hash(JSON.stringify([shot, records.map(({ path }) => path)]));
-    let id = `broll-${template}-${signature.slice(0, 12)}`;
+    let id = `broll-${template ?? 'media'}-${signature.slice(0, 12)}`;
     while (used.has(id)) id += '-2';
     used.add(id);
-    clips.push({ ...entry, id, at: shot.start, time: [0, shot.length], size: { ...stage },
-      box: boxFor(stage, shot), attrs: { ...entry.attrs, [KEYS]: keys.join(' '), title: shot.label || template },
-      overrides: STYLED_TEMPLATES.includes(template) ? withBrollStyle(overridesFor(template, shot, entry.src, records), style) : overridesFor(template, shot, entry.src, records) });
+    const base = { id, at: shot.start, box: boxFor(stage, shot) };
+    const attrs = { [KEYS]: keys.join(' '), title: shot.label || template || posix.basename(records[0].path) };
+    if (!template) {
+      const src = records[0].path;
+      const moving = MOVING.test(src);
+      const from = shot.sourceStart ?? 0;
+      if (!Number.isFinite(from) || from < 0 || (!moving && from)) throw new HttpError(400, 'Only a video can start inside the source.');
+      const to = round(from + shot.length);
+      if (moving) {
+        const folder = fetchedByShot[shotIdx][0]?.acquired.asset.folder ?? root;
+        const file = readable(folder, src);
+        if (!probes.has(file)) probes.set(file, probeVideo(file));
+        const { duration } = await probes.get(file);
+        if (to > duration + .001) throw new HttpError(400, `The source ends at ${round(duration)}s. Shorten this shot or choose a longer video.`);
+      }
+      const fit = shot.fit === 'cover' ? 'cover' : 'contain';
+      clips.push({ ...base, src, time: [from, to], ...(moving ? { volume: 0 } : {}),
+        style: `object-fit: ${fit}; background-color: black`, attrs });
+    } else {
+      if (!saved.has(template)) {
+        const entry = await takeSaved(root, `promptcut/broll/${template}`);
+        if (!entry.clip) throw new HttpError(500, `B-roll kit entry missing: ${template}`);
+        await refreshKits(root);
+        saved.set(template, entry.clip);
+      }
+      const entry = saved.get(template);
+      const overrides = overridesFor(template, shot, entry.src, records);
+      clips.push({ ...entry, ...base, time: [0, shot.length], size: { ...stage },
+        attrs: { ...entry.attrs, ...attrs }, overrides: STYLED_TEMPLATES.includes(template)
+          ? withBrollStyle(overrides, kitStyle ??= await readBrollStyle(root)) : overrides });
+    }
     assets.push(...records.map(({ path, source }) => ({ path, source })));
     for (const { source } of records) {
       if (source?.warning) warnings.push(source.warning);
@@ -374,7 +441,7 @@ export function mountBroll(value, clips, owner, previous) {
   if (!clips.length) return;
   const index = value.tracks.findIndex((track) => !track.captions && (!owner || track.attrs?.[TRACK] !== '1'));
   const attrs = owner ? { [BROLL_OWNER]: owner, [OWNER]: owner, 'data-promptcut-broll-ownership': 'clip', title: 'Auto Cut B-roll' } : { [TRACK]: '1', title: 'B-roll' };
-  const tagged = owner ? clips.map((clip) => ({ ...clip, attrs: { ...clip.attrs, [BROLL_OWNER]: owner, [GENERATED_ID]: clip.id } })) : clips;
+  const tagged = clips.map((clip) => ({ ...clip, attrs: { ...clip.attrs, ...(owner ? { [BROLL_OWNER]: owner } : {}), [GENERATED_ID]: clip.id } }));
   const track = owner ? value.tracks.find((row) => row.attrs?.[BROLL_OWNER] === owner) :
     value.tracks.find((row) => row.attrs?.[TRACK] === '1' && !row.locked && !row.hidden
       && clips.every((clip) => row.clips.every((item) => !existsIn(item, clip.at, clipEnd(clip)))));
@@ -390,6 +457,7 @@ function clearRange(value, from, to) {
     if (!track.clips.some((clip) => clip.attrs?.[KEYS])) return true;
     track.clips = track.clips.filter((clip) => {
       if (!clip.attrs?.[KEYS] || !existsIn(clip, from, to)) return true;
+      if (clip.attrs[GENERATED_ID] && clip.attrs[GENERATED_ID] !== clip.id) return true;
       if (track.locked) throw new HttpError(409, 'Unlock the B-roll track before changing it.');
       if ((clip.at ?? 0) < from || clipEnd(clip) > to) throw new HttpError(409, 'Select the whole B-roll clip before replacing or removing it.');
       removed.push(clip.id);
@@ -422,20 +490,36 @@ export async function previewBroll(root, film, times, timeline) {
 }
 
 function sampleTimes(plan) {
-  if (plan.length === 1) {
-    const { start, end, accent } = plan[0];
-    return [round(start + .10), round(start + Math.max(.5, accent + .4)), round(end - .12)];
-  }
-  if (plan.length === 2) return plan.flatMap(({ start, end, accent }) => [round(start + Math.max(.5, accent + .4)), round(end - .12)]);
-  const sample = plan.length <= 6 ? plan : Array.from({ length: 6 }, (_, i) => plan[Math.round(i * (plan.length - 1) / 5)]);
-  return sample.map(({ start, accent }) => round(start + Math.max(.5, accent + .4)));
+  // Show every shot. For short sequences include the exit as well, when
+  // captions or an animation can differ substantially from the opening.
+  return [...new Set(plan.flatMap(({ start, end, length, accent }) => {
+    const at = (offset) => Math.min(round(end - .001), round(start + offset));
+    const middle = at(Math.max(length / 2, accent ? accent + .4 : 0));
+    if (plan.length > 3) return [middle];
+    const late = at(length - Math.min(.12, length / 5));
+    return plan.length === 1 ? [at(Math.min(.10, length / 5)), middle, late] : [middle, late];
+  }))];
 }
 
-export const changeBroll = (root, input, operation, options = {}) =>
-  withScratch((staged) => changeRange(root, input, operation, { ...options, staged }));
+export async function changeBroll(root, input, operation, options = {}) {
+  const edit = (signal = options.signal) => withScratch((staged) => changeRange(root, input, operation, { ...options, signal, staged }));
+  // The read-only review must not hold the project's edit queue or block Undo.
+  const result = await (options.edit ? options.edit(edit) : edit());
+  if (result.stopped) throw new HttpError(409, 'B-roll stopped. Leave this section as it is.');
+  if (!result.receipt) return result;
+  const { receipt, samples, timeline, film } = result;
+  const review = samples.length ? await (options.preview ?? previewBroll)(root, film, samples, timeline) : {};
+  // Rendering doesn't lock the timeline. An undo or another edit takes
+  // precedence over this snapshot, even when the renderer succeeded.
+  const stale = samples.length > 0 && (await film.readProjectFilm(root)).rev !== receipt.revision;
+  if (stale) receipt.warnings.push('The timeline changed during review. These frames show an earlier edit. Read the current timeline and respect any undo. Do not repeat this action.');
+  return { ...receipt, ...review, ...(stale ? { stale: true } : {}),
+    ...(receipt.warnings.length ? { review: [...(review.review ?? []), ...receipt.warnings] } : {}) };
+}
 
 async function changeRange(root, input, operation, options) {
-  const [from, to] = checkedRange(input, operation === 'remove' ? .001 : HOLD);
+  options.signal?.throwIfAborted();
+  const [from, to] = checkedRange(input);
   const film = await library('film');
   const current = await film.readProjectFilm(root);
   if (!current.value || current.problems.length) throw new HttpError(409, 'Open a valid film with video first.');
@@ -459,14 +543,19 @@ async function changeRange(root, input, operation, options) {
   if (!removed.length && !batch.clips.length) return { from, to, removed, revision: current.rev };
   const next = film.readFilmFile(film.filmHtml(value, current.text));
   if (!next.value || next.problems.length) throw new HttpError(422, next.problems.join('\n'));
+  options.signal?.throwIfAborted();
   const commit = await publishBrollAssets(root, batch.pending, () => film.changeProjectFilm(root, (_, latest) => {
+    options.signal?.throwIfAborted();
     if (current.rev !== latest.rev) throw new HttpError(409, 'The film changed during B-roll preparation. Retry on the current edit.');
+    options.onCommit?.();
     return { value: next.value };
   }));
+  if (commit.rev !== commit.current.rev) options.onHistory?.({ before: commit.current, after: { text: commit.text, rev: commit.rev } });
   const samples = plan.length ? sampleTimes(plan) : [];
-  const review = samples.length ? await (options.preview ?? previewBroll)(root, film, samples, commit.text) : {};
-  return { from, to, removed, revision: commit.rev,
-    added: batch.clips.map((clip) => ({ id: clip.id, link: `film.html#${clip.id}`, from: clip.at, to: clipEnd(clip), template: posix.basename(clip.src, '-shot.html') })),
-    assets: batch.assets, ...review, warnings: batch.warnings,
-    ...(batch.warnings.length ? { review: [...(review.review ?? []), ...batch.warnings] } : {}) };
+  const receipt = { from, to, removed, revision: commit.rev,
+    added: batch.clips.map((clip, i) => ({ id: clip.id, link: `film.html#${clip.id}`, from: clip.at, to: clipEnd(clip),
+      ...(templateOf(plan[i]) ? { template: templateOf(plan[i]) } : plan[i].page ? { page: clip.src }
+        : { src: clip.src, ...(MOVING.test(clip.src) ? { sourceStart: clip.time[0], sourceEnd: clip.time[1] } : {}) }) })),
+    assets: batch.assets, warnings: batch.warnings };
+  return { receipt, samples, timeline: commit.text, film };
 }

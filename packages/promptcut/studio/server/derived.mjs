@@ -9,7 +9,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { availableParallelism, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -98,15 +98,29 @@ async function source(/** @type {string} */ root, /** @type {string} */ rel) {
   return { abs, key: keyOf(rel, info.size, info.mtimeMs) };
 }
 
-/** A cached result: the file in `.promptcut/cache/<kind>/`, made by `make` (written whole, through a temporary name). */
+/** Concurrent views of one version of a file can share the same read or render.
+ * Frame requests have their own abort signals, so keep those independent.
+ * @type {Map<string, Promise<Buffer>>} */
+const deriving = new Map();
+
+/** Only share work until it settles. The file on disk stays the authority, including after a cache clear or a failure. */
 async function cached(/** @type {string} */ root, /** @type {string} */ kind, /** @type {string} */ name, /** @type {() => Promise<Buffer>} */ make) {
   const dir = join(root, TOOL_DIR, 'cache', kind);
   const file = join(dir, name);
-  if (existsSync(file)) return readFile(file);
-  const bytes = await make();
-  await mkdir(dir, { recursive: true });
-  await writeAtomic(file, bytes);
-  return bytes;
+  async function load() {
+    if (existsSync(file)) return readFile(file);
+    const bytes = await make();
+    await mkdir(dir, { recursive: true });
+    await writeAtomic(file, bytes);
+    return bytes;
+  }
+  if (kind === 'frames') return load();
+  let pending = deriving.get(file);
+  if (!pending) {
+    pending = load().finally(() => deriving.delete(file));
+    deriving.set(file, pending);
+  }
+  return pending;
 }
 
 /**
@@ -153,6 +167,12 @@ export async function probe(root, rel) {
   return JSON.parse(bytes.toString());
 }
 
+// A repeated listing used to open and read every probe synchronously, blocking
+// playback requests. Recheck each file, including atomic replacements. Keep
+// small records as text so callers always get independent objects.
+/** @type {Map<string, {version: string, text: string}>} */
+const probeTexts = new Map();
+
 /**
  * What probing a file found, when it was probed before as it is now (its path, size and time, as `probe` keeps it);
  * null when it was not. Nothing is run: what lists a project's files does not wait for ffprobe.
@@ -160,7 +180,21 @@ export async function probe(root, rel) {
  * @returns {{ width?: number, height?: number, audio?: boolean, sounds?: number, duration?: number } | null}
  */
 export function probedBefore(root, rel, size, mtimeMs) {
-  try { return JSON.parse(readFileSync(join(root, TOOL_DIR, 'cache', 'probe', probeName(rel, keyOf(rel, size, mtimeMs))), 'utf8')); } catch { return null; }
+  const file = join(root, TOOL_DIR, 'cache', 'probe', probeName(rel, keyOf(rel, size, mtimeMs)));
+  try {
+    const info = statSync(file, { throwIfNoEntry: false });
+    if (!info) { probeTexts.delete(file); return null; }
+    const version = `${info.dev}:${info.ino}:${info.ctimeMs}:${info.mtimeMs}:${info.size}`;
+    const known = probeTexts.get(file);
+    if (known?.version === version) return JSON.parse(known.text);
+    const text = readFileSync(file, 'utf8');
+    const facts = JSON.parse(text);
+    if (text.length <= 1024) {
+      if (probeTexts.size >= 4096) probeTexts.delete(probeTexts.keys().next().value ?? '');
+      probeTexts.set(file, { version, text });
+    }
+    return facts;
+  } catch { return null; }
 }
 
 /**
@@ -171,6 +205,9 @@ export function probedBefore(root, rel, size, mtimeMs) {
  * @template {{ files: { path: string, kind: string, size: number, mtime: number }[] }} L @param {string} root @param {L} listing @returns {L}
  */
 export function soundsOfVideoFiles(root, listing) {
+  // New projects have no probe directory. Skip even hashing a cache key for
+  // each source. A later listing always checks again for newly ready probes.
+  if (!existsSync(join(root, TOOL_DIR, 'cache', 'probe'))) return { ...listing, files: listing.files.slice() };
   return {
     ...listing,
     files: listing.files.map((f) => {
@@ -378,8 +415,9 @@ function makeStrip(abs, rel, picture, list, plan, keys, chip = []) {
       }
       if (!times.length || !existsSync(part)) throw new MediaError(`${rel}: no picture could be read from it`, 422);
       await replaceFile(part, picture);
+      // tile fills unused rows with black. Report the actual JPEG grid, even for a single key frame.
       /** @type {StripIndex} */
-      const index = { cols: STRIP_COLS, rows: Math.ceil(times.length / STRIP_COLS), w: plan.w, h: plan.h, times };
+      const index = { cols: STRIP_COLS, rows: plan.rows, w: plan.w, h: plan.h, times };
       await writeAtomic(list, Buffer.from(JSON.stringify(index)));
       return { index, picture };
     } finally {
@@ -468,9 +506,6 @@ export async function waveform(root, rel, stream = 1) {
 /** Sounds of a mix are named from the project's top (a page there names them so). */
 const TOP = '';
 
-/** @type {Map<string, Promise<Buffer>>} */
-const mixingWaves = new Map();
-
 /**
  * A compound clip's waveform, mixed on the source timeline so every use can trim its own slice.
  * @param {string} root @param {MixedSound[]} sounds @param {number} duration
@@ -484,28 +519,20 @@ export async function mixedWaveform(root, sounds, duration) {
   }));
   const key = createHash('sha256').update(JSON.stringify([duration, clips, versions])).digest('hex').slice(0, 24);
   const name = `mix-${key}.json`;
-  const id = join(root, name);
-  let pending = mixingWaves.get(id);
-  if (!pending) {
-    pending = cached(root, 'waves', name, async () => {
-      const scratch = await mkdtemp(join(tmpdir(), 'promptcut-wave-'));
-      const pcm = join(scratch, 'mix.pcm');
-      try {
-        await mix(clips, duration, pcm, ['-ac', '1', '-ar', String(RATE), '-f', 's16le']);
-        const peaks = peakCounter();
-        for await (const piece of createReadStream(pcm)) peaks.add(piece);
-        return Buffer.from(JSON.stringify(peaks.done()));
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
-    }).finally(() => mixingWaves.delete(id));
-    mixingWaves.set(id, pending);
-  }
+  const pending = cached(root, 'waves', name, async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'promptcut-wave-'));
+    const pcm = join(scratch, 'mix.pcm');
+    try {
+      await mix(clips, duration, pcm, ['-ac', '1', '-ar', String(RATE), '-f', 's16le']);
+      const peaks = peakCounter();
+      for await (const piece of createReadStream(pcm)) peaks.add(piece);
+      return Buffer.from(JSON.stringify(peaks.done()));
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
   return JSON.parse((await pending).toString());
 }
-
-/** @type {Map<string, Promise<Buffer>>} */
-const measuringMixes = new Map();
 
 /**
  * How loud the film's sound is as mixed (EBU R128): `{ lufs, peak }` of the sounds the preview plays, added together
@@ -523,23 +550,18 @@ export async function mixLoudness(root, sounds, duration) {
     return [file, info.size, info.mtimeMs];
   }));
   const name = `mix-${createHash('sha256').update(JSON.stringify([duration, clips, versions])).digest('hex').slice(0, 24)}.json`;
-  const id = join(root, name);
-  let pending = measuringMixes.get(id);
-  if (!pending) {
-    pending = cached(root, 'loudness', name, async () => {
-      const scratch = await mkdtemp(join(tmpdir(), 'promptcut-mix-'));
-      const wav = join(scratch, 'mix.wav');
-      try {
-        /* 32-bit float: sounds added together pass full scale, and are measured as they are */
-        await mix(clips, duration, wav, ['-c:a', 'pcm_f32le']);
-        const log = (await tool('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', '-i', wav, '-af', 'ebur128=peak=true', '-f', 'null', '-'], SLOTS, true)).toString();
-        return Buffer.from(JSON.stringify(loudnessOf(log)));
-      } finally {
-        await rm(scratch, { recursive: true, force: true });
-      }
-    }).finally(() => measuringMixes.delete(id));
-    measuringMixes.set(id, pending);
-  }
+  const pending = cached(root, 'loudness', name, async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'promptcut-mix-'));
+    const wav = join(scratch, 'mix.wav');
+    try {
+      /* 32-bit float: sounds added together pass full scale, and are measured as they are */
+      await mix(clips, duration, wav, ['-c:a', 'pcm_f32le']);
+      const log = (await tool('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', '-i', wav, '-af', 'ebur128=peak=true', '-f', 'null', '-'], SLOTS, true)).toString();
+      return Buffer.from(JSON.stringify(loudnessOf(log)));
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
   return JSON.parse((await pending).toString());
 }
 

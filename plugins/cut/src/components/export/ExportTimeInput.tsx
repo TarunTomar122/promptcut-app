@@ -2,7 +2,7 @@ import React from 'react';
 import { ChevronDown } from 'lucide-react';
 import { ContextMenu } from 'promptcut/studio/ui';
 import { formatTimecode } from '@promptcut/film/page';
-import { parseExportTime } from '../../lib/export-range';
+import { exportEdgeText, parseExportTime } from '../../lib/export-range';
 
 /** A typed position with the existing clip boundaries available from its arrow. */
 export function ExportTimeInput({ label, boundaryLabel, value, fps, marks, invalid, onChange, compact = false }: {
@@ -66,7 +66,7 @@ export function ExportTimeInput({ label, boundaryLabel, value, fps, marks, inval
           id: String(mark.ms),
           label: [formatTimecode(mark.ms, { fps }), mark.title].filter(Boolean).join(' · '),
           checked: current != null && Math.abs(current - mark.ms) < 0.001,
-          onSelect: () => onChange(String(mark.ms / 1000)),
+          onSelect: () => onChange(exportEdgeText(mark.ms, fps)),
         }))}
         onClose={() => setMenu(null)}
       />}

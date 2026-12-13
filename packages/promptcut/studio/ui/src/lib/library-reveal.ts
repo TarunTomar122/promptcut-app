@@ -9,8 +9,10 @@ let asked: Revealed | null = null;
 
 /** Open the library on a category (its id: `sound`, `transition`…), on one of its groups when given. */
 export function revealInLibrary(category: string, group?: string): void {
-  asked = { category, ...(group ? { group } : {}) };
-  for (const l of listeners) l(asked);
+  const event = { category, ...(group ? { group } : {}) };
+  asked = event;
+  // A drawer can consume the queued reveal while other listeners still need it.
+  for (const l of listeners) l(event);
 }
 
 /** Listen for a category asked for. → stop listening. */

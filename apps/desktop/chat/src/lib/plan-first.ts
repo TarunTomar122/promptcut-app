@@ -51,14 +51,15 @@ export interface PlanComposer { setText(text: string): void; focus(): void }
  * What a plan card's buttons do, given the chat's ways: `send` a message of the person's, the `composer`, and what is
  * written there now (`draft`, kept after the quoted plan).
  */
-export function planActions({ send, composer, draft }: {
-  send: (text: string) => boolean; composer: () => PlanComposer | null; draft: () => string;
+export function planActions({ send, composer, draft, onChange }: {
+  send: (text: string) => boolean; composer: () => PlanComposer | null; draft: () => string; onChange?: () => void;
 }): PlanActions {
   return {
     goAhead: () => send(GO_AHEAD_MESSAGE),
     change: (steps) => {
       const editor = composer();
       if (!editor) return;
+      onChange?.();
       editor.setText(quotedPlan(steps, draft()));
       editor.focus();
     },

@@ -32,6 +32,8 @@ import {
   $createPromptReferenceNode,
   PromptReferenceContext,
   PromptReferenceNode,
+  deferCoveredPills,
+  stopDeferringPills,
 } from './PromptReferenceNode';
 import { MentionMenuPlugin, type MentionMenuConfig } from './MentionMenuPlugin';
 import { $edgeCharacter, MovePillsPlugin, placeAtPoint } from './MovePillsPlugin';
@@ -60,7 +62,7 @@ export interface PromptEditorHandle {
    */
   insertReferences: (references: PromptReference[], point?: { x: number; y: number }, options?: { focus?: boolean }) => void;
   /** Removes every pill with this id (and the space inserted after it); does nothing if there is none. */
-  removeReference: (id: string) => void;
+  removeReferences: (ids: readonly string[]) => void;
   /** Inserts ready-made text at the caret, or at the end if the editor was never focused. */
   insertText: (text: string) => void;
   /** Replaces everything with this text (with markers); pass an empty string to clear. */
@@ -374,6 +376,7 @@ function insertReferencesAt(
   focus = true,
 ): void {
   if (!references.length) return;
+  if (!focus && references.length > 1) deferCoveredPills(editor);
   editor.update(() => {
     const root = editor.getRootElement();
     const place = point && root ? placeAtPoint(root, point.x, point.y) : null;
@@ -452,6 +455,7 @@ const HandlePlugin = React.forwardRef<
   function HandlePlugin({ lookupRef, autoFocus }, ref) {
     const [editor] = useLexicalComposerContext();
 
+    React.useEffect(() => () => stopDeferringPills(editor), [editor]);
     React.useImperativeHandle(ref, () => ({
       focus: () => editor.focus(),
       setText: (text, references) => {
@@ -465,10 +469,13 @@ const HandlePlugin = React.forwardRef<
          elsewhere. A space follows, so the pill and the next typed text stay apart. */
       insertReference: (reference) => insertReferencesAt(editor, [reference]),
       insertReferences: (references, point, options) => insertReferencesAt(editor, references, point, options?.focus ?? true),
-      removeReference: (id) => {
+      removeReferences: (ids) => {
+        if (!ids.length) return;
+        // One Lexical transaction, even when deselecting the whole timeline.
+        const removed = new Set(ids);
         editor.update(() => {
           for (const node of $nodesOfType(PromptReferenceNode)) {
-            if (node.getReference().id !== id) continue;
+            if (!removed.has(node.getReference().id)) continue;
             /* Remove the space inserted after it too; only one, since any further
                spaces were typed by the user. */
             const next = node.getNextSibling();

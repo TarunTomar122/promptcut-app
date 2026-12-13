@@ -141,10 +141,9 @@ function givenBitrate(size: { w: number; h: number }, fps: number, quality: Expo
 }
 
 /**
- * A file's size depends mostly on what is in the picture, not on the settings: at the same 1080p30 H.264 settings
- * films measured run from about 0.6 Mbps (a slide of text) to 21 Mbps (a field of particles). So the dialog shows a
- * range, from a typical film's picture: 0.25× to 4× of it for the codecs given a quality (CRF), ±10% for those near a
- * fixed size a pixel. A rare busy film still falls above it.
+ * At the same 1080p30 H.264 settings, measured rates run from 0.6 Mbps for a slide
+ * to 21 Mbps for a field of particles. The estimate varies more for encoders given
+ * a quality than for ones that spend a nearly fixed number of bits per pixel.
  */
 const TYPICAL_VIDEO = { w: 1920, h: 1080, fps: 30, bytes: 150_000 };
 const VIDEO_SPREAD: readonly [number, number] = [0.25, 4];
@@ -174,15 +173,17 @@ export function exportFilmPixels(stage: { w: number; h: number }, frame: FilmFra
 }
 
 /**
- * A video file's likely size in bytes, `[low, high]`, for the dialog's "about 1 MB–10 MB": a typical film's picture
- * scaled to the pixels of film in it, the frame rate (more frames, each more like the last), the quality and the codec;
- * ProRes, PNG and HEVC with alpha by their own arithmetic. Plus the sound, at both ends.
+ * A video file's likely size in bytes, `[low, high]`. Both bounds include audio.
+ * The dialog shows one estimate from the range. Only an explicit size target
+ * sets a bitrate cap.
  */
 export function exportEstimateBytes(spec: {
   codec: ExportVideoCodec;
   size: { w: number; h: number };
   /** the pixels of film in the picture (exportFilmPixels); without it, all of them */
   filmPixels?: number;
+  /** The main track contains enabled footage. */
+  mainVideo?: boolean;
   fps: number;
   quality: ExportQuality;
   durationMs: number;
@@ -204,8 +205,16 @@ export function exportEstimateBytes(spec: {
     case 'png': videoBps = px * 8 * spec.fps; break;
     default: {
       const pixels = spec.filmPixels ?? px;
-      videoBps = 8 * TYPICAL_VIDEO.bytes * (pixels / (TYPICAL_VIDEO.w * TYPICAL_VIDEO.h)) ** 0.75
-        * (Math.max(1, spec.fps) / TYPICAL_VIDEO.fps) ** 0.35 * QUALITY_SIZE[spec.quality] * (CODEC_SIZE[spec.codec] ?? 1);
+      // The generic graphics estimate severely undercounts moving camera detail.
+      // Use the delivery encoder's bitrate budget for footage (exports.mjs),
+      // allowing for the pixels occupied by bars in a reframed export.
+      if (spec.mainVideo && (spec.codec === 'h264' || spec.codec === 'hevc')) {
+        videoBps = givenBitrate(spec.size, spec.fps, spec.quality, spec.codec === 'h264' ? 1.5 : 0.8)
+          * Math.min(1, pixels / Math.max(1, px)) ** 0.75;
+      } else {
+        videoBps = 8 * TYPICAL_VIDEO.bytes * (pixels / (TYPICAL_VIDEO.w * TYPICAL_VIDEO.h)) ** 0.75
+          * (Math.max(1, spec.fps) / TYPICAL_VIDEO.fps) ** 0.35 * QUALITY_SIZE[spec.quality] * (CODEC_SIZE[spec.codec] ?? 1);
+      }
       spread = VIDEO_SPREAD;
     }
   }

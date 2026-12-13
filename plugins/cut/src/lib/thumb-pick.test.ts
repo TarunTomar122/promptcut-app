@@ -16,5 +16,11 @@ test('the cell straddling a trimmed clip\'s start stands for the clip\'s start, 
 test('a shot from inside the clip beats a nearer one from outside it; none inside, the nearest of any', () => {
   assert.equal(pickShot([0, 4000], 2000, 2400, 4400), 4000, 'its own last frame, not the source\'s first');
   assert.equal(pickShot([0, 2000, 9000], 3000, 2400, 4400), 2000, 'nothing inside yet: the nearest');
-  assert.equal(pickShot([2000, 2400, 4400, 5000], 2000, 2400, 4400), 2400, 'its edges are inside it');
+  assert.equal(pickShot([2000, 2400, 4400, 5000], 2000, 2400, 4400), 2400, 'its in-point is inside it');
+});
+
+test('a clip ends just before the first frame of the next shot, including at fractional rates', () => {
+  assert.equal(pickShot([0, 3000, 6000], 2740, 0, 3000), 0);
+  assert.equal(pickShot([0, 3000, 6000], 5999, 3000, 6000.0000001), 3000);
+  assert.equal(pickShot([0, 3000, 6000], 3100, 3000.0000001, 6000), 3000);
 });

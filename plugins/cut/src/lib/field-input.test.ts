@@ -76,3 +76,12 @@ test('the field\'s own unit marks, and what is not understood', () => {
   assert.equal(parseFieldInput('(2'), null);
   assert.equal(parseFieldInput('+'), null);
 });
+
+test('decibel signs set an absolute level, mixed offsets and scale operations still work', () => {
+  const signed = { signed: true, units: ['dB'] };
+  assert.deepEqual(parseFieldInput('−8 dB', signed), { set: -8 });
+  assert.deepEqual(parseFieldInput('−8', signed), { set: -8 });
+  assert.deepEqual(parseFieldInput('+2.4dB', signed), { set: 2.4 });
+  assert.deepEqual(parseFieldInput('-8', { signed: false }), { rel: '-', by: 8 });
+  assert.deepEqual(parseFieldInput('/2', signed), { rel: '/', by: 2 });
+});

@@ -16,12 +16,15 @@ test('a strip\'s picture is named by the strip\'s image and its place in it, and
 test('a strip\'s picture covers its cell as a picture of its own does: cropped about its middle, whatever the cell\'s shape', () => {
   /* a cell half the picture's size, the same shape: the image at half size, moved to the picture */
   const same = stripCellStyle(parseStripCell(stripCell(strip, 13))!, 80, 45);
-  assert.equal(same.backgroundSize, '960px 90px');
+  assert.equal(same.backgroundSize, '960px auto');
   assert.equal(same.backgroundPosition, '-80px -45px');
   /* a taller cell: the picture as tall as the cell, its sides cut evenly */
   const tall = stripCellStyle(parseStripCell(stripCell(strip, 13))!, 80, 90);
-  assert.equal(tall.backgroundSize, '1920px 180px');
+  assert.equal(tall.backgroundSize, '1920px auto');
   assert.equal(tall.backgroundPosition, '-200px -90px', 'the second picture of the second row, 40 px of each side cut');
+  // Earlier cached indexes counted occupied rows. The JPEG still has its full height.
+  const sparse = stripCellStyle(parseStripCell(stripCell({ ...strip, rows: 1 }, 0))!, 80, 90);
+  assert.equal(sparse.backgroundSize, tall.backgroundSize);
   assert.match(tall.backgroundImage, /^url\("\/api\/projects\/p\/media\?what=strip-picture/);
 });
 
@@ -44,4 +47,13 @@ test('a moment the strip has a picture of, near enough, is not asked for as a fr
   assert.equal(stripHas([0, 8333], 4000, 1000), false);
   assert.equal(stripHas([], 0, 1000), false);
   assert.equal(stripHas(strip.times, 9000, 250), false, 'past the last');
+});
+
+test('a nearby shot from beyond a trim cannot suppress the only in-clip thumbnail request', () => {
+  const clip = { startMs: 2900, endMs: 3000 };
+  assert.equal(stripHas([2500, 3000], 2950, 1000, clip), false);
+  assert.equal(stripHas([2899, 3000], 2950, 1000, clip), false);
+  assert.equal(stripHas([2900, 3000], 2950, 1000, clip), true);
+  assert.equal(stripHas([2951], 2950, 10, clip), true);
+  assert.equal(stripHas([3000], 3000, 10, clip), true, 'out-of-clip margins for dragging still use the strip');
 });

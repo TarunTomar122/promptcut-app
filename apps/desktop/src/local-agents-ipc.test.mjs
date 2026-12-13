@@ -4,7 +4,26 @@ import { appendFileSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readLog } from './chat-store.mjs';
-import { agentProblem, registerLocalAgentIpc, sentError, turnModel } from './local-agents-ipc.mjs';
+import { agentProblem, chatPreferences, registerLocalAgentIpc, sentError, turnModel } from './local-agents-ipc.mjs';
+import { codexSessionConfig, sessionInstructions } from './agents.mjs';
+import { withSystemPreferences } from './pi-config.mjs';
+import { learningsNote, stripPreferences } from 'promptcut/learnings';
+
+test('project chat prefers native helpers and keeps timeline changes with the main agent', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'pc-chat-preferences-'));
+  const preferences = chatPreferences(folder, learningsNote([{ text: 'Keep the opening' }]));
+  const instructions = sessionInstructions(null, preferences);
+  const codex = codexSessionConfig(instructions, { theirs: 'Keep it short.' });
+  const [system, user] = withSystemPreferences([{ role: 'system', content: 'Edit' }, { role: 'user', content: 'Go' }], preferences);
+  for (const text of [instructions, codex.developer_instructions, system.content]) {
+    assert.equal(text.split('prefer using native subagents').length, 2);
+    assert.match(text, /Only the main agent changes the timeline/);
+    assert.match(text, /Keep the opening/);
+    assert.match(text, /Plan first in this project/);
+  }
+  assert.equal(user.content, 'Go');
+  assert.equal(stripPreferences(instructions), sessionInstructions());
+});
 
 test("a start that fails is written in the log of the turn it was for, with why", async () => {
   const handlers = new Map();
@@ -232,13 +251,16 @@ for await (const line of createInterface({ input: process.stdin })) {
   const request = (method, opts) => handlers.get(`desktop:local-agents:${method}`)(event, opts);
   const { key } = await request('start', { agent: 'deepseek', cwd });
   assert.ok(key);
-  const meta = { turnId: 'local:resume1' };
+  const style = { id: 'editorial', name: 'Field notes', notes: 'Ink on paper.', palette: ['#000000'], images: ['private-frame'] };
+  const meta = { turnId: 'local:resume1', turn: { broll: { style, once: true } } };
   const pending = request('prompt', { key, meta, text: 'Original request' });
   await started;
+  assert.match(messages.at(-1), /Original request[\s\S]*Field notes/);
+  assert.doesNotMatch(messages.at(-1), /private-frame/);
   await request('cancel', { key, turnId: meta.turnId });
   assert.equal((await pending).stopReason, 'cancelled', 'the stop is kept even if the adapter reports end_turn');
   assert.equal((await request('prompt', { key, meta: { ...meta, recovery: true }, text: 'Saved partial answer' })).stopReason, 'end_turn');
-  assert.match(messages.at(-1), /Continue the interrupted task[\s\S]*Saved partial answer/);
+  assert.match(messages.at(-1), /Continue the interrupted task[\s\S]*Saved partial answer[\s\S]*Field notes/);
   const stuck = { turnId: 'local:resume2' };
   const unfinished = request('prompt', { key, meta: stuck, text: 'Hold through cancellation' });
   await request('cancel', { key, turnId: stuck.turnId });

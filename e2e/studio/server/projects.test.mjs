@@ -4,7 +4,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { spawn } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFolder, createProject, deleteFolder, deleteProject, duplicateProject, forgetProject, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary, moveProjectToFolder, openProject, projectById, renameProject, setOnSidebar, unlistProject, ProjectError } from '../../../packages/promptcut/studio/server/projects.mjs';
+import { createFolder, createProject, deleteFolder, deleteProject, duplicateProject, forgetProject, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary, moveProjectToFolder, openProject, projectById, readState, renameProject, setOnSidebar, unlistProject, ProjectError } from '../../../packages/promptcut/studio/server/projects.mjs';
 import { chooseFolder } from '../../../packages/promptcut/src/locations.mjs';
 
 let scratch;
@@ -544,4 +544,50 @@ test('a folder moves into another with what it holds, back to the top level, and
   assert.equal((await moveFolder(c.id, null)).parentId, undefined);
   assert.deepEqual((await listFolders()).map((f) => [f.name, f.parentId ?? null]), [['A', null], ['B', a.id], ['C', null]]);
   await assert.rejects(moveFolder('nope', null), (e) => e instanceof ProjectError && e.status === 404);
+});
+
+test('discovering a batch of copies keeps each identity stable, even alongside a move', async () => {
+  const original = await openProject(filmFolder(join(scratch, 'outside')));
+  const moved = filmFolder(join(scratch, 'elsewhere'));
+  const prior = await openProject(moved);
+  const library = join(scratch, 'library');
+  mkdirSync(library, { recursive: true });
+  renameSync(moved, join(library, 'Moved'));
+  for (let i = 0; i < 20; i++) cpSync(original.path, join(library, 'Copy ' + i), { recursive: true });
+  // These two copies have an identical id which Studio hasn't seen before.
+  for (const name of ['One', 'Two']) {
+    const dir = filmFolder(join(library, name));
+    mkdirSync(join(dir, '.promptcut'));
+    writeFileSync(join(dir, '.promptcut', 'id'), 'shared00\n');
+  }
+  const first = await listProjects();
+  assert.equal(first.length, 24);
+  assert.equal(new Set(first.map(p => p.id)).size, first.length);
+  assert.equal(first.find(p => p.name === 'Moved').id, prior.id);
+  assert.equal(first.find(p => p.name === 'outside').id, original.id);
+  assert.equal(first.filter(p => p.id === 'shared00').length, 1);
+  for (const p of first) assert.equal(readFileSync(join(p.path, '.promptcut', 'id'), 'utf8').trim(), p.id);
+  assert.deepEqual(await listProjects(), first);
+});
+
+test('project requests do not share mutable state and follow an atomic registry replacement and a repaired backup', async () => {
+  const folder = process.env.PROMPTCUT_HOME;
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, 'studio.json');
+  const entry = (path) => JSON.stringify({ recent: [{ id: 'sample123', path: join(scratch, path), openedAt: 7 }], folders: [] });
+  writeFileSync(file, entry('One'));
+  const state = await readState();
+  state.recent[0].path = join(scratch, 'Bad');
+  assert.equal((await projectById('sample123')).name, 'One');
+  const first = await projectById('sample123');
+  first.name = 'Gone';
+  assert.equal((await projectById('sample123')).name, 'One');
+  writeFileSync(file + '.new', entry('Two'));
+  renameSync(file + '.new', file);
+  assert.equal((await projectById('sample123')).name, 'Two');
+  writeFileSync(file, '{');
+  writeFileSync(file + '.backup', entry('Old'));
+  assert.equal((await projectById('sample123')).name, 'Old');
+  writeFileSync(file + '.backup', entry('New'));
+  assert.equal((await projectById('sample123')).name, 'New');
 });

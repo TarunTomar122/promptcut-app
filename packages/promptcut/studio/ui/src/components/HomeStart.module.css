@@ -166,3 +166,65 @@
   background: var(--accent); color: var(--on-accent);
 }
 .copy:hover { background: var(--primary-hover); }
+
+/* Selected footage stays local until the user starts an edit. */
+.files { max-height: 140px; overflow-y: auto; }
+.file { min-width: 0; max-width: min(260px, 100%); height: 30px; padding-right: 4px; }
+.file > span, .mainClip span, .fileInfo > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file button { flex: none; width: 22px; height: 22px; }
+.file .mainClip { display: flex; flex: 1 1 auto; min-width: 0; width: auto; gap: 6px; font: inherit; color: inherit; }
+.file[data-first] { border-color: var(--accent-line); background: var(--accent-soft); }
+.file[data-first] svg { color: var(--accent); }
+.hint { font-size: 12.5px; margin: 2px 5px; color: var(--text-muted); }
+.promptNote { color: var(--text-muted); }
+.send[data-action] {
+  display: flex; flex: none; align-items: center; gap: 6px; font: inherit; font-size: 13px; font-weight: 600;
+  border-radius: 9px; padding: 0 12px; width: auto;
+}
+.cancel { background: none; color: var(--text); font: inherit; font-size: 13px; border: none; cursor: pointer; }
+.chips button:disabled, .attach:disabled { opacity: .55; cursor: default; }
+.drop[data-selected] {
+  position: relative; min-width: 0; min-height: 178px; overflow: hidden; padding: 0;
+  border: 1px solid var(--border-strong); color: #fff; background: #111317;
+}
+.drop[data-selected] video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.drop[data-selected]:hover { color: #fff; background: #111317; border-color: var(--accent); }
+.drop[data-selected]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fileInfo {
+  position: absolute; bottom: 0; left: 0; right: 0; padding: 36px 14px 13px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; background: linear-gradient(transparent, #000b);
+  color: #fff; text-shadow: 0 1px 3px #000;
+}
+.fileInfo time { font-variant-numeric: tabular-nums; }
+.more {
+  position: absolute; right: 10px; top: 10px; display: flex; align-items: center; gap: 4px;
+  padding: 6px 9px; background: #10151bc9; border: 1px solid #ffffff40; color: white; border-radius: 8px; font-size: 12px;
+}
+.unavailable { position: relative; color: #ddd; }
+@container (max-width: 720px) {
+  .drop[data-selected] { min-height: 160px; }
+  .home:not([data-returning]) .hero { padding-top: 28px; }
+  .home:not([data-returning]) .lead { margin-bottom: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation: none; }
+  .cover img, .play { transition: none; }
+}
+/* If a remote cover fails, use the actual title and source instead. */
+.cover[data-missing] {
+  display: flex; align-items: flex-end; text-align: left; isolation: isolate; color: #19263c; background: #d2def2;
+}
+.card:nth-child(3n+2) .cover[data-missing] { background: #f1d9c9; color: #492c20; }
+.card:nth-child(3n+3) .cover[data-missing] { background: #d7e5da; color: #1e3e33; }
+.cover[data-missing] .len { background: none; color: inherit; font-weight: 600; }
+.cover[data-missing] .play { inset: 10px 10px auto auto; width: 26px; height: 26px; opacity: 1; background: #ffffffa0; }
+.posterTitle {
+  padding: 0 8% 10%; font-family: var(--font-display); font-size: clamp(20px, 3cqw, 32px);
+  line-height: 1.04; text-wrap: balance; overflow-wrap: anywhere;
+}
+.recover { margin-inline-start: 8px; padding: 0; background: none; color: var(--text); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+
+.connection { display:flex; align-items:center; gap:14px; border-radius:14px; background:var(--bg-hover); padding:14px 16px; margin-bottom:12px; color:var(--text); font-size:13px }
+.connection div { flex:1 }
+.connection span { margin-top:4px; display:block; font-size:12px; line-height:1.4; color:var(--text-muted) }
+.connection button { padding:8px 12px; background:var(--accent); border-radius:10px; color:var(--on-accent,white); font-weight:600; cursor:pointer; flex:none }

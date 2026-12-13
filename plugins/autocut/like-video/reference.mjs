@@ -1,5 +1,5 @@
 /**
- * The video to edit like: a long-form talking-head video, fetched (a link, by yt-dlp: a light copy, 480p at most, its
+ * The video to edit like: a talking-head video or reel, fetched (a link, by yt-dlp: a light copy, 480p at most, its
  * first ten minutes, kept in the project's `.promptcut/cache/like-video/`) or read from the project, then studied.
  *
  * Measured: where its picture cuts (ffmpeg's scene detection) and how often; how tightly its talking is cut (the
@@ -8,6 +8,7 @@
  * frames are the face, B-roll or a title card; its captions; whether the framing of the face changes between cuts
  * (punch-ins); its grade. Rules stand in for what the agent would see when none answers.
  */
+import { localStyle } from '../visual.mjs';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -24,7 +25,7 @@ export const CACHE = '.promptcut/cache/like-video';
 /** How much of a long video is studied, in seconds. */
 export const STUDIED = 600;
 /** A video longer than this is fetched in part (its first STUDIED seconds); a shorter one whole, which is quicker. */
-const WHOLE = 1200;
+export const WHOLE = 1200;
 const MOST_FRAMES = 96;
 const PER_SHEET = 48;
 const ACROSS = 8;
@@ -77,6 +78,18 @@ export function runTool(file, args, { signal, timeout = 600_000 } = {}) {
  * The video as a file on disk: a link downloaded once (kept by its address, with what the site says of it), or a file
  * of the project. Returns its path, its project path when it is in the project, its title, uploader and full length.
  */
+export async function checkPicture(file, signal) {
+  // Container metadata alone does not establish decoder compatibility.
+  try {
+    const bytes = await ffmpegBytes(['-i', file, '-map', '0:v:0', '-an', '-vf', 'scale=32:32',
+      '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { signal });
+    if (bytes.length !== 32 * 32 * 3) throw new Error('missing frame');
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new HttpError(422, 'The reference has no readable picture. An H.264 MP4 works best.');
+  }
+}
+
 export async function fetchVideo(root, reference, { signal } = {}) {
   const ref = String(reference ?? '').trim();
   if (!ref) throw new HttpError(400, 'Give the video to edit like: a YouTube link or a video file of the project.');
@@ -106,7 +119,7 @@ export async function fetchVideo(root, reference, { signal } = {}) {
       await writeFile(join(part, 'ref.info.json'), JSON.stringify({ id: info.id, title: info.title, uploader: info.uploader, channel: info.channel, duration: info.duration }));
       const long = Number(info.duration) > WHOLE;
       /* a light copy is enough to learn the edit from: 480p at most */
-      await runTool(ytdlp, ['--no-playlist', '--no-progress', '-f', 'bv*[height<=480]+ba/b[height<=480]/wv*+ba/w', '--merge-output-format', 'mp4',
+      await runTool(ytdlp, ['--no-playlist', '--no-progress', '-f', 'b[height<=480][vcodec^=avc]/bv[height<=480][vcodec^=avc]+ba/bv*[height<=480]+ba/b[height<=480]/wv*+ba/w', '--merge-output-format', 'mp4',
         ...(long ? ['--download-sections', `*0-${STUDIED}`] : []), '-o', join(part, 'ref.%(ext)s'), '--', ref], { signal, timeout: 900_000 });
     };
     try {
@@ -146,14 +159,17 @@ async function framesEvery(file, every, count, w, facts, signal) {
 export async function studyVideo(file, dir, { signal } = {}) {
   const facts = await mediaFacts(file, signal);
   if (!facts.video) throw new HttpError(400, 'The video to edit like has no picture.');
-  if (!(facts.duration >= 20)) throw new HttpError(400, 'The video to edit like is too short to learn its edit from: give a long-form video.');
+  // A reel can reach this path when the clips or the reference contain speech.
+  if (!(facts.duration > 1)) throw new HttpError(400, 'Choose a reference video longer than one second.');
   const seconds = Math.min(facts.duration, STUDIED);
   const pcmRead = facts.audio ? readPcm(file, { sr: SR, most: seconds, signal }) : Promise.resolve(null);
   pcmRead.catch(() => {});
   const cuts = (await sceneCuts(file, { signal })).filter((t) => t < seconds);
-  const count = Math.min(MOST_FRAMES, Math.floor(seconds / 2));
+  // For short references spread the same ten samples used for a 20 s video over the available footage.
+  const count = Math.min(MOST_FRAMES, Math.max(10, Math.floor(seconds / 2)));
   const every = seconds / count;
   const big = await framesEvery(file, every, count, CLOSE, facts, signal);
+  if (!big.length) throw new HttpError(400, 'Couldn’t read frames from this reference. Try another video or re-export it as MP4.');
   const frames = big.map((f) => shrink(f, CELL));
   const times = frames.map((_, i) => r2(every / 2 + i * every));
   await mkdir(dir, { recursive: true });
@@ -196,8 +212,8 @@ export function describeStudy(s, info = {}) {
 export function stylePrompt(study, info) {
   const n = study.times.length;
   return [
-    'You are a video editor studying a long-form YouTube video (a talking head: someone talking to the camera) so a',
-    'creator can edit their own recording in the same style. Look at every picture named below (use the Read tool on',
+    'You are a video editor studying a reference video so a creator can edit their own recording in the same style.',
+    'Describe only what the sample shows. Look at every picture named below (use the Read tool on',
     'each file) before answering.',
     '',
     ...study.pictures.sheets.map((s) => `${basename(s.file)}: frames ${s.from}–${s.to}, numbered in their corners, left to right, top to bottom.`),
@@ -215,6 +231,11 @@ export function stylePrompt(study, info) {
     '- captions: the running captions of the speech (not titles, not labels). "style": "none" when there are none;',
     '  "quiet" for small plain subtitle lines; "bold" for big heavy words a few at a time, often one word highlighted;',
     '  "boxed" for words on a coloured or dark box. "position": "bottom", "middle" or "top".',
+    '  Give "line" as the vertical centre of the speech from the top in percent, "color" as #rrggbb,',
+    '  "font" as serif or sans and "height" as the letter height in percent of frame height.',
+    '  For words appearing individually set captions.perWord to true. Give center in percent if off center.',
+    '  Treat opening display type separately. If present give "opening" with its own line, font and color.',
+    '  Only describe that treatment. Never transcribe a title or use it to locate speech later.',
     '- punchIns: true when the framing of the speaker changes between cuts (a closer and a wider shot alternating, or',
     '  zooming in on a line), false when the face is always framed the same.',
     `- look: "preset", the nearest grade of: ${LOOK_PRESETS.map((p) => `"${p}"`).join(', ')} ("none": natural camera colour,`,
@@ -224,12 +245,20 @@ export function stylePrompt(study, info) {
     '- summary: one sentence on the editing style.',
     '',
     'Answer with one JSON object only, no other text:',
-    `{"frames":"${'F'.repeat(Math.min(6, n))}…","captions":{"style":"bold","position":"bottom"},"punchIns":true,`,
+    `{"frames":"${'F'.repeat(Math.min(6, n))}…","captions":{"style":"bold","position":"middle","line":56,"height":4,"color":"#ffffff","font":"sans"},"punchIns":true,`,
     ' "look":{"preset":"golden-room","warmth":40},"titleCards":false,"broll":"…","summary":"…"}',
   ].join('\n');
 }
 
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+function typeDetails(v) {
+  return {
+    ...(Number.isFinite(v.line) ? { line: Math.max(10, Math.min(90, Math.round(v.line))) } : {}),
+    ...(/^#[a-f0-9]{6}$/i.test(v.color) ? { color: String(v.color) } : {}),
+    ...(['serif', 'sans'].includes(v.font) ? { font: v.font } : {}),
+  };
+}
 
 /**
  * The agent's answer checked: a JSON object whose frames are one F, B or T for each of the `count` frames, whose
@@ -251,7 +280,11 @@ export function parseStyle(answer, count) {
   if (!Number.isFinite(warmth)) return null;
   return {
     frames,
-    captions: { style: captions.style, position: POSITIONS.includes(captions.position) ? captions.position : 'bottom' },
+    captions: { style: captions.style, position: POSITIONS.includes(captions.position) ? captions.position : 'bottom',
+      ...(captions.perWord === true ? { perWord: true } : {}),
+      ...(Number.isFinite(captions.center) ? { center: Math.max(25, Math.min(75, captions.center)) } : {}),
+      ...typeDetails(captions), ...(Number.isFinite(captions.height) ? { height: Math.max(2.5, Math.min(6, captions.height)) } : {}),
+      ...(Number.isFinite(v.opening?.line) ? { opening: typeDetails(v.opening) } : {}) },
     punchIns: v.punchIns,
     look: { preset: v.look.preset, warmth: Math.round(Math.max(0, Math.min(100, warmth))) },
     titleCards: v.titleCards,
@@ -280,8 +313,18 @@ export function styleByRules(study) {
 export async function askStyle(study, info, { signal, ask = askAgent } = {}) {
   const images = [...study.pictures.sheets.map((s) => s.file), study.pictures.close];
   const answer = await ask(stylePrompt(study, info), (t) => parseStyle(t, study.times.length), { signal, images });
-  if (answer.value) return { style: answer.value, by: answer.by };
-  return { style: styleByRules(study), by: 'rules', why: answer.why };
+  if (answer.value) {
+    const style = answer.value;
+    // Keep agent decisions, filling in a missing placement from the picture.
+    if (style.captions.style !== 'none' && !Number.isFinite(style.captions.line)) {
+      const measured = await localStyle(study, style, signal);
+      if (measured?.captions.line) style.captions = { ...measured.captions, ...style.captions, line: measured.captions.line };
+    }
+    return { style, by: answer.by };
+  }
+  const basic = styleByRules(study);
+  const local = await localStyle(study, basic, signal);
+  return { style: local ?? basic, by: local ? 'local' : 'rules', why: answer.why };
 }
 
 /**
@@ -313,7 +356,7 @@ export function recipeOf(study, style) {
     pauses: sound.silent ? null : sound.pause,
     cutsPerMinute: study.cutsPerMinute,
     talkingCutsPerMinute: talkingCuts(study.cuts, frames, study.every),
-    broll: { share: frames ? r2((share('B') ?? 0) + (share('T') ?? 0)) : null, cards: share('T') },
+    broll: { share: frames ? r2((share('B') ?? 0) + (share('T') ?? 0)) : (style.screenShare ? r2(style.screenShare) : null), cards: share('T') },
     captions: style.captions,
     music: sound.silent ? { under: false } : { under: sound.music.under, ...(sound.music.under ? { level: sound.music.level } : {}),
       depth: Math.min(sound.music.depth, sound.music.bassDepth) },

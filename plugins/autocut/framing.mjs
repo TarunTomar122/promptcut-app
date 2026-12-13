@@ -5,25 +5,13 @@ export const ownedFraming = (mode) => `data-pc-${mode}`;
 export const framing = (clip, mode) => {
   try { return JSON.parse(clip.attrs?.[ownedFraming(mode)] ?? 'null'); } catch { return null; }
 };
-const namesOwned = (entry, name) => entry.split(/\s+/).includes(name);
 export function clearFraming(film, clip, mode, names = new Set()) {
   const edit = framing(clip, mode);
   if (!edit) return clip;
   names.add(edit.name);
   const attrs = { ...clip.attrs };
   delete attrs[ownedFraming(mode)];
-  const remaining = (value) => film.cssList(value).filter((entry) => !namesOwned(entry, edit.name)).join(', ');
-  const declarations = film.declarations(clip.style ?? '');
-  const animationNames = film.cssList(declarations.findLast(([key]) => key === 'animation-name')?.[1] ?? '');
-  const keep = animationNames.flatMap((name, index) => namesOwned(name, edit.name) ? [] : [index]);
-  const style = declarations.flatMap(([key, value]) => {
-    if (key === 'animation' || key === 'animation-name') value = remaining(value);
-    else if (key.startsWith('animation-') && keep.length < animationNames.length) {
-      const entries = film.cssList(value);
-      value = keep.map((i) => entries[i % entries.length]).join(', ');
-    }
-    return value ? [`${key}: ${value}`] : [];
-  }).join('; ');
+  const style = film.withoutAnimation(clip.style ?? '', edit.name);
   const { style: _, attrs: _attrs, ...rest } = clip;
   return { ...rest, ...(style ? { style } : {}), ...(Object.keys(attrs).length ? { attrs } : {}) };
 }

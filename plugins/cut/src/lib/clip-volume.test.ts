@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasVolume, volumeAtLineY, volumeEdit, volumeLineY, volumeOf, volumeText } from './clip-volume.ts';
+import { hasVolume, volumeAtLineY, volumeEdit, volumeLineY, volumeOf, volumeTargets, volumeText } from './clip-volume.ts';
 
 test('the volume line: the loudest at the top, silence at the bottom, as is a little above the middle', () => {
   assert.equal(volumeLineY(5, 30), 0);
@@ -52,4 +52,19 @@ test('the edit is the inspector\'s: `volume` in film.html, `gainDb` in a film ma
   assert.equal(hasVolume({ kind: 'video', ownAudio: true }), true);
   assert.equal(volumeEdit({ kind: 'video', loc: 'film.html#0.0' }, 0.5), null);
   assert.equal(volumeEdit({ kind: 'music' }, 0.5), null);
+});
+
+test('linked sound adjustments leave each muted source picture alone even if its audio is also muted', () => {
+  const picture = { clipId: 'p', kind: 'video', ownAudio: true, volume: 0 };
+  const voice = { clipId: 'v', kind: 'voice', volume: 0.91 };
+  const other = { ...voice, clipId: 'o', volume: 0 };
+  const next = { ...picture, clipId: 'q' };
+  const links = new Map([['v', 'one'], ['p', 'one'], ['q', 'two'], ['o', 'two']]);
+  assert.deepEqual(volumeTargets([voice, picture], links), [voice]);
+  assert.deepEqual(volumeTargets([next, other], links), [other]);
+  assert.deepEqual(volumeTargets([picture, voice, next, other], links), [voice, other]);
+  assert.deepEqual(volumeTargets([picture, voice]), [picture, voice]);
+  assert.deepEqual(volumeTargets([picture, other], links), [picture, other]);
+  const audible = { ...picture, volume: 0.62 };
+  assert.deepEqual(volumeTargets([audible, voice], links), [audible, voice]);
 });

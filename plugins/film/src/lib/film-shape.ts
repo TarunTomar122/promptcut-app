@@ -4,6 +4,7 @@
  * and its track's flags. The preview reports what film.html can't say on its own: each clip's span on the film and
  * its source's own length and picture size (`spans`); media facts (whether a video has sound) come from probing.
  */
+import { withoutAnimation } from '../../lib/clip-motion.mjs';
 import { compoundFolder } from '../../server/compound.mjs';
 import type { ClipLook } from './clip-look.ts';
 import { missingStreams } from './clip-streams.ts';
@@ -70,17 +71,23 @@ const ZOOM_ATTRS = ['data-pc-punch-in', 'data-pc-screen-zoom'];
  * its left, top, width and height) or a punch-in or screen zoom written by those tools (an animation of its own, marked
  * in its attributes). With the clip's style and attributes as they are without it, so the timeline can take it off.
  */
-export function clipZoom(raw: Record<string, unknown>, stage: { w: number; h: number } | undefined): import('./timeline-layout.ts').ClipZoom | null {
+export function clipZoom(raw: Record<string, unknown>, stage: { w: number; h: number } | undefined, keyframes?: FilmDoc['keyframes']): import('./timeline-layout.ts').ClipZoom | null {
   const style = typeof raw.style === 'string' ? raw.style : '';
   const attrs = (raw.attrs ?? {}) as Record<string, string>;
   const marked = ZOOM_ATTRS.find((key) => attrs[key]);
   if (marked) {
-    let scale = 0;
-    try { scale = Number(JSON.parse(attrs[marked]!).scale) || 0; } catch { scale = 0; }
-    const keep = style.split(';').map((d) => d.trim()).filter((d) => d && !/^animation\s*:.*\bpc-(?:punch-in|screen-zoom)-/.test(d));
+    let entry: { name?: string; scale?: number };
+    try { entry = JSON.parse(attrs[marked]!); } catch { return null; }
+    if (typeof entry?.name !== 'string' || !entry.name.startsWith('pc-')) return null;
+    // Every-cut zooms can alternate strength. The request records the shared
+    // target. The keyframes tell us what this particular shot actually shows.
+    const body = keyframes?.[entry.name] ?? '';
+    const scales = [...body.matchAll(/\bscale:\s*([\d.]+)/g)].map(m => Number(m[1])).filter(Number.isFinite);
+    const scale = scales.length ? Math.max(...scales) : Number(entry.scale);
+    const keep = withoutAnimation(style, entry.name);
     const { [marked]: _, ...rest } = attrs;
     return { scale: scale || 1.1, clear: [
-      { prop: 'style', value: keep.length ? keep.join('; ') : null },
+      { prop: 'style', value: keep || null },
       { prop: 'attrs', value: Object.keys(rest).length ? rest : null },
     ] };
   }
@@ -89,8 +96,8 @@ export function clipZoom(raw: Record<string, unknown>, stage: { w: number; h: nu
   if (!stage?.w || !stage.h || !box?.w || !box.h || box.w <= stage.w * 1.005 || box.h <= stage.h * 1.005 || (box.x ?? 0) > 0 || (box.y ?? 0) > 0) return null;
   return { scale: Math.round((box.w / stage.w) * 100) / 100, clear: [{ prop: 'box', value: null }] };
 }
-const zoomOf = (raw: Record<string, unknown>, stage: { w: number; h: number } | undefined) => {
-  const zoom = clipZoom(raw, stage);
+const zoomOf = (raw: Record<string, unknown>, doc: FilmDoc) => {
+  const zoom = clipZoom(raw, doc.stage, doc.keyframes);
   return zoom ? { zoom } : {};
 };
 
@@ -161,9 +168,14 @@ export function filmShape(
       /* rounded down: a limit worked out from it (a trim's end, the inspector's longest length) must stay inside the
          file; rounded to the nearest, 10.010667 s became 10.011 and the film refused the trim written up to it */
       const sourceDurMs = span.native != null && Number.isFinite(span.native) ? Math.floor(span.native * 1000 + 1e-6) : undefined;
+      const generatedBroll = kind !== 'audio' && Boolean(clip.id)
+        && (raw.attrs as Record<string, string> | undefined)?.['data-promptcut-broll-generated-id'] === clip.id;
       const shared = {
         key: `${fileStem(clip.src)}#${ti}.${ci}`,
-        ...(noLength ? { meta: { noLength: true } } : {}),
+        ...(noLength || generatedBroll ? { meta: {
+          ...(noLength ? { noLength: true } : {}),
+          ...(generatedBroll ? { generatedBroll: true } : {}),
+        } } : {}),
         startMs,
         durMs,
         loc,
@@ -218,7 +230,7 @@ export function filmShape(
           ...(!still && sourceDurMs != null ? { sourceDurMs } : {}),
           label,
           ...(box ? { box } : {}),
-          ...zoomOf(raw, doc.stage),
+          ...zoomOf(raw, doc),
           z: -ti,
         });
         /* the footage's own sound: the timeline draws it on the video block, not as a block of its own (at volume 0

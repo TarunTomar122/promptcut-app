@@ -170,7 +170,9 @@ export async function chooseProvider(verb, { via, settings, recoverOnly = false 
   const kind = /** @type {Verb} */ (kindOf(verb));
   if (isAudioGeneration(kind) && saved.use[kind] === '' && !recoverOnly) return null;
   /* what the one it would be offers now */
-  await OWN.find((p) => p.id === (via || saved.use[kind]))?.refresh?.();
+  // Setup may have installed native Whisper since the last provider list was read.
+  const preferred = via || saved.use[kind] || (kind === 'asr' ? local.id : undefined);
+  await OWN.find((p) => p.id === preferred)?.refresh?.();
   if (via) {
     const acquisition = publicMediaProvider(via);
     if (!acquisition) return named(via, kind, saved, true);

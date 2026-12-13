@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { library } from 'promptcut/plugin-server';
+import { builtInRoot } from 'promptcut/kernel/server/library';
 import { gainAt } from 'promptcut/kernel/sound-engine';
 import { clipAudio, clipSounds, clipSpan } from '../../film/lib/film-doc.mjs';
 import { applyMixGain, handSetGain, planMix } from '../../film/lib/sound-mix.mjs';
@@ -92,8 +93,8 @@ test('real dialogue, music and SFX balance in the saved film and deliver a 40-se
   await Promise.all([
     ffmpeg('-ss', '20', '-i', dialogue, '-t', '40', '-map', '0:v:0', '-map', '0:a:0', '-vf', 'scale=320:-2,fps=10',
       '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', join(root, 'dialogue.mp4')),
-    copyFile(new URL('../../../packages/promptcut/library/music/morning-coffee.m4a', import.meta.url), join(root, 'assets/morning-coffee.m4a')),
-    copyFile(new URL('../../../packages/promptcut/library/sfx/ding.ogg', import.meta.url), join(root, 'ding.ogg')),
+    copyFile(join(builtInRoot(), 'music/morning-coffee.m4a'), join(root, 'assets/morning-coffee.m4a')),
+    copyFile(join(builtInRoot(), 'sfx/ding.ogg'), join(root, 'ding.ogg')),
   ]);
   const film = await library('film');
   const value = { stage: { w: 320, h: 180 }, tracks: [

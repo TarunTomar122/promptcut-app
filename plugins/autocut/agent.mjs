@@ -39,8 +39,16 @@ function agentEnv(extra = {}) {
 
 function run(file, args, input, cwd, signal, extraEnv) {
   return new Promise((resolve, reject) => {
+    let writeError;
     const child = execFile(file, args, { cwd, timeout: AGENT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, signal, env: agentEnv(extraEnv) },
-      (error, stdout, stderr) => (error ? reject(Object.assign(error, { detail: `${stderr}\n${stdout}`.trim().slice(-400) })) : resolve(stdout)));
+      (error, stdout, stderr) => {
+        const failure = error ?? writeError;
+        if (failure) reject(Object.assign(failure, { detail: `${stderr}\n${stdout}`.trim().slice(-400) }));
+        else resolve(stdout);
+      });
+    // A CLI can quit before reading the prompt. Its stdin is a separate
+    // stream, so execFile's callback alone cannot handle a broken pipe.
+    child.stdin.on('error', (error) => { writeError = error; });
     child.stdin.end(input);
   });
 }

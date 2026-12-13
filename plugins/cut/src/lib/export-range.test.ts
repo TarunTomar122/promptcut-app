@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRangeDelivery, parseExportTime, readExportRange, readExportRanges, requestDurationMs } from './export-range.ts';
+import { previewTimelineTime, applyRangeDelivery, exportEdgeText, parseExportTime, readExportRange, readExportRanges, requestDurationMs } from './export-range.ts';
 import type { ExportRequest } from '@promptcut/film/page';
 import { formatTimecode } from '@promptcut/film/page';
 
@@ -12,6 +12,19 @@ test('export points accept precise seconds and clock positions independent of sc
   assert.equal(parseExportTime('90:00'), 5_400_000);
   assert.deepEqual(readExportRange('2.525', '00:18.750', 23_200), { fromMs: 2525, toMs: 18750 });
   assert.deepEqual(readExportRange('0', '23.2', 23_200), { fromMs: 0, toMs: 23_200 });
+});
+
+test('generated export edges use readable timecodes without rounding away a frame or an off-grid cut', () => {
+  assert.equal(exportEdgeText(1000 / 24, 24), '00:00:00:01');
+  assert.equal(exportEdgeText(3000 - 1000 / 24, 24), '00:00:02:23');
+  assert.equal(exportEdgeText(2500, 24), '2.5');
+  assert.equal(exportEdgeText(1234.56, 24), '1.23456');
+  for (const fps of [23.976, 24, 25, 29.97, 30, 59.94, 60]) {
+    for (const code of ['00:00:17:12', '01:30:05:01']) {
+      const ms = parseExportTime(code, fps)!;
+      assert.ok(Math.abs(parseExportTime(exportEdgeText(ms, fps), fps)! - ms) < 1e-6);
+    }
+  }
 });
 
 test('player timecodes select the same frame at integer and NTSC rates', () => {
@@ -51,4 +64,15 @@ test('separate exports queue each range while merged exports queue one ordered s
   assert.deepEqual(merged[0]?.ranges, ranges);
   assert.equal(merged[0]?.range, undefined);
   assert.equal(requestDurationMs(merged[0]!, 23_200), 4500);
+});
+
+test('Check export uses the displayed frame even at a cut or the end of the preview', () => {
+  assert.equal(previewTimelineTime(2.019, 7.019, 0, 30), 61 / 30);
+  assert.equal(previewTimelineTime(2.019, 7.019, 0.032, 30), 61 / 30);
+  assert.equal(previewTimelineTime(2.019, 7.019, 0.033333, 30), 62 / 30);
+  assert.equal(previewTimelineTime(2, 7, 5, 30), 209 / 30);
+  assert.equal(previewTimelineTime(11.99, 12.032, 0.04, 24), 12);
+  const rate = 30000 / 1001;
+  assert.equal(previewTimelineTime(3600, 3605, 0.033366, 29.97), (Math.round(3600 * rate) + 1) / rate);
+  assert.equal(previewTimelineTime(3600, 3605, 5.01, 29.97), (Math.round(3605 * rate) - 1) / rate);
 });

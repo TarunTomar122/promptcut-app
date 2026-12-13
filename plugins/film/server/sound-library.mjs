@@ -118,7 +118,18 @@ export async function sfxLibrary(root = null) {
     shutter: name === 'shutter', tags: name === 'sweep' ? ['whoosh', 'transition'] : name === 'shutter' ? ['click'] : [],
     source: { provider: 'bundled', kind: 'audio', source_url: KENNEY, title: name, author: 'Kenney', license: 'CC0-1.0', license_url: CC0 },
   }));
-  return [...local, ...(root ? await foundSounds(root) : []), ...bundled];
+  // Synthesized locally by packages/promptcut/scripts/generate-sfx.mjs.
+  const original = [
+    'airy-whoosh', 'quick-swish', 'deep-whoosh', 'reverse-riser',
+    'mouse-click', 'double-click', 'key-press', 'typing', 'typewriter',
+    'bubble', 'bubble-trail', 'soft-plop', 'message', 'success', 'sparkle',
+    'soft-impact', 'wood-knock', 'paper-flick',
+  ].map(name => ({
+    id: 'sfx/' + name, file: join(builtInRoot(), 'sfx', name + '.wav'),
+    title: name.replaceAll('-', ' '), peak: -18,
+    source: { provider: 'bundled', kind: 'audio', title: name, author: 'Promptcut', license: 'CC0-1.0', license_url: CC0 },
+  }));
+  return [...local, ...(root ? await foundSounds(root) : []), ...bundled, ...original];
 }
 
 export async function musicCandidates({ id, mood, energy, length, limit = 8 }) {

@@ -2663,7 +2663,10 @@ function FilmStageSelectImpl({
   }, [playing, syncQueue]);
 
   /* ── what is drawn ── */
-  const vsNow = viewScaleNow();
+  // Use the box already measured by the resize observer for rendering. Asking
+  // for the iframe rect here forces synchronous layout on every time update.
+  // Pointer handlers still read the live rect when translating coordinates.
+  const vsNow = filmOffset.width > 0 ? filmOffset.width / stage.w : 1;
   const heldT = liveT ?? picked?.element?.transform ?? null;
   /* a whole clip is held by the part of it that shows */
   const heldCrop = picked?.element?.isMgOuter && picked.element.clipLoc ? infoOf(picked.element.clipLoc)?.crop ?? NO_CROP : NO_CROP;

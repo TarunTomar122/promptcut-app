@@ -7,6 +7,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startStudio } from 'promptcut/server';
 import { filmHtml } from '../lib/film-doc.mjs';
+import { closePageFrames } from './pageframes.mjs';
 
 let studio, scratch;
 before(async () => {
@@ -150,6 +151,17 @@ function jpegSize(jpeg) {
   }
   return null;
 }
+
+test('image export previews use the requested width on SD and portrait film stages', async () => {
+  for (const [w, h, width, height] of [[640, 360, 960, 540], [1080, 1920, 180, 320], [3840, 2160, 320, 180]]) {
+    const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Frame ' + w) } })).json();
+    writeFileSync(join(project.path, 'p.html'), '<!doctype html><body style="background:#06c"><script>window.film={duration:4,frame(){}}</script>');
+    writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w, h }, tracks: [{ clips: [{ id: 'p', src: 'p.html' }] }] }));
+    const image = await api('/api/projects/' + project.id + '/media?what=frame&path=film.html&ms=500&w=' + width);
+    assert.equal(image.status, 200);
+    assert.deepEqual(jpegSize(Buffer.from(await image.arrayBuffer())), { w: width, h: height });
+  }
+});
 
 test('a page clip with a size is drawn laid out at it, as the film lays it out: a portrait page is a portrait picture', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Portrait') } })).json();
@@ -350,4 +362,36 @@ test('a film whose footage no browser decodes (ProRes) has its picture on its ca
   const jpeg = await firstPosterOf(project.id);
   const [r, g, b] = execFileSync('ffmpeg', ['-v', 'error', '-f', 'image2pipe', '-i', '-', '-frames:v', '1', '-vf', 'crop=4:4:iw/2:ih/2,format=rgb24', '-f', 'rawvideo', '-'], { input: jpeg });
   assert.ok(Math.abs(r - 0x20) < 20 && Math.abs(g - 0x60) < 20 && Math.abs(b - 0xc0) < 20, `the footage's colour: ${r},${g},${b}`);
+});
+
+test('closing the frame browser cancels queued strip frames and lets a fresh preview open immediately', { timeout: 20_000 }, async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Closing strip') } })).json();
+  const started = Promise.withResolvers();
+  let opens = 0;
+  const gate = createServer((req, res) => {
+    if (++opens === 1) started.resolve();
+    else res.writeHead(204).end();
+  });
+  await new Promise(done => gate.listen(0, '127.0.0.1', done));
+  try {
+    writeFileSync(join(project.path, 'strip.html'), [
+      '<!doctype html><body style="background:blue"><script>',
+      'const ready = fetch("http://127.0.0.1:' + gate.address().port + '/opened", { mode: "no-cors" });',
+      'window.film = { duration: 4, ready, frame() {} };</script>',
+    ].join(''));
+    const get = ms => api('/api/projects/' + project.id + '/media?what=frame&path=strip.html&w=320&ms=' + ms);
+    const strip = Promise.all([get(0), get(500), get(1000)]);
+    await started.promise;
+    await closePageFrames();
+    const replies = await strip;
+    assert.ok(replies.every(response => !response.ok), 'work queued before shutdown must not reopen the browser');
+    assert.equal(opens, 1);
+    const fresh = await get(0);
+    assert.equal(fresh.status, 200, 'a shutdown must not be cached as a broken page');
+    assert.equal(opens, 2);
+  } finally {
+    gate.closeAllConnections();
+    gate.close();
+    await closePageFrames();
+  }
 });

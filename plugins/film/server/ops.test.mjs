@@ -207,3 +207,48 @@ test('caption tracks: put in at a place, known by their file, kept though they h
   const h = applyOps(g, [{ op: 'uncaptions', src: 'captions/zh.vtt' }]);
   assert.deepEqual(ids(h), [['a', 'b'], ['v']]);
 });
+
+test('clearing a zoom in the timeline drops only its last reference, including after splitting', () => {
+  const name = 'pc-punch-in-0123456789abcdef01234567';
+  const shared = { src: 'take.mp4', style: `animation: ${name} 2s both`, attrs: { 'data-pc-punch-in': JSON.stringify({ name }) } };
+  const doc = { tracks: [{ clips: [{ ...shared, id: 'left' }, { ...shared, id: 'right' }] }], keyframes: { [name]: '0% { scale: 1.2; }', manual: '0% { opacity: 0; }' } };
+  const clear = clip => applyOps(doc, [{ op: 'props', edits: ['style', 'attrs'].map(prop => ({ clip, prop, value: null })) }]);
+  assert.ok(clear('left').keyframes[name]);
+  assert.deepEqual(clear('right').keyframes, { manual: '0% { opacity: 0; }' });
+});
+
+test('a mute round trip retains both manual levels and Auto Cut levels without changing ownership', () => {
+  const f = film();
+  const clip = f.tracks[2].clips[0];
+  clip.attrs = { 'data-sound-mix': '1:0.5', 'data-link': 'pair' };
+  const change = (id, value) => applyOps(f, [{ op: 'props', edits: [{ clip: id, prop: 'clipMute', value }] }]);
+  for (const id of ['v', 's']) {
+    const initial = structuredClone(f);
+    change(id, true);
+    change(id, true);
+    assert.equal(f.tracks.find(t => t.clips[0].id === id).clips[0].volume, 0);
+    change(id, false);
+    assert.deepEqual(f, initial);
+  }
+  change('s', true);
+  applyOps(f, [{ op: 'props', edits: [{ clip: 's', prop: 'volume', value: 0.2 }] }]);
+  assert.equal(clip.attrs['data-promptcut-before-mute'], undefined);
+  assert.equal(clip.attrs['data-sound-manual'], 'true');
+  change('s', true);
+  change('s', false);
+  assert.equal(clip.volume, 0.2);
+  assert.equal(clip.attrs['data-sound-manual'], 'true');
+  for (const op of [
+    { op: 'set', clip: 's', field: 'volume' },
+    ...['volume', 'gainDb'].map(prop => ({ op: 'props', edits: [{ clip: 's', prop, value: null }] })),
+  ]) {
+    applyOps(f, [{ op: 'set', clip: 's', field: 'volume', value: 0.5 }]);
+    change('s', true);
+    applyOps(f, [op]);
+    assert.equal(clip.attrs['data-promptcut-before-mute'], undefined);
+    change('s', true);
+    change('s', false);
+    assert.equal(clip.volume, undefined);
+  }
+  assert.throws(() => change('a', true), EditError);
+});

@@ -13,12 +13,14 @@
  * drawn both ways and compared, block by block, so a look the rules did not think of (any CSS at all) keeps its
  * footage in the browser. Anything else is drawn as before, and so is a part ffmpeg fails at.
  */
+import { frameStack } from './frame-stack.mjs';
 import { styleHasEffect } from 'promptcut/kernel/brand-compat';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readVtt } from './captions.mjs';
 import { clipFade, clipSpan, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { eachLimited } from 'promptcut/kernel/server/clone';
 import { hardwareDecoding } from 'promptcut/kernel/encoders';
 import { ffmpegRate } from './rate.mjs';
 import { ffmpeg, fileOf } from './shared.mjs';
@@ -131,10 +133,11 @@ const pageFacts = () => {
  * page is not a film's, or says something this reading does not know: the film is drawn in the browser.
  * @param {{ page: import('playwright-core').Page }} film the film's page, ready @param {string} root the folder served @param {string} entry film.html, from it
  * @param {(file: string, luts: string[], time: number[] | null) => { file: string, from: number } | null} [graded]
+ * @param {string} [timeline] The queued edit used to open the page. The on-disk edit can already be newer.
  * @returns {Promise<Layers | null>}
  */
-export async function layersOf(film, root, entry, graded) {
-  const text = readFileSync(join(root, decodeURI(entry)), 'utf8');
+export async function layersOf(film, root, entry, graded, timeline) {
+  const text = timeline ?? readFileSync(join(root, decodeURI(entry)), 'utf8');
   const doc = readFilmFile(text).doc;
   const facts = doc && await film.page.evaluate(pageFacts);
   if (!doc || !facts || facts.depth !== 'none' || facts.tracks.length !== doc.tracks.length) return null;
@@ -144,7 +147,7 @@ export async function layersOf(film, root, entry, graded) {
   const ground = rgb && facts.picture === 'none' ? `0x${rgb.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : null;
   /** @type {Map<string, any>} */
   const spans = new Map(facts.spans.map((/** @type {any} */ s) => [s.id, s]));
-  /** @type {Map<string, Promise<Footage | null>>} */
+  /** @type {Map<string, Layer[]>} */
   const files = new Map();
   /** @type {Layer[]} */
   const layers = [];
@@ -181,13 +184,18 @@ export async function layersOf(film, root, entry, graded) {
       }
       const file = copy?.file ?? layer.file;
       if (copy) layer.file = file;
-      if (!files.has(file)) files.set(file, probed(file).then(footageOf));
-      const footage = await /** @type {Promise<Footage | null>} */ (files.get(file));
-      if (!footage) continue;
       const cut = clipSpan(clip, span.native ?? NaN);
-      Object.assign(layer, { footage: { ...footage }, fit: el.fit, from: cut.from - (copy?.from ?? 0), speed: cut.speed });
+      Object.assign(layer, { fit: el.fit, from: cut.from - (copy?.from ?? 0), speed: cut.speed });
+      const group = files.get(file);
+      if (group) group.push(layer);
+      else files.set(file, [layer]);
     }
   }
+  // Probe each distinct file once, without serialising independent reads or reordering the layers.
+  await eachLimited([...files], 6, async ([file, group]) => {
+    const footage = footageOf(await probed(file));
+    if (footage) for (const layer of group) layer.footage = { ...footage };
+  });
   /* the caption tracks: when each cue is on, and whether a cue stands still while it is (no animation in the file's
      styles, no word lit as it is said) */
   /** @type {Captions} */
@@ -208,6 +216,42 @@ const fills = (/** @type {{ w: number, h: number }} */ own, /** @type {{ w: numb
   return Math.round(own.w * k) >= stage.w && Math.round(own.h * k) >= stage.h;
 };
 
+/** Scan the footage and cues in playback order, also used for the initial caption check.
+ * @param {Layers} film @param {number} a @param {number} b @param {number} fps @param {number} duration */
+export function scanStraightFrames(film, a, b, fps, duration) {
+  const time = (/** @type {number} */ f) => Math.min(Math.max(0, f / fps), duration - 1e-4);
+  const first = time(a), last = time(b - 1);
+  const layers = frameStack(film.layers, first, last);
+  const tracks = film.captions.tracks.map(({ track, cues }) => {
+    const visible = [];
+    for (let index = 0; index < cues.length; index++) {
+      const { start, end } = cues[index];
+      if (end > first && start <= last) visible.push({ at: start, end, index });
+    }
+    return { track, read: frameStack(visible, first, last) };
+  });
+  return (/** @type {number} */ f) => {
+    const t = time(f);
+    const on = layers(t);
+    /** @type {Layer | null} */
+    let layer = null;
+    if (on.length) {
+      /* the top track's; where two of its clips touch (one's last moment is the other's first, to a rounding), the
+         later one, as the page paints it over the earlier */
+      const top = /** @type {Layer} */ (on.filter((l) => l.track === on[0].track).at(-1));
+      if (!top.footage) return null;
+      const covers = top.fit === 'cover' || fills(top.own, film.stage);
+      if (!covers && (on.length > 1 || !film.ground)) return null;
+      layer = top;
+    } else if (!film.ground) return null;
+    /* the cues on, by track and number: the same ones are the same picture */
+    const cues = tracks.map(track => ({ track: track.track, on: track.read(t).map(c => c.index) })).filter(c => c.on.length);
+    const key = cues.map((c) => `${c.track}:${c.on.join(',')}`).join(' ');
+    if (key && (!film.captions.still || cues.some((c) => on.length && c.track > on[0].track))) return null;
+    return { layer, key };
+  };
+}
+
 /**
  * Frames [a, b) of the film as footage alone, or null when a browser has to draw any of them. At each frame the
  * clips on are looked at from the top: a plain video that covers the stage is the picture (what is under it is not
@@ -218,6 +262,7 @@ const fills = (/** @type {{ w: number, h: number }} */ own, /** @type {{ w: numb
  * @returns {Plan | null}
  */
 export function straightPlan(film, a, b, fps, duration) {
+  const read = scanStraightFrames(film, a, b, fps, duration);
   /** @type {Segment[]} */
   const segments = [];
   /** @type {Map<string, Overlay>} */
@@ -246,24 +291,9 @@ export function straightPlan(film, a, b, fps, duration) {
     }
   };
   for (let f = a; f < b; f++) {
-    /* the second the film's page is asked for, as render asks it */
-    const t = Math.min(Math.max(0, f / fps), duration - 1e-4);
-    const on = film.layers.filter((l) => t >= l.at && t < l.end);
-    /** @type {Layer | null} */
-    let layer = null;
-    if (on.length) {
-      /* the top track's; where two of its clips touch (one's last moment is the other's first, to a rounding), the
-         later one, as the page paints it over the earlier */
-      const top = /** @type {Layer} */ (on.filter((l) => l.track === on[0].track).at(-1));
-      if (!top.footage) return null;
-      const covers = top.fit === 'cover' || fills(top.own, film.stage);
-      if (!covers && (on.length > 1 || !film.ground)) return null;
-      layer = top;
-    } else if (!film.ground) return null;
-    /* the cues on, by track and number: the same ones are the same picture */
-    const cues = film.captions.tracks.map((track) => ({ track: track.track, on: track.cues.flatMap((c, i) => (c.start <= t && t < c.end ? [i] : [])) })).filter((c) => c.on.length);
-    const key = cues.map((c) => `${c.track}:${c.on.join(',')}`).join(' ');
-    if (key && (!film.captions.still || cues.some((c) => on.length && c.track > on[0].track))) return null;
+    const frame = read(f);
+    if (!frame) return null;
+    const { key, layer } = frame;
     if (lit && lit.key !== key) unlit(f);
     if (key && !lit) lit = { key, first: f };
     if (!run || run.layer !== layer) { close(f); run = { layer, first: f }; }
@@ -307,9 +337,10 @@ export function straightRuns(film, f0, f1, fps, duration, { grid, least }) {
     if (last && last.straight === straight) last.b = b;
     else runs.push({ a, b, straight });
   };
+  const read = scanStraightFrames(film, f0, f1, fps, duration);
   let at = f0;
   for (let f = f0; f <= f1; f++) {
-    const plain = f < f1 && !!straightPlan(film, f, f + 1, fps, duration);
+    const plain = f < f1 && !!read(f);
     if (plain) continue;
     /* frames [at, f) are footage alone: kept from the grid's line at or after `at` to the one at or before f */
     const a = f0 + Math.ceil((at - f0) / grid) * grid;

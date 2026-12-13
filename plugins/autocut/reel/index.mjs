@@ -7,14 +7,15 @@
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { HttpError } from 'promptcut/plugin-server';
+import { HttpError, library } from 'promptcut/plugin-server';
 import { bundledLook } from 'promptcut/kernel/server/library';
 import { gradedCopies, gradeRange } from 'promptcut/kernel/seekable';
 import { askAgent } from '../agent.mjs';
 import { readBrief } from './brief.mjs';
-import { buildReel, reelTiming, writeLook, writeReel } from './build.mjs';
+import { buildReel, REEL, reelTiming, writeLook, writeReel } from './build.mjs';
 import { studyClips } from './clips.mjs';
 import { mostlyTalking } from '../like-video/clips.mjs';
+import { matchLook, matchMusic, followBeat } from './match.mjs';
 import { makePlan } from './plan.mjs';
 import { faceClips } from './faces.mjs';
 import { analyseReference, askRecipe, CACHE, describeReference, getReference, keepSong } from './reference.mjs';
@@ -27,6 +28,8 @@ export const REEL_INPUT = Object.freeze({
     brief: { type: 'string', maxLength: 20000 },
     briefFile: { type: 'string', minLength: 1, maxLength: 4096 },
     length: { type: 'number', minimum: 5, maximum: 180 },
+    musicOnly: { type: 'boolean' },
+    soundtrack: { type: 'string', enum: ['match', 'original', 'none'] },
     replace: { type: 'boolean' },
     revise: { type: 'string', minLength: 1, maxLength: 4000 },
     mirror: { type: 'boolean' },
@@ -75,7 +78,6 @@ export async function readReel(root) {
 async function mirrorInPlace(root, saved, on, { progress, signal }) {
   const face = new Set(saved.faces?.face ?? []);
   if (on && !saved.faces) return null;
-  const { library } = await import('promptcut/plugin-server');
   const film = await library('film');
   const current = await film.readProjectFilm(root);
   if (!current.value) return null;
@@ -104,7 +106,7 @@ async function mirrorInPlace(root, saved, on, { progress, signal }) {
 
 /** The reference is someone talking: the run goes on as "Make it like this video" (server.mjs hands it on). */
 export class TalkingHead extends Error {
-  constructor(reference) { super('The reference is someone talking.'); this.reference = reference; }
+  constructor(reference, fetched) { super('Switching to a speech edit.'); this.reference = reference; this.fetched = fetched; }
 }
 
 export async function makeReel(root, asked, { progress = () => {}, signal, ask = askAgent, warm = true } = {}) {
@@ -119,6 +121,11 @@ export async function makeReel(root, asked, { progress = () => {}, signal, ask =
   if (!changing && !asked.reference) throw new HttpError(400, 'Give the inspiration reel: a link or a file of the project.');
   const input = changing ? { ...saved.input, ...(asked.length ? { length: asked.length } : {}), replace: true } : asked;
   const mirror = asked.mirror ?? saved?.input?.mirror ?? false;
+  const film = await library('film');
+  const opening = await film.readProjectFilm(root);
+  if (opening.value?.tracks.some((t) => t.clips.length) && !input.replace) {
+    throw new HttpError(409, 'This project already has an edit. Open Copy video style from Home to start a new one.');
+  }
   const brief = await readBrief(root, input);
   const step = async (name, job) => {
     progress({ step: name, status: 'running' });
@@ -136,26 +143,42 @@ export async function makeReel(root, asked, { progress = () => {}, signal, ask =
 
   /* the person talking to the camera in their clips: their voice is kept, made as a talking-head video (the caller
      hands it on), before the reference's song is taken into the project */
-  if (!changing) {
-    progress({ step: 'reference', status: 'running' });
+  // Only an explicit Music reel request can discard the camera audio.
+  if (!changing && !input.musicOnly) {
+    progress({ step: 'clips', status: 'running', message: 'Checking your footage for speech' });
     const early = await studyClips(root, { exclude: [input.reference], signal });
-    if (early.clips.length && await mostlyTalking(root, early.clips, signal)) throw new TalkingHead(input.reference);
+    const talking = early.clips.length && await mostlyTalking(root, early.clips, signal);
+    progress({ step: 'clips', status: 'done' });
+    if (talking) throw new TalkingHead(input.reference);
   }
 
   const ref = await step('reference', async () => {
+    progress({ step: 'reference', status: 'running', message: /^https?:/i.test(input.reference) ? 'Downloading the reference' : 'Reading the reference file' });
     const got = await getReference(root, input.reference, { signal });
+    progress({ step: 'reference', status: 'running', message: 'Measuring cuts and listening for a beat' });
     const analysis = await analyseReference(got.file, pictures, { signal });
-    if (analysis.sound.kind === 'silent') throw new HttpError(422, 'The reference has no sound to cut to.');
+    const silentEdit = input.musicOnly && input.soundtrack === 'none';
+    if (input.musicOnly && !silentEdit && analysis.sound.kind !== 'music') {
+      throw new HttpError(422, 'This reference needs a music track. Choose a different reference with music. Your clips and brief are saved.');
+    }
+    // Auto can follow a silent reference's visual cuts and typography.
+    // Keep the creator's own audio without adding an unrelated soundtrack.
+    const silentReference = analysis.sound.kind === 'silent';
     /* someone talking (a talking head): no song to cut to, and their voice must not play under the person's clips:
        made like a talking-head video instead (the caller hands it on) */
-    if (analysis.sound.kind === 'speech' && !changing) return { talking: true, got, message: 'Someone talking: made like a talking-head video' };
-    const song = saved?.reference?.song ?? await keepSong(root, got.file, `reel-music-${slug(got.id)}`, { signal });
+    if (!silentEdit && analysis.sound.kind === 'speech' && !changing) return { talking: true, got, message: 'Someone talking: made like a talking-head video' };
+    const original = input.musicOnly && input.soundtrack === 'original';
+    const matched = saved ? saved.reference.matched : silentReference || original || input.soundtrack === 'none' ? null
+      : await matchMusic(root, analysis, signal);
+    const song = saved ? saved.reference.song : original
+      ? await keepSong(root, got.file, `reel-music-${slug(got.id)}`, { signal }) : matched?.path ?? null;
     const recipe = saved?.recipe ? { recipe: saved.recipe, by: saved.result?.recipeBy ?? 'kept' } : await askRecipe(analysis, got, { signal, ask });
     const speech = analysis.sound.kind === 'speech';
-    return { got, analysis, song, ...recipe, message: `${analysis.stats.cuts} cuts, ${analysis.sound.bpm ?? '?'} BPM${speech ? ', sounds like speech' : ''}; style by ${recipe.by}` };
+    const sound = silentReference ? 'silent reference' : speech ? 'sounds like speech' : `${analysis.sound.bpm ?? '?'} BPM`;
+    return { got, analysis, song, matched, ...recipe, message: `${analysis.stats.cuts} cuts, ${sound}; style by ${recipe.by}` };
   });
 
-  if (ref.talking) throw new TalkingHead(input.reference);
+  if (ref.talking) throw new TalkingHead(input.reference, ref.got);
 
   const studied = await step('clips', async () => {
     const out = await studyClips(root, { exclude: [ref.got.path, ref.song], dir: pictures, signal,
@@ -165,9 +188,15 @@ export async function makeReel(root, asked, { progress = () => {}, signal, ask =
   });
 
   const length = input.length ?? lengthFromBrief(brief) ?? Math.round(ref.analysis.duration);
-  /* the reference's song plays from its start, so a music reel's own cuts are the new reel's (speech: the beat grid) */
-  const timing = reelTiming({ grid: ref.analysis.grid, flash: ref.analysis.flash, length, songDuration: ref.analysis.duration,
-    cuts: ref.analysis.sound.kind === 'music' ? ref.analysis.cuts : null });
+  /* Follow the reference duration even when the library music runs longer. */
+  // When there is too little moving footage, shorten a new edit instead of looping
+  // it. Photographs can hold, and existing reels keep their previous timing.
+  const available = changing || studied.clips.some((clip) => clip.kind === 'still') ? Infinity
+    : studied.clips.reduce((sum, clip) => sum + clip.duration, 0);
+  const footageLimited = available < Math.min(ref.analysis.duration, length);
+  const timing = reelTiming({ grid: ref.matched?.grid ?? ref.analysis.grid, flash: ref.analysis.flash, length,
+    songDuration: footageLimited ? available : ref.analysis.duration,
+    cuts: ref.analysis.sound.kind === 'music' || !ref.song ? followBeat(ref.analysis.cuts, ref.matched?.grid) : null });
   const idOf = new Map(studied.clips.map((c) => [c.path, c.id]));
   const previous = saved && !saved.none ? lastPlan(saved, idOf) : null;
   const planned = await step('plan', async () => {
@@ -186,17 +215,18 @@ export async function makeReel(root, asked, { progress = () => {}, signal, ask =
   const flip = new Set(mirror ? studied.clips.filter((c) => faces.face.includes(c.path)).map((c) => c.id) : []);
 
   const built = await step('build', async () => {
-    const look = bundledLook('golden-room');
-    const warmth = ref.recipe.warmth ? Math.max(30, Math.min(70, ref.recipe.warmth)) : 0;
-    const lut = look ? await writeLook(root, look.path, 'warm', warmth) : null;
+    const grade = matchLook(ref.analysis.look, ref.recipe, studied.clips);
+    const look = grade.strength && bundledLook(grade.preset);
+    const lut = saved && Object.hasOwn(saved, 'look') ? saved.look
+      : look ? await writeLook(root, look.path, grade.preset, grade.strength) : null;
     const reel = buildReel({ plan: planned.plan, recipe: ref.recipe, timing, flash: ref.analysis.flash,
-      clips: new Map(studied.clips.map((c) => [c.id, c])), song: ref.song, lut, refCuts: ref.analysis.cuts, flip });
-    const change = await writeReel(root, reel, { replace: input.replace === true });
+      clips: new Map(studied.clips.map((c) => [c.id, c])), song: ref.song, musicOnly: input.musicOnly === true, lut, refCuts: ref.analysis.cuts, flip });
+    const change = await writeReel(root, reel, { replace: input.replace === true, signal, expectedRev: opening.rev });
     /* the shots' graded copies begun now, two at a time in the background: the preview plays them and the export
        reads them, and of a phone's 4K footage they take minutes to make */
     if (lut && warm) {
       const stills = new Set(studied.clips.filter((c) => c.kind === 'still').map((c) => c.path));
-      const grades = reel.value.tracks[1].clips.filter((c) => !stills.has(c.src))
+      const grades = reel.value.tracks.find((track) => track.attrs?.[REEL] === 'video').clips.filter((c) => !stills.has(c.src))
         .map((c) => ({ file: join(root, c.src), luts: [join(root, lut)], range: gradeRange(c.time) }));
       void gradedCopies(grades, root).catch(() => {});
     }
@@ -205,22 +235,25 @@ export async function makeReel(root, asked, { progress = () => {}, signal, ask =
 
   const result = {
     length: built.reel.length, shots: built.reel.shots,
+    soundtrack: ref.matched ? `${ref.matched.title} · ${ref.matched.artist}${ref.matched.why ? ' · ' + ref.matched.why : ''}` : ref.song ? 'Reference audio' : 'No music',
     skipped: planned.plan.skip.map(({ path, why }) => ({ path, why })),
-    by: planned.by,
+    by: planned.by, recipeBy: ref.by,
     ...(planned.plan.problems?.length ? { notes: planned.plan.problems } : {}),
-    ...(Math.abs(built.reel.length - length) > Math.max(3, length * 0.15)
-      ? { lengthNote: built.reel.length < length ? `The reference's song runs out at ${Math.round(built.reel.length)} s.` : `The reference's shots end the reel at ${Math.round(built.reel.length)} s.` } : {}),
+    ...(footageLimited && length - built.reel.length > 0.5
+      ? { lengthNote: 'Shortened to fit your footage. Add more clips for a longer reel.' }
+      : Math.abs(built.reel.length - length) > Math.max(3, length * 0.15)
+      ? { lengthNote: built.reel.length < length ? `The reference ends at ${Math.round(built.reel.length)} s.` : `The reference's shots end the reel at ${Math.round(built.reel.length)} s.` } : {}),
     ...(asked.revise ? { revised: true } : {}), mirror,
   };
   const kept = {
     at: new Date().toISOString(),
-    input: { reference: input.reference, ...(input.briefFile ? { briefFile: input.briefFile } : {}), ...(input.brief ? { brief: input.brief } : {}), length, mirror },
+    input: { reference: input.reference, ...(input.musicOnly ? { musicOnly: true, soundtrack: input.soundtrack } : {}), ...(input.briefFile ? { briefFile: input.briefFile } : {}), ...(input.brief ? { brief: input.brief } : {}), length, mirror },
     revisions: [...(saved?.revisions ?? []), ...(asked.revise ? [{ at: new Date().toISOString(), note: asked.revise }] : [])],
     result: { ...result, flashes: built.reel.flashes, brandShare: built.reel.brandShare, recipeBy: ref.by,
       ...(planned.why ? { planWhy: planned.why } : {}), ...(ref.why ? { recipeWhy: ref.why } : {}) },
     reference: { url: ref.got.url, path: ref.got.path, title: ref.got.title, uploader: ref.got.uploader ?? '', duration: ref.analysis.duration,
       size: [ref.analysis.w, ref.analysis.h], cuts: ref.analysis.cuts, stats: ref.analysis.stats, sound: ref.analysis.sound,
-      bursts: ref.analysis.bursts, flash: ref.analysis.flash, song: ref.song },
+      bursts: ref.analysis.bursts, flash: ref.analysis.flash, song: ref.song, matched: ref.matched },
     recipe: ref.recipe,
     timing,
     plan: { ...planned.plan, placed: built.reel.placed },

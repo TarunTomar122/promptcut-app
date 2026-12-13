@@ -20,6 +20,7 @@ export type ExportRequest = { range?: [number, number]; ranges?: [number, number
   /* `bitrate`: the picture's bits a second, held on the processor, in place of `quality` (a delivery's rate or size);
      `maxrate`: its peaks (a size's are held to its bitrate) */
   | (Framing & { kind: 'video'; codec: ExportVideoCodec; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
+    cameraFinish?: { track: number; mode: 'clean' | 'bright' };
     clip?: string; scale?: number; preset?: string; sidecar?: 'srt' | 'vtt'; loudness?: number;
     /** a cover of the film (`covers/<name>`) drawn as the first frame (h264 and hevc) */
     cover?: string })
@@ -50,6 +51,13 @@ export type ExportPhase = 'preparing' | 'audio' | 'loudness' | 'rendering' | 'en
 export interface ExportJob {
   id: string;
   project: string;
+  version?: number;
+  reusedFrom?: string;
+  colorSkipped?: boolean;
+  retryOf?: string;
+  submission?: string;
+  filmRev?: string;
+  ask?: ExportRequest;
   /** The project's name. */
   name: string;
   /** What the dialog called it ("YouTube", "ProRes 4444", "Full mix"…); empty for an export asked elsewhere. */
@@ -58,6 +66,7 @@ export interface ExportJob {
   status: ExportJobStatus;
   phase: ExportPhase | null;
   phaseAt?: number | null;
+  grades?: { done: number; total: number; processed?: number; estimated?: number; remainingMs?: number };
   /** A fraction of the current stage, when the server can measure that stage. */
   phaseProgress?: number | null;
   /** Sound may be worked on concurrently with picture rendering. */
@@ -121,7 +130,7 @@ async function call<T>(url: string, init?: RequestInit & { json?: unknown }): Pr
 
 /** The queue is fetched independently of media probes and project folder scans. */
 export function listExports(projectId: string): Promise<{ exports: ExportJob[] }> {
-  return call(`${endpoint(projectId)}?view=queue`, { cache: 'no-store' });
+  return call(`${endpoint(projectId)}?view=queue`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
 }
 
 export function exportSettings(projectId: string, signal: AbortSignal): Promise<{ folder: string; can: ExportCapabilities; render: { auto: number; max: number }; drafts: { jianying: boolean; capcut: boolean } }> {
@@ -145,13 +154,33 @@ export async function probeFps(projectId: string, path: string): Promise<number 
 }
 
 /** Queue exports, all or none. `folder`: where to write them (absolute, or ~/…); missing = the default folder. */
-export async function startExports(projectId: string, jobs: readonly ExportRequest[], folder?: string, filmRev?: string): Promise<ExportJob[]> {
-  const body = await call<{ exports: ExportJob[] }>(endpoint(projectId), { method: 'POST', json: { jobs, folder, filmRev } });
-  return body.exports;
+export async function startExports(projectId: string, jobs: readonly ExportRequest[], folder?: string, filmRev?: string,
+  submission: string = crypto.randomUUID(), preview = false): Promise<ExportJob[]> {
+  try {
+    const body = await call<{ exports: ExportJob[] }>(endpoint(projectId), {
+      method: 'POST', json: { jobs, folder, filmRev, submission, preview: preview || undefined }, signal: AbortSignal.timeout(8000),
+    });
+    if (!Array.isArray(body.exports) || body.exports.length !== jobs.length) throw new TypeError('Incomplete export response');
+    return body.exports;
+  } catch (error) {
+    if (!(error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError'))) throw error;
+    // The queue may already be rendering. Read it before offering another attempt.
+    const result = await listExports(projectId).catch(() => null);
+    const found = result?.exports.filter(job => job.submission === submission);
+    if (found?.length === jobs.length) return found.reverse();
+    throw new TypeError('Export not confirmed');
+  }
 }
 
 export async function cancelExport(projectId: string, jobId: string): Promise<void> {
-  await call(`${endpoint(projectId)}/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+  await call(`${endpoint(projectId)}/${encodeURIComponent(jobId)}`, { method: 'DELETE', signal: AbortSignal.timeout(8000) });
+}
+
+export async function retryExport(projectId: string, jobId: string, filmRev?: string): Promise<ExportJob> {
+  const body = await call<{ export: ExportJob }>(`${endpoint(projectId)}/${encodeURIComponent(jobId)}/retry`, {
+    method: 'POST', json: { filmRev }, signal: AbortSignal.timeout(8000),
+  });
+  return body.export;
 }
 
 /** Show the export's file in the system's file manager. */
@@ -166,6 +195,35 @@ export async function openExport(projectId: string, jobId: string): Promise<void
 
 export function jobIsActive(job: ExportJob): boolean {
   return job.status === 'waiting' || job.status === 'running';
+}
+
+/** A delayed acknowledgement or queue read can be older than a progress event. Only
+ * declare a job lost if it was already active when this particular read began. */
+export function mergeExportJobs(previous: ExportJob[], incoming: readonly ExportJob[], snapshot?: {
+  active: ReadonlyMap<string, number | undefined>; stopped: string;
+}): ExportJob[] {
+  const byId = new Map(previous.map(j => [j.id, j]));
+  const received = new Set<string>();
+  for (const job of incoming) {
+    received.add(job.id);
+    const prior = byId.get(job.id);
+    if (prior && (!jobIsActive(prior) || (prior.version != null && (job.version ?? -1) <= prior.version)
+      || (job.status === 'waiting' && prior.status === 'running'))) continue;
+    byId.set(job.id, job);
+  }
+  if (snapshot) for (const [id, version] of snapshot.active) {
+    const job = byId.get(id);
+    if (job && jobIsActive(job) && !received.has(id) && job.version === version) {
+      byId.set(id, { ...job, status: 'failed', phase: null, etaMs: null, cancelling: false, error: snapshot.stopped,
+        finishedAt: Date.now(), filmRev: undefined });
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.at - a.at);
+}
+
+export function latestAttempts(jobs: ExportJob[]): ExportJob[] {
+  const superseded = new Set(jobs.map(j => j.retryOf));
+  return jobs.filter(j => !superseded.has(j.id));
 }
 
 export function basenameOf(path: string): string {
@@ -199,13 +257,14 @@ export function formatFilmTime(ms: number): string {
  * What the tray's head says once nothing runs: how the exports ended, in the person's words. `tone` picks its mark:
  * a failure needs reading; all cancelled is neither good nor bad; anything made is done.
  */
-export function endedHeadline(jobs: readonly ExportJob[], t: (key: string) => string): { tone: 'ok' | 'err' | 'muted'; text: string } {
+export function endedHeadline(jobs: readonly ExportJob[], t: (key: string) => string): { tone: 'ok' | 'err' | 'muted' | 'warn'; text: string } {
   const n = (status: ExportJobStatus) => jobs.filter((j) => j.status === status).length;
   const done = n('done');
   const cancelled = n('cancelled');
   const failed = n('failed');
   if (failed === jobs.length) return { tone: 'err', text: t(failed === 1 ? 'plugin.film.exportTray.failedOne' : 'plugin.film.exportTray.failedAll') };
   if (cancelled === jobs.length) return { tone: 'muted', text: t(cancelled === 1 ? 'plugin.film.exportTray.cancelledOne' : 'plugin.film.exportTray.cancelledAll') };
+  if (!failed && jobs.some(j => j.status === 'done' && j.colorSkipped)) return { tone: 'warn', text: t('plugin.film.exportTray.checkColor') };
   if (done === jobs.length) return { tone: 'ok', text: t('plugin.film.exportTray.finished') };
   const parts = [
     done ? t('plugin.film.exportTray.countDone').replace('{n}', String(done)) : '',

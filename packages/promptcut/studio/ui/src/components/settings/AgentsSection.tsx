@@ -99,14 +99,13 @@ function UsageBar({ window: w }: { window: HostAgentUsage['windows'][number] }) 
 
 export function AgentsSection() {
   const t = useT();
-  const agents = useHostAgents();
+  const { agents, failed: loadFailed, refreshing, refresh } = useHostAgents();
   const usage = useAgentUsage(agents);
   const host = studioHost?.agents;
   const [busy, setBusy] = React.useState<HostAgentId | null>(null);
   const [error, setError] = React.useState<{ id: HostAgentId; text: string } | null>(null);
   const [help, setHelp] = React.useState<HostAgentId | null>(null);
   const [notice, setNotice] = React.useState<{ id: HostAgentId; text: string } | null>(null);
-  const [refreshing, setRefreshing] = React.useState(false);
   const [checkingUpdates, setCheckingUpdates] = React.useState(false);
   const [refreshError, setRefreshError] = React.useState<string | null>(null);
   const [keyOpen, setKeyOpen] = React.useState(false);
@@ -118,14 +117,11 @@ export function AgentsSection() {
   if (!host) return null;
   const offerSwitch = (agent: HostAgent) => switchOffer(agent, { switchAccount: Boolean(host.switchAccount) });
   const refreshAgents = () => {
-    setRefreshing(true);
     setRefreshError(null);
     setError(null);
     setNotice(null);
     setDiagnosis(null);
-    void (host.refresh ? host.refresh() : host.list())
-      .catch((e: unknown) => setRefreshError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setRefreshing(false));
+    refresh();
   };
   const checkUpdates = async () => {
     setCheckingUpdates(true); setRefreshError(null);
@@ -423,9 +419,11 @@ export function AgentsSection() {
         <SettingsButton variant="quiet" disabled={refreshing} aria-busy={refreshing} onClick={refreshAgents}><RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />{t('settings.agents.refreshCheck')}</SettingsButton>
       </div>
       {refreshError ? <p role="alert" className={settingsError}>{refreshError}</p> : null}
-      <SettingsGroup title={t('settings.agents.groupYours')} footnote={t('settings.agents.showHint')}>
+      {loadFailed && !refreshing ? <p role="alert" className={settingsError}>{t('settings.agents.loadFailed')}</p>
+        : !list.length ? <p role="status" className="text-sm text-[var(--text-muted)]">{t('settings.agents.loading')}</p> : null}
+      {list.length > 0 && <SettingsGroup title={t('settings.agents.groupYours')} footnote={t('settings.agents.showHint')}>
         {[...always, ...others.filter((a) => a.shown)].map((a) => row(a))}
-      </SettingsGroup>
+      </SettingsGroup>}
       {more.length ? <SettingsGroup title={t('settings.agents.groupMore')}>{more.map((a) => row(a, false))}</SettingsGroup> : null}
       {helpAgent ? <AgentConnectionHelp key={helpAgent.id} agent={helpAgent}
         actions={action(helpAgent, always.includes(helpAgent) || helpAgent.shown, true)} connectionStatus={dialogStatus(helpAgent)}

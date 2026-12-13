@@ -51,6 +51,7 @@ export function withCueBlocks(tracks: readonly TimelineTrack[], vttOf: (src: str
         id, clipId: id, loc: id, title: words, words, kind: 'caption', startMs: ms(c.start), endMs: ms(c.end),
         /* moved by its start, trimmed by its end, any length: as a still is */
         anchor: { move: 'at', resize: 'end', still: true, parentStartMs: 0 },
+        ...(/^<\d[\d:.]*>/.test(c.text) ? { timedText: c.text } : {}),
         cue: { src, id: c.id }, ...(row.hidden ? { off: true as const } : {}),
       };
     });
@@ -58,16 +59,43 @@ export function withCueBlocks(tracks: readonly TimelineTrack[], vttOf: (src: str
   });
 }
 
-type FilmTrack = { clips: { id: string; src: string; at?: number; time?: number[]; attrs?: Record<string, string> }[]; captions?: { src: string } };
+type Timing = { at?: number; time?: number[]; speed?: number; reverse?: boolean; disabled?: boolean };
+type FilmTrack = {
+  clips: (Timing & { id: string; src: string; timedText?: string; sound?: boolean; attrs?: Record<string, string> })[];
+  captions?: { src: string };
+  attrs?: Record<string, string>;
+  locked?: boolean;
+};
 type FilmValue = { tracks: FilmTrack[] };
 
 /** What an edit is, once its cues are taken out: what film.html is sent, and the caption files it changes. */
 export type CueEdit = {
   ops: Op[];
+  /** Auto Cut tracks whose own footage changed. */
+  follow?: { src: string; clips: Timing[] }[];
   files: { src: string; next: Vtt }[];
   /** The identities of cues moved between files, so the selection can follow the drag. */
   moved?: { from: string; src: string; id: string }[];
 };
+
+/** Project only the timing of the caption owner's footage. A change to a title, look or B-roll
+ * must never regenerate dialogue. Check the track in both versions, including its lock. */
+function followSpeech(before: FilmValue, after: FilmValue): Pick<CueEdit, 'follow'> {
+  const owner = 'data-promptcut-owner';
+  const follow: NonNullable<CueEdit['follow']> = [];
+  for (const track of before.tracks) {
+    const src = track.captions?.src, id = track.attrs?.[owner];
+    if (!src || !id || track.locked || !after.tracks.some(t => t.captions?.src === src && !t.locked)) continue;
+    const source = before.tracks.flatMap(t => t.clips).find(c => c.id === id)?.src;
+    if (!source) continue;
+    const shots = (film: FilmValue) => film.tracks.flatMap(t => t.attrs?.['data-promptcut-broll-owner'] === id ? [] :
+      t.clips.filter(c => !c.sound && c.src === source && (c.id === id || c.attrs?.[owner] === id))
+        .map(({ at = 0, time, speed = 1, reverse, disabled }) => ({ at, time, speed, reverse, disabled })));
+    const clips = shots(after);
+    if (clips.length && JSON.stringify(clips) !== JSON.stringify(shots(before))) follow.push({ src, clips });
+  }
+  return follow.length ? { follow } : {};
+}
 
 /** A cue's region travels with it. A region of the same name on the destination track keeps its own position. */
 function carryRegion(from: Vtt | null, into: Vtt, settings: string): { vtt: Vtt; settings: string } {
@@ -126,12 +154,14 @@ export function cueEditOf(film: FilmValue, ops: readonly Op[], vttOf: (src: stri
     if (op.op === 'insert' && (named(op.from) || (op.clip as { src?: string } | undefined)?.src === STAND_IN)) continue;
     own.push(op);
   }
-  if (!touches) return { ops: own, files: [] };
+  const speech = followSpeech(film, after);
+  if (!touches) return { ops: own, files: [], ...speech };
 
   /* where each cue went: its stand-ins, by the cue they stand for */
   const cueOfStandIn = (c: FilmTrack['clips'][number]) => cueOf(c.attrs?.['data-cue']);
-  const original = (src: string, id: string): VttCue | undefined => vttOf(src)?.cues.find((c) => c.id === id) ?? kept.get(cueClipId(src, id))?.cue;
-  const ruleOf = (src: string, id: string) => (vttOf(src)?.cues.some((c) => c.id === id) ? cueRule(vttOf(src)!, `::cue(#${id})`) : kept.get(cueClipId(src, id))?.rule ?? {});
+  const byId = new Map(captions.map(src => [src, new Map(vttOf(src)?.cues.map(c => [c.id, c]))]));
+  const original = (src: string, id: string): VttCue | undefined => byId.get(src)?.get(id) ?? kept.get(cueClipId(src, id))?.cue;
+  const ruleOf = (src: string, id: string) => (byId.get(src)?.has(id) ? cueRule(vttOf(src)!, `::cue(#${id})`) : kept.get(cueClipId(src, id))?.rule ?? {});
   const splits = new Set(ops.flatMap((op) => (op.op === 'split' && named(op.clip) ? [op.clip] : [])));
   /* the words of a cut cue's halves, by the cue's own cut (lib/caption-edits splitCue) at the left half's length */
   const halves = new Map<string, { left: string; right: string; at: number }>();
@@ -182,10 +212,10 @@ export function cueEditOf(film: FilmValue, ops: readonly Op[], vttOf: (src: stri
         settings = carried.settings;
         if (itself) moved.push({ from: cueClipId(from.src, from.id), src, id });
       }
-      into.cues.push({ ...cue, id, start, end, settings, text: shifted(words, r3(start - was)) });
-      if (id !== cue.id || from.src !== src || Math.abs(start - cue.start) > 1e-6 || Math.abs(end - cue.end) > 1e-6 || words !== cue.text) into.moved.add(id);
+      into.cues.push({ ...cue, id, start, end, settings, text: c.timedText ?? shifted(words, r3(start - was)) });
+      if (id !== cue.id || from.src !== src || Math.abs(start - cue.start) > 1e-6 || Math.abs(end - cue.end) > 1e-6 || (c.timedText ?? words) !== cue.text) into.moved.add(id);
       /* its own look goes with it (one kept apart has none in any file now) */
-      if (id !== cue.id || from.src !== src || !vttOf(from.src)?.cues.some((x) => x.id === cue.id)) {
+      if (id !== cue.id || from.src !== src || !byId.get(from.src)?.has(cue.id)) {
         const rule = ruleOf(from.src, cue.id);
         if (Object.keys(rule).length) into.rules.push([id, rule]);
       }
@@ -206,5 +236,5 @@ export function cueEditOf(film: FilmValue, ops: readonly Op[], vttOf: (src: stri
     }) && out.styles.join('\n') === was.styles.join('\n');
     if (!same) files.push({ src, next: out });
   }
-  return { ops: own, files, ...(moved.length ? { moved } : {}) };
+  return { ops: own, files, ...speech, ...(moved.length ? { moved } : {}) };
 }

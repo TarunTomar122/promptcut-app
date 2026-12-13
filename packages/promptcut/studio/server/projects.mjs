@@ -106,28 +106,39 @@ function decodeIndex(/** @type {string | null} */ text) {
 
 const readIndex = (/** @type {string} */ path) => readFile(path, 'utf8').then(decodeIndex, () => null);
 
-/** In-memory mtime/size cache for `readState()` (called on every `/api/projects/:id/*` request). Callers change the
-    state they are given and then write it, so each gets its own copy: a change whose write failed never reaches the
-    cache, nor the next write. */
-let stateCache = /** @type {{ path: string, mtimeMs: number, size: number, state: StudioState } | null} */ (null);
+// The request path reads just one row. Keep the index private: callers that
+// modify the registry get their own copy through readState below.
+/** @type {{ path: string, stamp: string, state: StudioState, byId: Map<string, Recent> } | null} */
+let stateCache = null;
 
-/** The registered projects, including external folders which cannot be rediscovered in the projects directory. */
-export async function readState() {
-  const path = statePath();
+async function registryStamp(/** @type {string} */ path) {
   const s = await stat(path).catch(() => null);
-  if (s && stateCache && stateCache.path === path && stateCache.mtimeMs === s.mtimeMs && stateCache.size === s.size) {
-    return structuredClone(stateCache.state);
-  }
-  stateCache = null;
-  const raw = await readIndex(path) ?? await readIndex(`${path}.backup`);
+  return s ? `${s.ino}:${s.ctimeMs}:${s.mtimeMs}:${s.size}` : '';
+}
+
+async function registry() {
+  const path = statePath();
+  const stamp = await registryStamp(path);
+  if (stamp && stateCache?.path === path && stateCache.stamp === stamp) return stateCache;
+  const primary = await readIndex(path);
+  const raw = primary ?? await readIndex(`${path}.backup`);
   const state = /** @type {StudioState} */ ({
     recent: Array.isArray(raw?.recent) ? raw.recent : [],
     folders: Array.isArray(raw?.folders) ? raw.folders.filter((/** @type {any} */ f) => f && typeof f.id === 'string' && typeof f.name === 'string') : [],
   });
-  /* kept only when the file did not change while it was read */
-  const after = s && await stat(path).catch(() => null);
-  if (s && after && after.mtimeMs === s.mtimeMs && after.size === s.size) stateCache = { path, mtimeMs: s.mtimeMs, size: s.size, state: structuredClone(state) };
-  return state;
+  /** @type {Map<string, Recent>} */
+  const byId = new Map();
+  for (const r of state.recent) if (r && !byId.has(r.id)) byId.set(r.id, r);
+  const entry = { path, stamp, state, byId };
+  // A backup can change independently. Never retain a fallback or a read
+  // racing another Studio's save.
+  if (primary && stamp && stamp === await registryStamp(path)) stateCache = entry;
+  return entry;
+}
+
+/** The registered projects, including external folders which cannot be rediscovered in the projects directory. */
+export async function readState() {
+  return structuredClone((await registry()).state);
 }
 
 /* the file is shared with every Promptcut on this computer (`npx promptcut`, the app), older or newer: what this one does
@@ -165,7 +176,6 @@ function requireNewProjectFolder(/** @type {string} */ folder) {
 
 const newId = () => randomBytes(9).toString('base64url');
 
-/** The folder's project id (`.promptcut/id`), made on first open. A copied folder that brings its original's id gets a new one. */
 /** Whether two paths are one folder on disk. */
 function sameFolder(/** @type {string} */ a, /** @type {string} */ b) {
   try {
@@ -175,20 +185,30 @@ function sameFolder(/** @type {string} */ a, /** @type {string} */ b) {
   } catch { return false; }
 }
 
-async function folderId(/** @type {string} */ folder, /** @type {StudioState} */ state) {
-  settleEarlierDir(folder);
-  const file = join(folder, TOOL_DIR, 'id');
-  let id = '';
-  try { id = (await readFile(file, 'utf8')).trim(); } catch { /* first open */ }
-  /* the same id listed at another folder: this one is a copy of it (and needs its own); the same folder by another
-     spelling (case, on a disk that ignores it) is not */
-  const other = id && state.recent.find((r) => r.id === id && r.path !== folder && !sameFolder(r.path, folder) && existsSync(join(r.path, TOOL_DIR, 'id')));
-  if (!/^[\w-]{6,40}$/.test(id) || other) {
-    id = newId();
-    await mkdir(join(folder, TOOL_DIR), { recursive: true });
-    await writeFile(file, `${id}\n`);
-  }
+async function writeNewId(/** @type {string} */ folder) {
+  const id = newId();
+  await writeFile(join(folder, TOOL_DIR, 'id'), `${id}\n`);
   return id;
+}
+
+/** Read a folder's own id, creating one for a newly discovered project. */
+async function readOrCreateId(/** @type {string} */ folder) {
+  settleEarlierDir(folder);
+  let id = '';
+  try { id = (await readFile(join(folder, TOOL_DIR, 'id'), 'utf8')).trim(); } catch { /* first open */ }
+  if (/^[\w-]{6,40}$/.test(id)) return id;
+  await mkdir(join(folder, TOOL_DIR), { recursive: true });
+  return writeNewId(folder);
+}
+
+/** A copy gets a new id. A move or another spelling of the same path keeps its id. */
+function copiedFolder(/** @type {string} */ folder, /** @type {string} */ other) {
+  return other !== folder && !sameFolder(other, folder) && existsSync(join(other, TOOL_DIR, 'id'));
+}
+
+async function folderId(/** @type {string} */ folder, /** @type {StudioState} */ state) {
+  const id = await readOrCreateId(folder);
+  return state.recent.some(r => r.id === id && copiedFolder(folder, r.path)) ? writeNewId(folder) : id;
 }
 
 /**
@@ -371,7 +391,7 @@ export async function duplicateProject(/** @type {string} */ id, /** @type {stri
  */
 const describe = (/** @type {Recent} */ r) => {
   const created = statSync(r.path, { throwIfNoEntry: false });
-  const gone = projectMissing(r.path) === 'folder';
+  const gone = !created?.isDirectory();
   const { duration: told } = readProjectFacts(r.path);
   const duration = typeof told === 'number' && Number.isFinite(told) ? told : null;
   const cover = coverAt(r.path);
@@ -400,19 +420,33 @@ async function followLibrary(state) {
   const before = state.recent.length;
   state.recent = state.recent.filter((r) => r.unlisted || !((dirname(r.path) === real || dirname(r.path) === root) && !existsSync(r.path)));
   let changed = state.recent.length !== before;
-  for (const found of libraryProjects(real)) {
-    if (state.recent.some((r) => r.path === found)) continue;
+  const listed = new Set(state.recent.map(r => r.path));
+  const discovered = libraryProjects(real).filter(path => !listed.has(path));
+  if (!discovered.length) return changed;
+  // Prepare independent folders concurrently. Claim identities below in
+  // discovery order so a copied project never takes the original's history.
+  /** @type {string[]} */
+  const ids = [];
+  await eachLimited(discovered, 8, async (found, i) => {
     await mkdir(join(found, TOOL_DIR), { recursive: true });
     await writeFile(join(found, TOOL_DIR, '.gitignore'), '*\n');
-    const id = await folderId(found, state);
+    ids[i] = await readOrCreateId(found);
+  });
+  const byId = new Map(state.recent.map(r => [r.id, r]));
+  for (const [i, found] of discovered.entries()) {
+    let id = ids[i];
+    const existing = byId.get(id);
     changed = true;
-    /* folderId gave a copy its own id, so a listed one with this id is this project, moved */
-    const moved = state.recent.find((r) => r.id === id);
-    if (moved) { moved.path = found; continue; }
+    if (existing) {
+      if (!copiedFolder(found, existing.path)) { existing.path = found; continue; }
+      id = await writeNewId(found);
+    }
     /* at the time its work last changed: the newest of what its plugins open in it, else its folder */
     const work = projectMarks().map((mark) => statSync(join(found, mark), { throwIfNoEntry: false })).filter((info) => info != null)
       .sort((a, b) => b.mtimeMs - a.mtimeMs)[0] ?? statSync(found);
-    state.recent.push({ id, path: found, openedAt: Math.round(work.mtimeMs) });
+    const entry = { id, path: found, openedAt: Math.round(work.mtimeMs) };
+    byId.set(id, entry);
+    state.recent.push(entry);
   }
   if (changed) state.recent.sort((a, b) => b.openedAt - a.openedAt);
   return changed;
@@ -532,9 +566,30 @@ export async function moveProjectToFolder(/** @type {string} */ id, /** @type {s
   });
 }
 
+/**
+ * Resolve a single Studio action without scanning every project on disk.
+ * Keep the list's ordering with writes, migration and compound-clip rules.
+ * Unknown or moved projects still go through normal library discovery.
+ * @param {string} id
+ */
+export async function registeredProject(id) {
+  const project = await exclusive(async () => {
+    const { byId, state } = await registry();
+    const row = byId.get(id);
+    if (!row) return null;
+    settleEarlierDir(row.path);
+    if (outerProject(row.path) !== resolve(row.path)) return null;
+    const current = describe(row.folderId && !state.folders.some(f => f.id === row.folderId)
+      ? { ...row, folderId: undefined } : row);
+    return current.missing ? null : current;
+  });
+  if (project) return project;
+  return (await listProjects()).find(p => p.id === id && !p.missing) ?? null;
+}
+
 /** The project with this id, or a 404. */
 export async function projectById(/** @type {string} */ id) {
-  const found = (await readState()).recent.find((r) => r.id === id);
+  const found = (await registry()).byId.get(id);
   if (!found) throw new ProjectError('no such project', 404);
   return describe(found);
 }

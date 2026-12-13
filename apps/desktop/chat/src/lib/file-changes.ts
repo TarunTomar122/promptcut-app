@@ -18,6 +18,8 @@ export interface FileChange {
   /** the changed lines, with three around each; `cut`: only the first of them are kept */
   hunks?: FileHunk[];
   cut?: boolean;
+  /** Workbench links to the parts of the edit changed in this file. */
+  links?: string[];
 }
 
 /** What a saved turn keeps of this (lib/chat-store's Turn, extended here: older turns have none). */

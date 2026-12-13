@@ -23,6 +23,8 @@ test('prefers the bundled CLI and falls back to PATH when it cannot run', { skip
   assert.equal(await findWhisperCli(), bundle);
   await writeFile(bundle, '#!/bin/sh\nexit 1\n');
   assert.equal(await findWhisperCli(), 'whisper-cli');
+  await writeFile(bundle, '#!/bin/sh\nexit 0\n');
+  assert.equal(await findWhisperCli(), bundle);
   await rm(bundle);
   assert.equal(await findWhisperCli(), 'whisper-cli');
 });

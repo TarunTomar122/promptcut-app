@@ -99,7 +99,7 @@ export function MomentPicker(props: MomentPickerProps) {
     url(cursor),
     ...[...cells].sort((a, b) => Math.abs(a.ms - cursor) - Math.abs(b.ms - cursor)).map((c) => url(c.ms)),
     ...value.map(url),
-  ]);
+  ], rootRef);
 
   /** the moment shown, the strip scrolled to it when it is out of sight */
   const goTo = (ms: number) => {
@@ -206,7 +206,8 @@ export function MomentPicker(props: MomentPickerProps) {
         view={view}
         setView={setView}
         msPerPx={msPerPx}
-        cells={cells.map((c) => ({ ...c, src: frames.get(url(c.ms)) }))}
+        frames={frames}
+        cells={cells.map((c) => ({ ...c, url: url(c.ms) }))}
         cellStep={cellStep}
         totalMs={totalMs}
         fps={fps}
@@ -299,44 +300,63 @@ export function MomentPicker(props: MomentPickerProps) {
 }
 
 /** The frames drawn so far, by address (as pictures held in this page). */
-interface Frames { get: (url: string) => string | undefined }
+interface Frames {
+  get: (url: string) => string | undefined;
+  failed: (url: string) => boolean;
+  retry: () => void;
+}
 
 /**
  * Frames from the server, one at a time, the first of `wanted` not drawn yet first: a frame no longer wanted (a moment
  * scrubbed past) is never asked for. Each is kept as a picture in this page while the picker is open, so showing it
  * again asks the server nothing.
  */
-function useFrames(wanted: readonly string[]): Frames {
+function useFrames(wanted: readonly string[], picker: React.RefObject<HTMLDivElement | null>): Frames {
   const [, drawn] = React.useReducer((n: number) => n + 1, 0);
-  const state = React.useRef({ done: new Map<string, string>(), failed: new Set<string>(), busy: false, alive: true, wanted });
+  const state = React.useRef({ done: new Map<string, string>(), failed: new Set<string>(), busy: null as AbortController | null, alive: true, wanted });
   state.current.wanted = wanted;
   const next = React.useCallback(() => {
     const s = state.current;
     if (s.busy || !s.alive) return;
     const url = s.wanted.find((u) => !s.done.has(u) && !s.failed.has(u));
     if (!url) return;
-    s.busy = true;
-    void fetch(url)
+    const controller = new AbortController();
+    s.busy = controller;
+    void fetch(url, { signal: controller.signal })
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-      .then((blob) => { if (s.alive) s.done.set(url, URL.createObjectURL(blob)); }, () => { s.failed.add(url); })
+      .then((blob) => {
+        if (!controller.signal.aborted) s.done.set(url, URL.createObjectURL(blob));
+      }, () => { if (!controller.signal.aborted) s.failed.add(url); })
       .finally(() => {
-        s.busy = false;
-        if (!s.alive) return;
+        if (s.busy !== controller) return;
+        s.busy = null;
         drawn();
         next();
       });
   }, []);
-  React.useEffect(() => next(), [wanted.join('\n'), next]);
   React.useEffect(() => {
     const s = state.current;
     s.alive = true;
     return () => {
       s.alive = false;
+      s.busy?.abort();
+      s.busy = null;
       for (const u of s.done.values()) URL.revokeObjectURL(u);
       s.done.clear();
     };
   }, []);
-  return { get: (url) => state.current.done.get(url) };
+  React.useEffect(() => next(), [wanted.join('\n'), next]);
+  return {
+    get: (url) => state.current.done.get(url),
+    failed: (url) => state.current.failed.has(url),
+    retry: () => {
+      // The retry button disappears. Keep Tab and arrow keys in this picker.
+      picker.current?.focus({ preventScroll: true });
+      state.current.failed.clear();
+      drawn();
+      next();
+    },
+  };
 }
 
 /** The film in the export's frame: bars where the film does not reach it, cut where it overflows. */
@@ -366,7 +386,9 @@ function Framed({ box, src, children }: { box: FilmFrameBox; src: string | undef
 function Preview({ frames, url, box, ms, fps, children }: {
   frames: Frames; url: string; box: FilmFrameBox; ms: number; fps: number; children?: React.ReactNode;
 }) {
+  const t = useT();
   const src = frames.get(url);
+  const failed = frames.failed(url);
   const last = React.useRef<string | undefined>(undefined);
   if (src) last.current = src;
   return (
@@ -376,8 +398,20 @@ function Preview({ frames, url, box, ms, fps, children }: {
         className="w-full overflow-hidden border border-[var(--border)]"
         style={{ maxWidth: `calc(min(56dvh, 620px, max(180px, 100dvh - 380px)) * ${box.w / box.h})` }}
       >
-        <Framed box={box} src={src ?? last.current}>
-          {src ? null : <Loader2 size={16} className="absolute right-3 top-3 animate-spin text-white/80" />}
+        <Framed box={box} src={failed ? undefined : src ?? last.current}>
+          {failed ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-900 p-2 text-center text-[13px] text-white">
+              <span role="status">{t('plugin.cut.exportCenter.frameFailed')}</span>
+              <button type="button" onClick={frames.retry} className="rounded-lg border border-white/30 px-3 py-1.5 hover:bg-white/10">
+                {t('plugin.cut.exportCenter.frameRetry')}
+              </button>
+            </div>
+          ) : !src && (
+            <span role="status" data-frame-loading="" className="absolute inset-0 flex items-center justify-center gap-2 bg-black/50 text-[13px] text-white">
+              <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />
+              {t('plugin.cut.exportCenter.frameLoading')}
+            </span>
+          )}
         </Framed>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
@@ -396,14 +430,15 @@ function Preview({ frames, url, box, ms, fps, children }: {
  * The frame selected below shows its dot above it, dragged to move it;
  * the film's markers are under it. Zoomed in, a bar under it shows and moves what is in sight.
  */
-function Strip({ stripRef, stripW, view, setView, msPerPx, cells, cellStep, totalMs, fps, cursor, selected, markers, onCursor, onDragSelected, onMoveSelected, label, overlay }: {
+function Strip({ frames, stripRef, stripW, view, setView, msPerPx, cells, cellStep, totalMs, fps, cursor, selected, markers, onCursor, onDragSelected, onMoveSelected, label, overlay }: {
   stripRef: React.RefObject<HTMLDivElement | null>;
   stripW: number;
   view: StripView;
   setView: (v: StripView) => void;
   msPerPx: number;
+  frames: Frames;
   /** the cells in sight: where each starts (ms), the moment it shows, its picture once drawn */
-  cells: readonly { at: number; ms: number; src: string | undefined }[];
+  cells: readonly { at: number; ms: number; url: string }[];
   cellStep: number;
   totalMs: number;
   fps: number;
@@ -417,6 +452,9 @@ function Strip({ stripRef, stripW, view, setView, msPerPx, cells, cellStep, tota
   /** Range selection shares this filmstrip, drawing its trim handles over the same frames. */
   overlay?: React.ReactNode;
 }) {
+  const t = useT();
+  const loading = cells.some(c => !frames.get(c.url) && !frames.failed(c.url));
+  const missing = cells.some(c => frames.failed(c.url));
   const x = (ms: number) => (ms - view.start) / msPerPx;
   const at = (clientX: number) => {
     const r = stripRef.current!.getBoundingClientRect();
@@ -511,6 +549,8 @@ function Strip({ stripRef, stripW, view, setView, msPerPx, cells, cellStep, tota
       </div>
       <div
         ref={stripRef}
+        data-filmstrip=""
+        aria-busy={loading}
         role={overlay ? 'group' : 'slider'}
         aria-label={label}
         aria-valuemin={overlay ? undefined : 0}
@@ -537,11 +577,20 @@ function Strip({ stripRef, stripW, view, setView, msPerPx, cells, cellStep, tota
             className="absolute inset-y-0 overflow-hidden border-r border-black/50"
             style={{ left: x(c.at), width: cellStep / msPerPx }}
           >
-            {c.src ? <img src={c.src} alt="" draggable={false} className="h-full w-full object-cover" /> : null}
+            {frames.get(c.url) ? <img src={frames.get(c.url)} alt="" draggable={false} className="h-full w-full object-cover" />
+              : <span className="block h-full w-full bg-[var(--bg-hover)]" />}
           </span>
         ))}
         {/* past the film's end */}
         {x(totalMs) < stripW && <span className="absolute inset-y-0 right-0 bg-[var(--bg-field)]" style={{ left: x(totalMs) }} />}
+        {loading && (
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <span className="flex items-center gap-1.5 rounded-full bg-black/75 px-2.5 py-1 text-[12px] text-white">
+              <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden />
+              {t('plugin.cut.exportCenter.stripLoading')}
+            </span>
+          </span>
+        )}
         {overlay}
         {pin != null && inSight(pin) && (
           <span className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-[var(--accent)]" style={{ left: x(pin) }} />
@@ -571,6 +620,14 @@ function Strip({ stripRef, stripW, view, setView, msPerPx, cells, cellStep, tota
           />
         ))}
       </div>
+      {missing && (
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <span role="status" className="text-[var(--text-muted)]">{t('plugin.cut.exportCenter.stripFailed')}</span>
+          <button type="button" className="font-medium underline underline-offset-2" onClick={frames.retry}>
+            {t('plugin.cut.exportCenter.stripRetry')}
+          </button>
+        </div>
+      )}
       {/* zoomed in: what is in sight of the whole film, dragged to scroll */}
       {view.zoom > 1 && (
         <div

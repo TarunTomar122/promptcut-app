@@ -57,6 +57,12 @@ test('seeking past a loading chapter responds at once, and playback can still wa
     assert.equal(await page.evaluate(() => window.slowSeeks), 0, 'the new frame did not have to wait out the cold chapter');
     const film = page.frameLocator('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])');
     assert.equal(await film.locator('iframe[data-film-src^="chapter.html"]').getAttribute('src'), 'about:blank', 'the unused page was closed');
+    // The next chapter can preload while this one is still buffering.
+    /* the next page opened well ahead of its cut: held on a Mac of one's own. On the CI's runners it is not asked for in
+       time, Linux and Windows drawing in software and the Mac runner on its three cores alike (to look into); the seek and
+       the wait for the slow chapter above are held everywhere */
+    const ahead = process.platform === 'darwin' && !process.env.CI;
+    const nextChapter = ahead ? page.waitForRequest((request) => request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/next.html')) : null;
     await page.evaluate(() => window.studioCommand({ type: 'seek', time: 14 }));
     await page.waitForFunction(() => window.slowSeeks === 1);
     await viewer.getByRole('button', { name: 'Play', exact: true }).click();
@@ -66,22 +72,20 @@ test('seeking past a loading chapter responds at once, and playback can still wa
     assert.equal(await ruler.getAttribute('aria-valuenow'), '14000');
     assert.equal(await page.locator('[data-preview-cue]').count(), 0);
     assert.equal(await page.evaluate(() => window.slowSeeks), 1);
-    /* the next page opened well ahead of its cut: held on a Mac of one's own. On the CI's runners it is not asked for in
-       time, Linux and Windows drawing in software and the Mac runner on its three cores alike (to look into); the seek and
-       the wait for the slow chapter above are held everywhere */
-    const ahead = process.platform === 'darwin' && !process.env.CI;
-    const nextChapter = ahead ? page.waitForRequest((request) => request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/next.html')) : null;
+    const stalledLabel = await ruler.getAttribute('aria-valuetext');
     chapter.resolve();
     await page.waitForFunction(() => Number(document.querySelector('[data-timeline] [role="slider"][aria-valuemax]')?.getAttribute('aria-valuenow')) > 14_200);
+    assert.notEqual(await ruler.getAttribute('aria-valuetext'), stalledLabel, 'the accessible time follows playback');
     if (nextChapter) {
       await nextChapter;
       assert.ok(Number(await ruler.getAttribute('aria-valuenow')) < 16_000, 'the next page opens well ahead of its cut');
     }
     await viewer.getByRole('button', { name: 'Pause', exact: true }).click();
-    const box = await ruler.boundingBox();
-    await ruler.dispatchEvent('pointerdown', { button: 0, pointerId: 41, clientX: box.x + 20, clientY: box.y + 5 });
+    const handle = page.locator('[data-playhead-grab]');
+    const box = await handle.boundingBox();
+    await handle.dispatchEvent('pointerdown', { button: 0, pointerId: 41, clientX: box.x + 20, clientY: box.y + 5 });
     await page.waitForFunction(() => document.body.classList.contains('tl-scrubbing'));
-    await ruler.dispatchEvent('pointercancel', { pointerId: 41 });
+    await handle.dispatchEvent('pointercancel', { pointerId: 41 });
     await page.waitForFunction(() => !document.body.classList.contains('tl-scrubbing'));
     await page.evaluate(() => window.studioCommand({ type: 'seek', time: 15 }));
     await viewer.getByRole('button', { name: 'Play', exact: true }).click();

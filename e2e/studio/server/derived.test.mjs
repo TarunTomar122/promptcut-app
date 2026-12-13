@@ -103,8 +103,9 @@ test('a video\'s strip: pictures from all along it in one image, from its key fr
      list of them: read apart from the frames between, a decoder says them a few frames off) */
   assert.deepEqual(times, [0, 800, 1600, 2400, 3200, 4000, 4800, 5600]);
   assert.ok(times.at(-1) < 6000);
-  assert.equal(rows, Math.ceil(times.length / 12));
+  // ffmpeg pads the last rows even when there are fewer key frames than slots.
   const jpeg = readFileSync(made.picture);
+  assert.equal(rows * h, jpeg.readUInt16BE(jpeg.indexOf(Buffer.from([0xff, 0xc0])) + 5));
   assert.deepEqual([...jpeg.subarray(0, 2)], [0xff, 0xd8]);
   assert.equal(await stripPicture(root, 'assets/keys.mp4', 'all'), made.picture);
   /* kept: asked again, nothing is made, and the answer is the same */
@@ -124,6 +125,7 @@ test('a video whose key frames are far apart has a first strip of those at once,
   assert.equal(first.part, 'keys');
   assert.equal(first.closer, true, 'a closer one is being made');
   assert.deepEqual(first.index.times, [0], 'its one key frame');
+  assert.equal(first.index.rows, 2, 'the second row of the grid is padded');
   assert.equal(await stripPicture(root, 'assets/one-key.mp4', 'keys'), first.picture);
   /* asked again as an editor does: the closer one takes its place once made */
   let made = first;
@@ -343,4 +345,64 @@ test('a recording with several sounds: probe counts them, and each has its own w
   const level = (/** @type {string} */ file) => Number(/mean_volume: (-?[\d.]+) dB/.exec(spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1]);
   assert.ok(level(copies[0]) > level(copies[1]) + 10, `${level(copies[0])} against ${level(copies[1])}`);
   assert.equal(await soundOf(root, 'assets/obs.mp4', 4), null, 'a sound it does not hold');
+});
+
+test('a poster and simultaneous views share one probe per file version and project', { skip: !hasFfmpeg }, async (t) => {
+  const { ChildProcess } = await import('node:child_process');
+  const original = ChildProcess.prototype.spawn;
+  let probes = 0;
+  t.mock.method(ChildProcess.prototype, 'spawn', function (options) {
+    if (options.args.includes('-show_streams')) probes++;
+    return original.call(this, options);
+  });
+  const name = 'assets/shared.mp4';
+  const other = mkdtempSync(join(tmpdir(), 'pc-derived-other-'));
+  mkdirSync(join(other, 'assets'));
+  const bytes = readFileSync(join(root, 'assets', 'clip.mp4'));
+  for (const dir of [root, other]) {
+    writeFileSync(join(dir, name), bytes);
+    utimesSync(join(dir, name), 100, 100);
+  }
+  const [a, b, c] = await Promise.all([probe(root, name), probe(root, name), probe(other, name), poster(root, name)]);
+  assert.equal(probes, 2);
+  assert.deepEqual(a, b);
+  assert.deepEqual(a, c);
+  assert.notEqual(a, b);
+  utimesSync(join(root, name), 200, 200);
+  await probe(root, name);
+  assert.equal(probes, 3);
+  writeFileSync(join(root, name), 'broken');
+  const failed = await Promise.allSettled([probe(root, name), probe(root, name)]);
+  assert.deepEqual(failed.map((r) => r.status), ['rejected', 'rejected']);
+  assert.equal(probes, 4);
+  await assert.rejects(probe(root, name));
+  assert.equal(probes, 5, 'a failed read can be retried');
+});
+
+test('repeated probe listings see replacement, removal and repair without sharing mutable results', async (t) => {
+  const { createHash } = await import('node:crypto');
+  const { renameSync, rmSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'pc-probe-list-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cache = join(dir, '.promptcut', 'cache', 'probe');
+  mkdirSync(cache, { recursive: true });
+  const key = createHash('sha1').update(['sample.mp4', 20, 1234].join('\0')).digest('hex').slice(0, 20);
+  const file = join(cache, key + '.7.json');
+  const read = () => probedBefore(dir, 'sample.mp4', 20, 1234);
+  assert.equal(read(), null);
+  writeFileSync(file, '{"width":720}');
+  utimesSync(file, 12, 12);
+  const facts = read();
+  facts.width = 42;
+  assert.equal(read().width, 720);
+  writeFileSync(file + '.new', '{"width":640}');
+  utimesSync(file + '.new', 12, 12);
+  renameSync(file + '.new', file);
+  assert.equal(read().width, 640);
+  rmSync(file);
+  assert.equal(read(), null);
+  writeFileSync(file, '{');
+  assert.equal(read(), null);
+  writeFileSync(file, '{"width":480}');
+  assert.equal(read().width, 480);
 });

@@ -99,8 +99,8 @@ export function rangeClipIds(blocks: readonly TimelineBlock[], range: FilmRange)
 }
 
 /** A range: its span and the clips in it (no picture, see FilmRef). */
-export function rangeRef(_projectId: string, range: FilmRange, blocks: readonly TimelineBlock[]): FilmRef {
-  return { kind: 'range', start: sec(range.startMs), end: sec(range.endMs), clipIds: rangeClipIds(blocks, range) };
+export function rangeRef(_projectId: string, range: FilmRange, blocks: readonly TimelineBlock[], bounded = false): FilmRef {
+  return { kind: 'range', ...(bounded ? { bounded } : {}), start: sec(range.startMs), end: sec(range.endMs), clipIds: rangeClipIds(blocks, range) };
 }
 
 /** Two times as a range, either way round; none when they are the same moment. */

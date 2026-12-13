@@ -247,14 +247,25 @@ test('a recut whose face color matte is gone makes it again where its LUT looks 
 test('a take measured for an open Look panel and stopped as it closes: a look clicked meanwhile still gets it, measured once more', async (t) => {
   const root = await project(t);
   const file = readable(root, 'assets/source.mp4');
-  /* a finder that takes its time, counting its runs */
-  let runs = 0;
-  const slow = { drawing: async () => ({ withFaceTracking: async (dir, use, signal) => { runs++; await new Promise((r) => setTimeout(r, 600)); signal?.throwIfAborted(); return finder.drawing().then((f) => f.withFaceTracking(dir, use)); } }) };
+  // Wait until the panel actually owns the finder. Frame extraction can take longer than the
+  // old fixed delay, in which case the test cancelled the panel before its first measurement.
+  const started = Promise.withResolvers();
   const panel = new AbortController();
+  let runs = 0;
+  const slow = { drawing: async () => ({ withFaceTracking: async (dir, use, signal) => {
+    runs++;
+    if (runs === 1) {
+      started.resolve();
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      signal.throwIfAborted();
+    }
+    return finder.drawing().then(f => f.withFaceTracking(dir, use));
+  } }) };
   const reading = takeLook(slow, root, file, panel.signal, [0.5, 3.5]);
-  await new Promise((r) => setTimeout(r, 100));
+  await Promise.race([started.promise, reading.then(() => assert.fail('panel skipped face analysis'))]);
   const clicked = takeLook(slow, root, file, undefined, [0.5, 3.5]);
-  setTimeout(() => panel.abort(new Error('The Look panel closed.')), 200);
+  await stat(file);
+  panel.abort(new Error('The Look panel closed.'));
   await assert.rejects(reading, /stopped/);
   const take = await clicked;
   assert.ok(take?.skin, 'the click has its take');
@@ -287,4 +298,65 @@ test('the Look panel open reads the takes its looks are fitted to (no film writt
   assert.equal((await film.readProjectFilm(root)).text, before, 'nothing written');
   /* asked again (the panel opened again): read already, said at once */
   assert.deepEqual(await read({ clipId: 'host' }), { reading: false });
+});
+
+test('a settings update equal to the saved look cannot turn into a recut, even after normalization', async (t) => {
+  const root = await project(t);
+  const applied = await applyModules(root, { clipId: 'host', modules: { look } });
+  const before = await readFile(join(root, 'film.html'), 'utf8');
+  const work = [];
+  for (const modules of [{}, { look }, { look: { strength: 90 } }]) {
+    const result = await applyModules(root, { clipId: 'host', modules, updateOnly: true },
+      { progress: step => work.push(step), onHistory: step => work.push(step) });
+    assert.equal(result.unchanged, true);
+    assert.equal(result.revision, applied.revision);
+  }
+  assert.deepEqual(work, []);
+  assert.equal(await readFile(join(root, 'film.html'), 'utf8'), before);
+  await assert.rejects(applyModules(root, { clipId: 'host', modules: { look: { path: 'looks/luts/gone.cube' } }, updateOnly: true },
+    { progress: step => work.push(step) }));
+  assert.ok(work.every(step => step.step === 'look'), 'a broken grade must not start cut analysis or create history');
+  assert.equal(await readFile(join(root, 'film.html'), 'utf8'), before);
+  const explicit = await applyModules(root, { clipId: 'host', modules: {} });
+  assert.ok(!explicit.unchanged, 'explicit recut remains available');
+});
+
+test('switching a look back on reuses the saved LUT and strength, including a custom LUT', async (t) => {
+  const root = await project(t);
+  await applyModules(root, { clipId: 'host', modules: { look } });
+  const original = await lutOf(root);
+  assert.ok(original);
+  const { default: routes } = await import('../server.mjs');
+  const endpoints = routes({ project: async () => ({ path: root }), emit: () => {} });
+  const change = (on) => endpoints['POST /projects/:id/apply']({
+    params: { id: 'project' }, url: new URL('http://localhost/'), res: new EventEmitter(),
+    req: [Buffer.from(JSON.stringify({ clipId: 'host', updateOnly: true, modules: { look: { on } } }))],
+  });
+  assert.equal((await change(false)).modules.look.on, false);
+  const restored = await change(true);
+  assert.equal(restored.modules.look.path, look.path);
+  assert.equal(restored.modules.look.strength, look.strength);
+  assert.equal(await lutOf(root), original);
+  assert.equal((await change(true)).unchanged, true);
+});
+
+test('the face switch takes the current grade as its starting point after a separate inspector change', async t => {
+  const root = await project(t);
+  const apply = faceColor => applyModules(root, { clipId: 'host', updateOnly: true, modules: { look: { faceColor } } });
+  await applyModules(root, { clipId: 'host', modules: { look: { ...look, strength: 45 } } });
+  const plain = await lutOf(root);
+  assert.equal((await apply(true)).modules.look.faceColor, true);
+  const mixed = await lutOf(root);
+  // Change only the applied grade, leaving the saved Auto Cut pointer untouched.
+  await film.changeProjectFilm(root, value => {
+    const clip = value.tracks[0].clips[0];
+    clip.style = clip.style.replace(mixed, plain);
+    return { value };
+  });
+  assert.equal(await lutOf(root), plain);
+  const retried = await apply(true);
+  assert.equal(retried.modules.look.faceColor, true);
+  assert.equal(await lutOf(root), mixed);
+  assert.equal((await apply(false)).modules.look.faceColor, false);
+  assert.equal(await lutOf(root), plain);
 });

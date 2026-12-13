@@ -11,25 +11,25 @@ export const RECIPES = Object.freeze({
   explainer: {
     name: 'Talking head explainer',
     poster: 'explainer-poster.jpg',
-    about: 'Retakes cut · clean voice · your B-roll placed',
+    about: 'Retakes cut · clean voice · quiet captions',
     /* no longer on the home page's Templates: dropping footage there does the same */
     loudness: -14,
     voice: true,
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'clean-natural', strength: 90 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['web', 'generated'] }, arrange: { on: false } },
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'clean-natural', strength: 90 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['web'] }, arrange: { on: false } },
   },
   'x-edit': {
     name: 'My X edit',
     loudness: -14,
     voice: true,
     about: 'Cut ums · mirror back · clean look · quiet captions',
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'clean-natural', strength: 90 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] } },
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'natural', retakes: true }, mirror: { on: true }, look: { on: true, preset: 'clean-natural', strength: 90 }, captions: { on: true, style: 'quiet' }, broll: { on: false, amount: 'few', sources: ['folder', 'web'] } },
   },
   'dev-explainer': {
     name: 'Dev explainer',
     loudness: -14,
     voice: true,
     about: 'Tight cuts · clean look · bold captions',
-    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'tight', retakes: true }, mirror: { on: false }, look: { on: true, preset: 'clean-natural', strength: 90 }, captions: { on: true, style: 'bold' }, broll: { on: false, amount: 'lots', sources: ['web', 'generated'] } },
+    modules: { sound: { on: true, music: 'medium' }, cuts: { on: true, pace: 'tight', retakes: true }, mirror: { on: false }, look: { on: true, preset: 'clean-natural', strength: 90 }, captions: { on: true, style: 'bold' }, broll: { on: false, amount: 'lots', sources: ['web'] } },
   },
   'vlog-broll': {
     name: 'Vlog',

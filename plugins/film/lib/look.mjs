@@ -31,9 +31,13 @@ export async function look(args, opts = {}) {
   /* several times or ranges: one sheet of them all, drawn in one opening of the film */
   const several = moments.length > 1;
   if (opts.full) return lookRendered(target, at, range, opts);
+  // Prepare media for the requested windows only. Do not trim the film:
+  // the duration, audio checks and hidden tracks still describe the edit.
+  const prepareRanges = moments.length ? moments.map(m => Array.isArray(m)
+    ? [Math.max(0, m[0] - .12), m[1] + .12] : [Math.max(0, m - .12), m + .12]) : undefined;
   let s;
   /* `playable`: footage the browser does not decode (ProRes; HEVC without a chip for it) is looked at through a copy it plays */
-  try { s = await open(target, { root: opts.root, timeline: opts.timeline, offline: opts.offline, network: opts.network, transparent: true, launch: opts.launch, playable: true, liveGrades: true }); }
+  try { s = await open(target, { root: opts.root, timeline: opts.timeline, offline: opts.offline, network: opts.network, transparent: true, launch: opts.launch, playable: true, liveGrades: true, prepareRanges }); }
   catch (e) { if (e instanceof FrameError) return { ok: false, lines: [`✗ ${e.message}`], files: [] }; throw e; }
   const { film, browser } = s;
   const m = film.meta;
@@ -155,7 +159,7 @@ export async function look(args, opts = {}) {
         const when = seen.times.sort((x, y) => x - y).map(fmt);
         warnings.push(`text cut off ${seen.why === 'edge' ? 'by the edge of the frame' : 'by its box'} at ${when.length > 4 ? `${when.slice(0, 3).join(', ')} … (${when.length} frames)` : when.join(', ')}: "${seen.text}" (${key.split('\n')[1]} in ${seen.page})`);
       }
-      await checkCuts(from, to);
+      await checkCuts(from, to, first);
       await checkOverlaps();
       const wave = await waveform(s, from, to);
       const marks = joinPieces(m.sounds).filter((c) => (c.at ?? 0) >= from && (c.at ?? 0) < to).map((c) => ({ t: c.at ?? 0, name: basename(c.src) }));
@@ -219,14 +223,28 @@ export async function look(args, opts = {}) {
 
   /* each picture of a project halfway through its time (its ends may fade from or to black, drawn by the page): a flat
      picture there is a page or media that did not draw */
-  async function checkCuts(from, to) {
+  async function checkCuts(from, to, frames) {
+    // Reuse a picture already drawn at this exact moment. The two shuffled
+    // passes above remain independent. A multilayer cut needs one spread test.
+    const key = (t) => Math.round(t * 1e9);
+    const sampled = new Map([...frames].map(([t, png]) => [key(t), png]));
+    const checked = new Map();
     const cuts = await film.page.evaluate(() => window.__filmCuts?.() ?? []).catch(() => []);
     const flat = [];
     for (const c of cuts.slice(0, 60)) {
       const t = c.at + (Math.min(c.end, end) - c.at) / 2;
       if (t < from || t >= Math.min(to, c.end, end)) continue;
-      await seen(t);
-      if (await spread(browser, await film.capture({ format: 'png' })) < 6) flat.push(`${fmt(t)} (${c.id})`);
+      if (several && prepareRanges && !prepareRanges.some(([lo, hi]) => t >= lo && t < hi)) continue;
+      const moment = key(t);
+      if (!checked.has(moment)) {
+        let png = sampled.get(moment);
+        if (!png) {
+          await seen(t);
+          png = await film.capture({ format: 'png' });
+        }
+        checked.set(moment, await spread(browser, png));
+      }
+      if (checked.get(moment) < 6) flat.push(`${fmt(t)} (${c.id})`);
     }
     if (flat.length) warnings.push(`the picture is one flat color halfway through ${flat.length === 1 ? 'a clip' : 'clips'}: ${flat.join(', ')}; if that is not meant, its page or media drew nothing there`);
   }

@@ -96,6 +96,7 @@ export type FilmTrack = {
 export type FilmCaptions = { src: string; kind: 'captions' | 'subtitles'; srclang?: string; label?: string };
 
 export type FilmDoc = {
+  keyframes?: Record<string, string>;
   stage: { w: number; h: number };
   tracks: FilmTrack[];
 }

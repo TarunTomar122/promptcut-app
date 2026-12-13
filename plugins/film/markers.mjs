@@ -6,6 +6,8 @@
  * clip's id) in seconds of that clip's file (see the edit's lib/markers.ts). The film library's routes read and write
  * them (server.mjs: `projects/<p>/markers`).
  */
+import { serial, readProjectFilm } from './server/film.mjs';
+import { replaceIfStill } from './server/person-edits.mjs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { HttpError, TOOL_DIR, writeAtomic } from 'promptcut/plugin-server';
@@ -67,11 +69,31 @@ export async function readMarkers(root) {
   } catch { return []; }
 }
 
-/** @param {string} root @param {unknown} list @returns {Promise<Marker[]>} */
-export async function writeMarkers(root, list) {
-  if (!Array.isArray(list)) throw new HttpError(400, 'markers: a list of { id, t, clip?, name?, color }');
-  const kept = parseMarkers(list);
-  await mkdir(dirname(join(root, MARKERS_FILE)), { recursive: true });
-  await writeAtomic(join(root, MARKERS_FILE), `${JSON.stringify(kept, null, 2)}\n`);
-  return kept;
+/** Keep delayed suggestions from undoing a dismissal, another marker edit or a new cut.
+ * @param {string} root @param {unknown} list
+ * @param {{ expected?: Marker[], revision?: string, signal?: AbortSignal }} [guard]
+ * @returns {Promise<Marker[]>}
+ */
+export function writeMarkers(root, list, guard = {}) {
+  return serial(root, async () => {
+    if (!Array.isArray(list)) throw new HttpError(400, 'markers: a list of { id, t, clip?, name?, color }');
+    const kept = parseMarkers(list);
+    const file = join(root, MARKERS_FILE);
+    const text = `${JSON.stringify(kept, null, 2)}\n`;
+    await mkdir(dirname(file), { recursive: true });
+    if (guard.expected) {
+      const conflict = new HttpError(409, 'The timeline or markers changed. Find B-roll spots again on the current edit.');
+      if (guard.revision && (await readProjectFilm(root)).rev !== guard.revision) throw conflict;
+      const before = await readFile(file, 'utf8').catch((e) => e.code === 'ENOENT' ? null : Promise.reject(e));
+      let current;
+      try { current = before === null ? [] : JSON.parse(before); } catch { throw conflict; }
+      if (!Array.isArray(current) || JSON.stringify(parseMarkers(current)) !== JSON.stringify(guard.expected)) throw conflict;
+      if (kept.length !== list.length) throw new HttpError(409, 'The timeline has too many markers. Remove some before finding new spots.');
+      guard.signal?.throwIfAborted();
+      if (!await replaceIfStill(file, before, text)) throw conflict;
+    } else {
+      await writeAtomic(file, text);
+    }
+    return kept;
+  });
 }

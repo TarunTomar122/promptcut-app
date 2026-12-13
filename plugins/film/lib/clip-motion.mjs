@@ -82,6 +82,27 @@ export function cssList(/** @type {string} */ text) {
 
 /** A style's declarations, in order. */
 const decls = (/** @type {string} */ style) => declarations(style).filter(([, v]) => v !== '');
+/**
+ * Remove only the named animation, keeping the timing of every other animation
+ * whether supplied as shorthand or as several parallel lists.
+ * @param {string} style @param {string} name
+ */
+export function withoutAnimation(style, name) {
+  const namesOwned = (/** @type {string} */ entry, /** @type {string} */ wanted) => entry.split(/\s+/).includes(wanted);
+  const remaining = (/** @type {string} */ value) => cssList(value).filter((entry) => !namesOwned(entry, name)).join(', ');
+  const rules = declarations(style);
+  const animationNames = cssList(rules.findLast(([key]) => key === 'animation-name')?.[1] ?? '');
+  const keep = animationNames.flatMap((entry, index) => namesOwned(entry, name) ? [] : [index]);
+  return rules.flatMap(([key, value]) => {
+    if (key === 'animation' || key === 'animation-name') value = remaining(value);
+    else if (key.startsWith('animation-') && keep.length < animationNames.length) {
+      const entries = cssList(value);
+      value = keep.map((i) => entries[i % entries.length]).join(', ');
+    }
+    return value ? [`${key}: ${value}`] : [];
+  }).join('; ');
+}
+
 /** The `animation` of a style, as its entries. */
 export function animationsOf(/** @type {string | undefined} */ style) {
   const found = decls(style ?? '').filter(([p]) => p === 'animation').pop();

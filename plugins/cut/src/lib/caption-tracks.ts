@@ -8,9 +8,10 @@
  */
 import * as React from 'react';
 import { readVtt, withIds, writeVtt, type Vtt } from '@promptcut/film/page';
+import type { CueEdit } from './caption-blocks';
 import type { OutsideStep } from '../editor/use-film';
 
-type Entry = { vtt: Vtt | null; text: string | null; error: string | null; loading: Promise<void> | null };
+type Entry = { readId?: number; vtt: Vtt | null; text: string | null; error: string | null; loading: Promise<void> | null };
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -28,21 +29,21 @@ export function configureCaptionTracks(opts: { record: (label: string, step: Out
 
 const base = (projectId: string) => `/api/plugins/film/projects/${encodeURIComponent(projectId)}/caption-tracks`;
 
-async function load(projectId: string, src: string): Promise<void> {
+export async function loadCaptionTrack(projectId: string, src: string): Promise<void> {
   const key = keyOf(projectId, src);
-  const entry = entries.get(key) ?? { vtt: null, text: null, error: null, loading: null };
+  const entry: Entry = entries.get(key) ?? { vtt: null, text: null, error: null, loading: null };
   entries.set(key, entry);
-  const res = await fetch(`${base(projectId)}/file?src=${encodeURIComponent(src)}`).catch(() => null);
+  const id = entry.readId = (entry.readId ?? 0) + 1;
+  const res = await fetch(`${base(projectId)}/file?src=${encodeURIComponent(src)}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) }).catch(() => null);
   const body = res ? await res.json().catch(() => ({})) as { text?: string; error?: string } : {};
+  if (entry.readId !== id) return;
   if (res?.ok && typeof body.text === 'string') {
     entry.text = body.text;
     entry.vtt = withIds(readVtt(body.text));
     entry.error = null;
   } else {
-    /* not there yet (a new track's file on its way), or not readable: an empty track */
-    entry.vtt = withIds(readVtt(''));
-    entry.text = null;
-    entry.error = res?.status === 404 ? null : body.error ?? 'could not read the captions';
+    // A failed refresh must not turn a readable track into an empty edit.
+    entry.error = res?.status === 404 ? 'Caption file missing.' : 'Couldn’t read the captions.';
   }
   entry.loading = null;
   tell();
@@ -52,7 +53,7 @@ async function load(projectId: string, src: string): Promise<void> {
 export function refreshCaptionTracks(projectId: string): void {
   for (const key of entries.keys()) {
     const [id, src] = key.split('\0') as [string, string];
-    if (id === projectId) void load(id, src);
+    if (id === projectId) void loadCaptionTrack(id, src);
   }
 }
 
@@ -61,28 +62,73 @@ export function refreshCaptionTracks(projectId: string): void {
  * sync, another window) is left as it is and the step says why, never someone else's change written over.
  */
 async function put(projectId: string, src: string, text: string, expect?: string | null): Promise<string | null> {
-  const res = await fetch(`${base(projectId)}/file`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, text, ...(expect !== undefined ? { expect } : {}) }) }).catch(() => null);
-  if (!res?.ok) return ((await res?.json().catch(() => ({})))?.error as string | undefined) ?? 'could not write the captions';
+  const preview = written;
+  const res = await fetch(`${base(projectId)}/file`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10000),
+    body: JSON.stringify({ src, text, ...(expect !== undefined ? { expect } : {}) }),
+  }).catch(() => null);
+  if (!res?.ok) {
+    if (res?.status === 409) {
+      await loadCaptionTrack(projectId, src);
+      return 'These captions changed. Review the updated words before trying again.';
+    }
+    // A lost response can follow a successful atomic write. Confirm it from
+    // disk before offering a retry or creating an undo step.
+    const saved = !res || res.status >= 500 ? await fetch(`${base(projectId)}/file?src=${encodeURIComponent(src)}`, {
+      cache: 'no-store', signal: AbortSignal.timeout(4000),
+    }).then(r => r.ok ? r.json() : null).catch(() => null) : null;
+    if (saved?.text !== text) return ((await res?.json().catch(() => ({})))?.error as string | undefined) ?? 'Couldn’t confirm the caption save. Try again.';
+  }
   const entry = entries.get(keyOf(projectId, src));
-  if (entry) { entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null; }
+  if (entry) {
+    entry.readId = (entry.readId ?? 0) + 1;
+    entry.loading = null;
+    entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null;
+  }
   tell();
-  written?.();
+  preview?.();
   return null;
 }
 
 /** A new version of a caption track's cues sent (one undo step, `label` naming it): null, or why it was not written. */
-export async function writeCaptionTrack(projectId: string, src: string, next: Vtt, label: string): Promise<string | null> {
-  const before = entries.get(keyOf(projectId, src))?.text ?? null;
+export async function writeCaptionTrack(projectId: string, src: string, next: Vtt, label: string, expect?: string | null): Promise<string | null> {
+  const history = record;
+  const before = expect === undefined ? entries.get(keyOf(projectId, src))?.text ?? null : expect;
   const text = writeVtt(next);
   if (text === before) return null;
-  const why = await put(projectId, src, text);
+  const why = await put(projectId, src, text, expect);
   if (!why) {
-    record?.(label, {
+    history?.(label, {
       undo: () => put(projectId, src, before ?? 'WEBVTT\n', text),
       redo: () => put(projectId, src, text, before),
     });
   }
   return why;
+}
+
+/** Ask Auto Cut for the words of the proposed shots while the old edit is still intact.
+ * Merge them into the same checked write as the other cues. Never save a stale preview. */
+export async function followCaptionEdits(projectId: string, edit: CueEdit): Promise<string | null> {
+  const tracks = (edit.follow ?? []).map(({ src, clips }) => ({
+    src, clips, current: entries.get(keyOf(projectId, src))?.text, file: edit.files.find(f => f.src === src),
+  }));
+  for (const { src, clips, current, file } of tracks) {
+    if (current == null) return 'Wait for captions to load before trimming this clip.';
+    const res = await fetch(`/api/plugins/autocut/projects/${encodeURIComponent(projectId)}/captions-now`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(6000),
+      body: JSON.stringify({ src, clips, text: file ? writeVtt(file.next) : current }),
+    }).catch(() => null);
+    const body = res?.ok ? await res.json().catch(() => null) : null;
+    if (!body || (body.text !== null && typeof body.text !== 'string')) return 'Couldn’t check the timed captions. Try the edit again.';
+    if (body.text == null) continue;
+    const next = withIds(readVtt(body.text));
+    if (file) file.next = next;
+    else edit.files.push({ src, next });
+  }
+  if (tracks.some(({ src, current }) => entries.get(keyOf(projectId, src))?.text !== current)) {
+    return 'Captions changed during the edit. Review the words and try again.';
+  }
+  return null;
 }
 
 /**
@@ -94,15 +140,26 @@ export async function writeCaptionTracksWith(projectId: string, files: readonly 
   const changes = files.map(({ src, next }) => ({ src, before: entries.get(keyOf(projectId, src))?.text ?? null, after: writeVtt(next) }))
     .filter((f) => f.after !== f.before);
   if (!changes.length) return null;
-  const all = async (side: 'before' | 'after', checked = true) => {
+  const all = async (side: 'before' | 'after') => {
+    const other = side === 'before' ? 'after' : 'before';
+    const applied: typeof changes = [];
     for (const f of changes) {
-      const why = await put(projectId, f.src, f[side] ?? 'WEBVTT\n', checked ? f[side === 'before' ? 'after' : 'before'] : undefined);
-      if (why) return why;
+      const why = await put(projectId, f.src, f[side] ?? 'WEBVTT\n', f[other]);
+      if (why) {
+        // Never roll back the file that rejected us or a later untouched file.
+        let incomplete = false;
+        for (const saved of applied.reverse()) {
+          const error = await put(projectId, saved.src, saved[other] ?? 'WEBVTT\n', saved[side] ?? 'WEBVTT\n');
+          if (error) incomplete = true;
+        }
+        return incomplete ? why + ' Some captions could not be restored. Check the caption tracks.' : why;
+      }
+      applied.push(f);
     }
     return null;
   };
-  const why = await all('after', false);
-  if (why) { await all('before', false); return why; }
+  const why = await all('after');
+  if (why) return why;
   return { undo: () => all('before'), redo: () => all('after') };
 }
 
@@ -110,16 +167,19 @@ export async function writeCaptionTracksWith(projectId: string, files: readonly 
  * A caption track's cues, read once; `write` sends a new version of them (one undo step, `label` naming it). Null
  * while the file is first read.
  */
-export function useCaptionTrack(projectId: string, src: string): { vtt: Vtt | null; write: (next: Vtt, label: string) => Promise<string | null> } {
+export function useCaptionTrack(projectId: string, src: string): { vtt: Vtt | null; error: string | null; reload: () => Promise<void>; write: (next: Vtt, label: string, check?: boolean) => Promise<string | null> } {
   React.useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => version, () => version);
   const key = keyOf(projectId, src);
   const entry = entries.get(key);
   React.useEffect(() => {
+    if (!src) return;
     const e = entries.get(key);
-    if (!e) { const fresh: Entry = { vtt: null, text: null, error: null, loading: null }; entries.set(key, fresh); fresh.loading = load(projectId, src); }
+    if (!e) { const fresh: Entry = { vtt: null, text: null, error: null, loading: null }; entries.set(key, fresh); fresh.loading = loadCaptionTrack(projectId, src); }
   }, [key, projectId, src]);
-  const write = React.useCallback((next: Vtt, label: string) => writeCaptionTrack(projectId, src, next, label), [projectId, src]);
-  return { vtt: entry?.vtt ?? null, write };
+  const original = entry?.text;
+  const write = React.useCallback((next: Vtt, label: string, check = false) =>
+    writeCaptionTrack(projectId, src, next, label, check ? original : undefined), [projectId, src, original]);
+  return { vtt: entry?.vtt ?? null, error: entry?.error ?? null, reload: () => loadCaptionTrack(projectId, src), write };
 }
 
 /** A number that changes whenever a caption track's file is read or written. */
@@ -137,7 +197,7 @@ export function useCaptionTracksOf(projectId: string, srcs: readonly string[]): 
       if (entries.has(k)) continue;
       const fresh: Entry = { vtt: null, text: null, error: null, loading: null };
       entries.set(k, fresh);
-      fresh.loading = load(projectId, src);
+      fresh.loading = loadCaptionTrack(projectId, src);
     }
   }, [projectId, key]);
   return React.useCallback((src: string) => entries.get(keyOf(projectId, src))?.vtt ?? null, [projectId, v]); // eslint-disable-line react-hooks/exhaustive-deps

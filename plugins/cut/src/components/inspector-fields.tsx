@@ -183,6 +183,7 @@ export function SubLabel({ children, aside }: { children: React.ReactNode; aside
 
 /** The unit marks a field takes when typed, by the unit it shows. */
 function unitMarks(unit: string | undefined): string[] {
+  if (unit === 'dB') return ['dB'];
   if (unit === '°') return ['°', 'deg'];
   if (unit === '×') return ['×', 'x'];
   return [];
@@ -249,7 +250,7 @@ export function NumField({
      while dragging the mark neither: the outside value is this preview measured back, and following it jitters */
   React.useEffect(() => { if (!focused && !dragging) setRaw(shown(num)); }, [num, mixed, focused, dragging, shown]);
   const clamp = (n: number) => round3(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n)));
-  const context: FieldContext = { ...(unit === '%' ? { percent: 'self' as const } : {}), ...ctx, units: unitMarks(unit) };
+  const context: FieldContext = { ...(unit === '%' ? { percent: 'self' as const } : {}), signed: unit === 'dB' && !mixed, ...ctx, units: unitMarks(unit) };
   /** What `text` does to a value, or null when it does not read. */
   const applyOf = (text: string): FieldApply | null => {
     const input = parseFieldInput(text, context);

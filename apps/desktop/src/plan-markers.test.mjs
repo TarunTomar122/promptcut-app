@@ -119,3 +119,14 @@ test('a marker indented under a list item after a blank line is the item\'s, not
   /* one space in is not under the item */
   assert.deepEqual(learningProposals('- item\n\n [[learn: one space]]'), [{ index: 0, text: 'one space' }]);
 });
+
+test('browser completion messages stay out of streamed, saved and copied replies', () => {
+  const status = '::browser-complete{title="Confirmed Studio playback is unmuted"}';
+  for (let end = 2; end <= status.length; end++) {
+    assert.equal(shownReply('Checking audio.\n' + status.slice(0, end), { streaming: true }), 'Checking audio.');
+  }
+  assert.equal(shownReply(status), '');
+  assert.equal(copiedReply(status + '\nAudio checked.'), 'Audio checked.');
+  const example = ['```text', status, '```'].join('\n');
+  assert.equal(shownReply(example), example);
+});

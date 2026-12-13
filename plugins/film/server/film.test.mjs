@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EditError, editProjectFilm, readProjectFilm, revOf } from './film.mjs';
+import { EditError, editProjectFilm, readProjectFilm, readProjectSnapshot, revOf } from './film.mjs';
 import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 
 const folder = (film) => {
@@ -112,4 +112,29 @@ test('the revision follows the text, and Studio writes over the file, the rest o
   const { text, rev } = await editProjectFilm(root, null, [{ op: 'set', clip: 'a', field: 'at', value: 2 }]);
   assert.equal(rev, revOf(readFileSync(join(root, 'film.html'), 'utf8')));
   assert.ok(text.includes('<!-- mine -->') && text.includes('<iframe id="a" src="a.html" at="2"></iframe>') && text.includes('<iframe id="b" src="b.html" at="4"></iframe>'));
+});
+
+test('concurrent project reads own their clips and observe same-size changes and invalid replacements', async () => {
+  const root = folder(film([{ id: 'a', src: 'take.mp4', time: [1, 6], attrs: { 'data-label': 'one' } }]));
+  const a = await readProjectSnapshot(root), b = await readProjectSnapshot(root);
+  assert.equal(a.doc, b.doc);
+  assert.throws(() => { a.doc.tracks[0].clips[0].attrs['data-label'] = 'changed'; }, TypeError);
+  assert.throws(() => { a.value.tracks[0].clips[0].time[0] = 2; }, TypeError);
+  const [first, second] = await Promise.all([readProjectFilm(root), readProjectFilm(root)]);
+  first.value.tracks[0].clips[0].time[0] = 3;
+  second.doc.tracks[0].clips[0].attrs['data-label'] = 'mutated';
+  first.problems.push('not in the file');
+  const clean = await readProjectFilm(root);
+  assert.deepEqual(clean.value.tracks[0].clips[0].time, [1, 6]);
+  assert.equal(clean.doc.tracks[0].clips[0].attrs['data-label'], 'one');
+  assert.deepEqual(clean.problems, []);
+  const path = join(root, 'film.html');
+  writeFileSync(path, clean.text.replace('take.mp4', 'next.mp4'));
+  const next = await readProjectFilm(root);
+  assert.notEqual(next.rev, clean.rev);
+  assert.equal(next.doc.tracks[0].clips[0].src, 'next.mp4');
+  writeFileSync(path, '<script>broken</script>');
+  assert.equal((await readProjectFilm(root)).doc, null);
+  writeFileSync(path, clean.text);
+  assert.deepEqual(await readProjectFilm(root), clean);
 });

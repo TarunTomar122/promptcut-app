@@ -149,3 +149,59 @@ test('false starts from the agent become word ranges; fillers alone and rewrites
   const ask = async (_prompt, accept) => ({ value: accept('{"0": "I got really lucky today.", "1": "So, that is it.", "2": "It went great."}'), by: 'test' });
   assert.deepEqual(await findFalseStarts(sentences, { ask }), [[0, 2]]);
 });
+
+const spoken = text => text.split(' ').map((text, i) => ({ text, start: i * 0.32, end: i * 0.32 + 0.22 }));
+const cleanTo = desired => async (prompt, accept) => ({
+  value: accept(prompt.includes('numbered passages') ? JSON.stringify({ 0: desired }) : '[]'), by: 'test',
+});
+
+test('keeps the completed thought once through a chain of rephrased starts and the 30-word boundary', async () => {
+  const intro = "when somebody else, a stranger on the internet decides to buy a product, it's amazing,";
+  const restarts = "and it's nothing like anything you have, and it's like nothing that I've ever, and it's like nothing that I had ever,";
+  const ending = 'and it was like nothing that I had previously experienced, so that was a very interesting experience for me.';
+  const words = spoken([intro, restarts, ending].join(' '));
+  assert.equal(sentencesOf(words).length, 2);
+  const wanted = intro + ' ' + ending;
+  const decision = await findRetakes(words, { ask: cleanTo(wanted) });
+  const first = intro.split(' ').length;
+  assert.deepEqual(decision.ranges, [[first, first + 21]]);
+  const duration = words.at(-1).end + 0.1;
+  const frames = Array.from({ length: Math.ceil(duration * 30) }, (_, i) => i / 30);
+  const quiet = [first, first + 22].map(i => [words[i - 1].end, words[i].start]);
+  const plan = planCuts(words, duration, { quiet, frames, retakeRanges: decision.ranges });
+  assert.equal(keptWords(words, plan).map(w => w.text).join(' '), wanted);
+  assert.equal(plan.removed.filter(c => c.reason === 'retake').length, 1);
+  assert.equal(keptWords(words, withKept({ plan }, plan.removed.map(c => [c.start, c.end])).plan).length, words.length);
+});
+
+test('single-sentence takes can be cleaned without a second sentence', async () => {
+  const words = spoken('I meant, we should start with the roof.');
+  const result = await findRetakes(words, { ask: cleanTo('we should start with the roof.') });
+  assert.deepEqual(result.ranges, [[0, 1]]);
+  assert.deepEqual((await findRetakes(words, { falseStarts: false, ask: () => assert.fail() })).ranges, []);
+});
+
+test('long edits reject invented replacements, deletion of unrelated details, negation, changes to quantities and missing final takes', async () => {
+  for (const [before, after] of [
+    ['They built a telescope in winter, we went out to observe the stars at night,', 'we spotted Jupiter.'],
+    ['In 2022 I built the first example, in 2023 I built the second example,', 'in 2024 I built the third example.'],
+    ['We could never sell the product there, we could never sell the product here,', 'we could sell the product overseas.'],
+    ['The road we took at dawn, the road we took at dusk,', ''],
+  ]) {
+    const words = spoken([before, after].filter(Boolean).join(' '));
+    assert.deepEqual((await findRetakes(words, { ask: cleanTo(after) })).ranges, []);
+  }
+});
+
+test('do not merge an unreliable continuation, infer a cut after an empty answer, or change original sentence data', async () => {
+  const { findFalseStarts } = await import('../retakes.mjs');
+  const lines = sentencesOf(spoken('First take with the same words, '.repeat(5) + 'final take with the same words.'));
+  const before = structuredClone(lines);
+  const ask = async (prompt, accept) => {
+    assert.match(prompt, /\[1\] \[unclear audio or timing\]/);
+    assert.doesNotMatch(prompt, /final take/);
+    return { value: accept('{}') };
+  };
+  assert.deepEqual(await findFalseStarts(lines, { unreliable: new Set([1]), ask }), []);
+  assert.deepEqual(lines, before);
+});

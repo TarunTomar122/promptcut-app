@@ -16,7 +16,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { setPriority } from 'node:os';
 import { extname, join } from 'node:path';
-import { DEFAULT_STAGE, FILM_FILE, readFilmFile, filmHead } from '../lib/film-doc.mjs';
+import { filmSnapshot } from './snapshot.mjs';
+import { DEFAULT_STAGE, FILM_FILE, filmHead } from '../lib/film-doc.mjs';
 import { mediaReferences, referenceSource } from 'promptcut/kernel/media-links';
 import { VISION_MODELS } from 'promptcut/kernel/vision-models';
 import { writeAtomic } from 'promptcut/kernel/server/atomic';
@@ -85,7 +86,7 @@ function filmOf(root) {
   try { text = readFileSync(join(root, FILM_FILE), 'utf8'); } catch { /* none: nothing renders */ }
   const known = films.get(root);
   if (known?.text === text) return known;
-  const doc = readFilmFile(text).doc ?? null;
+  const doc = filmSnapshot(text).doc ?? null;
   const film = { text, head: doc ? filmHead(text) : text, doc };
   films.set(root, film);
   return film;

@@ -121,7 +121,10 @@ test('a chat turn undone: what the turn added goes, the person\'s edit made sinc
   mkdirSync(hold, { recursive: true });
   writeFileSync(join(hold, 'film.html'), found);
   const kept = await api(`/api/projects/${made.id}/history/turns/local%3Au1`, { method: 'POST', body: { agent: 'claude', files: [{ path: 'film.html', before: { kind: 'text' } }] } });
-  assert.deepEqual(await kept.json(), { files: 1 });
+  assert.deepEqual(await kept.json(), {
+    files: 1,
+    links: [{ path: 'film.html', target: 'film.html#end' }],
+  });
   assert.deepEqual((await (await api(`/api/projects/${made.id}/history/turns`)).json()).turns.map((t) => [t.turn, t.undone]), [['local:u1', false]]);
   /* the person, after it: the title moved */
   const now = await (await api(`/api/projects/${made.id}`)).json();

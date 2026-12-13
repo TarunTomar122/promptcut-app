@@ -42,6 +42,11 @@ export interface Turn {
    * Only when the message has pills.
    */
   promptDisplay?: PromptDisplay | null;
+  /** Visual brief when the message was submitted. Never contains reference files or thumbnails. */
+  broll?: {
+    style: { id: string; name: string; notes: string; palette: string[] } | null;
+    once: boolean;
+  };
   /** What the person attached (names and thumbnails), for display only. */
   attachments?: TurnAttachment[] | null;
   /** What the turn made; null while it runs. */

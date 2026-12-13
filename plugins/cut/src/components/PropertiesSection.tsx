@@ -1,7 +1,7 @@
 /**
  * A page clip's Properties: what its page offers to change, each a property the person made of one of its layers (its
  * words, its picture, whether it shows) or of one of its CSS variables (lib/component-props), as a design tool's
- * component offers its properties. Only those, none worked out on their own. Each field paints first and writes when
+ * component offers its properties. An unconfigured page exposes its words, pictures and simple design controls. Each field paints first and writes when
  * let go, as every inspector field does; what a clip fills in is an override, and a property can go back to its
  * default. Its name is the person's: renamed with a double-click, removed from its menu. A pointer on a row outlines
  * its layer on the picture.
@@ -16,7 +16,7 @@ import {
   ROOT, fieldOf, isFontVar, labelOf, pathIsAt, relativeTo, valueOf, type TemplateControls, type VarField,
 } from '../lib/template-controls';
 import {
-  propOf, propValue, renamedProp, withProp, withPropValue, withPropsReset, withoutProp, type ComponentProp, type PropValue,
+  pageFields, propOf, propValue, renamedProp, withProp, withPropValue, withPropsReset, withoutProp, type ComponentProp, type PropValue,
 } from '../lib/component-props';
 import { joinFontFamily, splitFontFamily } from '../lib/font-styles';
 import { readResourceDragData, RESOURCE_DRAG_TYPE } from 'promptcut/studio';
@@ -65,13 +65,16 @@ const isNamedColor = (v: string) => typeof CSS !== 'undefined' && typeof CSS.sup
 
 const sameAt = (a: { at: string; n?: number }, b: { at: string; n?: number }) => a.at === b.at && (a.n ?? null) === (b.n ?? null);
 
-export function PropertiesSection({ host, commit }: {
+export function PropertiesSection({ host, commit, onPicture, showClip }: {
+  onPicture: boolean;
+  showClip: () => void;
   host: PropsHost;
   /** Writes the clip's next overrides (null: none left). */
   commit: (next: FilmOverride[] | null) => void;
 }) {
   const t = useT();
   const [controls, setControls] = React.useState<TemplateControls | null | undefined>(undefined);
+  const [slow, setSlow] = React.useState(false);
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const overrides = host.overrides();
@@ -79,35 +82,46 @@ export function PropertiesSection({ host, commit }: {
   /* a clip's length is Studio's to keep (plugins/film/server/ops.mjs), not the person's to set: not shown */
   const shown = props.filter((p) => !(p.type === 'var' && p.var === '--clip-length'));
   const advanced = shown.filter((p) => p.type === 'var' && p.advanced);
-  const ordinary = shown.filter((p) => !(p.type === 'var' && p.advanced));
+  const implicit = !props.length && !isLibraryClip(host.page);
+  const ordinary = implicit && controls ? pageFields(controls, {
+    text: t('plugin.cut.inspector.pageChangeText'), image: t('plugin.cut.inspector.picture'),
+  }, isNamedColor) : shown.filter((p) => !(p.type === 'var' && p.advanced));
   const kept = JSON.stringify(overrides ?? []);
   React.useEffect(() => {
     let live = true;
     let timer = 0;
+    let attempts = 0;
+    setSlow(false);
     const read = () => {
       void host.read().catch(() => null).then((next) => {
         if (!live) return;
         setControls((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-        if (!next) timer = window.setTimeout(read, OFF_PICTURE_EVERY_MS);
+        if (!next) {
+          attempts += 1;
+          if (attempts >= 6) setSlow(true);
+          timer = window.setTimeout(read, onPicture && attempts <= 4 ? 150 : OFF_PICTURE_EVERY_MS);
+        }
       });
     };
     /* the picture shows a written change a moment after it is kept */
     timer = window.setTimeout(read, 120);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [host, kept]);
+  }, [host, kept, onPicture]);
   /* nothing stays outlined once the section goes (another clip in hand) */
   React.useEffect(() => () => { host.point?.(null); }, [host]);
 
   const set = (prop: ComponentProp, value: PropValue | null) => commit(withPropValue(overrides, prop, value));
-  /* the page's variables not offered yet: what the + offers */
-  const vars = (controls?.vars ?? []).filter((v) => !propOf(props, 'var', v.name));
+  // When adding the first custom property, keep the controls already in use.
+  const offered = implicit ? ordinary : props;
+  const vars = (controls?.vars ?? []).filter((v) => v.name !== '--clip-length' && !propOf(offered, 'var', v.name));
   const add = (e: React.MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     setMenu({
       x: r.left, y: r.bottom + 4,
-      items: vars.length
-        ? vars.map((v) => ({ id: `var:${v.name}`, label: labelOf(v.name), hint: v.name, onSelect: () => host.setProps(withProp(props, { name: labelOf(v.name), type: 'var', var: v.name })) }))
-        : [{ id: 'no-vars', label: t('plugin.cut.inspector.propsNoVars'), disabled: true, onSelect: () => {} }],
+      items: vars.map((v) => ({
+        id: `var:${v.name}`, label: labelOf(v.name), hint: v.name,
+        onSelect: () => host.setProps(withProp(offered, { name: labelOf(v.name), type: 'var', var: v.name })),
+      })),
     });
   };
   const rowMenu = (e: React.MouseEvent, prop: ComponentProp) => {
@@ -171,6 +185,15 @@ export function PropertiesSection({ host, commit }: {
      telling how to make a property of a layer of it */
   if (!shown.length && isLibraryClip(host.page)) return null;
 
+  const waiting = !onPicture ? (
+    <button type="button" onClick={showClip} className="self-start rounded px-2 py-1 text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:shadow-[var(--focus-ring)]">
+      {t('plugin.cut.inspector.showClip')}
+    </button>
+  ) : (
+    <p role="status" className="text-[12px] leading-[16px] text-[var(--text-muted)]">
+      {t(slow ? 'plugin.cut.inspector.pageWaiting' : 'plugin.cut.inspector.pageLoading')}
+    </p>
+  );
   const section = (list: ComponentProp[], isAdvanced: boolean) => (
     <Section
       id={isAdvanced ? 'advanced-properties' : 'properties'}
@@ -180,7 +203,7 @@ export function PropertiesSection({ host, commit }: {
           {list.some((p) => propValue(overrides, p) != null) ? (
             <SectionAction label={t('plugin.cut.inspector.propsResetAll')} onClick={() => commit(withPropsReset(overrides, list))}><RotateCcw size={11} /></SectionAction>
           ) : null}
-          {!isAdvanced ? <Tooltip label={t('plugin.cut.inspector.propsAdd')}>
+          {!isAdvanced && vars.length > 0 ? <Tooltip label={t('plugin.cut.inspector.propsAdd')}>
             <button type="button" aria-label={t('plugin.cut.inspector.propsAdd')} onClick={add} className="flex h-5 w-5 items-center justify-center rounded-[4px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
               <Plus size={12} />
             </button>
@@ -188,10 +211,10 @@ export function PropertiesSection({ host, commit }: {
         </span>
       )}
     >
-      {!list.length ? (
-        <p className="text-[12px] leading-[15px] text-[var(--text-muted)]">{t('plugin.cut.inspector.propsEmpty')}</p>
+      {!list.length ? (controls ?
+        <p className="text-[12px] leading-[15px] text-[var(--text-muted)]">{t('plugin.cut.inspector.propsEmpty')}</p> : waiting
       ) : list.map((prop) => (
-        <div key={prop.name} {...pointing(prop)} onContextMenu={(e) => rowMenu(e, prop)}>
+        <div key={prop.name} {...pointing(prop)} onContextMenu={implicit ? undefined : (e) => rowMenu(e, prop)}>
           <Line
             label={renaming === prop.name ? (
               <NameInput
@@ -200,8 +223,8 @@ export function PropertiesSection({ host, commit }: {
                 onCancel={() => setRenaming(null)}
               />
             ) : prop.name}
-            title={t('plugin.cut.inspector.propRenameHint')}
-            onRename={() => setRenaming(prop.name)}
+            title={implicit ? prop.name : t('plugin.cut.inspector.propRenameHint')}
+            onRename={implicit ? undefined : () => setRenaming(prop.name)}
             changed={propValue(overrides, prop) != null}
             onReset={() => set(prop, null)}
             t={t}
@@ -210,9 +233,7 @@ export function PropertiesSection({ host, commit }: {
           </Line>
         </div>
       ))}
-      {!controls && list.length ? (
-        <p className="text-[12px] leading-[15px] text-[var(--text-muted)]">{t('plugin.cut.inspector.templateOffPicture')}</p>
-      ) : null}
+      {!controls && list.length ? waiting : null}
     </Section>
   );
   return <>
@@ -320,7 +341,7 @@ function FontInput({ label, value, onCommit, onPreview }: {
 
 /** A property: its name on the left (a double-click renames it), its field, and going back to its default. */
 function Line({ label, title, changed, onReset, onRename, t, children }: {
-  label: React.ReactNode; title: string; changed: boolean; onReset: () => void; onRename: () => void; t: T; children: React.ReactNode;
+  label: React.ReactNode; title: string; changed: boolean; onReset: () => void; onRename?: () => void; t: T; children: React.ReactNode;
 }) {
   const reset = changed ? (
     <SectionAction label={t('plugin.cut.inspector.propReset')} onClick={onReset}><RotateCcw size={11} /></SectionAction>

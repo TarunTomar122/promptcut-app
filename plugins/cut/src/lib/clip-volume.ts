@@ -17,11 +17,31 @@ const SNAP_PX = 2;
 
 /** A clip as its volume line sees it. */
 export interface VolumeClip {
+  clipId?: string;
   kind: string;
   loc?: string;
   volume?: number;
   gainDb?: number;
   ownAudio?: boolean;
+}
+
+/**
+ * Detached sound is the audible part of a linked take. The source video still
+ * has a volume field, but raising it would play the same voice a second time.
+ */
+export function volumeTargets<T extends VolumeClip>(blocks: readonly T[], links?: ReadonlyMap<string, string>): readonly T[] {
+  if (!links?.size) return blocks;
+  const linkOf = (block: T) => block.clipId && links.get(block.clipId);
+  const audibleLinks = new Set(blocks.flatMap(block => {
+    const link = linkOf(block);
+    return link && block.kind !== 'video' && hasVolume(block) ? [link] : [];
+  }));
+  if (!audibleLinks.size) return blocks;
+  const targets = blocks.filter(block => {
+    const link = linkOf(block);
+    return !(link && audibleLinks.has(link) && block.kind === 'video' && volumeOf(block) === 0);
+  });
+  return targets.length === blocks.length ? blocks : targets;
 }
 
 /** A video clip whose sound can be taken off it onto a track of its own: footage in film.html, not a picture. */

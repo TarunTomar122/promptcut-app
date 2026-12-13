@@ -29,3 +29,14 @@ test('a file of another project says which one through a drag, with its length, 
   assert.equal(readResourceDragData({ getData: (k) => plain.get(k) ?? '' })!.fromProject, undefined);
   clearResourceDrag();
 });
+
+test('effects stay overlays both while hovering footage and when the drop is read', () => {
+  const data = new Map<string, string>();
+  const file = { path: 'promptcut/effects/light-leak/files/light-leak.html', name: 'Light leak', kind: 'mg' as const, saved: 'promptcut/effects/light-leak', overlay: true };
+  setResourceDragData({ setData: (k, v) => data.set(k, v) }, file);
+  assert.equal(peekResourceDrag()?.overlay, true);
+  const read = readResourceDragData({ getData: k => data.get(k) ?? '' });
+  assert.equal(read?.overlay, true);
+  assert.equal(readResourceDragData({ getData: () => JSON.stringify({ ...file, overlay: 'false' }) })?.overlay, undefined);
+  clearResourceDrag();
+});

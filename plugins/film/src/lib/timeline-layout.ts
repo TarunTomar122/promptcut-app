@@ -11,7 +11,6 @@ import { clipSpan } from '../../lib/film-doc.mjs';
 import { fileStem, filmSrcIsLibrary, filmTrackBadges, filmTrackKind, filmTrackPrefix, type FilmBox } from './film.ts';
 
 import { DISPLAY_FPS, exactRate } from './timecode.ts';
-import { trimFence } from './timeline-drag.ts';
 
 /**
  * What film.html says about a clip beyond its placement. Only drag gestures and menus read these; placement never
@@ -26,6 +25,8 @@ export interface TimelineClipMeta {
   durRef?: string;
   /** It has no length: no `time`, and none of its own (a still, a page without a duration). Drawn at a stand-in length. */
   noLength?: boolean;
+  /** A generated cutaway still bearing its own source id. */
+  generatedBroll?: boolean;
 }
 
 /** A row's kind on film.html: the kind of clip it holds. */
@@ -358,6 +359,8 @@ export interface TimelineBlock {
   words?: string;
   /** A caption track's cue (lib/caption-blocks): its file and its id there. No clip of film.html, edited as one. */
   cue?: { src: string; id: string };
+  /** Original WebVTT with word starts, for linked speech trims. */
+  timedText?: string;
   startMs: number;
   endMs: number;
   kind: TimelineBlockKind;
@@ -441,6 +444,7 @@ export interface TimelineBlock {
   durRef?: string;
   /** It has no length (see TimelineClipMeta): the film cannot be drawn until it gets one. */
   noLength?: boolean;
+  generatedBroll?: boolean;
 }
 
 export interface TimelineTrack {
@@ -451,6 +455,8 @@ export interface TimelineTrack {
   index: number;
   /** Row title. */
   name: string | null;
+  /** A name the editor supplied on the source section, shared by its overlapping rows. */
+  sectionTitle?: string;
   /**
    * The row's badge: `V2` / `V1` / `A1` (pictures counted bottom up, sound top
    * down), one per drawn row (rows of one track spread by overlap each get their own, see badgeRows).
@@ -612,16 +618,18 @@ interface Block {
   atRef?: string;
   durRef?: string;
   noLength?: boolean;
+  generatedBroll?: boolean;
 }
 
 /** The meta fields onto the block; nothing for empty ones. */
-function metaFields(meta: TimelineClipMeta | undefined): Pick<Block, 'cues' | 'atRef' | 'durRef' | 'noLength'> {
+function metaFields(meta: TimelineClipMeta | undefined): Pick<Block, 'cues' | 'atRef' | 'durRef' | 'noLength' | 'generatedBroll'> {
   if (!meta) return {};
   return {
     ...(meta.cues?.length ? { cues: meta.cues } : {}),
     ...(meta.atRef ? { atRef: meta.atRef } : {}),
     ...(meta.durRef ? { durRef: meta.durRef } : {}),
     ...(meta.noLength ? { noLength: true } : {}),
+    ...(meta.generatedBroll ? { generatedBroll: true } : {}),
   };
 }
 
@@ -915,11 +923,28 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
 
   /* a video playing inside a page carries the page's location and clip id: it belongs to the page's block; only a
      video placed on a track replaces its scene's window */
-  const mainVideos = film.videos.filter(video => !film.scenes.some(scene => {
-    if (!scene.src || scene.src === video.src) return false;
-    if (scene.clipId && video.clipId) return scene.clipId === video.clipId;
-    return Boolean(scene.loc && scene.loc === video.loc);
-  }));
+  const scenesById = new Map<string, Set<string>>();
+  const scenesByLoc = new Map<string, Set<string>>();
+  const unnamedByLoc = new Map<string, Set<string>>();
+  const remember = (index: Map<string, Set<string>>, key: string, src: string) => {
+    const seen = index.get(key);
+    if (seen) seen.add(src);
+    else index.set(key, new Set([src]));
+  };
+  for (const scene of film.scenes) {
+    if (!scene.src) continue;
+    if (scene.clipId) remember(scenesById, scene.clipId, scene.src);
+    if (scene.loc) {
+      remember(scenesByLoc, scene.loc, scene.src);
+      if (!scene.clipId) remember(unnamedByLoc, scene.loc, scene.src);
+    }
+  }
+  const mainVideos = film.videos.filter((video) => {
+    // A matching id wins. Location is a fallback only if either id is missing.
+    const inside = (sources?: Set<string>) => sources && (sources.size > 1 || !sources.has(video.src));
+    if (video.clipId && inside(scenesById.get(video.clipId))) return false;
+    return !video.loc || !inside((video.clipId ? unnamedByLoc : scenesByLoc).get(video.loc));
+  });
 
   /* matched by loc, not by track kind: MG and footage can be neighbors on one picture track */
   const videoLocs = new Set<string>();
@@ -1064,14 +1089,18 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
     blocks: Block[],
     name?: string | null,
     docIndex?: number,
-    flags?: { hidden?: boolean; muted?: boolean; locked?: boolean; incomplete?: boolean; captions?: { src: string; label?: string } },
+    flags?: { sectionTitle?: string; hidden?: boolean; muted?: boolean; locked?: boolean; incomplete?: boolean; captions?: { src: string; label?: string } },
   ): void => {
     const hidden = Boolean(flags?.hidden);
     const muted = Boolean(flags?.muted);
     const locked = Boolean(flags?.locked);
-    const painted = (hidden ? blocks.map((b) => ({ ...b, off: true as const })) : blocks).map((b) => {
-      const nextMs = trimFence(b, blocks.filter((o) => o.id !== b.id)).endMs;
-      return { ...b, ...(nextMs != null ? { nextMs } : {}), ...(b.clipId && disabled.has(b.clipId) ? { disabled: true, off: true } : {}) };
+    // The right trim fence is the earliest other start at or after this one,
+    // even across layers. Equal starts hold both tails at their current end.
+    const ordered = [...blocks].sort((a, b) => a.startMs - b.startMs);
+    const painted = ordered.map((b, i) => {
+      const next = ordered[i - 1]?.startMs === b.startMs ? b.startMs : ordered[i + 1]?.startMs;
+      return { ...b, ...(hidden ? { off: true as const } : {}), ...(next != null ? { nextMs: Math.max(b.endMs, next) } : {}),
+        ...(b.clipId && disabled.has(b.clipId) ? { disabled: true, off: true } : {}) };
     });
     const layers = layered(painted);
     /* an empty track still takes a row: rows split on overlap, no clips is not no track */
@@ -1084,6 +1113,7 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
         name: name == null || name === '' ? null : (i ? `${name} ${i + 1}` : name),
         kind,
         ...(docIndex != null ? { docIndex } : {}),
+        ...(flags?.sectionTitle ? { sectionTitle: flags.sectionTitle } : {}),
         muted,
         hidden,
         locked,
@@ -1103,6 +1133,7 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
   const docTracks = docTracksOf(film.doc);
   for (const [index, row] of rows) {
     const drawn = new Set(row.blocks.map((b) => b.clipId));
+    const title = (docTracks[index]?.attrs as Record<string, unknown> | undefined)?.title;
     const docClips = docTracks[index]?.clips;
     const incomplete = Array.isArray(docClips) && docClips.some((c) => {
       const id = (c as { id?: unknown } | null)?.id;
@@ -1117,6 +1148,7 @@ export function layoutTracks(evaluated: TimelineFilm): TimelineTrack[] {
       row.name || row.kind,
       index,
       {
+        ...(typeof title === 'string' && title.trim() ? { sectionTitle: title.trim() } : {}),
         hidden: row.hidden,
         muted: row.muted,
         locked: row.locked,

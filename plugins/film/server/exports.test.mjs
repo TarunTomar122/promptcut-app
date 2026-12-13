@@ -76,6 +76,87 @@ const until = (exports, id, done) => new Promise((resolve) => {
   tick();
 });
 const ended = (exports, job) => until(exports, job.id, (j) => ['done', 'failed', 'cancelled'].includes(j.status));
+test('preview samples stay separate before settings load, with custom destinations and on a lost reply', async () => {
+  const exports = createExports({ captions: subtitles });
+  for (const folder of [undefined, join(scratch, 'My exports')]) {
+    const request = { jobs: [{ kind: 'subtitles', format: 'vtt', name: 'Check' }], folder, preview: true, submission: folder ? 'sample-picked' : 'sample-default' };
+    const [job] = exports.startAll(project(), request);
+    const result = await ended(exports, job);
+    assert.equal(result.status, 'done');
+    const root = folder ?? process.env.PROMPTCUT_EXPORTS;
+    assert.equal(dirname(result.out), join(root, 'Previews'));
+    assert.equal(exports.startAll(project(), request)[0].id, job.id);
+    assert.throws(() => exports.startAll(project(), { ...request, preview: false }), /different/);
+    const [final] = exports.startAll(project(), { jobs: request.jobs, folder });
+    assert.equal(dirname((await ended(exports, final)).out), root);
+  }
+});
+
+test('export retries after a lost start response share the initial batch, without merging deliberate new requests', async () => {
+  const exports = createExports({ captions: subtitles });
+  const request = { jobs: [{ kind: 'subtitles', format: 'vtt', name: 'First' }, { kind: 'subtitles', format: 'srt', name: 'Second' }], submission: 'one-click' };
+  const first = exports.startAll(project(), request);
+  const ids = jobs => jobs.map(j => j.id);
+  assert.deepEqual(ids(exports.startAll(project(), request)), ids(first));
+  assert.equal(first[0].submission, 'one-click');
+  assert.throws(() => exports.startAll(project(), { ...request, folder: scratch }), /different/);
+  assert.throws(() => exports.startAll(project(), { ...request, submission: 19 }), /submission/);
+  assert.equal(exports.list('p').length, 2);
+  await ended(exports, first[1]);
+  assert.deepEqual(ids(exports.startAll(project(), request)), ids(first));
+  const next = exports.startAll(project(), { ...request, submission: 'another-click' });
+  assert.notDeepEqual(ids(next), ids(first));
+  assert.equal((await ended(exports, next[1])).status, 'done');
+});
+
+test('retrying an export keeps the destination and exact settings, and duplicate retries share one job', { timeout: 8000 }, async () => {
+  const folder = join(scratch, 'picked');
+  const events = [];
+  let failed = false;
+  const exports = createExports({
+    onChange: (job) => events.push(job),
+    captions: async () => { if (!failed) { failed = true; throw new Error('busy'); } return subtitles(); },
+  });
+  const ask = { kind: 'subtitles', format: 'srt', name: 'Kept name', label: 'English', range: [0, 1] };
+  const [first, waiting] = exports.startAll(project(), { jobs: [ask, ask], folder });
+  assert.throws(() => exports.retry(project(), first.id, first.filmRev), /failed or cancelled/);
+  exports.cancel(waiting.id);
+  assert.equal((await ended(exports, first)).status, 'failed');
+  assert.throws(() => exports.retry({ ...project(), id: 'other' }, first.id, first.filmRev), /no such export/);
+  const retry = exports.retry(project(), first.id, first.filmRev);
+  assert.equal(exports.retry(project(), first.id, first.filmRev).id, retry.id);
+  assert.equal(retry.retryOf, first.id);
+  assert.deepEqual(retry.ask, first.ask);
+  const done = await ended(exports, retry);
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(dirname(done.outputs[0]), folder);
+  assert.match(basename(done.outputs[0]), /Kept name/);
+  assert.equal(exports.retry(project(), first.id, first.filmRev).id, retry.id);
+  const again = await ended(exports, exports.retry(project(), waiting.id, waiting.filmRev));
+  assert.equal(again.status, 'done');
+  assert.equal(exports.list('p').length, 4);
+  for (const job of exports.list('p')) {
+    const versions = events.filter(e => e.id === job.id).map(e => e.version);
+    assert.deepEqual(versions, versions.map((_, i) => i));
+  }
+});
+
+test('an export retry cannot silently render a different timeline or a stale displayed revision', async () => {
+  const path = join(scratch, 'Changed');
+  mkdirSync(path);
+  const file = join(path, 'film.html');
+  writeFileSync(file, readFileSync(join(root, 'film.html')));
+  const target = project('Changed', path);
+  const exports = createExports({ captions: subtitles });
+  const first = exports.start(target, { kind: 'subtitles', format: 'srt' });
+  exports.cancel(first.id);
+  assert.equal((await ended(exports, first)).status, 'cancelled');
+  assert.throws(() => exports.retry(target, first.id, 'stale'), { code: 'export-edit-changed' });
+  writeFileSync(file, readFileSync(file, 'utf8') + '\n');
+  assert.throws(() => exports.retry(target, first.id, first.filmRev), { code: 'export-edit-changed' });
+  assert.equal(exports.list('p').length, 1);
+});
+
 /** Run one export to its end; it has to succeed. */
 async function exported(ask, name, path = root) {
   const exports = createExports({ captions: subtitles });
@@ -743,6 +824,17 @@ test('scene stills: the middle of each picture clip, zipped; a poster: one frame
     const { w, h } = dimsForShortEdge(frameBox({ w: 320, h: 180 }, 'native', 'contain'), shortEdge);
     assert.equal(probe(own.out, 'stream=width,height'), `${w},${h}`);
   }
+});
+
+test('a still from an Auto Cut clip uses its time instead of the internal clip ID', ffmpeg, async () => {
+  const path = join(scratch, 'Auto still');
+  mkdirSync(path);
+  writeFileSync(join(path, 'title.html'), readFileSync(join(root, 'title.html')));
+  writeFileSync(join(path, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ src: 'title.html', id: 'autocut-0123456789abcdef01234567-v2' }] },
+  ] }));
+  const result = await exported({ kind: 'stills', format: 'png', as: 'files', shortEdge: 90, at: [0.125] }, 'Auto still', path);
+  assert.equal(basename(result.out), 'Auto still stills 01 0.125s.png');
 });
 
 test('picked frames export as separate images or an explicit zip, including a one-frame zip', ffmpeg, async () => {
@@ -1599,6 +1691,62 @@ test('opaque footage with neutral static classes reuses original media; unknown 
   assert.deepEqual(segment.source_timerange, { start: 0, duration: 1_000_000 });
   assert.equal(material.width, 168);
   assert.ok(Math.abs(segment.clip.scale.x * (162 / 168) - 1) < 1e-12, 'cover retains the original pixel scale without rounding its reciprocal fit');
+});
+
+test('video and its batch copy keep matching filenames without overwriting earlier subtitles', ffmpeg, async () => {
+  const exports = createExports({ captions: subtitles });
+  const ask = { kind: 'video', fps: 5, range: [0, 1], shortEdge: 360, sidecar: 'vtt' };
+  mkdirSync(exportsRoot(), { recursive: true });
+  const stem = join(exportsRoot(), 'Sidecars 360p 0-1s');
+  for (const suffix of ['', ' 3']) writeFileSync(stem + suffix + '.vtt', 'Manual translation');
+  const batch = exports.startAll(project('Sidecars'), { jobs: [ask, ask] });
+  for (const [i, n] of [2, 4].entries()) {
+    const job = await ended(exports, batch[i]);
+    assert.equal(job.status, 'done', job.error);
+    for (const suffix of ['', ' 3']) assert.equal(readFileSync(stem + suffix + '.vtt', 'utf8'), 'Manual translation');
+    assert.deepEqual(job.outputs, [`${stem} ${n}.mp4`, `${stem} ${n}.vtt`]);
+    assert.match(readFileSync(job.outputs[1], 'utf8'), /^WEBVTT/);
+    if (n === 4) assert.equal(job.reusedFrom, basename(stem + ' 2.mp4'));
+  }
+});
+
+test('music credits use the same free name as the exported audio or video', ffmpeg, async () => {
+  const dir = join(scratch, 'Credited');
+  cpSync(root, dir, { recursive: true, filter: path => basename(path) !== '.promptcut' });
+  writeFileSync(join(dir, 'assets/audio/music/bed.wav.source.json'), JSON.stringify({
+    provider: 'fixture', kind: 'audio', source_url: 'https://example.com/music',
+    attribution: 'Bed by Fixture', title: 'Bed', license: 'CC0-1.0',
+  }));
+  mkdirSync(exportsRoot(), { recursive: true });
+  for (const [ask, name, ext] of [
+    [{ kind: 'audio', format: 'wav' }, 'Credits - mix', '.wav'],
+    [{ kind: 'video', fps: 5, shortEdge: 360 }, 'Credits 360p', '.mp4'],
+  ]) {
+    const stem = join(exportsRoot(), name);
+    const previous = stem + ext + '.credits.md';
+    writeFileSync(previous, 'Earlier credits');
+    const job = await exported(ask, 'Credits', dir);
+    const movie = stem + ' 2' + ext;
+    assert.equal(readFileSync(previous, 'utf8'), 'Earlier credits');
+    assert.deepEqual(job.outputs, [movie, movie + '.credits.md']);
+    assert.match(readFileSync(job.outputs[1], 'utf8'), /Bed by Fixture/);
+  }
+});
+
+test('a file created while exporting survives the save and failed job cleanup', ffmpeg, async () => {
+  const target = join(exportsRoot(), 'Race 360p 0-1s.mp4');
+  let claimed = false;
+  const exports = createExports({ onChange(job) {
+    if (!claimed && job.phase === 'saving') {
+      claimed = true;
+      writeFileSync(target, 'Another video', { flag: 'wx' });
+    }
+  } });
+  const job = await ended(exports, exports.start(project('Race'), { kind: 'video', fps: 5, range: [0, 1], shortEdge: 360 }));
+  assert.equal(claimed, true);
+  assert.equal(readFileSync(target, 'utf8'), 'Another video');
+  assert.equal(job.status, 'failed');
+  assert.deepEqual(readdirSync(exportsRoot()).filter(name => name.includes('Race')), [basename(target)]);
 });
 
 test('burned-in subtitles: drawn over the frame, bars included; a subtitle file beside the video', ffmpeg, async () => {

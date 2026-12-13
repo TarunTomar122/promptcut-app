@@ -16,13 +16,46 @@
  *
  * Both come back as film.html's operations (plugins/film/server/ops.mjs), one write and one undo step. Pure.
  */
-import { animationsOf, carry, draftOf, emptyPlan, findInDraft, mainTrackOf, planOf, ridesOf, SPEED_MAX, SPEED_MIN, TOUCH_MS, vttSeconds, vttTime, withAnimations, type EditClip, type EditModel, type EditPlan, type EditTrack, type Switches, type Vtt } from '@promptcut/film/page';
+import { animationsOf, carry, draftOf, emptyPlan, findInDraft, mainTrackOf, planEdges, planRippleTrim, planOf, ridesOf, SPEED_MAX, SPEED_MIN, TOUCH_MS, vttSeconds, vttTime, withAnimations, type EditClip, type EditModel, type EditPlan, type EditTrack, type Switches, type Vtt } from '@promptcut/film/page';
 import { type Op, type PropValue } from '@promptcut/film/page';
 import type { FadeMs } from './clip-fade.ts';
 import type { Marker } from './markers.ts';
 
 const lenOf = (c: EditClip): number => c.endMs - c.startMs;
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** A linked edit must not silently leave the locked half at the old timing. */
+export function linkedTrackLocked(model: EditModel, ids: readonly string[]): boolean {
+  if (!model.some(t => t.locked)) return false;
+  const locked = new Set(model.flatMap(t => t.locked ? t.clips.flatMap(c => c.link ? [c.link] : []) : []));
+  return locked.size > 0 && model.some(t => t.clips.some(c => c.link && locked.has(c.link) && ids.includes(c.id)));
+}
+
+/** Duration is meaningful for one complete, aligned picture and sound selection.
+ * A partial link, split edit or separately selected clips must not be flattened. */
+export function linkedSpan(model: EditModel, ids: readonly string[]): number | null {
+  if (ids.length < 2) return null;
+  const selected = new Set(ids);
+  const group = model.flatMap(track => track.clips.filter(c => selected.has(c.id)).map(clip => ({ track, clip })));
+  const first = group[0]?.clip;
+  if (!first?.link || group.length !== ids.length || group.filter(g => g.track.role === 'video').length !== 1) return null;
+  if (group.some(({ track, clip }) => track.locked || (track.role !== 'audio' && track.role !== 'video')
+    || clip.link !== first.link || clip.cue || clip.still
+    || Math.abs(clip.startMs - first.startMs) > TOUCH_MS || Math.abs(clip.endMs - first.endMs) > TOUCH_MS)) return null;
+  if (model.some(track => track.clips.some(c => c.link === first.link && !selected.has(c.id)))) return null;
+  return lenOf(first);
+}
+
+/** Use the same tail trim as a drag. A typed length must fit in full. */
+export function planLinkedDuration(model: EditModel, ids: readonly string[], ms: number, ripple: boolean, switches: Switches) {
+  const current = linkedSpan(model, ids);
+  if (current == null || !Number.isFinite(ms) || ms <= 0) return null;
+  const delta = ms - current;
+  const plan = ripple
+    ? planRippleTrim(model, ids, 'end', delta, switches)
+    : planEdges(model, ids.map(id => ({ id, kind: 'end' })), delta, switches);
+  return Math.abs(plan.deltaMs - delta) < 0.5 ? plan : null;
+}
 
 /* ── several clips, one speed ── */
 

@@ -144,3 +144,16 @@ test('a file size becomes a bitrate that leaves room for the sound and the encod
   assert.ok(sizeTargetBitrate('h264', least * 0.98, 60_000, targetAudioBps('h264')) < TARGET_MBPS[0] * 1e6);
   assert.equal(sizeTargetBitrate('h264', 8e6, 0, 0), 0);
 });
+
+test('main-track footage estimates follow the delivery budget and allow for letterboxing', () => {
+  const spec = { size: stage, fps: 30, quality: 'high', durationMs: 10_000, audio: false, mainVideo: true } as const;
+  const middle = (range: [number, number]) => Math.sqrt(range[0] * range[1]);
+  const h264 = { ...spec, codec: 'h264' } as const;
+  const bytes = middle(exportEstimateBytes(h264));
+  assert.equal(bytes, stage.w * stage.h * 30 * 0.11 * 1.5 * 10 / 8);
+  assert.ok(middle(exportEstimateBytes({ ...h264, filmPixels: stage.w * stage.h / 2 })) < bytes);
+  assert.ok(middle(exportEstimateBytes({ ...h264, quality: 'master' })) > bytes);
+  assert.ok(middle(exportEstimateBytes({ ...spec, codec: 'hevc' })) < bytes);
+  assert.ok(middle(exportEstimateBytes({ ...h264, audio: true })) > bytes);
+  assert.equal(middle(exportEstimateBytes({ ...h264, durationMs: 0 })), 0);
+});

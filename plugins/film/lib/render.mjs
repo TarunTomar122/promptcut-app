@@ -10,7 +10,8 @@ import { memoryError } from 'promptcut/kernel/browser-memory';
 import { encoderWait } from './encoder-wait.mjs';
 import { FilmPage, launch, SOFTWARE_GL } from './host.mjs';
 import { exactRate, ffmpegRate } from './rate.mjs';
-import { browserCopies, gradedCopies, gradeKey, gradeRange, partialCopy, sweepSeek } from 'promptcut/kernel/seekable';
+import { browserCopies, frameTimes, gradedCopies, gradedCopy, gradeKey, gradeRange, partialCopy, sweepSeek } from 'promptcut/kernel/seekable';
+import { cameraGrade } from './camera-finish.mjs';
 import { filmGrades, filmVideoParts, filmVideos, shownTimes } from './film-videos.mjs';
 import { ffmpeg, filmSound, fmt, hash, kill, locate, mix, open, outDir, parseTarget, shown, UsageError, write } from './shared.mjs';
 import { audioExportCredits, hasProcessedDialogue, VOICE_LUFS, VOICE_PEAK } from './audio-delivery.mjs';
@@ -19,7 +20,7 @@ import { renderSelection, selectionClips, selectionFrame } from './render-ranges
 import { isLoudness, LOUDNESS_RANGE, LOUDNESS_SLACK, loudnessText, toLoudness, TRUE_PEAK } from './loudness.mjs';
 import { CHUNK_SECONDS, chunkStore, chunksOf, settingsOf, signature } from './render-resume.mjs';
 import { mixCache, mixKey } from './mix-cache.mjs';
-import { alike, captionsAlone, layersOf, settle, straight, straightPlan, straightRuns } from './direct.mjs';
+import { alike, captionsAlone, layersOf, settle, straight, scanStraightFrames, straightPlan, straightRuns } from './direct.mjs';
 import { compose, composeFilm, composeFrames, composePlan } from './compose.mjs';
 import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 
@@ -149,16 +150,30 @@ export async function render(args, opts = {}) {
   };
   /* a video graded by LUTs plays its graded copy, made before any frame is drawn; its LUTs are what its chunks are
      drawn from too */
+  // A range export can have a much smaller source window than the clip.
+  // All three readers (page, direct and composed) must subtract the same
+  // offset. Index by actual LUT paths, since equal grades can be cut apart.
+  const windows = new Map();
+  const windowId = (file, luts, range) => JSON.stringify([file, luts, range]);
+  const renderGrade = (root, file, luts, time) => {
+    const grade = cameraGrade(luts, opts.camera);
+    const whole = gradeRange(time);
+    const range = windows.get(windowId(file, grade.luts, whole)) ?? whole;
+    const key = gradeKey(root, file, grade.luts, !!opts.fine, range, grade.camera, opts.delivery);
+    const copy = key ? graded.get(key) : null;
+    if (!key || !copy) return null;
+    return { key, copy, from: partialCopy(copy) ? 0 : range?.from ?? 0 };
+  };
+  const directGrade = (file, luts, time) => {
+    const hit = renderGrade(probe.root, file, luts, time);
+    return hit && !partialCopy(hit.copy) ? { file: hit.copy, from: hit.from } : null;
+  };
   const grade = (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {number[] | null} */ time = null, _effects = false, /** @type {string | undefined} */ referer = undefined) => {
     for (const lut of luts) if (!used.has(lut)) used.set(lut, signature(lut));
-    const range = gradeRange(time);
-    /* (asked before the film is open: no copy made yet) */
-    const key = probe ? gradeKey(probe.root, file, luts, !!opts.fine, range) : null;
-    /* a copy of only the frames shown has them at their times in the file */
-    const copy = key ? graded.get(key) : null;
-    /* (to the film's own page alone: a page in it gets the file as it is, as swap serves it) */
-    if (copy && partialCopy(copy) && !ownFilm(referer)) return null;
-    return key && copy ? { key, from: partialCopy(copy) ? 0 : range?.from ?? 0 } : null;
+    if (!probe) return null;
+    const hit = renderGrade(probe.root, file, luts, time);
+    if (!hit || (partialCopy(hit.copy) && !ownFilm(referer))) return null;
+    return { key: hit.key, from: hit.from };
   };
   /* `browsers` (a BrowserPool): the render borrows `workers` of its browsers, draws in a tab of its own in each, and
      gives them back; else it starts its own and closes them */
@@ -207,11 +222,11 @@ export async function render(args, opts = {}) {
   const film = isFilm ? entry : opts.root ? FILM_FILE : null;
   filmPath = film ? `/${decodeURI(film)}` : null;
   const source = film === FILM_FILE ? { timeline: opts.timeline, renderRanges } : undefined;
-  /* the film's videos graded by LUTs (SPEC.md --pc-lut) get their graded copies, the ones the preview plays (a master
-     export's of its own, as its other copies); one that can't be made is drawn as it is, and said. Made before the
+  /* Videos graded by LUTs (SPEC.md --pc-lut) get their graded copies.
+     High, Master and camera cleanup have dedicated intermediates; one that can't be made is drawn as it is, and said. Made before the
      footage is looked at: a graded clip's copy is what is read straight (direct.mjs), and what its frame is drawn
      from when the two are compared */
-  const grades = film ? filmGrades(root, film, source) : [];
+  const grades = film ? filmGrades(root, film, source).map(g => ({ ...g, ...cameraGrade(g.luts, opts.camera) })) : [];
   /** @type {string[]} the videos of grades that failed: played as they are, so they may need a copy as they are */
   const ungraded = [];
   if (grades.length) {
@@ -219,10 +234,73 @@ export async function render(args, opts = {}) {
       /* the moments of each graded file the film's frames show: a clip sped up, or a stretch of the film rendered,
          gets a copy of only those frames (not with motion blur: its samples fall between frames) */
       if (samples === 1 && film === entry) await shownTimes(grades, { fps, duration: Number(meta.duration), renderRanges });
-      graded = await gradedCopies(grades, root, { signal: opts.signal, fine: !!opts.fine, failed: ({ file, luts }) => {
-        ungraded.push(file);
-        console.error(`promptcut render: ${shown(file)}: its copy graded by ${luts.map(shown).join(', ')} could not be made, so it is drawn as it is`);
-      } });
+      const cold = [];
+      for (const g of grades) {
+        if (!g.times?.length) continue;
+        // Small selections should still be contiguous, seekable graded
+        // videos. That keeps direct composition available for preview
+        // exports and retains handles for temporal filters.
+        let first = Infinity, last = -Infinity;
+        for (const t of g.times) { first = Math.min(first, t); last = Math.max(last, t); }
+        let window = renderRanges.length ? gradeRange([first, last + 0.001]) : null;
+        let savings = 2;
+        // A final color-only cut doesn't need the preview's extra second at
+        // each end. Keep whole-second seeks, enough real frames on either
+        // side for VFR, and existing warm copies. Preserve the requested
+        // quality in both cache lookups. Temporal cleanup stays as-is.
+        if ((opts.delivery || opts.fine) && !g.camera && g.range && !renderRanges.length &&
+            last - first <= 20 && g.luts.some(l => /\.(ctf|clf)$/i.test(l))) {
+          const key = gradeKey(root, g.file, g.luts, !!opts.fine, g.range, undefined, opts.delivery);
+          if (key && !gradedCopy(root, key)) {
+            window = cutGradeWindow(g.range, first, last, await frameTimes(g.file));
+            savings = 0;
+            // Group only uncached, overlapping source windows. An existing
+            // short copy stays usable when a nearby clip is added later.
+            if (window && window.to - window.from <= 4) {
+              const smallKey = gradeKey(root, g.file, g.luts, !!opts.fine, window, undefined, opts.delivery);
+              if (smallKey && !gradedCopy(root, smallKey)) {
+                // Track-wide changes write a distinct shot file per clip.
+                // Only join when the ordered grade is identical before trimming.
+                const look = gradeKey(root, g.file, g.luts, !!opts.fine, null, undefined, opts.delivery);
+                cold.push({ grade: g, id: windowId(g.file, g.luts, g.range), range: window, look });
+              }
+            }
+          }
+        }
+        if (window && (!g.range || window.to - window.from + savings < g.range.to - g.range.from)) {
+          windows.set(windowId(g.file, g.luts, g.range), window);
+          g.range = window;
+        }
+      }
+      for (const { grade, id, range } of joinGradeWindows(cold)) {
+        windows.set(id, range);
+        grade.range = range;
+        // Keep compact groups contiguous so they remain directly composable.
+        grade.times = undefined;
+      }
+      let cameraFailed = false;
+      let processed = 0, lastReport = 0, estimate = 0;
+      graded = await gradedCopies(grades, root, {
+        cameraProgress: opts.onPrepare && ((frames, done, total, estimated) => {
+          estimate = estimated ?? 0;
+          processed = frames;
+          const now = Date.now();
+          if (now - lastReport < 500) return;
+          lastReport = now;
+          opts.onPrepare?.(0.2 + 0.25 * done / total, { done, total, processed, ...(estimated ? {estimated} : {}) });
+        }),
+        signal: opts.signal, fine: !!opts.fine, delivery: opts.delivery, progress: (done, total) => {
+          opts.onPrepare?.(0.2 + 0.25 * done / total, done < total ? { done, total, ...(processed ? { processed } : {}), ...(estimate ? { estimated: estimate } : {}) } : undefined);
+        },
+        failed: ({ file, luts, camera }) => {
+          if (camera) { cameraFailed = true; return; }
+          ungraded.push(file);
+          console.error(`promptcut render: ${shown(file)}: its copy graded by ${luts.map(shown).join(', ')} could not be made, so it is drawn as it is`);
+        },
+      });
+      if (cameraFailed && !opts.signal?.aborted) {
+        throw new Error('Camera cleanup could not finish. Check that the footage is SDR without transparency and there is enough free space, or turn off cleanup and retry.');
+      }
     } catch (e) {
       await probe.close();
       await pool?.give(lent, { retire: true });
@@ -236,13 +314,7 @@ export async function render(args, opts = {}) {
   const canDirect = opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && !(Number(opts.samples ?? (opts.blur ? 8 : 1)) > 1);
   const runDirect = async () => {
     /* a graded clip's footage is its graded copy, made above */
-    const film = await layersOf(probe.film, root, entry, (file, luts, time) => {
-      const range = gradeRange(time);
-      const key = gradeKey(root, file, luts, !!opts.fine, range);
-      const copy = key ? graded.get(key) : null;
-      /* one of only the frames shown is drawn in the browser: ffmpeg reading it straight would pick its own */
-      return copy && !partialCopy(copy) ? { file: copy, from: range?.from ?? 0 } : null;
-    });
+    const film = await layersOf(probe.film, root, entry, directGrade, source?.timeline);
     if (film?.layers.some((l) => l.footage)) await settle(probe.film, film, rate, meta.duration);
     if (!film?.layers.some((l) => l.footage)) return null;
     /* its captions, drawn alone and laid over the footage, have to come to the picture the page draws: told on
@@ -250,7 +322,10 @@ export async function render(args, opts = {}) {
     if (film.captions.tracks.length && film.captions.still) {
       let same = false;
       const total = Math.round(meta.duration * fps);
+      const read = scanStraightFrames(film, 0, total, fps, meta.duration);
       for (let f = 0; f < total; f++) {
+        const frame = read(f);
+        if (!frame?.key || !frame.layer) continue;
         const plan = straightPlan(film, f, f + 1, fps, meta.duration);
         if (!plan?.overlays.length || !plan.files.length) continue;
         const t = Math.min(f / fps, meta.duration - 1e-4);
@@ -331,13 +406,7 @@ export async function render(args, opts = {}) {
   const composing = opts.compose !== false && opts.straight !== false && isFilm && meta.duration != null && !opts.alpha && !opts.ranges && samples === 1 && !frameHolds
     ? await composeFilm({ browser, site, entry, root, dir, renderer, timeline: film === FILM_FILE ? opts.timeline : undefined, scale, size, rate, f0, f1, end, second,
       workers: pool ? lent.length : Number(opts.workers ?? defaultWorkers(machine(), f1 - f0, each)),
-      graded: (file, luts, time) => {
-        const range = gradeRange(time);
-        const key = gradeKey(root, file, luts, !!opts.fine, range);
-        const copy = key ? graded.get(key) : null;
-        /* one of only the frames shown is drawn in the browser: ffmpeg reading it straight would pick its own */
-        return copy && !partialCopy(copy) ? { file: copy, from: range?.from ?? 0 } : null;
-      } }).catch(() => null)
+      graded: directGrade }).catch(() => null)
     : null;
   const footage = !composing && canDirect ? await runDirect().catch(() => null) : null;
   await probe.film.close().catch(() => {});
@@ -409,8 +478,10 @@ export async function render(args, opts = {}) {
   const store = chunkStore(outDir(dir, 'render'), opts.resumeAs ?? out, extname(out));
   const work = store.folder;
   const settingsFor = (/** @type {typeof format} */ f) => settingsOf({ entry, root, frames: [f0, f1], fps: ffmpegRate(rate), size, scale, samples, shutter, alpha,
-    duration: Number.isFinite(end) ? end : null, fine: !!opts.fine, spans: selection?.spans ?? null, format: f,
+    duration: Number.isFinite(end) ? end : null, fine: !!opts.fine, ...(opts.delivery ? { delivery: true } : {}), spans: selection?.spans ?? null, format: f,
     ...(opts.timeline !== undefined ? { timeline: hash(Buffer.from(opts.timeline)) } : {}),
+    // Chunks made with an earlier grade must not be spliced into a retry.
+    ...(graded.size ? { graded: [...graded.keys()].sort() } : {}),
     ...(frameHolds ? { frameHolds: [...frameHolds] } : {}),
     ...(alpha && samples > 1 ? { alphaMix: 1 } : {}) });
   /* chunks a render that stopped drew with alpha, or without the chip after it gave up, are drawn on so */
@@ -468,6 +539,11 @@ export async function render(args, opts = {}) {
     const all = await filmSound(probe, selection ? 0 : from, audioSignal);
     const clips = selection ? selectionClips(all, selection.spans) : all;
     if (!clips.length) return null;
+    // Linked sound may live outside the project and never be requested by
+    // the browser. A finished export still depends on the resolved files.
+    if (opts.dependencies) for (const { file } of clips) {
+      if (!used.has(file)) used.set(file, signature(file));
+    }
     /* Independent of picture chunks: an encoder fallback can reset those while the mix is being written. */
     audioDir ??= mkdtempSync(join(dirname(work), `.parts-${process.pid}-audio-`));
     credits = await audioExportCredits(root, clips, to - from);
@@ -874,6 +950,7 @@ export async function render(args, opts = {}) {
     ...(credits ? { credits } : {}),
     encoder,
     ...(software ? { software } : {}),
+    ...(ungraded.length ? { colorSkipped: true } : {}),
     ...(straightFrames ? { straight: straightFrames } : {}),
     ...(composedFrames ? { composed: composedFrames } : {}),
     ...(heldFrames ? { heldFrames } : {}),
@@ -881,7 +958,7 @@ export async function render(args, opts = {}) {
     ...(clearFormat ? { clear } : {}),
     ...(opts.dependencies ? { dependencies: [...used.keys()].filter((file) => !file.startsWith(work)),
       dependencySignatures: [...used].filter(([file]) => !file.startsWith(work)),
-      cacheable: [probe.film, ...tabs].every((p) => p.externalRequests.size === 0) } : {}),
+      cacheable: !ungraded.length && [probe.film, ...tabs].every((p) => p.externalRequests.size === 0) } : {}),
     lines: [
       `→ ${shown(out)}`,
       `  ${total} frames · ${fmt(to - from)} at ${Number(fps.toFixed(3))} fps · ${size.w}×${size.h}${samples > 1 ? ` · ${samples} samples/frame` : ''}${alpha ? ' · alpha' : ''} · ${workers} worker${workers > 1 ? 's' : ''} · ${encoder} · ${seconds.toFixed(1)} s`,
@@ -1099,4 +1176,58 @@ async function encode({ film, a, b, file }, { fps, rate, samples, shutter, alpha
        until then, and a kill there takes a moment) */
     if (stopped) await Promise.allSettled([enc.done, watch?.ended]);
   }
+}
+
+/**
+ * Adjacent cuts of the same take often overlap by a second after the
+ * decoder handles are included. Grade those shared frames only once.
+ * Bound the span to keep independent workers busy and cache edits local.
+ * Only return joined groups. A lone cut keeps its sparse-render options.
+ * @template {{ file: string, luts: string[] }} T
+ * @param {{grade:T, id:string, look?:string | null, range:{from:number, to:number}}[]} cuts
+ */
+export function joinGradeWindows(cuts) {
+  /** @type {Map<string, typeof cuts>} */
+  const byLook = new Map();
+  for (const cut of cuts) {
+    const key = JSON.stringify([cut.grade.file, cut.look ?? cut.grade.luts]);
+    const list = byLook.get(key);
+    if (list) list.push(cut);
+    else byLook.set(key, [cut]);
+  }
+  const joined = [];
+  for (const list of byLook.values()) {
+    list.sort((a, b) => a.range.from - b.range.from || a.range.to - b.range.to);
+    for (let i = 0; i < list.length;) {
+      const start = i;
+      const range = { ...list[i++].range };
+      while (i < list.length && list[i].range.from < range.to && list[i].range.to - range.from <= 8) {
+        range.to = Math.max(range.to, list[i++].range.to);
+      }
+      if (i - start > 1) for (let j = start; j < i; j++) joined.push({ ...list[j], range });
+    }
+  }
+  return joined;
+}
+
+/**
+ * @param {{from:number,to:number}} range @param {number} first @param {number} last
+ * @param {number[]} pts nondecreasing source timestamps, in seconds
+ */
+export function cutGradeWindow(range, first, last, pts) {
+  if (!pts.length || Math.abs(pts[0]) > 0.001 || !(first >= range.from && first <= last && last < range.to)) return null;
+  const lower = (/** @type {number} */ at) => {
+    let a = 0, b = pts.length;
+    while (a < b) {
+      const mid = (a + b) >>> 1;
+      if (pts[mid] < at) a = mid + 1;
+      else b = mid;
+    }
+    return a;
+  };
+  const begin = lower(first), end = lower(last);
+  if (begin === pts.length || end === pts.length) return null;
+  const from = Math.max(range.from, Math.floor(pts[Math.max(0, begin - 2)]));
+  const to = Math.min(range.to, Math.floor(pts[Math.min(pts.length - 1, end + 1)]) + 1);
+  return from < to ? { from, to } : null;
 }

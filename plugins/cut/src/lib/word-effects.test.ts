@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readVtt, writeVtt, cueCss } from '@promptcut/film/page';
 import { cueRule } from '@promptcut/film/page';
-import { WORD_EFFECTS, wordEffectOf, withWordColor, withWordEffect } from './word-effects.ts';
+import { needsWordTimes, withMissingWordTimes, WORD_EFFECTS, wordEffectOf, withWordColor, withWordEffect } from './word-effects.ts';
 
 const VTT = readVtt('WEBVTT\n\nSTYLE\n::cue { color: #fff; }\n::cue(:past) { color: #ff0; }\n\nc1\n00:00:00.000 --> 00:00:02.000\n<00:00:00.000>Hi <00:00:01.000>you\n');
 
@@ -26,4 +26,19 @@ test('a word effect is the track\'s CSS of its words said and not said yet, its 
   assert.equal(wordEffectOf(none).id, 'none');
   assert.doesNotMatch(none.styles.join('\n'), /wfx-|:past|:future/);
   for (const e of WORD_EFFECTS) assert.equal(wordEffectOf(withWordEffect(VTT, e.id)).id, e.id, e.id);
+});
+
+test('word effects on mixed captions keep the recorded timing, tags and line breaks', () => {
+  const extra = { ...VTT.cues[0]!, id: 'c2', start: 2, end: 4, text: '<v May><i>Hi &amp; bye</i>\n你好</v>' };
+  const mixed = { ...VTT, cues: [...VTT.cues, extra] };
+  assert.deepEqual(mixed.cues.map(needsWordTimes), [false, true]);
+  assert.deepEqual(withWordEffect(mixed, 'none').cues, mixed.cues);
+  const pop = withWordEffect(mixed, 'pop');
+  assert.deepEqual(pop.cues[0], mixed.cues[0]);
+  const edited = pop.cues[1]!.text;
+  assert.equal(edited.match(/<\d+:/g)?.length, 5);
+  assert.equal(edited.replace(/<[\d:.]+>/g, ''), extra.text);
+  assert.deepEqual(withMissingWordTimes(pop).cues, pop.cues);
+  assert.deepEqual(withWordEffect(pop, 'fade').cues, pop.cues);
+  assert.deepEqual(withWordEffect(pop, 'none').cues, pop.cues);
 });

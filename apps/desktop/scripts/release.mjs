@@ -2,6 +2,7 @@
  * Build the app people install: `pnpm --filter @promptcut/desktop release` (`--arch=x64` for Intel Macs, default this
  * Mac's; `--unsigned` for a local try;
  * `--preview` for "Promptcut Preview", an app of its own to try a build in).
+ * `--discard-stage` frees the temporary copies after packing, before making the DMG and ZIP.
  *
  * Promptcut builds use product.json. It ships without an update feed. Its `desktop.dodo` and `desktop.updatesUrl` (the
  * license and the release server, src/licensing.mjs and src/updates.mjs) go in with it; release-publish.mjs
@@ -127,6 +128,11 @@ cpSync(productFile, join(stage, 'node_modules/promptcut/product.json'));
 
 /* 2b. ffmpeg, Whisper, the headless browser and Node, for the platform and chip built for */
 const runtime = join(work, 'runtime');
+if (arch === 'arm64') {
+  for (const script of ['release-camera.sh', 'release-master.sh']) {
+    run('/bin/bash', [join(protocol, 'native', script), join(runtime, 'camera'), arch]);
+  }
+}
 const { ffmpegDownloadable, fetchFfmpeg } = await import(pathToFileURL(join(desktop, 'src/ffmpeg-runtime.mjs')).href);
 const platform = 'darwin';
 if (ffmpegDownloadable(platform, arch)) await fetchFfmpeg(join(runtime, 'ffmpeg'), { platform, arch, license: true });
@@ -135,6 +141,9 @@ cpSync(buildWhisper(arch), join(runtime, 'whisper'), { recursive: true });
 run(process.execPath, [join(stage, 'node_modules/playwright-core/cli.js'), 'install', 'chromium-headless-shell'], {
   env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: arch === 'arm64' ? 'mac15-arm64' : 'mac15' },
 });
+// Playwright's install bookkeeping points back to this machine's
+// node_modules. The packaged browser only needs its executable and data.
+rmSync(join(runtime, 'ms-playwright', '.links'), { recursive: true, force: true });
 const node = await fetchNode(join(runtime, 'node'), { platform, arch });
 if (!nodeSignedByItsMakers(node)) throw new Error(`${node} is not the Node the Node.js Foundation signed.`);
 /* what that Node runs, which it reads only outside the archive */
@@ -156,6 +165,13 @@ await builder.build({
     afterPack: (context) => {
       strictTransport(join(context.appOutDir, `${NAME}.app`, 'Contents/Info.plist'));
       if (!unsigned) signNode(context);
+      // Only one target architecture per invocation. Once the application is
+      // assembled, its dependencies and runtime no longer need staging copies.
+      if (process.argv.includes('--discard-stage')) {
+        rmSync(join(stage, 'node_modules'), { recursive: true, force: true });
+        rmSync(runtime, { recursive: true, force: true });
+        if (/^[\w.-]+\.tgz$/.test(packed)) rmSync(join(work, packed), { force: true });
+      }
     },
     /* unsigned on a Mac: signed ad hoc, whole, before the .dmg and .zip are made. Electron's fuses are written into
        its framework after the linker signed it, and an Apple chip kills a program whose pages no longer match its

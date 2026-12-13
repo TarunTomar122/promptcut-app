@@ -47,3 +47,37 @@ export function inTurn(): <T>(task: () => T | Promise<T>) => Promise<T> {
     return run;
   };
 }
+
+/** One history turn may write a caption file, the film, then roll back the
+ * caption file. A reader waiting on just one of those writes can see half an
+ * edit. Keep the turn pending until all its writes and queued turns finish. */
+export function historyWrites(onBusy: (busy: boolean) => void, onError: (error: unknown) => void) {
+  const turn = inTurn();
+  let pending: Promise<boolean> | null = null;
+  let ok = true;
+  function submit(task: () => Promise<boolean>) {
+    if (!pending) {
+      ok = true;
+      onBusy(true);
+    }
+    const current = turn(async () => {
+      // A refused step is still on the stack. Don't retry it with a queued keypress.
+      if (ok) {
+        try { ok = await task(); }
+        catch (error) { ok = false; onError(error); }
+      }
+      return ok;
+    });
+    pending = current;
+    void current.then(() => {
+      if (pending !== current) return;
+      pending = null;
+      onBusy(false);
+    });
+  }
+  async function settled() {
+    while (pending) if (!await pending) return false;
+    return true;
+  }
+  return { submit, settled, busy: () => pending !== null };
+}

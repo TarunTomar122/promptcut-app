@@ -19,7 +19,7 @@
  * A proxy is kept for as long as it is used: each says when it was last used and what it is a proxy of, and the ones no
  * one used for a month, or whose footage changed since, are swept away (sweepProxies, src/cache-sweep.mjs).
  *
- * A video longer than LONG_S of which the film plays some parts (an hour's interview, a meeting's recording) gets a
+ * A recording of which the film plays only a short excerpt (an hour's interview, a meeting's recording) gets a
  * proxy of those parts alone (its frames where they are in the file, src/seekable.mjs writeParts): seconds to make
  * where all of it took minutes and a gigabyte, beside an export begun meanwhile. The preview asks for a clip's video
  * with the part it plays (`?pc-time=`, timeline.mjs), and is given this proxy only when the part is in it (partsProxy):
@@ -145,7 +145,7 @@ export function readyProxy(/** @type {string} */ root, /** @type {string} */ rel
 /** The name of a proxy of `parts` of a video (its base, proxyFile). @param {string} base @param {[number, number][]} parts */
 const partsName = (base, parts) => `${base}-p${createHash('sha1').update(JSON.stringify(parts)).digest('hex').slice(0, 8)}`;
 
-/** @type {Map<string, { at: number, found: { file: string, parts: [number, number][] }[] }>} each video's proxies of parts, as last looked for (by its base) */
+/** @type {Map<string, { at: number, modified: number, found: { file: string, parts: [number, number][] }[] }>} each video's proxies of parts, as last looked for (by its base) */
 const partsSeen = new Map();
 /**
  * A proxy of parts of `rel` at `height` holding all of [`from`, `to`] (source seconds: the part a clip plays), when one
@@ -157,8 +157,13 @@ export function partsProxy(root, rel, height, from, to) {
   try {
     const { base, note } = proxyFile(root, rel, height);
     let seen = partsSeen.get(base);
-    if (!seen || Date.now() - seen.at > 2000) {
-      const dir = proxiesDir(root), name = `${basename(base)}-p`;
+    // The media server is another worker. In particular it may have just
+    // cached a miss when Studio signals that a short conversion has finished.
+    const dir = proxiesDir(root);
+    const modified = statSync(dir, { throwIfNoEntry: false })?.mtimeMs;
+    if (modified === undefined) return null;
+    if (!seen || modified !== seen.modified || Date.now() - seen.at > 2000) {
+      const name = `${basename(base)}-p`;
       /** @type {{ file: string, parts: [number, number][] }[]} */
       const found = [];
       for (const entry of readdirSync(dir)) {
@@ -168,7 +173,7 @@ export function partsProxy(root, rel, height, from, to) {
           if (Array.isArray(parts)) found.push({ file: join(dir, entry), parts });
         } catch { /* its note not written yet */ }
       }
-      seen = { at: Date.now(), found };
+      seen = { at: Date.now(), modified, found };
       partsSeen.set(base, seen);
     }
     const hit = seen.found.find(({ parts }) => parts.some(([a, b]) => from >= a - 1e-3 && to <= b + 1e-3));
@@ -209,7 +214,7 @@ export function sweepProxies(root, options) {
  * @typedef {{ state: 'waiting' | 'making' | 'ready' | 'failed', ratio?: number, needed?: true, reason?: string }} ProxyState
  */
 
-/** Proxies asked for and not made yet, and what became of each (by its file). @type {Map<string, ProxyState & { make?: (signal: AbortSignal) => Promise<void>, stop?: AbortController }>} */
+/** Proxies asked for and not made yet, and what became of each (by its file). @type {Map<string, ProxyState & { make?: (signal: AbortSignal) => Promise<void>, stop?: AbortController, onReady?: () => void }>} */
 const jobs = new Map();
 /** The footage the editor's browser does not decode (by its file): played from its proxy whether proxies are on or not. */
 const undecoded = new Set();
@@ -255,6 +260,7 @@ async function drain() {
           delete job.stop;
         } else {
           job.state = 'failed';
+          delete job.onReady;
           job.reason = reasonOf(e);
           delete job.make;
           delete job.stop;
@@ -264,6 +270,8 @@ async function drain() {
           delete job.make;
           delete job.stop;
           jobs.delete(out);
+          // The file and its coverage record are both visible at this point.
+          try { job.onReady?.(); } catch { /* the next poll also sees it */ }
         }
         activeWorkers -= 1;
         void drain();
@@ -334,15 +342,14 @@ export async function playChecks(root, rels) {
  * What the preview needs for the project's videos `rels` at `height`: a proxy made for each heavy one while proxies are
  * `on`, and for each the editor's browser does not decode (`undecoded`, remembered for the rest of this launch) on or
  * off, those first (asked for when not made yet). Returns the state of each; the others are left out. `played`: what
- * the film plays of each video (source seconds, `[from, to]` each; null for all of it), for a proxy of the parts of a
- * long one (LONG_S).
+ * the film plays of each video (source seconds, `[from, to]` each; null for all of it), for a proxy of just the parts the timeline uses. onReady wakes a blocked preview when its copy is ready.
  * @param {string} root @param {string[]} rels @param {number} height
- * @param {{ on?: boolean, undecoded?: string[], played?: Map<string, [number, number][] | null> }} [options]
+ * @param {{ on?: boolean, undecoded?: string[], played?: Map<string, [number, number][] | null>, onReady?: () => void }} [options]
  * @returns {Promise<Record<string, ProxyState>>}
  */
-export async function ensureProxies(root, rels, height, { on = true, undecoded: told = [], played } = {}) {
+export async function ensureProxies(root, rels, height, { on = true, undecoded: told = [], played, onReady } = {}) {
   lighten = on;
-  return queueProxies(root, rels, height, on, told, played);
+  return queueProxies(root, rels, height, on, told, played, onReady);
 }
 
 /** A direct player's compatibility copy, independent of the timeline's performance setting. */
@@ -351,8 +358,8 @@ export async function ensurePlayback(/** @type {string} */ root, /** @type {stri
   return states[rel] ?? { state: 'failed', needed: true };
 }
 
-/** @param {string} root @param {string[]} rels @param {number} height @param {boolean} on @param {string[]} told @param {Map<string, [number, number][] | null>} [played] */
-async function queueProxies(root, rels, height, on, told, played) {
+/** @param {string} root @param {string[]} rels @param {number} height @param {boolean} on @param {string[]} told @param {Map<string, [number, number][] | null>} [played] @param {() => void} [onReady] */
+async function queueProxies(root, rels, height, on, told, played, onReady) {
   /** @type {Record<string, ProxyState>} */
   const states = Object.create(null);
   const videos = rels.filter((rel) => clipKind(rel) === 'video');
@@ -380,10 +387,17 @@ async function queueProxies(root, rels, height, on, told, played) {
     const mark = needed ? { needed: /** @type {const} */ (true) } : {};
     if (existsSync(out)) { markUsed(out, note); states[rel] = { state: 'ready', ...mark }; continue; }
     const seconds = Number(facts.duration) > 0 ? Number(facts.duration) : 0;
-    /* a long video the film plays parts of, which the editor's browser decodes as it is: a proxy of those parts (a clip
-       past them plays its file, partsProxy) */
-    const wanted = !needed && !alpha && seconds > LONG_S && played?.get(rel) ? partsOf(/** @type {[number, number][]} */ (played.get(rel)), seconds) : null;
-    const parts = wanted && wanted.reduce((n, [a, b]) => n + b - a, 0) <= LONG_S ? wanted : null;
+    // A short excerpt from a phone recording can block the viewer while
+    // the entire source is converted. Only the timeline asks for pc-time.
+    // Direct playback and proxy-off compatibility still need the whole file.
+    const spans = played?.get(rel);
+    const wanted = on && !alpha && seconds >= 60 && spans?.length ? partsOf(spans, seconds) : null;
+    const length = wanted?.reduce((n, [a, b]) => n + b - a, 0) ?? Infinity;
+    // Keep the established policy for long decodable videos. Otherwise
+    // require a substantial saving and coverage of every rounded request.
+    const brief = length <= seconds / 4 && spans?.every(([a, b]) => a >= 0 && a <= b && Math.ceil(b) <= seconds);
+    let parts = length <= LONG_S && (brief || (!needed && seconds > LONG_S)) ? wanted : null;
+    if (parts && jobs.get(`${partsName(base, parts)}.mp4`)?.state === 'failed') parts = null;
     const target = parts ? `${partsName(base, parts)}.mp4` : out;
     const said = parts ? { ...note, parts } : note;
     if (parts) {
@@ -393,7 +407,14 @@ async function queueProxies(root, rels, height, on, told, played) {
         jobs.delete(key);
         other.stop?.abort();
       }
-      if (existsSync(target)) { markUsed(target, said); states[rel] = { state: 'ready' }; continue; }
+      if (existsSync(target)) { markUsed(target, said); states[rel] = { state: 'ready', ...mark }; continue; }
+      // A trim inside the current picture needs no more conversion. Check
+      // the same rounded seconds as the media request, including both ends.
+      if (needed && spans?.length && spans.length <= 16 &&
+          spans.every(([a, b]) => partsProxy(root, rel, height, Math.floor(a), Math.ceil(b)))) {
+        states[rel] = { state: 'ready', ...mark };
+        continue;
+      }
     }
     /* asked for once; one that failed (footage ffmpeg cannot read) is said, not tried again and again */
     let job = jobs.get(target);
@@ -408,7 +429,10 @@ async function queueProxies(root, rels, height, on, told, played) {
       jobs.set(target, fresh);
       job = fresh;
     }
-    if (needed) job.needed = true;
+    if (needed) {
+      job.needed = true;
+      if (onReady) job.onReady = onReady;
+    }
     states[rel] = { state: job.state, ...mark, ...(job.state === 'making' ? { ratio: job.ratio ?? 0 } : {}), ...(job.reason ? { reason: job.reason } : {}) };
   }
   stopLightening();
@@ -546,4 +570,32 @@ async function make(abs, out, size, fps, seconds, progress, encoder, decoding, s
       fail(stopped ?? new Error(err.trim() || `ffmpeg exit ${code}`));
     });
   });
+}
+
+
+/**
+ * A take can appear hundreds of times, including as its own sound. Check each
+ * distinct path once per request and keep its count even after a whole-file use.
+ * @param {{path: string, time: [number, number] | null}[]} clips
+ * @param {(path: string) => boolean} allowed
+ */
+export function playedVideos(clips, allowed) {
+  /** @type {Map<string, number>} */
+  const uses = new Map();
+  /** @type {Map<string, [number, number][] | null>} */
+  const played = new Map();
+  const skipped = new Set();
+  for (const { path, time } of clips) {
+    if (skipped.has(path)) continue;
+    if (!uses.has(path) && (clipKind(path) !== 'video' || !allowed(path))) {
+      skipped.add(path);
+      continue;
+    }
+    uses.set(path, (uses.get(path) ?? 0) + 1);
+    const parts = played.get(path);
+    if (!time) played.set(path, null);
+    else if (parts === undefined) played.set(path, [time]);
+    else parts?.push(time);
+  }
+  return { uses, played };
 }

@@ -5,9 +5,11 @@ import { X } from 'lucide-react';
 import {
   $getNodeByKey,
   $getSelection,
+  $nodesOfType,
   $setSelection,
   DecoratorNode,
   type BaseSelection,
+  type LexicalEditor,
   type LexicalNode,
   type NodeKey,
   type SerializedLexicalNode,
@@ -21,6 +23,45 @@ type SerializedPromptReferenceNode = Spread<
   { reference: PromptReference },
   SerializedLexicalNode
 >;
+
+// The inspector covers the chat pane during timeline edits. Keep the draft and
+// its tokens up to date immediately, but avoid mounting a React portal per clip
+// until Chat is exposed. A selection can change or disappear in the meantime.
+const covered = new WeakMap<LexicalEditor, MutationObserver>();
+
+export function stopDeferringPills(editor: LexicalEditor): void {
+  covered.get(editor)?.disconnect();
+  covered.delete(editor);
+}
+
+export function deferCoveredPills(editor: LexicalEditor): void {
+  if (covered.has(editor)) return;
+  const root = editor.getRootElement();
+  if (!root?.closest('#pc-chat')) return;
+  const doc = root.ownerDocument;
+  const inspector = () => doc.querySelector('body > [data-inspector-in-chat]');
+  if (root.contains(doc.activeElement) || !inspector()) return;
+
+  const reveal = () => {
+    if (covered.get(editor) !== observer || inspector()) return;
+    stopDeferringPills(editor);
+    if (!root.isConnected) return;
+    editor.update(() => {
+      const mounted = editor.getDecorators();
+      for (const node of $nodesOfType(PromptReferenceNode)) {
+        if (!mounted[node.getKey()]) node.markDirty();
+      }
+    }, { tag: ['skip-dom-selection', 'history-merge'] });
+  };
+  const observer = new MutationObserver(() => {
+    if (inspector()) return;
+    // Switching tabs keeps the selection. Closing settings via Escape also
+    // clears empty drafts, so let that selection update run before mounting.
+    requestAnimationFrame(reveal);
+  });
+  observer.observe(doc.body, { childList: true });
+  covered.set(editor, observer);
+}
 
 /**
  * A reference node: the caret cannot enter it, an arrow key steps over it, and one
@@ -88,7 +129,8 @@ export class PromptReferenceNode extends DecoratorNode<React.JSX.Element> {
     return this.__reference;
   }
 
-  decorate(): React.JSX.Element {
+  decorate(editor: LexicalEditor): React.JSX.Element | null {
+    if (covered.has(editor)) return null;
     return <PromptReferencePill nodeKey={this.getKey()} reference={this.__reference} />;
   }
 }

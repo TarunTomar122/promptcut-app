@@ -5,10 +5,10 @@
  * title: it holds its last frame) lasts the clip's length, whatever length it came with. A picture is replaced by a picture (a video, a still, a page), a sound by a sound (a sound file, or a
  * video's own sound).
  */
-import { filmSrcIsPage, filmSrcIsStill, filmSrcKind } from '@promptcut/film/page';
+import { declared, filmSrcIsPage, filmSrcIsStill, filmSrcKind, withDeclarations } from '@promptcut/film/page';
 import { type Clip, type PropValue } from '@promptcut/film/page';
 
-export type ReplaceFile = { path: string; kind: string; durationMs?: number; endless?: boolean };
+export type ReplaceFile = { path: string; kind: string; durationMs?: number; endless?: boolean; effect?: Pick<Clip, 'attrs' | 'style'> };
 
 export type ReplacePlan =
   | { edits: { prop: string; value: PropValue }[]; shortMs: number }
@@ -49,6 +49,18 @@ export function replaceClip(clip: Clip, durMs: number, file: ReplaceFile): Repla
     shortMs = Math.max(0, Math.round((wanted - plays) / speed));
     edits.push({ prop: 'time', value: [0, secs(plays)] });
     if (page) edits.push({ prop: 'speed', value: null }, { prop: 'volume', value: null });
+  }
+  /* A library effect owns its inspector controls and may require screen blending. Keep the
+     person's positioning, opacity, custom blend and fades. */
+  if (page && file.effect) {
+    const props = file.effect.attrs?.['data-props'];
+    if (props !== clip.attrs?.['data-props']) edits.push({ prop: 'props', value: props ?? null });
+    const key = 'mix-blend-mode';
+    const was = declared(clip.style ?? '', key);
+    const blend = declared(file.effect.style ?? '', key);
+    if ((!was || was === 'screen') && was !== blend) {
+      edits.push({ prop: 'style', value: withDeclarations(clip.style ?? '', { [key]: blend ?? null }) || null });
+    }
   }
   /* a page's tweaks are of that page's elements: another file has none of them. Its fades (the entry without `at`) are
      the clip's own, and stay */

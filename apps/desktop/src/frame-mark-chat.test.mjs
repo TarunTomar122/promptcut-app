@@ -6,8 +6,10 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fakeNative } from './chat-window.fixture.mjs';
 import { chromium } from 'playwright-core';
 /* the film plugin's own writer of film.html (the app has the plugin as a folder, not as a package) */
+import { writeMarkers } from '../../../plugins/film/markers.mjs';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { openProject } from 'promptcut/kernel/server/projects';
 import { startStudio } from 'promptcut/server';
@@ -18,60 +20,7 @@ const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: '
 /* screenshots of each step, when asked for (a folder) */
 const SHOTS = process.env.PROMPTCUT_TEST_SHOTS || null;
 
-/**
- * The preload's `promptcutNative` (src/preload.cjs), as little as the window needs to show a project and its chat:
- * nothing of the app runs (no agents, no IPC); a pasted file is "kept" (told to the test, window.__kept). Run in the
- * page (its source is put there as it is).
- */
-function fakeNative() {
-  const stop = () => () => {};
-  const conversations = { current: null, sessions: [] };
-  /* any part not written out: `on…` listens (and never hears), anything else answers nothing */
-  const rest = (path) => new Proxy({}, {
-    get(target, key) {
-      if (typeof key !== 'string' || key === 'then') return undefined;
-      if (key in target) return target[key];
-      return () => (key.startsWith('on') ? () => {} : Promise.resolve(undefined));
-    },
-  });
-  const part = (path, own) => Object.assign(rest(path), own);
-  const native = {
-    platform: 'darwin',
-    hello: async () => ({ flavor: 'test', version: '0.0.0', ffmpeg: true, update: null, chatOpen: true, chatWidth: 420, chatMin: 340, studioMin: 640, fullScreen: false }),
-    pathForFile: () => '',
-    revealPath: async () => {},
-    pickFolder: async () => null,
-    capture: async () => null,
-    conversations: part('conversations', {
-      list: async () => conversations, listMany: async (ids) => Object.fromEntries(ids.map((id) => [id, conversations])),
-      open: async () => {}, onSelect: stop, edit: async () => true, onEdit: stop, publish: () => {}, onChanged: stop,
-    }),
-    tabs: part('tabs', { list: async () => [], onChange: stop, onPick: stop, onCovered: stop }),
-    agents: part('agents', { list: async () => [], onChange: stop, refreshModels: async () => [] }),
-    connectors: part('connectors', { list: async () => [], onChange: stop }),
-    localAgents: part('localAgents', { list: async () => [], running: async () => [], onEvent: stop }),
-    chat: part('chat', {
-      load: async () => null,
-      unsaved: async () => [],
-      describePaths: async (paths) => paths.map(() => ({ error: 'not here' })),
-      /* the composer keeps a pasted file in the project (desktop-attachments `add`) */
-      saveAttachment: async (project, name, bytes, options) => {
-        await window.__kept({ project, name, size: bytes.byteLength, picture: options?.picture === true });
-        return { path: `${project}/.promptcut/attachments/${name}` };
-      },
-    }),
-    skills: part('skills', { list: async () => null, texts: async () => [], changed: async () => {} }),
-    learnings: part('learnings', { list: async () => ({ rules: [], proposals: [] }), onChange: stop }),
-    prefs: { get: async () => ({}), set: async () => {}, onChange: stop },
-    browser: part('browser', { onState: stop, onFocusAddress: stop }),
-    saveLayout: () => {}, setTheme: () => {}, setLanguage: () => {},
-    onFullScreen: stop, onToggleChat: stop, onOpenSettings: stop, onStudioBrowser: stop, onFfmpeg: stop, onUpdate: stop,
-    retryFfmpeg: async () => {}, restartToUpdate: async () => ({ ok: false }), updateState: async () => null, checkForUpdate: async () => null,
-  };
-  return part('native', native);
-}
-
-test('the app\'s window: a paused frame, a box drawn on it, Send → the composer has the frame as a picture, its moment after it', { timeout: 240_000, skip: (!hasFfmpeg && 'no ffmpeg') || (!existsSync(join(SHELL, 'index.html')) && 'the shell is not built') }, async () => {
+test('the app\'s window: a paused frame, a box drawn on it, Send → the composer has the frame as a picture, its moment after it', { timeout: 240_000, skip: (!hasFfmpeg && 'no ffmpeg') || (!existsSync(join(SHELL, 'index.html')) && 'the shell is not built') }, async (t) => {
   const scratch = await mkdtemp(join(tmpdir(), 'pc-frame-mark-chat-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((name) => [`PROMPTCUT_${name}`, process.env[`PROMPTCUT_${name}`]]));
@@ -82,6 +31,8 @@ test('the app\'s window: a paused frame, a box drawn on it, Send → the compose
     await mkdir(join(root, 'assets'), { recursive: true });
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=960x540:rate=25:duration=4', '-pix_fmt', 'yuv420p', join(root, 'assets', 'clip.mp4')]);
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 960, h: 540 }, tracks: [{ clips: [{ id: 'clip', src: 'assets/clip.mp4', time: [0, 4] }] }] }));
+    await writeMarkers(root, [{ id: 'free', name: 'First glimpse', t: 1.1, end: 3.05, color: 'yellow',
+      spot: { kind: 'idea', note: 'An optional idea.' } }]);
     const filmBefore = await readFile(join(root, 'film.html'), 'utf8');
     const project = await openProject(root);
     /* another project, for the chat to move to */
@@ -92,6 +43,10 @@ test('the app\'s window: a paused frame, a box drawn on it, Send → the compose
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: SHELL });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 860 }, locale: 'en-US', reducedMotion: 'reduce' });
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      return [studio.origin, studio.pagesOrigin, studio.pluginOrigin].includes(url.origin) || ['blob:', 'data:'].includes(url.protocol) ? route.continue() : route.abort();
+    });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     if (process.env.PROMPTCUT_TEST_DEBUG) {
@@ -146,6 +101,85 @@ test('the app\'s window: a paused frame, a box drawn on it, Send → the compose
     assert.ok(kept[0].size > 1000);
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), filmBefore, 'nothing written in the film');
     assert.equal(kept[0].picture, true, 'kept as a picture Studio handed over (checked again where it is kept)');
+    await t.test('B-roll waits for explicit retry and sends its own range while the frame and draft stay put', async () => {
+      await page.locator('[data-idea=broll]').press('Enter');
+      await page.waitForFunction(() => /Add B-roll/.test(document.querySelector('[data-prompt-editor]')?.textContent));
+      const draft = await composer.textContent();
+      assert.match(draft, /frame-0m0s.png/);
+      assert.match(draft, /at 0:00/);
+      assert.ok(await page.locator('[data-composer-action]').isDisabled(), 'no connected agent');
+      await composer.press('Enter');
+      await page.locator('[data-marker=free]').press('Enter');
+      const direction = page.locator('#spot-direction');
+      await direction.fill('Show the moon.', { timeout: 5000 });
+      await shot('chat-4-direction');
+      await page.locator('[data-chat-side-tab=chat]').press('Enter');
+      const settings = page.locator('[data-chat-side-pill]');
+      assert.equal(await settings.innerText(), 'B-roll');
+      await settings.press('Enter');
+      assert.equal(await direction.inputValue(), 'Show the moon.');
+      await page.locator('[data-spot-make]').press('Enter');
+      const pending = page.locator('[data-unsent-request]');
+      await pending.waitFor({ timeout: 5000 });
+      await shot('chat-5-pending');
+      assert.match(await pending.innerText(), /1.1–3.05 s/);
+      assert.equal(await composer.textContent(), draft);
+      await page.evaluate(() => window.connectTestAgent());
+      const send = page.getByRole('button', { name: 'Send request', exact: true });
+      await send.waitFor({ timeout: 5000 });
+      await shot('chat-6-retry');
+      assert.deepEqual(await page.evaluate(() => window.sent), [], 'reconnecting does not submit');
+      await send.press('Enter');
+      await pending.waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => window.sent.length);
+      const sent = await page.evaluate(() => window.sent);
+      await shot('chat-7-sent');
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].pictures, 0);
+      assert.match(sent[0].text, /Show the moon/);
+      assert.match(sent[0].text, /GIFs/);
+      assert.match(sent[0].text, /film.html#t=1.1,3.05/);
+      assert.match(sent[0].text, /1.100–3.050 s, keep edits inside this section/);
+      assert.doesNotMatch(sent[0].text, /frame-0m|at 0:00|Add B-roll|optional idea/);
+      assert.equal(await composer.textContent(), draft);
+      assert.equal(await readFile(join(root, 'film.html'), 'utf8'), filmBefore);
+    });
+    await t.test('offline requests stay distinct and repeating one after reconnect retires just that notice', async () => {
+      const draft = await composer.textContent();
+      const online = (value) => page.evaluate((connected) => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => connected });
+        window.dispatchEvent(new Event(connected ? 'online' : 'offline'));
+      }, value);
+      const ask = async (words) => {
+        await page.locator('[data-marker=free]').press('Enter');
+        await page.locator('#spot-direction').fill(words, { timeout: 5000 });
+        await page.locator('[data-spot-make]').press('Enter');
+      };
+      const pending = page.locator('[data-unsent-request]');
+      const send = page.getByRole('button', { name: 'Send request', exact: true });
+      await online(false);
+      await ask('Start in monochrome.');
+      await pending.waitFor({ timeout: 5000 });
+      assert.ok(await send.isDisabled());
+      await ask('Start in monochrome.');
+      await ask('Then reveal the colour photo.');
+      await page.getByText('2 unsent requests', { exact: true }).waitFor({ timeout: 5000 });
+      assert.match(await pending.innerText(), /Start in monochrome/);
+      await online(true);
+      await page.waitForFunction(() => document.querySelector('[data-composer-action]:enabled'), null, { timeout: 5000 });
+      assert.equal(await page.evaluate(() => window.sent.length), 1, 'only the earlier connected request was sent');
+      await ask('Start in monochrome.');
+      await pending.filter({ hasText: 'Then reveal' }).waitFor({ timeout: 5000 });
+      await page.waitForFunction(() => window.sent.length === 2, null, { timeout: 5000 });
+      await send.press('Enter');
+      await pending.waitFor({ state: 'hidden', timeout: 5000 });
+      await page.waitForFunction(() => window.sent.length === 3, null, { timeout: 5000 });
+      const sent = await page.evaluate(() => window.sent.slice(1));
+      assert.match(sent[0].text, /Start in monochrome/);
+      assert.match(sent[1].text, /Then reveal/);
+      assert.equal(await composer.textContent(), draft);
+      assert.equal(await readFile(join(root, 'film.html'), 'utf8'), filmBefore);
+    });
     /* the chat moves to another project: the frame's preview is let go */
     assert.equal(await page.evaluate(() => window.frameUrls.size), 1, 'shown from its bytes while in the composer');
     await page.evaluate((path) => history.pushState(null, '', path), `/projects/${otherProject.id}?key=${studio.key}`);

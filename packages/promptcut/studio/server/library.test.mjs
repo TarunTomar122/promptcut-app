@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bundledLut, builtInRoot, libraryFavorites, libraryFile, libraryIndex, setLibraryFavorites } from './library.mjs';
+import { bundledLut, builtInRoot, effectTile, libraryFavorites, libraryFile, libraryIndex, setLibraryFavorites } from './library.mjs';
 import { findInLibrary, previewOf, searchLibrary } from '../../src/library-search.mjs';
 import { takeSaved } from './saved.mjs';
 
@@ -202,5 +202,17 @@ test('skill favorites survive saving and reading without a catalog or the projec
   } finally {
     if (before === undefined) delete process.env.PROMPTCUT_SHARED_HOME; else process.env.PROMPTCUT_SHARED_HOME = before;
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('the Effects drawer can hold each local tile without running the standalone animation loop', () => {
+  const effects = index.items.filter(item => item.cat === 'effect' && item.kind === 'page');
+  assert.ok(effects.length);
+  for (const item of effects) {
+    const html = readFileSync(libraryFile(item.id + '/files/' + item.src), 'utf8');
+    const still = effectTile(html);
+    assert.match(still, /window\.filmHost = true;/, item.id);
+    assert.ok(still.indexOf('window.filmHost = true;') < still.indexOf('if (!window.filmHost)'), item.id);
+    assert.ok(still.includes('animation.pause()'));
   }
 });

@@ -216,12 +216,12 @@ export const inputProblems = (action, input) => checkJson(input, action.input);
  * Run an action with an input: checked by its schema, asked of the person first when it spends or sends (`confirmed`),
  * run as its plugin's code (Promptcut's own here, anyone else's apart), its answer as it gives it.
  * @param {Action} action @param {unknown} input
- * @param {{ project?: string | null, cwd?: string, run?: string, say?: (line: string) => void, confirmed?: boolean, apart?: boolean }} [context]
+ * @param {{ project?: string | null, cwd?: string, run?: string, say?: (line: string) => void, confirmed?: boolean, apart?: boolean, studio?: object }} [context]
  *   `apart`: in a process of its own even when it is Promptcut's own, in `cwd` (Studio runs them so: what works on the
  *   folder it runs in, the film's look, works on the project's)
  * @returns {Promise<Answer>}
  */
-export async function runAction(action, input, { project = null, cwd = process.cwd(), run = 'promptcut', say = (line) => console.error(line), confirmed = false, apart = false } = {}) {
+export async function runAction(action, input, { project = null, cwd = process.cwd(), run = 'promptcut', say = (line) => console.error(line), confirmed = false, apart = false, studio } = {}) {
   const problems = inputProblems(action, input ?? {});
   if (problems.length) return { ok: false, usage: true, lines: problems.map((p) => `${action.id}: ${p}`) };
   if ((action.effects === 'spend' || action.effects === 'send') && !confirmed) {
@@ -233,7 +233,7 @@ export async function runAction(action, input, { project = null, cwd = process.c
   const module = await import(pathToFileURL(action.run.file).href);
   const fn = module[action.run.export];
   if (typeof fn !== 'function') return { ok: false, lines: [`${action.id}: ${action.run.file} exports no function ${action.run.export}`] };
-  return answerOf(await fn(input ?? {}, context), action);
+  return answerOf(await fn(input ?? {}, studio ? { ...context, studio } : context), action);
 }
 
 /** An answer as an action gives it, kept to its shape. @param {unknown} raw @param {Action} action @returns {Answer} */

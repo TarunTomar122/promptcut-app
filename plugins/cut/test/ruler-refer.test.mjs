@@ -75,13 +75,15 @@ test('with the app\'s chat, a ruler click moves the playhead and a ⌘-click (Ct
     await page.locator('[data-timeline] [aria-label="Clear range"]').click();
     await page.locator('[data-timeline-range]').waitFor({ state: 'detached' });
     await page.evaluate(() => { window.referred = []; });
-    /* so does a plain drag across a clip not selected (a part of it, not the clip), and one on the tracks' empty space */
+    /* Over a clip or an empty track, hold the reference shortcut to mark a range. */
     const clipBox = await page.locator('[data-block-id]').first().boundingBox();
     for (const at of [clipBox.y + clipBox.height / 2, clipBox.y + clipBox.height + 12]) {
+      await page.keyboard.down(key);
       await page.mouse.move(clipBox.x + 20, at);
       await page.mouse.down();
       await page.mouse.move(clipBox.x + 140, at, { steps: 5 });
       await page.mouse.up();
+      await page.keyboard.up(key);
       await page.waitForFunction(() => window.referred.length === 1);
       assert.deepEqual((await referred()).map((r) => r.kind), ['range']);
       assert.equal(await page.locator('[data-block-id][aria-selected="true"], [data-block-id][data-selected]').count(), 0, 'the clip is not selected');
@@ -89,6 +91,27 @@ test('with the app\'s chat, a ruler click moves the playhead and a ⌘-click (Ct
       await page.locator('[data-timeline] [aria-label="Clear range"]').click();
       await page.locator('[data-timeline-range]').waitFor({ state: 'detached' });
       /* the chat hears of the range cleared after a moment (ProjectView's autoRangeRef) */
+      await page.waitForTimeout(400);
+      await page.evaluate(() => { window.referred = []; });
+    }
+    // The blue flag extends right of the playhead. Start at its time, even
+    // when pressing its far edge, and keep selecting if the key comes up first.
+    for (const [selector, offset, delta] of [['[data-playhead-tab]', -3, 130], ['[data-playhead-grab]', 3, -130]]) {
+      const hit = await page.locator(selector).boundingBox();
+      const x = hit.x + (offset < 0 ? hit.width + offset : offset);
+      await page.keyboard.down(key);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + delta, y, { steps: 5 });
+      await page.keyboard.up(key);
+      await page.mouse.up();
+      await page.waitForTimeout(400);
+      assert.equal(await playhead(), clicked, selector + ' must not scrub with the reference key held');
+      assert.equal(await page.locator('[data-timeline-range]').count(), 1);
+      const ranges = await referred();
+      assert.deepEqual(ranges.map(r => r.kind), ['range']);
+      assert.ok(Math.abs(ranges[0].data[delta > 0 ? 'start' : 'end'] * 1000 - clicked) <= 1, 'anchored to the playhead');
+      await page.locator('[data-timeline] [aria-label="Clear range"]').click();
       await page.waitForTimeout(400);
       await page.evaluate(() => { window.referred = []; });
     }
@@ -142,9 +165,9 @@ test('with the app\'s chat, a ruler click moves the playhead and a ⌘-click (Ct
 
     /* cancelling a reference drag clears the preview and cursor without adding another pill */
     await page.keyboard.down(key);
-    await page.mouse.move(ruler.x + 40, y);
+    await page.mouse.move(ruler.x + 220, y);
     await page.mouse.down();
-    await page.mouse.move(ruler.x + 140, y, { steps: 5 });
+    await page.mouse.move(ruler.x + 320, y, { steps: 5 });
     await draft.waitFor({ state: 'visible' });
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await draft.waitFor({ state: 'hidden' });

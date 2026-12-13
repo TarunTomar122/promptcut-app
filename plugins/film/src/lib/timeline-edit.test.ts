@@ -627,6 +627,21 @@ test('the model joins a track spread over rows and leaves out drops not written 
   assert.deepEqual(m[0]!.clips.map((c) => [c.inMs, c.speed, c.sourceMs, c.link ?? null]), [[1500, 1, 9000, 'L'], [1500, 2, 9000, null]]);
 });
 
+test('a dip to white below the picture does not move the magnet to its backing track', () => {
+  const row = (index: number, ...sources: string[]): TimelineTrack => ({
+    lane: 'doc-' + index, role: 'video', index, name: null, kind: 'visual', docIndex: index,
+    blocks: sources.map((src, i) => ({
+      id: src, clipId: src, loc: 'film.html#' + index + '.' + i, title: src, kind: 'video',
+      src, startMs: i * 1000, endMs: i * 1000 + 1000,
+    })),
+  });
+  const story = row(0, 'take.mp4');
+  const white = 'transitions/white.html';
+  assert.equal(mainTrackOf(editModelOf([story, row(1, white)])), 0);
+  assert.equal(mainTrackOf(editModelOf([story, row(1, white, 'scene.mp4')])), 1);
+  assert.equal(mainTrackOf(editModelOf([story, row(1, 'scene.mp4', white)])), 1);
+});
+
 /* ── the main track: magnet and linkage ── */
 
 const ON = { magnet: true, linkage: true };
@@ -740,6 +755,34 @@ test('with the magnet a clip put on the main track goes in between; one taken of
   assert.deepEqual(after(m, off), [[['a', 0, 4], ['ov', 20, 22]], [['b', 0, 4]]]);
 });
 
+test('generated B-roll follows either trim edge of its take and stays beside the next cutaway', () => {
+  const m = model(
+    { role: 'video', clips: [['cover', 3, 6, { generatedBroll: true, inMs: 4000 }], ['later', 6, 9, { generatedBroll: true }]] },
+    { role: 'video', clips: [['a', 0, 3], ['b', 3, 6], ['c', 6, 9]] },
+  );
+  for (const edge of ['start', 'end'] as const) {
+    const plan = planRippleTrim(m, ['b'], edge, edge === 'start' ? 1000 : -1000, ON);
+    assert.deepEqual(after(m, plan), [
+      [['cover', 3, 5], ['later', 5, 8]],
+      [['a', 0, 3], ['b', 3, 5], ['c', 5, 8]],
+    ]);
+  }
+});
+
+test('a trim leaves locked, custom-length, hand-added and unlinked overlays alone', () => {
+  const m = model(
+    { locked: true, clips: [['locked', 3, 6, { generatedBroll: true }]] },
+    [['custom', 3, 5.5, { generatedBroll: true }]],
+    [['hand', 3, 6]],
+    { role: 'video', clips: [['a', 0, 3], ['b', 3, 6]] },
+  );
+  assert.deepEqual(after(m, planRippleTrim(m, ['b'], 'end', -1000, ON)).slice(0, 3), [
+    [['locked', 3, 6]], [['custom', 3, 5.5]], [['hand', 3, 6]],
+  ]);
+  m[2]!.clips[0]!.generatedBroll = true;
+  assert.deepEqual(after(m, planRippleTrim(m, ['b'], 'end', -1000, { ...ON, linkage: false }))[2], [['hand', 3, 6]]);
+});
+
 test('with linkage a ripple trim and a new speed on the main track keep what rides on its footage', () => {
   const m = filmWithMain();
   assert.deepEqual(after(m, planRippleTrim(m, ['a'], 'end', -1000, ON)), [
@@ -804,4 +847,54 @@ test('a stretch cut out of the film: what is in it goes, what crosses it is trim
   /* a clip wholly inside goes */
   const n = model([['x', 0, 2], ['y', 2, 3], ['z', 3, 5]]);
   assert.deepEqual(after(n, planCutRange(n, { startMs: 2000, endMs: 3000 })), [[['x', 0, 2], ['z', 2, 4]]]);
+});
+
+test('moving an effect into another effect fits its slot without shifting the next one', () => {
+  for (const length of [4, 12]) {
+    const m = model([['incoming', 15, 15 + length, { sourceMs: length * 1000 }]],
+      [['fx', 1.5, 11], ['next', 11, 14]], [['film', 0, 30]]);
+    const spec = { ids: ['incoming'], to: new Map([['incoming', 1]]), deltaMs: -13500, pointerMs: 1500, replaceId: 'fx', mode: 'place' as const, ...ON };
+    const plan = planMove(m, { ...spec, fitEffect: true })!;
+    assert.deepEqual(plan.placed.get('incoming'), { startMs: 1500, endMs: 11000, track: 1 });
+    assert.equal(plan.placed.has('next'), false);
+    assert.equal(plan.placed.has('film'), false);
+    assert.deepEqual(after(m, plan).flat(), [['incoming', 1.5, 11], ['next', 11, 14], ['film', 0, 30]]);
+    assert.equal(planMove(m, spec)!.placed.get('incoming')?.endMs, 1500 + length * 1000);
+  }
+});
+
+test('unlink a group once, leave groups of two intact and avoid pairing newly detached clips by name', () => {
+  const m = model(
+    [['v', 0, 1, { link: 'pair:1' }], ['v-2', 1, 2, { link: 'pair:2' }], ['unrelated', 2, 3, { link: 'solo-v' }]],
+    [['a', 0, 1, { link: 'pair:1' }], ['b', 1, 2, { link: 'pair:2' }]],
+    [['x', 0, 1, { link: 'g' }], ['y', 1, 2, { link: 'g' }], ['z', 2, 3, { link: 'g' }]],
+  );
+  const [op] = planUnlink(m, ['x', 'v-2', 'v', 'v']) as [{ edits: { clip: string; value: string | null }[] }];
+  assert.deepEqual(op.edits.map(e => [e.clip, e.value]), [
+    ['v', 'solo-v-2'], ['v-2', 'solo-v-2-2'], ['x', null], ['a', 'solo-a'], ['b', 'solo-b'],
+  ]);
+});
+
+test('bulk rolls keep the first touching neighbour when simultaneous edges tie', () => {
+  const a: Spec = ['a', 4, 8, { inMs: 3000 }];
+  const b: Spec = ['b', 4, 6, { inMs: 3000 }];
+  const extra: Spec[] = [['z', 20, 23], ['y', 12, 14]];
+  const roll = [{ id: 'v', kind: 'end' }, { id: 'a', kind: 'start' }] as const;
+  const group = [...roll, { id: 'y', kind: 'end' }, { id: 'z', kind: 'end' }] as const;
+  for (const [first, second] of [[a, b], [b, a]] as const) {
+    const m = model([first, ['v', 1, 4], second], extra);
+    const amount = planEdges(m, roll, 125).deltaMs;
+    assert.equal(amount, first === a ? 125 : 0);
+    assert.equal(planEdges(m, group, 125).deltaMs, amount);
+  }
+});
+
+test('batch speed limits match one-at-a-time limits on unsorted tracks and ignore locked clips', () => {
+  const m = model(
+    [['c', 12, 14], ['a', 0, 2], ['d', 20, 24], ['b', 5, 8], ['e', 32, 35]],
+    { locked: true, clips: [['f', 0, 2, { speed: 4 }], ['g', 2, 4]] },
+  );
+  const ids = ['e', 'd', 'a', 'f', 'missing', 'b', 'c'];
+  assert.equal(slowestSpeed(m, ids), Math.max(...ids.map(id => slowestSpeed(m, [id]))));
+  assert.equal(slowestSpeed(m, ids), 0.43);
 });

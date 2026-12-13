@@ -15,7 +15,7 @@
  */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { MessageSquare, Puzzle, Settings } from 'lucide-react';
+import { Focus, MessageSquare, Puzzle, Settings } from 'lucide-react';
 import { api, ApiError, type ProjectRead } from '@/api';
 import { useT } from '@/i18n';
 import { PROJECT_SIDEBAR_WIDTH } from '@/lib/hover-open';
@@ -120,6 +120,14 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const layoutButton = <LayoutMenu frame={frame} className={TOP_BTN} />;
   const historyButton = history.button;
   const chat = frame.chat;
+  const focusLabel = frame.focusMode ? 'Show the media panel' : 'Focus on the timeline';
+  const focusButton = !layoutEditing && !picking && frame.workspacePrefs.assets && !frame.workspacePrefs.tree &&
+    !['chat','top'].includes(frame.workspacePrefs.libraryDock) &&
+    <Tooltip label={focusLabel} side="bottom">
+      <button type="button" data-timeline-focus="" aria-label={focusLabel} aria-pressed={frame.focusMode}
+        className={TOP_BTN + ' aria-pressed:bg-[var(--bg-hover)] aria-pressed:text-[var(--accent)]'}
+        onClick={()=>frame.setFocusMode(!frame.focusMode)}><Focus size={16}/></button>
+    </Tooltip>;
   /* the chat beside the work shown or put away: lit while it is shown */
   const fullscreenLabel = t(chat?.open ? 'switcher.chatHide' : 'switcher.chatShow');
   const fullscreenButton = chat && <Tooltip label={fullscreenLabel} side="bottom">
@@ -204,7 +212,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
           {!picking && <PluginTools />}
           {/* the app's update is the sidebar's card (UpdateNotice), above the account */}
           {historyButton}
-          {fullscreenButton}
+          {focusButton}{fullscreenButton}
           {!picking && bar?.tools}
         </div>
       </DesktopHeader>
@@ -216,7 +224,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
     <div data-titlebar className="relative flex h-8 min-w-0 items-center gap-1 bg-[var(--bg-titlebar)] px-[6px]" style={{ gridArea: 'bar', gap: desktopTabs ? 0 : undefined }} onContextMenu={event => event.preventDefault()}>
       {bar?.menu}
       {!desktopTabs && <div className="pointer-events-none absolute inset-0 flex min-w-0 items-center justify-center">
-        <div className="pointer-events-auto flex min-w-0 max-w-full items-center">{projectTitle}</div>
+        <div className="pointer-events-auto flex min-w-0 max-w-full items-center gap-1.5">{projectTitle}<SaveState state={bar?.saved} /></div>
       </div>}
       <div aria-hidden className={desktopTabs ? tabStyles.windowSpace : 'shrink-0 self-stretch'} style={{ width: 'var(--titlebar-logo-x)' }} />
       <div className={desktopTabs ? tabStyles.system : 'pointer-events-auto relative flex min-w-0 items-center'}>{appButton}</div>
@@ -226,7 +234,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
       </div>
       <div className="min-w-0 flex-1" />
       <div className="pointer-events-auto flex min-w-0 items-center justify-end gap-1">
-        {fullscreenButton}
+        {focusButton}{fullscreenButton}
         {layoutButton}
         {historyButton}
         {/* the workbench's own: for the edit its export (the canvas has its own bars) */}
@@ -252,20 +260,11 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   </>);
 }
 
-/**
- * Whether what the person changed is written, beside the project's name: a green dot and Saved; Saving once a write
- * takes longer than a moment (a quick one never flickers the word); that the last change was not saved.
- */
-function SaveState({ state }: { state: 'saved' | 'saving' | 'failed' | undefined }) {
+/* Show pending writes immediately. A green Saved indicator would tell the
+   editor it is safe to close while a caption or film write is still in flight. */
+function SaveState({ state: shown }: { state: 'saved' | 'saving' | 'failed' | undefined }) {
   const t = useT();
-  const [slow, setSlow] = React.useState(false);
-  React.useEffect(() => {
-    if (state !== 'saving') { setSlow(false); return undefined; }
-    const timer = setTimeout(() => setSlow(true), 600);
-    return () => clearTimeout(timer);
-  }, [state]);
-  if (!state) return null;
-  const shown = state === 'failed' ? 'failed' : state === 'saving' && slow ? 'saving' : 'saved';
+  if (!shown) return null;
   return (
     <span data-save-state={shown} role="status" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-[var(--text-muted)]">
       <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${shown === 'failed' ? 'bg-[var(--err)]' : shown === 'saving' ? 'status-breathe bg-[var(--text-muted)]' : 'bg-[var(--ok)]'}`} />

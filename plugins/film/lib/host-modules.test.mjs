@@ -33,5 +33,10 @@ test('every module a film\'s page loads from its host is served, and so is each 
       if (!next.startsWith('vision/')) todo.push(next);
     }
   }
+  const page = await (await fetch(`${site.url}/film.html`)).text();
+  const warm = [...page.matchAll(/<link rel="modulepreload" href="__film\/([^"]+)">/g)].map((m) => m[1]);
+  assert.ok(warm.includes('film-doc.mjs'));
+  assert.equal(warm.length, new Set(warm).size);
+  for (const name of warm) assert.ok(seen.has(name), `only static imports are preloaded: ${name}`);
   assert.ok(seen.has('film-doc.mjs') && seen.has('media-kind.mjs'), [...seen].sort().join(' '));
 });

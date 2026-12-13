@@ -93,3 +93,32 @@ test('B-roll comes in stretches: clips close together play back to back, a clip 
   /* c, alone: held for 4 s */
   assert.equal(placed[2].length, 4);
 });
+
+test('new proposals keep the chosen openings, gaps, source offsets and short holds', () => {
+  const prompt = arrangePrompt(sentences, [], sheets, 'Frame 1080×1920. Captions are visible');
+  assert.match(prompt, /Frame 1080×1920/);
+  assert.doesNotMatch(prompt, /3 to 8|first 2 seconds|back to back/);
+  const answer = parseArrangement(JSON.stringify([
+    { clip: 'C1', line: 0, word: 'Today', from: 1, length: .75 },
+    { clip: 'C1', line: 0, word: 'robot', from: 1.4, length: 1 },
+    { clip: 'C2', line: 0, word: 'robot', length: 1.25, fit: 'contain' },
+    { clip: 'C1', line: 1, word: 'foot', from: 8, length: 3 },
+  ]), sheets, sentences.length);
+  const anchored = answer.placed.map(p => ({ ...p, anchor: sentences[p.line].text }));
+  const placed = placeOnFilm(anchored, sentences, 20);
+  assert.deepEqual(placed.map(p => [p.at, p.from, p.length]), [[1, 1, .75], [2.6, 0, 1.25], [8.6, 8, 2]]);
+  const value = withArrangement({ tracks: [] }, placed);
+  assert.deepEqual(value.tracks[0].clips.map(c => c.volume), [0, undefined, 0]);
+  assert.match(value.tracks[0].clips[1].style, /contain/);
+  assert.deepEqual(withArrangement(value, placed), value);
+  value.tracks[0].clips[0].volume = .4;
+  const kept = withArrangement(value, placed);
+  assert.equal(kept.tracks[0].clips[0].volume, .4);
+  assert.equal(kept.tracks[0].clips.length, 3);
+  assert.equal(kept.tracks[0].clips[2].at, 8.6);
+  assert.equal(kept.tracks[0].clips[2].volume, 0);
+  const accepted = [];
+  const overlapping = withArrangement(kept, [{ ...placed[1], at: 8.9 }], accepted);
+  assert.deepEqual(accepted, []);
+  assert.deepEqual(overlapping.tracks[0].clips.map(c => c.at), [1, 8.6]);
+});

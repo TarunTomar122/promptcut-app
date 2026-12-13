@@ -8,10 +8,12 @@ export function spotClock(ms: number): string {
 }
 
 export function spotLength(sec: number): string {
+  if (sec > 0 && sec < 1) return `${Math.round(sec * 1000)} ms`;
   const n = Math.max(1, Math.round(sec));
   return n < 60 ? `${n}s` : `${Math.floor(n / 60)}m ${n % 60}s`;
 }
 
 export function spotRangeText(startMs: number, endMs: number): string {
-  return `${spotClock(startMs)} – ${spotClock(endMs)} · ${spotLength((endMs - startMs) / 1000)}`;
+  const stamp = (ms: number) => spotClock(ms) + (endMs - startMs < 1000 ? '.' + String(Math.round(ms) % 1000).padStart(3, '0') : '');
+  return `${stamp(startMs)} – ${stamp(endMs)} · ${spotLength((endMs - startMs) / 1000)}`;
 }

@@ -84,6 +84,13 @@ function captionTextCss() {
   return captionText;
 }
 
+/* Discover the player's static imports with the document. Otherwise a busy local
+   server has to finish each level of the module graph before the next starts.
+   Keep optional workers, fonts and analysis models on demand. */
+const playerImports = ['film-doc', 'captions', 'overrides', 'video-effects', 'video-lut',
+  'media-kind', 'webvtt', 'brand-compat', 'vision-config', 'vision-preview']
+  .map((name) => `<link rel="modulepreload" href="__film/${name}.mjs">`).join('');
+
 /**
  * The start of a film, before the timeline takes its clips over: nothing shows, a page clip has the stage's size to
  * lay itself out for while it loads (the timeline then places every clip on the element itself), and a video or sound
@@ -96,7 +103,7 @@ const filmStart = (stage) => `<style>html,body{margin:0;overflow:hidden}:where(b
   + `body>section>:not([style*="visibility: visible"]){filter:none!important}`
   + `body>section>iframe{border:0;width:${stage.w}px;height:${stage.h}px}:where(body>section>:is(video,img)){object-fit:contain}</style>`
   + `<script>${HOLD_MEDIA}</script>`
-  + `<script type="module" src="__film/timeline.mjs"></script>`;
+  + `<script type="module" src="__film/timeline.mjs"></script>` + playerImports;
 /* a clip's <video> or <audio> as the parser makes it: no loading (a media element starts loading in a task after its
    src is set; this runs before, at the end of the parser's task) */
 const HOLD_MEDIA = `(()=>{const o=new MutationObserver((list)=>{for(const m of list)for(const n of m.addedNodes)if((n.localName==='video'||n.localName==='audio')&&n.parentNode?.localName==='section')n.preload='none'});o.observe(document,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',()=>o.disconnect(),{once:true})})();`;
@@ -132,8 +139,38 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
   root = resolve(root);
   const rootFilm = join(root, FILM_FILE);
   const scope = renderRanges ? `<script>window.filmHost.renderRanges=${JSON.stringify(renderRanges)}</script>` : '';
-  const timelinePage = (/** @type {string} */ html, /** @type {boolean} */ main) =>
-    injectFirst(holdPages(html), timelineInject + (main ? scope : '') + filmStart(readFilmFile(html).doc?.stage ?? DEFAULT_STAGE));
+  const timelinePage = (/** @type {string} */ html, /** @type {boolean} */ main) => {
+    const { doc, layout } = readFilmFile(html);
+    // The player reads the original timeline through film-host=0. Only replace
+    // validated clip nodes in the presentation DOM. Chromium creates a full
+    // media-controls tree even for each silent, never-played audio element.
+    if (layout) {
+      // Leave the first player pool native, including short timelines.
+      // Keep unusual markup and self-closing tags on the original path.
+      let at = 0, held = '', nativeVideos = 12;
+      for (const track of layout.tracks) for (const { start, end } of track.clips) {
+        const tag = html.slice(start, end);
+        const kind = /^<(video|audio)\b/i.exec(tag)?.[1]?.toLowerCase();
+        if (!kind || (kind === 'video' && nativeVideos-- > 0) || !/<\/(video|audio)\s*>$/i.test(tag)) continue;
+        const name = kind === 'audio' ? 'pc-sound' : 'pc-frame';
+        // Keep style and identity, including escaped quotes. The inactive
+        // element has no decoder, network request or native controls tree.
+        held += html.slice(at, start) + tag.replace(/^<(video|audio)\b/i, '<' + name)
+          .replace(/<\/(video|audio)\s*>$/i, '</' + name + '>');
+        at = end;
+      }
+      if (at) html = held + html.slice(at);
+    }
+    return injectFirst(holdPages(html), timelineInject + (main ? scope : '') + filmStart(doc?.stage ?? DEFAULT_STAGE));
+  };
+  // The timeline already seeks CSS animations on every frame. For a standalone HTML/CSS
+  // graphic it just needs to know when the document is ready. Never mask a broken page script
+  // or take over the clock of an embedded player. The source on disk stays untouched.
+  const graphicPage = (/** @type {string} */ html) => {
+    const scripted = /<(?:script|video|audio|iframe|object|embed)\b/i.test(html);
+    const still = '<script>window.addEventListener("load",()=>{window.film ??= {frame(){},ready:document.fonts.ready}},{once:true})</script>';
+    return injectFirst(html, inject + (inject && !scripted ? still : ''));
+  };
   const frozen = timeline === undefined ? null : timelinePage(timeline, true);
   /* the folder's own files, served as the kernel serves a folder (folder-server.mjs), and the film's among them */
   const files = folderServer(root, {
@@ -173,7 +210,7 @@ export function folderFiles(root, { inject = `<script>${HOST_FLAG}</script>`, ti
       }
       if (query?.get('film-host') === '0') { res.writeHead(200, headers).end(html); return true; }
       /* the film itself: played by the timeline, and the host's driving of it (`timelineInject`) put in */
-      res.writeHead(200, headers).end(film ? timelinePage(html, asked === rootFilm) : injectFirst(html, inject));
+      res.writeHead(200, headers).end(film ? timelinePage(html, asked === rootFilm) : graphicPage(html));
       return true;
     },
   });

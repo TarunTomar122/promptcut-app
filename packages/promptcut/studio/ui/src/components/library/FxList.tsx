@@ -1,8 +1,8 @@
 /**
  * The Transitions and Effects tabs: folders by what they do, one open at a time.
  *
- * Effects open to tiles of the frame the person is on (the film drawn at the playhead), each effect playing live over
- * it while the tile is in view. Transitions are a list, one line a transition, its name and length, and a small mark
+ * Effects open to tiles of the frame the person is on (the film drawn at the playhead), with motion on hover or
+ * keyboard focus. Transitions are a list, one line a transition, its name and length, and a small mark
  * that does the transition (one shot going into the next) when the line is pointed at.
  * With no project open (or its frame not drawn yet) an effect tile shows the library's own poster and plays its preview
  * when pointed at. A click picks a thing, its "+" (or a double click) puts it in, it drags onto the timeline.
@@ -117,14 +117,18 @@ function FxTile({ item, name, on, here, hover, previewing, addTip, drag, frame, 
 }) {
   const tile = React.useRef<HTMLDivElement>(null);
   const near = useInView(tile);
-  const page = item.kind === 'page' && item.src ? pageUrl(item) : null;
+  const [focused, setFocused] = React.useState(false);
+  const live = (previewing || focused) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const page = item.kind === 'page' && item.src ? pageUrl(item) + (live ? '' : '?tile=still') : null;
   /* the film's own shape (a tall one too), whole in the tile, the effect over that shape and not the tile's */
   const [ratio, setRatio] = React.useState<number | null>(null);
   const fitted: React.CSSProperties = ratio
     ? { aspectRatio: String(ratio), ...(ratio < 16 / 9 ? { height: '100%' } : { width: '100%' }) }
     : { width: '100%', height: '100%' };
   return (
-    <div ref={tile} {...drag} {...hover} draggable data-library-card={item.id} data-fx-tile="" aria-label={name} tabIndex={0} role="button" onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onPick(); } }} aria-busy={here === 'fetching'} title={name}
+    <div ref={tile} {...drag} {...hover} onFocus={e => setFocused(e.target.matches(':focus-visible'))}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
+      draggable data-library-card={item.id} data-fx-tile="" aria-label={name} tabIndex={0} role="button" onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onPick(); } }} aria-busy={here === 'fetching'} title={name}
       className={`fx-tile group relative aspect-video outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-default select-none overflow-hidden rounded-lg bg-black ${on ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-[var(--border)] hover:ring-[var(--border-strong)]'}`}
       onClick={(e) => { if (e.detail < 2) onPick(); }}
       onDoubleClick={onAdd ? (e) => { e.preventDefault(); e.stopPropagation(); onAdd(); } : undefined}>
@@ -139,7 +143,7 @@ function FxTile({ item, name, on, here, hover, previewing, addTip, drag, frame, 
       ) : (
         <>
           <img src={posterUrl(item)} alt="" draggable={false} decoding="async" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
-          {previewing ? <video src={previewUrl(item)} autoPlay muted loop playsInline className="absolute inset-0 h-full w-full object-cover" /> : null}
+          {live ? <video src={previewUrl(item)} autoPlay muted loop playsInline className="absolute inset-0 h-full w-full object-cover" /> : null}
         </>
       )}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1 pt-4">

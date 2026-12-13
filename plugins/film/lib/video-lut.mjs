@@ -157,7 +157,9 @@ export function drawVideoLut(c, lut, amount = 1) {
   return true;
 }
 
-/** Video `v`'s current frame drawn through `lut` on the chip's canvas (LIVE_SIDE at most); null when it can't be. */
+/** Video `v`'s current frame drawn through `lut` on the chip's canvas (LIVE_SIDE at most); null when it can't be.
+ * @param {HTMLVideoElement} v @param {Lut} lut
+ */
 function throughLut(v, lut, amount = 1) {
   const at = context();
   if (!at || v.readyState < 2 || !v.videoWidth) return null;

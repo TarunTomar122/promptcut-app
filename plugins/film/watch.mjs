@@ -6,12 +6,12 @@
  * files written by someone else, the person's edits kept over them too (person-edits.mjs settleFiles), before its pages
  * hear of them.
  */
-import { FILM_FILE, readProjectFilm, settleFiles, settleProjectFilm } from './lib/film-core.mjs';
+import { FILM_FILE, readProjectSnapshot, settleFiles, settleProjectFilm } from './lib/film-core.mjs';
 
 /** @type {import('promptcut/plugin-server').Follow} */
 export const watch = {
   file: FILM_FILE,
-  read: (root) => readProjectFilm(root),
+  read: (root) => readProjectSnapshot(root),
   settle: (root) => settleProjectFilm(root, { stable: true }),
   files: (root, paths) => settleFiles(root, paths),
 };

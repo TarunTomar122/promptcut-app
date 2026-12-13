@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, draftNumbersOf, NO_DRAFT, sameClip, samePictureMarks } from './chat-marks.ts';
+import { boxNow, chatPointOf, draftBoxesAt, draftMarksOf, draftNumberLookup, draftNumbersOf, NO_DRAFT, sameClip, samePictureMarks } from './chat-marks.ts';
 import type { FilmRef as StudioRef } from '@promptcut/film/page';
 
 const clip: StudioRef = { kind: 'clip', id: 's3', loc: 'film.html#0.2', label: 'Title', clipKind: 'mg', src: 's3.html', start: 13.6, end: 18.2 };
@@ -56,4 +56,13 @@ test('the picture marks are compared by what they draw', () => {
   assert.equal(samePictureMarks(a, { ...a, clipLoc: null }), false);
   assert.equal(samePictureMarks(null, { clipLoc: null, box: null, numbered: [] }), true);
   assert.equal(samePictureMarks(null, a), false);
+});
+
+test('timeline references keep numbering, duplicates and legacy location matches as clips move', () => {
+  const keys = [{ clipId: 'a', loc: '1' }, { loc: '1' }, { clipId: 'b', loc: '1' }, { clipId: 'a', loc: '2' }, { clipId: 'a' }];
+  const marks = { clips: keys.map((clip, i) => ({ n: 20 - i, clip })), boxes: [] };
+  const lookup = draftNumberLookup(marks);
+  for (const key of [...keys, { clipId: 'b', loc: '2' }, { clipId: 'stranger' }, { loc: '3' }, {}]) {
+    assert.deepEqual(lookup(key), draftNumbersOf(marks, key));
+  }
 });

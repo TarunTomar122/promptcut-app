@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filmShape, spanShows, type ClipSpan } from './film-shape.ts';
+import { clipZoom, filmShape, spanShows, type ClipSpan } from './film-shape.ts';
 import { layoutTracks } from './timeline-layout.ts';
 import type { FilmDoc } from './film.ts';
 
@@ -83,4 +83,26 @@ test('a <video> of a song kept as an .mp4 (a sound, no picture) is drawn as a so
   const mixed = { ...film, tracks: [{ clips: [{ src: 'assets/shot.mp4', id: 'shot', time: [0, 4] }, { src: 'assets/song.mp4', id: 'song', at: 4, time: [0, 30] }] }] } as unknown as FilmDoc;
   const both = layoutTracks(filmShape(mixed, [spans[0]!, { ...spans[1]!, at: 4, end: 34 }], media));
   assert.deepEqual(both.map((row) => [row.role, ...row.blocks.map((b) => `${b.clipId}:${b.kind}`)]), [['video', 'shot:video', 'song:music']]);
+});
+
+test('a punch-in badge reports the scale on this cut, including older edits with a shared requested scale', () => {
+  const name = 'pc-punch-in-test';
+  const raw = { attrs: { 'data-pc-punch-in': JSON.stringify({ name, scale: 1.18 }) },
+    style: 'animation: pc-punch-in-test 1s ease-in-out both; filter: brightness(1.1)' };
+  assert.equal(clipZoom(raw, undefined)?.scale, 1.18);
+  const result = clipZoom(raw, undefined, { [name]: '0% { translate: 0px 0px; scale: 1.09; } 100% { translate: 0px 0px; scale: 1.09; }' });
+  assert.equal(result?.scale, 1.09);
+  assert.deepEqual(result?.clear, [{ prop: 'style', value: 'filter: brightness(1.1)' }, { prop: 'attrs', value: null }]);
+});
+
+test('a zoom badge removes only its own animation and preserves the other timings and attributes', () => {
+  const attrs = { 'data-pc-screen-zoom': JSON.stringify({ name: 'pc-screen-zoom-test', scale: 1.5 }), custom: 'yes' };
+  for (const [style, expected] of [
+    ['animation: pc-screen-zoom-test 1s both, fade 2s cubic-bezier(.2, .3, .4, 1) both', 'animation: fade 2s cubic-bezier(.2, .3, .4, 1) both'],
+    ['animation-name: pc-screen-zoom-test, fade; animation-duration: 1s, 2s; animation-delay: 3s', 'animation-name: fade; animation-duration: 2s; animation-delay: 3s'],
+  ]) {
+    assert.deepEqual(clipZoom({ attrs, style }, undefined)?.clear, [
+      { prop: 'style', value: expected }, { prop: 'attrs', value: { custom: 'yes' } },
+    ]);
+  }
 });

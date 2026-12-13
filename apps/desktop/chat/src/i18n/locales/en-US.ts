@@ -184,7 +184,7 @@ export const enUS = {
     queueSendNow: 'Send now',
     queueEdit: 'Edit',
     queueRemove: 'Remove',
-    queuePaused: "Stopped on a problem. Send to carry on.",
+    queuePaused: "Queue paused. Choose Send now to resume.",
     recoveryUnavailable: "Couldn’t pick up the earlier session.",
     continueTask: "Continue",
     copyDiagnostics: 'Copy report',
@@ -351,8 +351,13 @@ export const enUS = {
   /* a new chat (components/ProjectStarters): one line, then ideas; `label` is on the button, `prompt` goes in the box */
   starter: {
     title: 'What should we change?',
-    noAi: 'Chat needs an AI. Cuts, captions and looks work without one.',
-    noAiConnect: 'Connect one',
+    noAi: 'Choose an idea to draft a request. Connect an AI when you’re ready to send it.',
+    checking: 'Checking your AI connection…',
+    unsent: 'Request not sent',
+    unsentMany: '{count} unsent requests',
+    offline: 'Offline · Request not sent',
+    connect: 'Connect an AI to send this request',
+    send: 'Send request',
     more: 'More ideas',
     fewer: 'Fewer',
     ideas: {
@@ -496,6 +501,11 @@ export const enUS = {
   },
   /** what a turn changed in the project's files, under its reply (components/FileChangesList) */
   fileChanges: {
+    timeline: 'Edit on timeline',
+    captions: 'Captions',
+    moreClips: 'Show more clips',
+    fewerClips: 'Show fewer clips',
+    files: 'File changes',
     more: '{n} more files',
     fewer: 'Show fewer',
     cut: 'Only the first changed lines are kept.',

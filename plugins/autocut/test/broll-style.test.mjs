@@ -54,12 +54,12 @@ test('a project\'s B-roll stylesheets from an older Promptcut are brought up to 
   const { mkdtemp, mkdir, readFile, rm, writeFile } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
+  const { builtInRoot } = await import('promptcut/kernel/server/library');
   const { customSpec, refreshKits, writeCustomStyle } = await import('../broll-style.mjs');
-  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  const kitRoot = join(builtInRoot(), 'broll', 'kit');
   /* the kit as Promptcut shipped it from 4 December 2026 */
   const shipped = await readFile(new URL('./fixtures/broll-kit-2026-12-04.css', import.meta.url), 'utf8');
-  const now = await readFile(join(repo, 'packages/promptcut/library/broll/kit/kit.css'), 'utf8');
+  const now = await readFile(join(kitRoot, 'kit.css'), 'utf8');
   const root = await mkdtemp(join(tmpdir(), 'promptcut-kits-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const kit = (name) => join(root, 'saved', 'promptcut', `broll-${name}`, 'kit.css');
@@ -74,7 +74,7 @@ test('a project\'s B-roll stylesheets from an older Promptcut are brought up to 
   await writeFile(frames('stat'), oldFrames);
   await writeFile(frames('versus'), `${oldFrames}\n// mine\n`);
   const { kept } = await refreshKits(root);
-  assert.equal(await readFile(frames('stat'), 'utf8'), await readFile(join(repo, 'packages/promptcut/library/broll/kit/kit.js'), 'utf8'));
+  assert.equal(await readFile(frames('stat'), 'utf8'), await readFile(join(kitRoot, 'kit.js'), 'utf8'));
   assert.match(await readFile(frames('versus'), 'utf8'), /\/\/ mine/);
   assert.deepEqual(kept, ['broll-list']);
   assert.match(await readFile(kit('stat'), 'utf8'), /--broll-style: explainer/);

@@ -17,6 +17,8 @@ export type ResourceKind = 'video' | 'image' | 'audio' | 'mg' | 'other';
 
 /** The payload: a project file as the media pane lists it, serialized as JSON under RESOURCE_DRAG_TYPE. */
 export interface ResourceDragItem {
+  /** A library track keeps its role after being copied out of the music folder. */
+  soundRole?: 'music';
   /** Project-relative path; what film.html's `src` gets. */
   path: string;
   /** Display name (the file name when absent). */
@@ -180,6 +182,7 @@ function normalizeResourceDragItem(value: unknown): ResourceDragItem | null {
     ...(marked ? { range: marked } : {}),
     ...(item.endless === true ? { endless: true } : {}),
     ...(item.reflows === true ? { reflows: true } : {}),
+    ...(item.overlay === true ? { overlay: true } : {}),
     ...(w === undefined ? {} : { w }),
     ...(h === undefined ? {} : { h }),
     ...(fps === undefined ? {} : { fps }),

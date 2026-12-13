@@ -21,7 +21,7 @@ export interface MarkerActions {
   onChange: (id: string, change: { name?: string; color?: MarkerColor; t?: number }) => void;
   onRemove: (id: string) => void;
   /** A B-roll spot's "Make it": the chat asked to make it (none where there is no chat). */
-  onMake?: (id: string) => void;
+  onMake?: (id: string, direction?: string) => void;
   /** The marker whose card is asked for (M again on a marker), and that it was opened. */
   naming: string | null;
   onNamed: () => void;
@@ -37,12 +37,18 @@ function useMarkerCard(list: readonly PlacedMarker[], actions: MarkerActions) {
   /* M on a marker already there: its card, its name field ready (the playhead's knob may cover the pin itself) */
   const { naming, onNamed } = actions;
   React.useEffect(() => {
-    if (!naming || !list.some((p) => p.marker.id === naming)) return;
+    const placed = naming && list.find((p) => p.marker.id === naming);
+    if (!placed || !naming) return;
+    if (placed.marker.spot) {
+      focusSpot({ marker: placed.marker, ms: placed.ms, onRemove: actions.onRemove, ...(actions.onMake ? { onMake: actions.onMake } : {}) });
+      onNamed();
+      return;
+    }
     const el = document.querySelector(`[data-marker="${CSS.escape(naming)}"], [data-clip-marker="${CSS.escape(naming)}"]`);
     const r = el?.getBoundingClientRect();
     if (r) setOpen({ id: naming, x: r.left + r.width / 2, y: r.bottom, name: true });
     onNamed();
-  }, [naming, list, onNamed]);
+  }, [naming, list, onNamed, actions]);
   /* a marker that went (undone, its clip deleted): its card goes with it */
   React.useEffect(() => { if (open && !placed) setOpen(null); }, [open, placed]);
   const card = placed && open ? createPortal(
@@ -82,66 +88,7 @@ function MarkerCard({ placed, x, y, focusName, actions, onClose }: {
     window.addEventListener('pointerdown', away, true);
     return () => window.removeEventListener('pointerdown', away, true);
   }, [focusName]);
-  const W = marker.spot ? 260 : 224;
-  if (marker.spot) return (
-    <div
-      ref={box}
-      tabIndex={-1}
-      role="dialog"
-      aria-label={marker.name || 'B-roll spot'}
-      data-popover-panel=""
-      data-marker-card={marker.id}
-      data-spot-card=""
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
-        if ((e.key === 'Delete' || e.key === 'Backspace') && e.target === box.current) { e.preventDefault(); actions.onRemove(marker.id); onClose(); }
-      }}
-      className="fixed z-[10001] flex flex-col gap-2 rounded-[10px] border p-2.5 shadow-[var(--shadow-lg)] outline-none"
-      style={{ left: Math.max(8, Math.min(x - W / 2, window.innerWidth - W - 8)), top: y + 6, width: W, background: 'var(--bg-raised)', borderColor: 'var(--border)' }}
-    >
-      <div className="flex items-center gap-2">
-        <span className="rounded-[4px] px-1.5 py-[1px] text-[12px] font-semibold uppercase tracking-[.04em]" style={{ background: MARKER_PAINT[marker.color], color: '#111' }}>B-roll</span>
-        <span className="ml-auto font-mono text-[12px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{formatTimecode(placed.ms, { hours: false })} · {Math.round((marker.end ?? 0) - placed.ms / 1000)}s</span>
-      </div>
-      {marker.name ? <p className="m-0 text-[13px] font-semibold leading-[1.3]" style={{ color: 'var(--text)' }}>{marker.name}</p> : null}
-      {marker.spot.note ? (
-        <ol className="m-0 flex list-none flex-col gap-1 p-0" data-spot-plan="">
-          {marker.spot.note.split(' → ').map((beat, i) => {
-            const [kind, ...rest] = beat.split(': ');
-            return (
-              <li key={i} className="flex gap-1.5 text-[12px] leading-[1.35]" style={{ color: 'var(--text-muted)' }}>
-                <span className="shrink-0 font-semibold" style={{ color: 'var(--text)' }}>{kind}</span>
-                {rest.length ? <span>{rest.join(': ')}</span> : null}
-              </li>
-            );
-          })}
-        </ol>
-      ) : null}
-      <div className="flex items-center gap-1.5 pt-0.5">
-        {actions.onMake ? (
-          <button
-            type="button"
-            data-spot-make=""
-            onClick={() => { actions.onMake?.(marker.id); onClose(); }}
-            className="h-[26px] flex-1 rounded-[6px] text-[12px] font-semibold outline-none transition hover:brightness-110 focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
-            style={{ background: 'var(--accent)', color: 'var(--on-accent, #fff)' }}
-          >Make it</button>
-        ) : null}
-        <button
-          type="button"
-          data-spot-dismiss=""
-          onClick={() => { actions.onRemove(marker.id); onClose(); }}
-          className="h-[26px] flex-1 rounded-[6px] text-[12px] outline-none ring-1 ring-[var(--border)] transition hover:bg-black/5 focus-visible:ring-[var(--accent)] dark:hover:bg-white/10"
-          style={{ color: 'var(--text-muted)' }}
-        >Dismiss</button>
-      </div>
-    </div>
-  );
+  const W = 224;
   return (
     <div
       ref={box}
@@ -333,7 +280,7 @@ export function LaneMarkers({ placed, lane, actions }: { placed: readonly Placed
     return () => heading?.(null);
   }, [heading, holds]);
   /* where each pin is drawn, left to right: a name runs up to the next pin */
-  const xs = film.map((p) => (moving?.id === p.marker.id ? moving.ms : p.ms) * pxPerMs).sort((a, b) => a - b);
+  const xs = [...film, ...spans].map((p) => (moving?.id === p.marker.id ? moving.ms : p.ms) * pxPerMs).sort((a, b) => a - b);
   return (
     <>
       {/* spans (Auto Cut's B-roll spots): a 20 px band over their words, a clapper and "B-roll · <name>" on it (the name
@@ -349,8 +296,11 @@ export function LaneMarkers({ placed, lane, actions }: { placed: readonly Placed
         const tip = name ? `B-roll · ${name}` : 'B-roll spot';
         return (
           <Tooltip key={p.marker.id} label={tip} wrap>
-          <div
-            className="absolute inset-y-0 z-[2] flex min-h-[24px] cursor-pointer items-center"
+          <button
+            type="button"
+            aria-pressed={on}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}
+            className="absolute inset-y-0 z-[2] flex min-h-[24px] cursor-pointer items-center rounded border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
             style={{ left, width }}
             data-marker={p.marker.id}
             data-spot={p.marker.spot?.kind ?? ''}
@@ -371,7 +321,7 @@ export function LaneMarkers({ placed, lane, actions }: { placed: readonly Placed
               {width > 22 ? <Clapperboard size={12} strokeWidth={2} className="shrink-0" style={{ color: paint }} /> : null}
               {label ? <span data-spot-label="" className="min-w-0 truncate text-[12px] font-semibold leading-[16px]" style={{ color: 'var(--text)' }}>{label}</span> : null}
             </span>
-          </div>
+          </button>
           </Tooltip>
         );
       })}
@@ -380,7 +330,8 @@ export function LaneMarkers({ placed, lane, actions }: { placed: readonly Placed
         const x = ms * pxPerMs;
         const on = open?.id === p.marker.id;
         const tagged = moving?.id === p.marker.id || (hover === p.marker.id && !on);
-        const room = Math.min(160, (xs.find((o) => o > x) ?? widthPx) - x - 14);
+        const inBand = spans.some((span) => span.ms <= ms && ms < span.marker.end! * 1000);
+        const room = inBand ? 0 : Math.min(160, (xs.find((o) => o > x) ?? widthPx) - x - 14);
         return (
           <div
             key={p.marker.id}

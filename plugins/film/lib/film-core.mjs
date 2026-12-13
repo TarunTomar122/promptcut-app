@@ -23,10 +23,10 @@
  *                      film is in (plugins/film/server/parts.mjs; compound.mjs PARTS, COVERS)
  */
 export * from './film-doc.mjs';
-export { cssList } from './clip-motion.mjs';
+export { cssList, withoutAnimation } from './clip-motion.mjs';
 export { alike, clipsById, filmDiff, unitsOf } from './film-diff.mjs';
 export { EditError, applyOps, studioKind, trackKind } from '../server/ops.mjs';
-export { EMPTY_FILM, changeProjectFilm, editProjectFilm, readProjectFilm, restoreProjectFilmText, settleProjectFilm } from '../server/film.mjs';
+export { EMPTY_FILM, changeProjectFilm, editProjectFilm, readProjectFilm, readProjectSnapshot, restoreProjectFilmText, settleProjectFilm } from '../server/film.mjs';
 export { STUDIO_STATE, clipFile, filmClosure, folderView } from '../server/closure.mjs';
 export { merge3 } from '../server/person-merge.mjs';
 export { configure as configurePersonEdits, filesWritten, filmReplaced, noteFor, noteSaid, settleFiles } from '../server/person-edits.mjs';

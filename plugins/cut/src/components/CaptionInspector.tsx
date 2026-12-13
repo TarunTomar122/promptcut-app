@@ -65,7 +65,8 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
 }) {
   const t = useT();
   const sel = useCaptionSelection();
-  const { vtt, write } = useCaptionTrack(projectId, sel?.src ?? '');
+  const [retrying, setRetrying] = React.useState(false);
+  const { vtt, write, error, reload } = useCaptionTrack(projectId, sel?.src ?? '');
   const all = useCaptionApplyAll();
   const scope = all ? 'all' : 'selected';
   const [tab, setTabState] = React.useState<Tab>(lastTab);
@@ -95,6 +96,21 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
     return { overrides: () => [{ at: ':root', style }, ...words], preview: () => {}, point: () => {} } as unknown as PropsHost;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vtt, sel, scope, ids]);
+  if (sel && (error || !vtt)) return (
+    <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose}>
+      <div className="mt-3 flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
+        {error ? <>
+          <span role="alert">{error}</span>
+          <button type="button" className="rounded-md bg-[var(--bg-field)] px-2 py-1.5 text-[var(--text)]"
+            aria-disabled={retrying} onClick={() => {
+              if (retrying) return;
+              setRetrying(true);
+              void reload().finally(() => setRetrying(false));
+            }}>{t(retrying ? 'plugin.cut.captionTrack.loadingTrack' : 'plugin.cut.captionTrack.retryTrack')}</button>
+        </> : <span role="status">{t('plugin.cut.captionTrack.loadingTrack')}</span>}
+      </div>
+    </InspectorPanel>
+  );
   if (!sel || !vtt || !host) return <InspectorPanel title={t('plugin.cut.captionTrack.title')} width={width} onClose={onClose}><p className="mt-3 text-[12px] text-[var(--text-muted)]">{t('plugin.cut.captionTrack.pickHint')}</p></InspectorPanel>;
 
   /**
@@ -265,8 +281,8 @@ export function CaptionInspector({ projectId, width, onClose, timeMs, onSeek, on
             <Segmented label={t('plugin.cut.textInspector.text')} value={part} onChange={setPart}
               options={[{ value: 'basic', label: t('plugin.cut.captionTrack.partBasic') }, { value: 'wordart', label: t('plugin.cut.textInspector.wordart') }]} />
           ) : null}
+          {tab === 'motion' ? <WordEffects key={sel.src} vtt={vtt} onWrite={(next, step) => write(next, step ?? 'plugin.cut.captionTrack.stepLook', true)} /> : null}
           {scopeBar}
-          {tab === 'motion' ? <WordEffects vtt={vtt} onWrite={(next, step) => void write(next, step ?? 'plugin.cut.captionTrack.stepLook')} /> : null}
           {tab === 'text' && part === 'basic' ? basic : (
             /* a text's inspector, its one part shown */
             <div data-caption-look={tab === 'motion' ? 'motion' : 'wordart'} className="-mx-3">

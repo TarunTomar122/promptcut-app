@@ -76,7 +76,8 @@ export async function findOnline(root, { term, n = 3, kind, signal, json = publi
   const hits = openverseAudioHits(await json(`${API}?${params}`, signal));
   /* a source record keeps an address without its query: compared the same way */
   const bare = (/** @type {string} */ url) => { try { const u = new URL(url); u.search = ''; u.hash = ''; return u.href; } catch { return url; } };
-  const known = new Map((await foundSounds(root)).map((item) => [bare(item.source.source_url), item]));
+  const known = new Map((await foundSounds(root)).flatMap(({ id, file, title, source }) =>
+    source.source_url ? [[bare(source.source_url), { id, file, title, source }]] : []));
   const kept = [], turned = [];
   const temp = await mkdtemp(join(tmpdir(), 'promptcut-sfx-find-'));
   try {
@@ -100,7 +101,7 @@ export async function findOnline(root, { term, n = 3, kind, signal, json = publi
       const file = join(temp, `${kept.length + turned.length}.${got.ext}`);
       await writeFile(file, got.bytes);
       /* its length measured, not taken from Openverse's word for it */
-      const seconds = (await mediaFacts(file).catch(() => null))?.duration;
+      const seconds = (await mediaFacts(file).catch(() => null))?.duration ?? 0;
       if (!(seconds > 0)) { turned.push({ title: hit.title, why: 'could not be played' }); continue; }
       if (seconds > LONGEST_MS / 1000) { turned.push({ title: hit.title, why: 'too long for an effect' }); continue; }
       let heard;
@@ -118,7 +119,7 @@ export async function findOnline(root, { term, n = 3, kind, signal, json = publi
       kept.push({ id: foundId(path), title: hit.title, kind: heard.kind, length: heard.features.end - heard.features.lead,
         credit: saved.source.attribution, license: saved.source.license });
       /* the same file twice in one page of results: kept once */
-      known.set(bare(hit.source_url), { id: foundId(path), file: join(root, path), title: hit.title, source: saved.source });
+      known.set(bare(hit.source_url), { id: foundId(path), file: join(root, path), title: hit.title ?? basename(name, extname(name)), source: saved.source });
     }
   } finally {
     await rm(temp, { recursive: true, force: true });

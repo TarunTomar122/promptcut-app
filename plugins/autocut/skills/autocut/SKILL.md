@@ -5,6 +5,8 @@ description: Clean up a talking-head clip using reversible Auto Cut modules and 
 
 # Auto Cut
 
+Use these automation workflows when the person specifically asks for them. For ordinary creative edits, reference matching and launch films, study the footage and work directly with the film skill, even on an empty timeline. A clip or project imported from Home carries no implied choice of recipe.
+
 Read the film skill first. In Studio, use the clip ID the person selected. If the film is empty, use the project-relative `source` of their imported video. The local speech model needs word timings. Auto Cut uses whisper-cli with the cached large-v3-turbo model when available, then an installed Studio Whisper model. It uses no cloud transcriber.
 
 - `autocut.plan` reads the clip and returns proposed removals and seconds saved. Times are in seconds relative to the start of the original source trim.
@@ -12,17 +14,17 @@ Read the film skill first. In Studio, use the clip ID the person selected. If th
 - `autocut.modules` reads the current settings. Pass a partial `modules` object to change them, such as `{"mirror":{"on":true}}` or `{"cuts":{"on":false}}`. Other module settings carry forward. Cutting again always uses the original source trim. A 409 means the timeline changed or its generated clips were manually edited. Refresh and respect those edits.
 - `autocut.verify` checks the current or proposed cuts locally and reports any repairs. It is read-only. Run apply to write the edit.
 
-The defaults are natural cuts and quiet captions. Pace can be `loose`, `natural` or `tight`. Captions can be `quiet`, `bold` or `boxed`. The look takes a project-relative ACEScct-to-ACEScct `.cube` and integer strength from 0 to 100. B-roll uses the media skill’s templates and the kept word timings. It takes `on`, `amount` (`few` or `lots`) and enabled `sources`. `folder` matches project images by a spoken term. `web` looks for a matching image through keyless Openverse. `generated` builds a local sticker from the spoken words. The module skips spans without a match or a free two-second interval. Use the media skill’s range tools for an exact post, app or reaction.
+The defaults are natural cuts and quiet captions. Pace can be `loose`, `natural` or `tight`. Captions can be `quiet`, `bold` or `boxed`. The look takes a project-relative ACEScct-to-ACEScct `.cube` and integer strength from 0 to 100. For a creative B-roll request, use the media skill and the surrounding edit to design the shots yourself. The separate automatic B-roll module below is for explicit Auto Cut settings. It takes `on`, `amount` (`few` or `lots`) and enabled `sources`. `folder` matches project images by a spoken term. `web` looks for a matching image through keyless Openverse. Older settings can explicitly enable `generated` for local text stickers. New recipes leave it off. The module skips spans without a match or a free two-second interval. Use the media skill’s range tools for an exact post, app or reaction.
 
 Use a conservative pace when asked to preserve delivery. For fillers, the planner can use a low-energy frame edge when speech runs together. These cuts require verification. It re-transcribes windows around the joins, matches words in order, and restores a cut when the adjacent words still fail to match after one repair. Report remaining issues and use the existing film render to inspect playback when asked.
 
 From a terminal, `promptcut autocut <project-or-media> --pace natural --captions quiet` prints a JSON report. With a standalone video it makes a sibling `<name>-edit` project linked to the original. Optional flags are `--clip-id`, `--no-verify`, `--look path.cube` and `--mirror`. The `punch` module (`{on, scale}`, on by default at 112) frames every other part of the cut closer with a still zoom, so jump cuts change the framing. When the person asks for no zooms or punch-ins, turn it off with `{"punch":{"on":false}}`. The `sfx` module (`{on}`, off by default) adds a few sound effects on the edit's moments after the cut. Turn it on only when the person asks for sound effects.
 
-Use the punch-in, screen-zoom or speed-loading skill when the person asks for the corresponding effect. Each works on the current timeline and writes one film edit.
+The punch-in, screen-zoom and speed-loading skills offer optional shortcuts for those effects. Each works on the current timeline and writes one film edit.
 
 ## Reels made like another
 
-A project made with "Make it like this reel" has `.promptcut/reel.json`: the reference it copies, its style, the plan
+A project made with the legacy reel command has `.promptcut/reel.json`: the reference it copies, its style, the plan
 (each shot's clip, part, label, and whether the creator's face is in it) and the notes it was revised with. The reel
 on the timeline is the person's film like any other: change it yourself, directly in the film, keeping everything the
 note doesn't touch.
@@ -42,8 +44,7 @@ changed and anything you couldn't do.
 
 ## Long-form videos made like another
 
-Only for a raw take with nothing edited yet, or when the person asks for this tool by name or to start over: for a
-film that already has an edit, study the reference yourself and change their edit directly, keeping what they made.
+Only use this shortcut when asked for this specific workflow.
 `promptcut like-video <link or file> [--replace true] [--mirror true]` takes minutes. It:
 
 - sorts the project's files: the talking head (someone talking to the camera for most of a clip, by its sound and by
@@ -60,7 +61,7 @@ What was made and why is in `.promptcut/like-video.json`. Tell the person in a f
 the style it copied, and its `notes` (what it couldn't copy: caption position, title cards). An edit already in the
 film is replaced only with `--replace true`.
 
-## Launch films
+## Explicit launch automation
 
 `promptcut launch-film [--name <product>] [--json '{"screenRecordings":["assets/screens/a.mov"]}']` makes the talking
 head into a launch film: archive montages (public domain, from the Internet Archive), the person's screen recordings where

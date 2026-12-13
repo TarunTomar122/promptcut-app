@@ -6,6 +6,7 @@
  */
 import { trimAudioLanes, FILM_FILE, clipFade, clipIdFor, clipKind, clipSpeed, kindOf } from '../lib/film-doc.mjs';
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
+import { alike, entryName } from '../lib/film-diff.mjs';
 import { plainTrack } from './track-layout.mjs';
 
 /** @typedef {{ src: string, id: string, [field: string]: unknown }} Clip */
@@ -22,7 +23,7 @@ import { plainTrack } from './track-layout.mjs';
  *   | { op: 'split', clip: string, left: Record<string, PropValue>, right: Record<string, PropValue>, rightId?: string }
  *   | { op: 'props', edits: PropEdit[] }
  *   | { op: 'stage', w: number, h: number }
- *   | { op: 'fields', clip: string, fields: Record<string, unknown> }
+ *   | { op: 'fields', clip: string, fields: Record<string, unknown>, overridesFrom?: unknown[] }
  *   | { op: 'track', track: number, field: 'locked' | 'hidden' | 'muted', value: boolean }
  *   | { op: 'track-layout', at: number, from: string[][], to: string[][] }
  *   | { op: 'reorder', from: number, to: number, clip?: string, below?: string, above?: string }
@@ -34,11 +35,11 @@ import { plainTrack } from './track-layout.mjs';
 /** @typedef {number | string | boolean | readonly number[] | Record<string, unknown> | null} PropValue */
 /**
  * One property of one clip, as the timeline, the inspector and the picture write it: a field of the clip (`at`,
- * `start` / `end` = its trim in source seconds, `volume`, `speed`, `box`, `overrides`, `link` = its `data-link`, `fade` = its
+ * `start` / `end` = its trim in source seconds, `clipMute` = mute while retaining the previous level, `volume`, `speed`, `box`, `overrides`, `link` = its `data-link`, `fade` = its
  * fades `[in, out]` in seconds, kept in its `overrides`, `motion` = its keyframes by property (plugins/film/lib/clip-motion.mjs), …), a flag of
  * its track (`locked` / `hidden` / `muted`), the track it goes to (`track`: an index, or `{ insert: index }` for a
  * new track there), or the order of the tracks (`trackOrder`: `{ from, to }`). `null` removes the field.
- * @typedef {{ clip: string, prop: string, value: PropValue }} PropEdit
+ * @typedef {{ clip: string, prop: string, value: PropValue, overridesFrom?: unknown[] }} PropEdit
  */
 
 export class EditError extends Error {
@@ -103,6 +104,7 @@ export function applyOps(value, ops) {
   if (!Array.isArray(ops) || !ops.length) throw new EditError('an edit needs at least one operation', 'invalid');
   /* a film that had no keyframes keeps none said when the edit leaves it none (an empty set says: take them away) */
   const hadKeyframes = value.keyframes !== undefined;
+  const clearedZooms = new Set(/** @type {string[]} */ ([]));
   for (const op of ops) {
     switch (op.op) {
       case 'set': {
@@ -117,6 +119,7 @@ export function applyOps(value, ops) {
         else clip[op.field] = op.value;
         if (op.field === 'src' && before.src !== clip.src) dropVoiceEdits(clip);
         if (op.field === 'volume' && typeof op.value === 'number') markManualGain(clip);
+        else if (op.field === 'volume' && op.value == null) clearMuteLevel(clip);
         if (op.field === 'time') Object.assign(clip, trimAudioLanes(before, clip));
         break;
       }
@@ -249,12 +252,13 @@ export function applyOps(value, ops) {
         break;
       }
       case 'props':
-        applyProps(value, op.edits);
+        applyProps(value, op.edits, clearedZooms);
         break;
       case 'fields': {
         /* a clip's fields exactly as given (null removes one): what undo writes back, unrounded and unnormalised */
         const { clip } = find(value, op.clip);
-        for (const [key, v] of Object.entries(op.fields ?? {})) {
+        for (const [key, field] of Object.entries(op.fields ?? {})) {
+          const v = key === 'overrides' && op.overridesFrom ? replayOverrides(op.overridesFrom, field, clip.overrides) : field;
           if (key === 'id') continue;
           if (v === null || v === undefined) delete (/** @type {Record<string, unknown>} */ (clip))[key];
           else (/** @type {Record<string, unknown>} */ (clip))[key] = v;
@@ -287,6 +291,11 @@ export function applyOps(value, ops) {
   fitFades(value);
   fitClipLengths(value);
   ownMotion(value);
+  if (value.keyframes && clearedZooms.size) {
+    // A split or a copy can share the same animation. Keep it until the last reference goes.
+    const remaining = JSON.stringify(value.tracks);
+    for (const name of clearedZooms) if (!remaining.includes(name)) delete value.keyframes[name];
+  }
   if (!hadKeyframes && value.keyframes && !Object.keys(value.keyframes).length) delete value.keyframes;
   return value;
 }
@@ -420,6 +429,50 @@ function fitClipLengths(/** @type {FilmValue} */ value) {
 }
 
 /* seconds as a person would write them: no float noise from a drag (0.30000000000000004) */
+/**
+ * History replays a change, not the whole page's old overrides. Another writer may have edited
+ * other layers or even styled the same words in the meantime. Keep those newer values. Run on
+ * both sides of the save so a write between the optimistic preview and the disk edit survives.
+ * @param {unknown[]} from @param {unknown} to @param {unknown} current
+ */
+function replayOverrides(from, to, current) {
+  if (alike(from, current ?? [])) return to;
+  /** @param {unknown} value @returns {Map<string, Record<string, any>>} */
+  const list = value => new Map((Array.isArray(value) ? value : []).map(e => [entryName(e), e]));
+  const before = list(from), target = list(to), live = list(current);
+  /** @param {Record<string, any>} old @param {Record<string, any>} next @param {Record<string, any>} now */
+  function change(old, next, now) {
+    const out = { ...now };
+    for (const k of new Set([...Object.keys(old), ...Object.keys(next)])) {
+      if (alike(old[k], next[k])) continue;
+      if (k === 'style') {
+        const style = change(old.style ?? {}, next.style ?? {}, now.style ?? {});
+        if (Object.keys(style).length) out.style = style;
+        else delete out.style;
+      } else if (alike(old[k], now[k])) {
+        if (k in next) out[k] = next[k];
+        else delete out[k];
+      }
+    }
+    return out;
+  }
+  const identity = new Set(['at', 'n', 'copy']);
+  for (const name of new Set([...before.keys(), ...target.keys()])) {
+    const old = before.get(name), next = target.get(name), now = live.get(name);
+    if (alike(old, next) || (!now && old)) continue;
+    if (!now && next) { live.set(name, next); continue; }
+    if (!now) continue;
+    const merged = change(old ?? {}, next ?? {}, now);
+    // Removing the last edited property also removes its selector, unless a newer property needs it.
+    if (!next && !Object.keys(merged).some(k => !identity.has(k))) live.delete(name);
+    else {
+      for (const k of identity) if (k in now) merged[k] = now[k];
+      live.set(name, merged);
+    }
+  }
+  return live.size ? [...live.values()] : null;
+}
+
 const round = (/** @type {number} */ s) => Math.round(s * 1000) / 1000;
 /* a track's clips in the order they play, so the file reads like the timeline */
 const sortTrack = (/** @type {Track} */ track) => track.clips.sort((a, b) => Number(a.at ?? 0) - Number(b.at ?? 0));
@@ -446,9 +499,22 @@ function dropVoiceEdits(clip) {
   for (const key of ['data-voice-edits', 'data-voice-proxy', 'data-voice-windows', 'data-voice-source-window']) delete next[key];
 }
 
+// Keep the exact gain across mute/unmute, even after reopening the project.
+// The source picture of detached audio has no remembered level.
+const BEFORE_MUTE = 'data-promptcut-before-mute';
+
+function clearMuteLevel(/** @type {Clip} */ clip) {
+  const attrs = /** @type {Record<string, string> | undefined} */ (clip.attrs);
+  if (!attrs || !(BEFORE_MUTE in attrs)) return;
+  const { [BEFORE_MUTE]: _, ...rest } = attrs;
+  if (Object.keys(rest).length) clip.attrs = rest;
+  else delete clip.attrs;
+}
+
 /** One field of a clip, as film.html writes it (defaults are not written). */
 function markManualGain(/** @type {Clip} */ clip) {
   if (kindOf(clip) === 'sound' || kindOf(clip) === 'video') {
+    clearMuteLevel(clip);
     clip.attrs = { .../** @type {Record<string, string> | undefined} */ (clip.attrs), 'data-sound-manual': 'true' };
   }
 }
@@ -468,8 +534,23 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     else raw.time = end == null ? [start] : [start, end];
     return;
   }
+  if (prop === 'clipMute') {
+    if (typeof v !== 'boolean' || !['video', 'sound'].includes(kindOf(clip) ?? '')) throw new EditError('Mute needs a video or sound clip', 'invalid');
+    const attrs = /** @type {Record<string, string> | undefined} */ (clip.attrs);
+    if (v && raw.volume !== 0) {
+      if (typeof raw.volume === 'number') clip.attrs = { ...attrs, [BEFORE_MUTE]: String(raw.volume) };
+      raw.volume = 0;
+    } else if (!v && raw.volume === 0) {
+      const previous = Number(attrs?.[BEFORE_MUTE]);
+      if (Number.isFinite(previous) && previous > 0) raw.volume = previous;
+      else delete raw.volume;
+      clearMuteLevel(clip);
+    }
+    return;
+  }
   if (prop === 'volume' || prop === 'speed') {
     if (prop === 'volume' && typeof v === 'number') markManualGain(clip);
+    else if (prop === 'volume' && v === null) clearMuteLevel(clip);
     if (v === null || v === 1) delete raw[prop];
     else raw[prop] = v;
     return;
@@ -480,7 +561,7 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
   }
   if (prop === 'gainDb') {
     if (typeof v === 'number') markManualGain(clip);
-    if (v === null) delete raw.volume;
+    if (v === null) { clearMuteLevel(clip); delete raw.volume; }
     else if (typeof v === 'number') {
       const volume = Math.round(10 ** (v / 20) * 1000) / 1000;
       if (volume === 1) delete raw.volume;
@@ -538,7 +619,7 @@ function setReverse(/** @type {Clip} */ clip, /** @type {unknown} */ value) {
  * Moves are planned against the clips and tracks themselves (not their places), then made all at once: moving one
  * clip shifts the places of the next, and a track may both lose a clip and take one in the same batch.
  */
-function applyProps(/** @type {FilmValue} */ value, /** @type {PropEdit[]} */ edits) {
+function applyProps(/** @type {FilmValue} */ value, /** @type {PropEdit[]} */ edits, /** @type {Set<string>} */ clearedZooms) {
   if (!Array.isArray(edits) || !edits.length) throw new EditError('props needs edits', 'invalid');
   const fields = edits.filter((e) => e.prop !== 'track' && e.prop !== 'trackOrder' && !TRACK_FLAGS.has(e.prop));
   /** the tracks whose clips moved in time or took a clip: put back in the order they play */
@@ -557,6 +638,20 @@ function applyProps(/** @type {FilmValue} */ value, /** @type {PropEdit[]} */ ed
       const kf = { ...value.keyframes };
       for (const [n, body] of Object.entries(written.keyframes)) { if (body == null) delete kf[n]; else kf[n] = body; }
       value.keyframes = kf;
+      continue;
+    }
+    if (e.prop === 'attrs' && at.clip.attrs && value.keyframes) {
+      const old = /** @type {Record<string, string>} */ (at.clip.attrs);
+      for (const key of ['data-pc-punch-in', 'data-pc-screen-zoom']) {
+        if (typeof old[key] !== 'string' || (e.value && typeof e.value === 'object' && key in e.value)) continue;
+        const name = old[key].match(/\bpc-(?:punch-in|screen-zoom)-[a-f0-9]{24}\b/)?.[0];
+        if (name && value.keyframes[name]) clearedZooms.add(name);
+      }
+    }
+    if (e.prop === 'overrides' && e.overridesFrom) {
+      const next = replayOverrides(e.overridesFrom, e.value, at.clip.overrides);
+      if (next == null) delete at.clip.overrides;
+      else at.clip.overrides = next;
       continue;
     }
     setField(at.clip, e.prop, snapTime(e.prop, e.value));

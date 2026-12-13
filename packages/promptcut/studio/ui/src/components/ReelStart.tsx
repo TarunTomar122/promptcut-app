@@ -1,18 +1,12 @@
-/**
- * "Make it like that": the home page's second start. A card beside New video opens a dialog where the person
- * drops their clips (videos and pictures), gives the reel to copy (a link, or a video file) and, if they like, a brief
- * (words, or a .pptx/.pdf/.txt/.md file) and a length. On "Make my reel" a project is made, everything brought in (the
- * clips into assets/, the reel into assets/inspiration/, the brief file into assets/brief/), Auto Cut's reel route
- * started (POST plugins/autocut/projects/:id/reel; it answers when the reel is made, so it is not waited for) and the
- * editor opened on the project with Modules showing, where the Auto edit panel follows the run by its request id.
- */
+/** Import the reference, footage and optional brief into a new project, then open its editing chat. */
 import * as React from 'react';
 import { Clapperboard, FileText, Link2, Loader2, Music2, Paperclip, Upload, X } from 'lucide-react';
 import { api, call } from '@/api';
+import { isLocalHost } from '../../../../src/local-host.mjs';
 import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { usePlugins } from '@/lib/plugins';
-import { showModulesNext } from './library/LibraryDrawer';
+import { handOffEdit, styleRequest, type EditRequest } from '@/lib/edit-request';
 import styles from './ReelStart.module.css';
 import drop from './LaunchStart.module.css';
 import { pictureOfTwo } from './DropStart';
@@ -23,12 +17,21 @@ const VIDEO = /\.(mp4|mov|m4v|mkv|webm|avi|mts|m2ts|hevc|3gp)$/i;
 const PICTURE = /\.(jpe?g|png|webp|heic|heif|gif|tiff?|bmp|avif)$/i;
 const BRIEF = /\.(pptx|pdf|txt|md)$/i;
 const LENGTHS = [0, 15, 30, 45, 60] as const;
-/* how many clips are drawn as pictures (what the pane holds without scrolling): the rest are counted */
-/* a refusal the reel route gives at once (a bad link, a missing route) is said here, in the dialog; a run that gets
-   going is followed in the editor */
-export const QUICK_ANSWER_MS = 1500;
-/** The request the reel was started with, kept per project so the Auto edit panel can start it again after a failure. */
-export const reelRequestKey = (projectId: string) => `promptcut.reel.${projectId}`;
+export function UnconfirmedStart({ request, titleId, onClose }: { request: EditRequest; titleId: string; onClose: () => void }) {
+  const button = React.useRef<HTMLButtonElement>(null);
+  React.useLayoutEffect(() => button.current?.focus(), []);
+  return (
+    <div className={styles.recovery}>
+      <h1 id={titleId}>Your footage is saved</h1>
+      <p role="alert">We couldn’t confirm that chat opened. Check the project first. If the request is missing, paste it into chat.</p>
+      <textarea className={styles.textarea} aria-label="Your edit request" readOnly rows={6} value={request.message} onFocus={e => e.target.select()} />
+      <footer className={styles.actions}>
+        <button type="button" className={styles.secondary} onClick={onClose}>Close</button>
+        <button ref={button} type="button" className={styles.primary} onClick={() => { openProject(request.projectId); onClose(); }}>Open project</button>
+      </footer>
+    </div>
+  );
+}
 
 export const isVideo = (f: File) => f.type.startsWith('video/') || VIDEO.test(f.name);
 export const isPicture = (f: File) => f.type.startsWith('image/') || PICTURE.test(f.name);
@@ -45,7 +48,7 @@ function linkOf(text: string): string | null {
   const whole = /^[a-z][a-z0-9+.-]*:/i.test(t) ? t : /^[\w-]+(\.[\w-]+)+(\/|$)/.test(t) ? `https://${t}` : t;
   try {
     const url = new URL(whole);
-    return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname.includes('.') ? url.href : null;
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password && !isLocalHost(url.hostname) ? url.href : null;
   } catch { return null; }
 }
 function platformOf(link: string | null): string | null {
@@ -58,7 +61,7 @@ function platformOf(link: string | null): string | null {
   return null;
 }
 /** A video's length, read from its file (null: not readable here). */
-export function lengthOf(url: string): Promise<number | null> {
+export async function lengthOf(url: string): Promise<number | null> {
   return new Promise((resolve) => {
     const video = document.createElement('video');
     let settled = false;
@@ -85,7 +88,9 @@ export async function bringIn(base: string, files: File[], into: string, onFile?
   const paths = files.map((f) => studioHost?.folders?.pathOf(f) ?? '');
   if (paths.every(Boolean)) {
     const answer = await call<{ landed?: unknown[] }>(`${base}/files/bring`, { method: 'POST', json: { paths, into, mode: 'auto' } });
-    return (answer.landed ?? []).map(String);
+    const landed = (answer.landed ?? []).filter((path): path is string => typeof path === 'string' && Boolean(path));
+    if (landed.length !== files.length) throw new Error('Some files could not be imported. Check the selected files and try again.');
+    return landed;
   }
   const landed: string[] = [];
   for (const [i, file] of files.entries()) {
@@ -93,7 +98,8 @@ export async function bringIn(base: string, files: File[], into: string, onFile?
     // eslint-disable-next-line no-await-in-loop
     const answer = await call<{ path?: string; unreadable?: string }>(`${base}/files?path=${encodeURIComponent(`${into}/${file.name}`)}`, { method: 'PUT', body: file });
     if (answer.unreadable && isVideo(file)) throw new Error(`${file.name} is not a video Promptcut can read.`);
-    if (answer.path) landed.push(answer.path);
+    if (!answer.path) throw new Error(`${file.name} could not be imported.`);
+    landed.push(answer.path);
   }
   return landed;
 }
@@ -121,9 +127,9 @@ export function ReelStart() {
       >
         <span className={start.templateArt} aria-hidden>
           <img src={`/api/plugins/${PLUGIN}/templates/start-like-${art}.jpg`} alt="" draggable={false} />
-          <span className={start.templateUse}>Use template</span>
+          <span className={start.templateUse}>Choose a reference</span>
           <span className={start.templateText}>
-            <span className={start.templateName}>Make it like that</span>
+            <span className={start.templateName}>Copy video style</span>
             <span className={start.templateAbout}>Copy a reel or YouTube video you love</span>
           </span>
         </span>
@@ -133,7 +139,7 @@ export function ReelStart() {
   );
 }
 
-export function ReelDialog({ initial, initialLink = '', onClose }: { initial: File[]; initialLink?: string; onClose: () => void }) {
+export function ReelDialog({ initial, initialLink = '', initialBrief = '', onClose }: { initial: File[]; initialLink?: string; initialBrief?: string; onClose: () => void }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
   const heading = React.useRef<HTMLHeadingElement>(null);
   const titleId = React.useId();
@@ -147,13 +153,17 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
   const [zoneOver, setZoneOver] = React.useState(false);
   const [link, setLink] = React.useState(initialLink);
   const [linkTouched, setLinkTouched] = React.useState(false);
-  const [refFile, setRefFile] = React.useState<{ file: File; seconds: number | null; wide?: boolean } | null>(null);
+  const [refFile, setRefFile] = React.useState<{ file: File; url: string; seconds: number | null; wide?: boolean; shape?: string } | null>(null);
   const [refOver, setRefOver] = React.useState(false);
-  const [brief, setBrief] = React.useState('');
+  const [soundtrack, setSoundtrack] = React.useState<'match' | 'original' | 'none'>('match');
+  const [edit, setEdit] = React.useState<'auto' | 'voice' | 'music'>('auto');
+  const [brief, setBrief] = React.useState(() => (initialLink ? initialBrief.replace(initialLink, '') : initialBrief).trim());
+  const checking = React.useRef<AbortController | null>(null);
   const [briefFile, setBriefFile] = React.useState<File | null>(null);
   const [length, setLength] = React.useState<number>(0);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = React.useState<EditRequest | null>(null);
   const lock = React.useRef(false);
 
   React.useLayoutEffect(() => {
@@ -204,19 +214,26 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
 
   const pickRef = (file: File | undefined) => {
     if (!file) return;
-    if (!isVideo(file) || file.size === 0) { setError('The inspiration reel has to be a video.'); return; }
+    if (!isVideo(file) || file.size === 0) { setError('Choose a video file for the reference.'); return; }
     setError(null);
-    setRefFile({ file, seconds: null });
+    setRefFile({ file, url: URL.createObjectURL(file), seconds: null });
     setLink('');
-    const url = URL.createObjectURL(file);
-    void lengthOf(url).then((n) => { setRefFile((now) => (now?.file === file ? { ...now, seconds: n } : now)); });
-    /* a wide video is made like a YouTube video, a tall one like a reel */
-    const probe = document.createElement('video');
-    probe.preload = 'metadata'; probe.muted = true;
-    probe.onloadedmetadata = () => { const wide = probe.videoWidth > probe.videoHeight; URL.revokeObjectURL(url); setRefFile((now) => (now?.file === file ? { ...now, wide } : now)); };
-    probe.onerror = () => URL.revokeObjectURL(url);
-    probe.src = url;
   };
+  // Use the thumbnail's decoder for duration and routing too. A late event
+  // from the previous file must never change the active reference.
+  const refUrl = refFile?.url;
+  const readReference = (url: string, video?: HTMLVideoElement) => {
+    const { videoWidth: w = 0, videoHeight: h = 0, duration = 0 } = video ?? {};
+    const seconds = Number.isFinite(duration) && duration > 0 ? duration : null;
+    const shape = !w || !h ? undefined : w === h ? 'Square' : w > h ? 'Landscape' : 'Portrait';
+    setRefFile((current) => current?.url === url && (current.wide === undefined || (!current.shape && shape))
+      ? { ...current, wide: w > h, seconds, shape } : current);
+  };
+  React.useEffect(() => {
+    if (!refUrl) return;
+    const timer = setTimeout(() => readReference(refUrl), 8000);
+    return () => { clearTimeout(timer); URL.revokeObjectURL(refUrl); };
+  }, [refUrl]);
   const pickBrief = (file: File | undefined) => {
     if (!file) return;
     if (!BRIEF.test(file.name)) { setError('A brief file can be a .pptx, .pdf, .txt or .md.'); return; }
@@ -231,13 +248,15 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
   const total = videos.reduce((sum, c) => sum + Math.max(0, c.seconds ?? 0), 0);
   const counted = [videos.length ? plural(videos.length, 'video') : '', pictures ? plural(pictures, 'picture') : '', sounds ? plural(sounds, 'sound') : ''].filter(Boolean).join(' · ');
   const reference = linkOf(link);
-  /* a YouTube video (or a wide file) is made like a video: the talk cut, B-roll and music placed; else like a reel */
-  const youtube = platformOf(reference) === 'YouTube' && !/\/shorts\//.test(reference ?? '');
-  const mode: 'reel' | 'video' | null = refFile ? (refFile.wide ? 'video' : 'reel') : reference ? (youtube ? 'video' : 'reel') : null;
-  const isVideoMode = mode === 'video';
-  const linkBad = Boolean(link.trim()) && !reference;
-  const ready = clips.length > 0 && (Boolean(refFile) || Boolean(reference));
-  const need = !clips.length ? 'Add your clips to start' : !refFile && !reference ? 'Add the reel or video to copy' : null;
+  const musicOnly = edit === 'music';
+  const editHelp = musicOnly ? 'Mute the sound in your clips and choose a soundtrack.'
+    : edit === 'voice' ? 'Keep your voice clear and build the edit around it.'
+    : 'Your agent listens to your clips and chooses what fits.';
+  const linkBad = Boolean(link.trim()) && (!reference || reference.length > 8192);
+  const checkingRef = refFile && refFile.wide === undefined;
+  const need = !studioHost?.conversations?.startEdit ? 'Open Promptcut desktop to edit with your agent.'
+    : !refFile && !reference ? 'Choose a reference video' : !videos.length && !pictures ? 'Add a video or photo to edit' : null;
+  const ready = !need && !linkBad;
 
   async function make() {
     if (lock.current || !ready) return;
@@ -248,17 +267,32 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
       setBusy('Making the project…');
       const day = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
       const platform = platformOf(reference);
-      const project = await api.newProject(`${isVideoMode ? 'Video like' : platform ? `${platform} reel` : 'Reel'} · ${day}`);
+      const project = await api.newProject(`${platform ? `${platform} edit` : 'Video edit'} · ${day}`);
       made = project.id;
       const base = `projects/${encodeURIComponent(project.id)}`;
+      const verify = async (value: string) => {
+        const controller = new AbortController();
+        checking.current = controller;
+        setBusy(reference ? 'Reading the reference link…' : 'Checking your reference video…');
+        try {
+          return await call<{ local: string }>('plugins/autocut/' + base + '/check-reference', {
+            method: 'POST', json: { reference: value }, signal: controller.signal,
+          });
+        } catch (e) {
+          if (controller.signal.aborted) throw new Error('Stopped checking. Your clips and brief are still here.');
+          throw new Error((e instanceof Error ? e.message : 'Couldn’t read the reference.') + ' Try another link or choose a video file.');
+        } finally { checking.current = null; }
+      };
+      const checked = reference ? await verify(reference) : null;
       setBusy(clips.length > 1 ? `Bringing in ${clips.length} clips…` : 'Bringing in your clip…');
       const landed = await bringIn(base, clips.map((c) => c.file), 'assets', (file, i) => setBusy(`Bringing in ${file.name} (${i + 1}/${clips.length})…`));
       if (!landed.length) throw new Error('Your clips could not be brought in.');
       let ref = reference;
       if (!ref && refFile) {
-        setBusy('Bringing in the reel…');
+        setBusy('Importing the reference…');
         ref = (await bringIn(base, [refFile.file], 'assets/inspiration'))[0] ?? null;
-        if (!ref) throw new Error('The inspiration reel could not be brought in.');
+        if (!ref) throw new Error('Couldn’t import the reference. Try another video file.');
+        await verify(ref);
       }
       let briefPath: string | undefined;
       if (briefFile) {
@@ -266,30 +300,16 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
         briefPath = (await bringIn(base, [briefFile], 'assets/brief'))[0];
         if (!briefPath) throw new Error('Your brief file could not be brought in.');
       }
-      setBusy(isVideoMode ? 'Starting your video…' : 'Starting your reel…');
-      const requestId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `reel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
-      const body = isVideoMode ? { requestId, reference: ref! }
-        : { requestId, reference: ref!, ...(brief.trim() ? { brief: brief.trim() } : {}), ...(briefPath ? { briefFile: briefPath } : {}), ...(length ? { length } : {}) };
-      if (!isVideoMode) try { localStorage.setItem(reelRequestKey(project.id), JSON.stringify(body)); } catch { /* the panel just can't offer to start it again */ }
-      /* the route answers when it's made: not waited for, but a refusal that comes at once is said here */
-      const run = call(`plugins/${PLUGIN}/${base}/${isVideoMode ? 'like-video' : 'reel'}`, { method: 'POST', json: body });
-      const early = await Promise.race([
-        run.then(() => null, (e: unknown) => (e instanceof Error ? e : new Error(String(e)))),
-        new Promise<null>((resolve) => { setTimeout(() => resolve(null), QUICK_ANSWER_MS); }),
-      ]);
-      if (early) throw early;
-      run.catch(() => { /* the Auto edit panel says how it ended */ });
+      setBusy('Opening editing chat…');
+      const request = { projectId: project.id, firstSource: landed[0], message: styleRequest({
+        reference: ref!, localReference: checked?.local, clips: landed, edit, soundtrack, brief, briefPath, length,
+      }) };
       made = null;
-      showModulesNext();
-      openProject(project.id);
+      if (!await handOffEdit(studioHost?.conversations?.startEdit, request)) { setUnconfirmed(request); return; }
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      /* a project left without its reel is taken away again; everything picked stays here to try again */
-      if (made) {
-        try { localStorage.removeItem(reelRequestKey(made)); } catch { /* nothing kept */ }
-        await api.deleteProject(made).catch(() => {});
-      }
+      if (made) await api.deleteProject(made).catch(() => {});
     } finally {
       setBusy(null);
       lock.current = false;
@@ -299,7 +319,11 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
   const [allClips, setAllClips] = React.useState(false);
   const tiles = allClips ? clips : clips.slice(0, clips.length > 12 ? 11 : 12);
   const more = clips.length - tiles.length;
-  const [moreOpen, setMoreOpen] = React.useState(false);
+  const [moreOpen, setMoreOpen] = React.useState(Boolean(brief));
+  const briefBox = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (moreOpen) briefBox.current?.scrollIntoView({ block: 'nearest' });
+  }, [moreOpen]);
   const platform = platformOf(reference);
   return (
     <dialog
@@ -307,28 +331,38 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); } }}
     >
+      {unconfirmed ? <UnconfirmedStart request={unconfirmed} titleId={titleId} onClose={onClose} /> : (
       <div
-        className={drop.wrap} data-over={zoneOver || undefined}
+        className={`${drop.wrap} ${styles.copyFlow}`} data-brief={moreOpen || undefined} data-over={zoneOver || undefined}
         onDragOver={(e) => { if (!busy && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setZoneOver(true); } }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setZoneOver(false); }}
         onDrop={(e) => { e.preventDefault(); setZoneOver(false); if (!busy) addClips([...e.dataTransfer.files]); }}
       >
         <button type="button" className={styles.close} onClick={onClose} disabled={Boolean(busy)} aria-label="Close"><X size={16} /></button>
         <div className={drop.head}>
-          <h1 id={titleId} ref={heading} tabIndex={-1} className={drop.title}>{mode === 'video' ? 'Make it like this video' : mode === 'reel' ? 'Make it like this reel' : 'Copy the style of one you love'}</h1>
-          <p className={drop.sub}>{mode === 'video'
-            ? 'We find your talk, B-roll and music among your clips, then cut it at this video’s pace with its captions, zooms and look.'
-            : mode === 'reel' ? 'Your clips, cut on this reel’s beats with its title, labels and look.'
-            : 'Paste a reel or a YouTube video, then drop your clips: yours is cut the same way.'}</p>
+          <h1 id={titleId} ref={heading} tabIndex={-1} className={drop.title}>Copy a video’s style</h1>
+          <p className={drop.sub}>Your agent studies the reference and edits your clips on the timeline.</p>
         </div>
 
         <div className={drop.refRow}>
+          <label className={styles.referenceTitle} htmlFor={refFile ? undefined : `${titleId}-link`}>Reference video</label>
           {refFile ? (
-            <div className={`${styles.chip} ${drop.refChip}`}>
-              <Clapperboard size={15} aria-hidden />
-              <span className={styles.chipName}>{refFile.file.name}</span>
-              {refFile.seconds ? <span className={styles.chipMeta}>{mmss(refFile.seconds)}</span> : null}
-              <button type="button" aria-label="Remove the reel" disabled={Boolean(busy)} onClick={() => setRefFile(null)}><X size={13} /></button>
+            <div className={styles.referenceFile} data-reference-file-preview="">
+              <div className={styles.referenceThumb}>
+                <Clapperboard size={16} aria-hidden />
+                <video key={refFile.url} src={`${refFile.url}#t=0.1`} muted playsInline preload="auto" aria-hidden
+                  onLoadedMetadata={(e) => readReference(refFile.url, e.currentTarget)}
+                  onError={() => readReference(refFile.url)} />
+              </div>
+              <div className={styles.referenceInfo}>
+                <span className={styles.chipName} title={refFile.file.name}>{refFile.file.name}</span>
+                <span className={styles.chipMeta}>{checkingRef ? 'Checking video…'
+                  : [refFile.shape, refFile.seconds && mmss(refFile.seconds)].filter(Boolean).join(' · ') || 'Video details unavailable'}</span>
+              </div>
+              <button type="button" className={styles.changeReference} aria-label="Change reference video"
+                disabled={Boolean(busy)} onClick={() => refInput.current?.click()}>Change</button>
+              <button type="button" className={styles.removeReference} aria-label="Remove reference video" disabled={Boolean(busy)}
+                onClick={() => { setRefFile(null); setError(null); }}><X size={14} /></button>
             </div>
           ) : (
             <div
@@ -342,7 +376,7 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
                 <input
                   id={`${titleId}-link`} type="url" inputMode="url" spellCheck={false} autoComplete="off" disabled={Boolean(busy)}
                   placeholder="Paste an Instagram, TikTok, YouTube or Pinterest link" value={link}
-                  aria-invalid={linkTouched && linkBad} aria-label="The reel or video to copy"
+                  aria-invalid={linkTouched && linkBad} aria-describedby={linkTouched && linkBad ? `${titleId}-error` : undefined} aria-label="The reel or video to copy"
                   onChange={(e) => { setLink(e.target.value); setError(null); }}
                   onBlur={() => setLinkTouched(true)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setLinkTouched(true); void make(); } }}
@@ -350,10 +384,10 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
                 {platform ? <span className={drop.found}>{platform}</span> : null}
               </span>
               <span className={styles.or}>or</span>
-              <button type="button" className={styles.secondary} disabled={Boolean(busy)} onClick={() => refInput.current?.click()}>Choose a file</button>
+              <button type="button" className={styles.secondary} disabled={Boolean(busy)} onClick={() => refInput.current?.click()}>Choose video</button>
             </div>
           )}
-          {linkTouched && linkBad ? <span className={styles.fieldError}>That doesn’t look like a link. Copy it from the app’s Share button.</span> : null}
+          {linkTouched && linkBad ? <span id={`${titleId}-error`} role="alert" className={styles.fieldError}>Paste a public video link or choose a video file.</span> : null}
           <input ref={refInput} type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickRef(f); }} />
         </div>
 
@@ -361,17 +395,19 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
           <div className={drop.clipBoard}>
             <div className={drop.clipHead}>
               <b>Your clips</b>
-              <span role="status">{counted}{videos.length ? ` · ${reading ? 'reading…' : `${mmss(total)} in all`}` : ''}</span>
+              <span role="status">{counted}{videos.length > 1 ? ` · ${reading ? 'reading…' : `${mmss(total)} total`}` : ''}</span>
               <button type="button" className={drop.link} disabled={Boolean(busy)} onClick={() => clipInput.current?.click()}>Add more</button>
               <button type="button" className={drop.link} disabled={Boolean(busy)} onClick={clearClips}>Clear</button>
             </div>
             <ul className={drop.clipGrid} aria-label="Your clips">
               {tiles.map((c) => (
-                <li key={c.key} className={styles.tile} title={c.file.name}>
+                <li key={c.key} className={styles.tile} data-single={(clips.length === 1 && c.kind !== 'sound') || undefined} title={c.file.name}>
                   {c.kind === 'video'
-                    ? <video src={`${c.url}#t=0.5`} preload="metadata" muted playsInline aria-hidden />
+                    ? <><span className={styles.tilePlaceholder} aria-hidden><Clapperboard size={18} /></span>
+                      <video src={`${c.url}#t=0.1`} preload={clips.length === 1 ? 'auto' : 'metadata'} muted playsInline aria-hidden /></>
                     : c.kind === 'sound' ? <span className={styles.tileSound} aria-hidden><Music2 size={18} /><small>{c.file.name}</small></span>
                     : <img src={c.url} alt="" draggable={false} />}
+                  {clips.length === 1 && c.kind !== 'sound' ? <span className={styles.singleName}>{c.file.name}</span> : null}
                   {c.kind === 'video' && c.seconds !== null && c.seconds > 0 ? <span className={styles.tileTime}>{mmss(c.seconds)}</span> : null}
                   <button type="button" className={styles.tileOff} aria-label={`Remove ${c.file.name}`} disabled={Boolean(busy)} onClick={() => removeClip(c.key)}><X size={12} strokeWidth={2.4} /></button>
                 </li>
@@ -382,56 +418,75 @@ export function ReelDialog({ initial, initialLink = '', onClose }: { initial: Fi
         ) : (
           <button type="button" className={drop.canvasEmpty} disabled={Boolean(busy)} onClick={() => clipInput.current?.click()}>
             <span className={drop.emptyIcon} aria-hidden><Upload size={20} /></span>
-            <strong>Drop all your clips here</strong>
-            <span>{isVideoMode ? 'Your talking-head take, B-roll and music. We sort them.' : 'Videos and pictures from your day, as many as you like.'}</span>
+            <strong>Drop your footage here</strong>
+            <span>One clip is enough. You can also add photos and music.</span>
             <span className={styles.secondary}>Choose clips</span>
           </button>
         )}
         {skipped ? <p className={drop.skip}>{plural(skipped, 'file')} skipped: only videos, pictures and sounds go in.</p> : null}
         <input ref={clipInput} type="file" accept="video/*,image/*,audio/*" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; addClips(f); }} />
 
-        {isVideoMode ? null : (
-          <div className={drop.moreBox}>
-            <button type="button" className={drop.moreToggle} aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>
-              <span>{moreOpen ? '−' : '+'}</span> Brief and length <em>{brief.trim() || briefFile || length ? 'added' : 'optional'}</em>
-            </button>
-            {moreOpen ? (
-              <div className={drop.moreBody}>
-                <textarea
-                  className={styles.textarea} rows={2} disabled={Boolean(busy)} value={brief} onChange={(e) => setBrief(e.target.value)}
-                  placeholder="What’s it about, who’s it for, what to say or show…" aria-label="Brief"
-                />
-                <div className={styles.briefRow}>
-                  {briefFile ? (
-                    <div className={styles.chip}>
-                      <FileText size={15} aria-hidden />
-                      <span className={styles.chipName}>{briefFile.name}</span>
-                      <button type="button" aria-label="Remove the brief file" disabled={Boolean(busy)} onClick={() => setBriefFile(null)}><X size={13} /></button>
-                    </div>
-                  ) : (
-                    <button type="button" className={styles.quiet} disabled={Boolean(busy)} onClick={() => briefInput.current?.click()}><Paperclip size={14} aria-hidden /> Add a brief file</button>
-                  )}
-                  <label className={styles.length}>
-                    <span>Length</span>
-                    <select value={length} disabled={Boolean(busy)} onChange={(e) => setLength(Number(e.target.value))}>
-                      {LENGTHS.map((n) => <option key={n} value={n}>{n ? `${n} s` : 'Auto'}</option>)}
-                    </select>
-                  </label>
-                </div>
-                <input ref={briefInput} type="file" accept=".pptx,.pdf,.txt,.md" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickBrief(f); }} />
+        <div className={styles.editChoice}>
+          <fieldset disabled={Boolean(busy)} aria-describedby={`${titleId}-mode`}>
+            <legend>Audio</legend>
+            {([['auto', 'Auto'], ['voice', 'Keep my voice'], ['music', 'Music reel']] as const).map(([value, label]) => (
+              <label key={value}>
+                <input type="radio" name={`${titleId}-edit`} value={value} checked={edit === value}
+                  onChange={() => { setEdit(value); setError(null); }} />
+                <span>{label}</span>
+              </label>
+            ))}
+          </fieldset>
+          <p id={`${titleId}-mode`} role="status">{editHelp}</p>
+          {musicOnly && <label className={styles.soundtrack}>Soundtrack
+            <select value={soundtrack} disabled={Boolean(busy)} onChange={(e) => setSoundtrack(e.target.value as typeof soundtrack)}>
+              <option value="match">Match from library</option>
+              <option value="none">No music</option>
+              <option value="original">Use reference audio</option>
+            </select>
+          </label>}
+        </div>
+        <div className={drop.moreBox}>
+          <button type="button" className={drop.moreToggle} aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>
+            <span>{moreOpen ? '−' : '+'}</span> Brief and length <em>{brief.trim() || briefFile || length ? 'added' : 'optional'}</em>
+          </button>
+          {moreOpen ? (
+            <div ref={briefBox} className={drop.moreBody}>
+              <textarea
+                className={styles.textarea} rows={2} maxLength={20000} disabled={Boolean(busy)} value={brief} onChange={(e) => setBrief(e.target.value)}
+                placeholder="What should feel the same? What would you change?" aria-label="Brief"
+              />
+              <div className={styles.briefRow}>
+                {briefFile ? (
+                  <div className={styles.chip}>
+                    <FileText size={15} aria-hidden />
+                    <span className={styles.chipName}>{briefFile.name}</span>
+                    <button type="button" aria-label="Remove the brief file" disabled={Boolean(busy)} onClick={() => setBriefFile(null)}><X size={13} /></button>
+                  </div>
+                ) : (
+                  <button type="button" className={styles.quiet} disabled={Boolean(busy)} onClick={() => briefInput.current?.click()}><Paperclip size={14} aria-hidden /> Add a brief file</button>
+                )}
+                <label className={styles.length}>
+                  <span>Target length</span>
+                  <select value={length} disabled={Boolean(busy)} onChange={(e) => setLength(Number(e.target.value))}>
+                    {LENGTHS.map((n) => <option key={n} value={n}>{n ? `${n} s` : 'Auto'}</option>)}
+                  </select>
+                </label>
               </div>
-            ) : null}
-          </div>
-        )}
+              <input ref={briefInput} type="file" accept=".pptx,.pdf,.txt,.md" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pickBrief(f); }} />
+            </div>
+          ) : null}
+        </div>
 
         <footer className={`${styles.actions} ${drop.actions}`}>
           <span className={error ? styles.footError : styles.footNote} role={error ? 'alert' : 'status'}>
-            {error ?? (busy ? <><Loader2 size={14} className={styles.spin} aria-hidden />{busy}</> : need ?? `Your ${isVideoMode ? 'video' : 'reel'} opens in the editor while it’s made.`)}
+            {error ?? (busy ? <><Loader2 size={14} className={styles.spin} aria-hidden />{busy}</> : need ?? 'Follow the edit in chat.')}
           </span>
-          <button type="button" className={styles.secondary} onClick={onClose} disabled={Boolean(busy)}>Cancel</button>
-          <button type="button" className={styles.primary} onClick={() => void make()} disabled={!ready || Boolean(busy) || linkBad} data-make-reel="">{isVideoMode ? 'Make my video' : 'Make my reel'}</button>
+          <button type="button" className={styles.secondary} onClick={() => checking.current ? checking.current.abort() : onClose()} disabled={Boolean(busy) && !checking.current}>{checking.current ? 'Stop' : 'Cancel'}</button>
+          <button type="button" className={styles.primary} onClick={() => void make()} disabled={!ready || Boolean(busy) || linkBad} data-make-reel="">Copy style</button>
         </footer>
       </div>
+      )}
     </dialog>
   );
 }

@@ -186,6 +186,27 @@ test('the same source cut in two places says each part once', async () => {
   assert.deepEqual((await filmCaptions(root, noProbe)).cues.map((c) => [c.clip, c.startMs, c.text]), [['a', 0, 'One two three.'], ['b', 4100, 'Four five six.']]);
 });
 
+test('reused audio keeps each trim, skips muted clips and rechecks the source on the next read', async () => {
+  const src = 'assets/vo.mp3';
+  const root = project([{ clips: [
+    { id: 'one', src, at: 0, time: [0, 1.2] },
+    { id: 'silent', src, at: 2, time: [0, 1.2], volume: 0 },
+    { id: 'again', src, at: 4, time: [0, 1.2] },
+    { id: 'end', src, at: 6, time: [1.5, 3] },
+  ] }], { 'assets/vo.vtt': VTT });
+  let probes = 0;
+  const duration = async () => ++probes === 1 ? 1 : 3;
+  const short = await filmCaptions(root, { duration });
+  assert.deepEqual(short.untranscribed, [src]);
+  assert.equal(probes, 1);
+  const full = await filmCaptions(root, { duration });
+  assert.equal(probes, 2);
+  assert.deepEqual(full.untranscribed, []);
+  assert.deepEqual(full.cues.map(c => [c.clip, c.startMs, c.text]), [
+    ['one', 0, 'One two three.'], ['again', 4000, 'One two three.'], ['end', 6000, 'Four five six.'],
+  ]);
+});
+
 test('a transcript names who speaks; the subtitles name them only when two do', async () => {
   const files = {
     'assets/a.vtt': vttOf(spokenLines(TEXT, WORDS, 3000), { speaker: 'Ann' }),

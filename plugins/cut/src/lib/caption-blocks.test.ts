@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readVtt, writeVtt } from '@promptcut/film/page';
+import { readVtt, writeVtt, editModelOf, planEdges, planRippleTrim } from '@promptcut/film/page';
 import type { Op } from '@promptcut/film/page';
 import { withIds, type Vtt } from '@promptcut/film/page';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, withCueBlocks } from './caption-blocks.ts';
@@ -92,4 +92,40 @@ test('a cross-track drag carries its region without moving the destination capti
   assert.match(b.regions[1]!, /id:main-2\nwidth:80%\nviewportanchor:10%,70%/);
   assert.deepEqual(b.cues.map((c) => [c.id, c.settings]), [['c2', 'region:main-2 align:center'], ['c3', 'region:main-2'], ['c1', 'region:main']]);
   assert.deepEqual(edit.moved, [{ from: id(A, 'c1'), src: B, id: 'c2' }, { from: id(A, 'c2'), src: B, id: 'c3' }]);
+});
+
+test('shortening a linked shot removes missing words once and keeps file-only changes out of the film', () => {
+  const rows = withCueBlocks([{ lane: 'doc-0', role: 'mg', index: 1, name: null, kind: 'visual', docIndex: 0, captions: { src: A }, blocks: [] }] as TimelineTrack[], vttOf);
+  const model = editModelOf(rows);
+  model.push({ index: 2, role: 'video', clips: [{ id: 'v', startMs: 0, endMs: 8000, inMs: 0, speed: 1, sourceMs: 8000 }] });
+  const sw = { linkage: true, magnet: true };
+  for (const plan of [planRippleTrim(model, ['v'], 'end', -5500, sw), planEdges(model, [{ id: 'v', kind: 'end' }], -5500, sw)]) {
+    const split = cueEditOf(film, plan.ops, vttOf)!;
+    assert.deepEqual(split.files.map(f => f.src), [A]);
+    assert.deepEqual(split.files[0]!.next.cues[1], { ...vttOf(A)!.cues[1], end: 2.5, text: '<00:00:02.000>Two' });
+    assert.deepEqual(split.files[0]!.next.styles, vttOf(A)!.styles);
+    assert.deepEqual(split.ops, [{ op: 'props', edits: [{ clip: 'v', prop: 'end', value: 2.5 }] }]);
+  }
+  const cut = () => planRippleTrim(model, ['v'], 'end', -6000, sw);
+  assert.equal(cut().placed.get(id(A, 'c2')), null);
+  assert.deepEqual(cueEditOf(film, cut().ops, vttOf)!.files[0]!.next.cues, [vttOf(A)!.cues[0]]);
+  sw.linkage = false;
+  assert.deepEqual(cueEditOf(film, cut().ops, vttOf)!.files, []);
+  sw.linkage = true;
+  model[0]!.locked = true;
+  assert.deepEqual(cueEditOf(film, cut().ops, vttOf)!.files, []);
+});
+
+test('only changes to the Auto Cut picture with an unlocked caption track ask for a speech preview', () => {
+  const attrs = { 'data-promptcut-owner': 'v' };
+  const v = { id: 'v', src: 'v.mp4', time: [0, 8] };
+  const captions = { clips: [], captions: { src: A }, attrs, locked: false };
+  const project = { tracks: [captions, { clips: [v] }, { clips: [{ ...v, id: 'voice', sound: true, attrs }] },
+    { clips: [{ ...v, id: 'extra', attrs }], attrs: { 'data-promptcut-broll-owner': 'v' } }] };
+  const trim = (clip: string) => cueEditOf(project, [{ op: 'props', edits: [{ clip, prop: 'end', value: 4 }] }], vttOf)!.follow;
+  assert.equal(trim('extra'), undefined);
+  assert.equal(trim('voice'), undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(trim('v'))), [{ src: A, clips: [{ at: 0, time: [0, 4], speed: 1 }] }]);
+  captions.locked = true;
+  assert.equal(trim('v'), undefined);
 });

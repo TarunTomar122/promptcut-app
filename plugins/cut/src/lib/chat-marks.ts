@@ -95,6 +95,31 @@ export function draftNumbersOf(marks: DraftMarks, clip: ClipKey): number[] {
   return marks.clips.filter((m) => sameClip(m.clip, clip)).map((m) => m.n);
 }
 
+/** Index once per draft for the timeline. Match by location only if an id is
+ * missing. Keep draft order even for interleaved legacy and current references. */
+export function draftNumberLookup(marks: DraftMarks): (clip: ClipKey) => readonly number[] {
+  const byId = new Map<string, number[]>(), byPlace = new Map<string, number[]>();
+  const legacy = new Set<string>();
+  const add = (index: Map<string, number[]>, key: string, n: number) => {
+    const entry = index.get(key);
+    if (entry) entry.push(n);
+    else index.set(key, [n]);
+  };
+  for (const { clip, n } of marks.clips) {
+    if (clip.clipId) add(byId, clip.clipId, n);
+    if (clip.loc) {
+      add(byPlace, clip.loc, n);
+      if (!clip.clipId) legacy.add(clip.loc);
+    }
+  }
+  const empty: readonly number[] = [];
+  return (clip) => {
+    if (!clip.clipId) return clip.loc ? byPlace.get(clip.loc) ?? empty : empty;
+    if (clip.loc && legacy.has(clip.loc)) return draftNumbersOf(marks, clip);
+    return byId.get(clip.clipId) ?? empty;
+  };
+}
+
 /** The boxes of the message being written that are on the picture shown now. */
 export function draftBoxesAt(marks: DraftMarks, nowMs: number): Array<{ n: number; box: StageBox }> {
   return marks.boxes.filter((m) => boxNow(m, nowMs)).map(({ n, box }) => ({ n, box }));

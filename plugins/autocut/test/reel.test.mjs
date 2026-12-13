@@ -111,7 +111,7 @@ const clips = [
 ];
 const byId = new Map(clips.map((c) => [c.id, c]));
 
-test('a plan is checked strictly: unknown clips, short clips, a third use and overlapping parts are dealt with', () => {
+test('a long take can return when it has new footage, with unknown clips and overlapping ranges checked', () => {
   const answer = `Here is the plan: {"title":"my winter","subtitle":"a student day","ending":"take care","closing":"thank u for watching :)",
     "flashes":["c2","C9","C5"],
     "shots":[{"clip":"C2","from":1,"beats":2,"activity":"wake up","brand":true},{"clip":"C2","from":1.5,"beats":2,"activity":"wake up"},
@@ -120,12 +120,12 @@ test('a plan is checked strictly: unknown clips, short clips, a third use and ov
     "skip":[{"clip":"C5","why":"too blue"},{"clip":"C2","why":"used"}]}`;
   const plan = parsePlan(answer, { clips, period: 0.6, budget: 0, flashSlots: 4 });
   assert.equal(plan.title, 'my winter');
-  assert.deepEqual(plan.shots.map((s) => [s.clip, s.from, s.beats]), [['C2', 1, 2], ['C2', 2.5, 2], ['C3', 0, 1], ['C1', 0.35, 6], ['C4', 0, 3]]);
+  assert.deepEqual(plan.shots.map((s) => [s.clip, s.from, s.beats]), [['C2', 1, 2], ['C2', 2.5, 2], ['C2', 9, 2], ['C3', 0, 1], ['C1', 0.35, 6], ['C4', 0, 3]]);
   assert.equal(plan.shots[0].brand, true);
   assert.deepEqual(plan.flashes.slice(0, 2), ['C2', 'C5']);
   assert.equal(plan.flashes.length, 4);
   assert.deepEqual(plan.skip, [{ clip: 'C5', path: 'assets/e.mp4', why: 'too blue' }]);
-  assert.ok(plan.problems.some((p) => /C9/.test(p)) && plan.problems.some((p) => /more than twice/.test(p)));
+  assert.ok(plan.problems.some((p) => /C9/.test(p)));
   assert.equal(parsePlan('no plan', { clips, period: 0.6 }), null);
   assert.equal(parsePlan('{"shots":[{"clip":"C1","beats":2}]}', { clips, period: 0.6 }), null);
 });
@@ -152,10 +152,10 @@ test('the brand gets the share of the beats the brief asks for, the total unchan
 
 test('without an agent the clips go in the order of the day, too-short ones left out', () => {
   const timing = { period: 0.6, budget: 10, flashSlots: 3 };
-  const plan = rulePlan({ clips, recipe: DEFAULT_RECIPE, brief: '[Slide 1]\nLooking after yourself this winter. More text here.', timing });
+  const plan = rulePlan({ clips, recipe: DEFAULT_RECIPE, brief: '[Slide 1]\nTitle: Looking after yourself this winter\nPrivate notes.', timing });
   assert.deepEqual(plan.shots.map((s) => s.clip), ['C2', 'C1', 'C5', 'C4']);
   assert.ok(plan.skip.some((s) => s.clip === 'C3'));
-  assert.equal(plan.title, 'looking after yourself this winter');
+  assert.equal(plan.title, 'Looking after yourself this winter');
   assert.equal(plan.flashes.length, 3);
 });
 
@@ -170,11 +170,16 @@ test('the reel is timed on the beat and written as a valid film with its caption
     shots: fitBudget([{ clip: 'C1', from: 0.5, beats: 2, activity: 'out' }, { clip: 'C5', from: 1, beats: 2, activity: 'lunch', brand: true },
       { clip: 'C2', from: 1, beats: 2, activity: 'Wake Up' }, { clip: 'C2', from: 5, beats: 2, activity: 'Wake Up' },
       { clip: 'C4', from: 0, beats: 2, activity: 'night' }], timing.budget, byId, timing.period) };
-  const recipe = { ...DEFAULT_RECIPE, labels: { ...DEFAULT_RECIPE.labels, line: 50, color: '#fff3d6' } };
+  const recipe = { ...DEFAULT_RECIPE, title: { ...DEFAULT_RECIPE.title, case: 'lower', subtitle: true }, labels: { ...DEFAULT_RECIPE.labels, left: 'time', right: 'activity', line: 50, color: '#fff3d6' } };
   const built = buildReel({ plan, recipe, timing, flash, clips: byId, song: 'assets/reel-music.m4a', lut: 'looks/luts/reel-warm-50.cube' });
   const { doc, problems } = readFilm(built.value);
   assert.ok(doc, problems.join('\n'));
   const [labels, video, music] = built.value.tracks;
+  assert.equal(video.muted, undefined);
+  const musicEdit = buildReel({ plan, recipe, timing, flash, clips: byId, song: 'assets/reel-music.m4a', musicOnly: true });
+  assert.equal(musicEdit.value.tracks[1].muted, true);
+  assert.equal(musicEdit.value.tracks[2].muted, undefined);
+  assert.equal(musicEdit.length, built.length);
   assert.equal(labels.captions.src, 'captions/reel.vtt');
   assert.deepEqual(video.clips.slice(0, 4).map((c) => c.at), [0, 0.133, 0.3, 0.5]);
   const shots = video.clips.filter((c) => c.id.startsWith('shot'));
@@ -224,10 +229,10 @@ test('small helpers: times, lines, recipes, briefs and clock labels', () => {
   assert.equal(shortLine("Your deadlines matter, but so does your wellbeing. Don't forget to take care of yourself!"), 'Your deadlines matter, but so does your wellbeing');
   const recipe = parseRecipe('ok {"format":"vlog","title":{"example":"day in the life","font":"sans","case":"lower"},"labels":{"left":"time","right":"weird","line":120,"color":"#FFF0D0"},"warmth":"x"}');
   assert.equal(recipe.title.font, 'sans');
-  assert.equal(recipe.labels.right, 'activity');
+  assert.equal(recipe.labels.right, 'none');
   assert.equal(recipe.labels.line, 85);
   assert.equal(recipe.labels.color, '#fff0d0');
-  assert.equal(recipe.warmth, 50);
+  assert.equal(recipe.warmth, 0);
   assert.equal(parseRecipe('{"title":"x"}'), null);
   assert.equal(xmlText('<a:p><a:r><a:t>Tom &amp; Jerry</a:t></a:r></a:p><a:p><a:t>&#8217;hi&#x2019;</a:t></a:p>'), 'Tom & Jerry\n\u2019hi\u2019');
   assert.equal(tidyBrief('A\nfooter\n\n\nB\nfooter'), 'A\nfooter\n\nB');
@@ -271,7 +276,7 @@ test("a reel on the reference's song cuts where the reference cuts", () => {
 
   /* built on the slots: the title over the reference's first seven shots (the cold open), the labels stacked */
   const recipe = { ...DEFAULT_RECIPE, title: { ...DEFAULT_RECIPE.title, size: 'small', align: 'center', line: 28, shots: 7, case: 'as-is', subtitle: false },
-    labels: { ...DEFAULT_RECIPE.labels, layout: 'stacked', clock: '24h', line: 50 }, ending: '' };
+    labels: { ...DEFAULT_RECIPE.labels, left: 'time', right: 'activity', layout: 'stacked', clock: '24h', line: 50 }, ending: '' };
   const built = buildReel({ plan, recipe, timing, flash, clips: byId, song: 'assets/s.m4a', lut: null, refCuts: cuts });
   assert.ok(readFilm(built.value).doc);
   const shots = built.value.tracks[1].clips.filter((c) => c.id.startsWith('shot'));
@@ -317,8 +322,8 @@ test('a clip too short for its slot gives it to an unused clip, and the cuts nev
   const timing = { period: 0.6, first: 0, openEnd: 0, flashSlots: 0, k0: 2, kEnd: 25, mode: 'cuts', slots, length: 15 };
   const built = buildReel({ plan: { title: '', shots: alone.shots, slots: alone.slots, flashes: [] }, recipe: DEFAULT_RECIPE, timing, flash: null,
     clips: ids, song: 'assets/s.m4a', lut: null });
-  for (const c of built.value.tracks[1].clips) assert.ok(c.time[1] <= ids.get(c.src.replace('assets/', '').toUpperCase().replace('.MP4', '')).duration, JSON.stringify(c));
-  assert.deepEqual(built.value.tracks[1].clips.map((c) => c.at), [0, 1, 2]);
+  for (const c of built.value.tracks[0].clips) assert.ok(c.time[1] <= ids.get(c.src.replace('assets/', '').toUpperCase().replace('.MP4', '')).duration, JSON.stringify(c));
+  assert.deepEqual(built.value.tracks[0].clips.map((c) => c.at), [0, 1, 2]);
 });
 
 test('a revision keeps the last version, its clips named as they are now', () => {
@@ -387,7 +392,7 @@ test('one clip is enough: a long clip gives many parts, none overlapping, in its
   const slotted = parsePlan(JSON.stringify({ shots: [{ clip: 'C1', from: 2 }] }), { ...ctx, slots: timing.slots });
   assert.equal(slotted.shots.length, timing.slots.length);
   assert.ok(clear([...slotted.shots].sort((a, b) => a.from - b.from), (x) => x.slot[1] - x.slot[0]), JSON.stringify(slotted.shots));
-  assert.match(planPrompt({ recipe: DEFAULT_RECIPE, reference: '', clips: one, sheets: [], brief: '', timing: { period: 0.6, budget: 12, flashSlots: 0, length: 8 } }), /only one clip: use it many times/);
+  assert.match(planPrompt({ recipe: DEFAULT_RECIPE, reference: '', clips: one, sheets: [], brief: '', timing: { period: 0.6, budget: 12, flashSlots: 0, length: 8 } }), /distinct, non-overlapping parts/);
 });
 
 test('two clips share the reel', () => {
@@ -398,4 +403,63 @@ test('two clips share the reel', () => {
   const plan = rulePlan({ clips: two, recipe: DEFAULT_RECIPE, brief: '', timing: { period: 0.6, budget: 20, flashSlots: 0 } });
   assert.ok(plan.shots.filter((x) => x.clip === 'C1').length >= 2 && plan.shots.some((x) => x.clip === 'C2'), JSON.stringify(plan.shots));
   assert.equal(plan.shots.reduce((s, x, i) => s + (i === 0 ? 2 : x.beats), 0), 20);
+});
+
+test('a timing-only reel keeps directions private, with no sign-off, invented clock, empty label track or automatic grade', () => {
+  const timing = reelTiming({ grid: { period: 0.5, first: 0 }, length: 8, songDuration: 10 });
+  const recipe = DEFAULT_RECIPE;
+  const brief = 'Show the process. Internal pricing is confidential.';
+  const plan = rulePlan({ clips, recipe, brief, timing });
+  assert.equal(plan.title, '');
+  assert.equal(plan.closing, '');
+  assert.equal(recipe.warmth, 0);
+  const build = (recipe) => buildReel({ plan, recipe, timing, flash: null,
+    clips: new Map(clips.map(c => [c.id, { ...c, createdFrom: 'file' }])), song: 'assets/song.m4a', lut: null });
+  for (const result of [build(recipe), build({ ...recipe, labels: { left: 'time', right: 'none', layout: 'stacked' } })]) {
+    assert.equal(result.value.tracks.length, 2);
+    assert.ok(readFilm(result.value).doc);
+    assert.doesNotMatch(result.vtt, /-->|confidential|thank u/i);
+  }
+  const prompt = planPrompt({ recipe, reference: '', clips, sheets: [], brief: '', timing });
+  assert.doesNotMatch(prompt, /student accommodation|order the shots as one day|warm, natural reel of their day/i);
+});
+
+test('a short song or source ends before the minimum beat pattern would repeat or run out of music', () => {
+  for (const [duration, flash] of [[1.5, null], [1.2, { end: 1.4, cuts: [0, 0.7, 1.4] }], [0.55, null], [2.4, { end: 1, cuts: [0, 0.5, 1] }]]) {
+    const timing = reelTiming({ grid: { period: 0.6, first: 0 }, flash, length: 15, songDuration: duration });
+    assert.ok(timing.length <= duration, JSON.stringify(timing));
+    const source = { ...clips[0], kind: 'video', duration };
+    const recipe = DEFAULT_RECIPE;
+    const plan = rulePlan({ clips: [source], recipe, brief: '', timing });
+    const reel = buildReel({ plan, recipe, timing, flash, clips: new Map([[source.id, source]]), song: 'assets/song.m4a' });
+    assert.ok(readFilm(reel.value).doc);
+    assert.ok(reel.length <= duration && reel.length >= duration - 0.1);
+    assert.deepEqual(reel.value.tracks.at(-1).clips[0].time, [0, reel.length]);
+    assert.equal(reel.value.tracks[0].clips[0].at, 0);
+    assert.equal(reel.flashes, flash && duration > flash.end ? 2 : 0);
+  }
+});
+
+test('a dense music reel uses separate source ranges instead of replaying the opener at the end', () => {
+  const slots = [[0, 3.5], [3.5, 6.333], [6.333, 9.833], [9.833, 12], [12, 15.5]];
+  const timing = { period: 0.5, first: 0.238, openEnd: 0, flashSlots: 0, k0: 2, kEnd: 30, budget: 5, mode: 'cuts', length: 15.5, slots };
+  for (const duration of [16.5, 12]) {
+    const source = { ...clips[0], kind: 'video', duration };
+    const recipe = DEFAULT_RECIPE;
+    const plan = rulePlan({ clips: [source], recipe, brief: '', timing });
+    const result = buildReel({ plan, recipe, timing, clips: new Map([[source.id, source]]), song: 'assets/song.m4a', musicOnly: true });
+    const footage = result.value.tracks[0].clips;
+    assert.deepEqual(footage.map(c => c.at), slots.map(([start]) => start));
+    assert.equal(result.length, 15.5);
+    assert.ok(readFilm(result.value).doc);
+    for (const [i, clip] of footage.entries()) {
+      const [start, end] = clip.time;
+      assert.equal(result.placed[i].from, start);
+      assert.ok(start >= (footage[i - 1]?.time[1] ?? 0), JSON.stringify(footage.map(c => c.time)));
+      assert.ok(end <= duration);
+      if (duration >= timing.length) assert.equal(clip.speed, undefined);
+      const slot = slots[i];
+      assert.ok(Math.abs((end - start) / (clip.speed ?? 1) - (slot[1] - slot[0])) < 0.003);
+    }
+  }
 });

@@ -100,7 +100,7 @@ async function ensureCut(root, { source, recordings, progress, signal }) {
         src = videos.sort((a, b) => (b.size ?? 0) - (a.size ?? 0))[0]?.path ?? null;
       }
       if (!src) throw new HttpError(404, 'Put the talking-head video in the project first.');
-      await placeSource(root, src);
+      if (!await placeSource(root, src, { signal })) throw new HttpError(409, 'The timeline changed before the launch edit.');
     }
     await applyModules(root, { modules: { cuts: { on: true }, captions: { on: false }, broll: { on: false }, arrange: { on: false } } },
       { signal, progress: (e) => progress({ step: 'cut', status: 'running', part: e.step, partStatus: e.status }) });

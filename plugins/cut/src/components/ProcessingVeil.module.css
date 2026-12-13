@@ -36,9 +36,9 @@
   margin-left: auto; flex: none; height: 26px; padding: 0 12px; border: 1px solid var(--border-strong, rgb(255 255 255 / 15%)); border-radius: 7px;
   font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; color: var(--text, #f0f0f0); background: var(--bg-field, rgb(255 255 255 / 8%));
 }
-.stop:hover:not(:disabled) { color: var(--err, #f2665f); border-color: color-mix(in srgb, var(--err, #f2665f) 45%, transparent); background: color-mix(in srgb, var(--err, #f2665f) 12%, transparent); }
-.stop:focus-visible, .inlineButton:focus-visible { outline: 2px solid var(--accent, #9cc9f7); outline-offset: 1px; }
-.stop:disabled, .inlineButton:disabled { opacity: .55; cursor: default; }
+.stop:hover:not([aria-disabled='true']) { color: var(--err, #f2665f); border-color: color-mix(in srgb, var(--err, #f2665f) 45%, transparent); background: color-mix(in srgb, var(--err, #f2665f) 12%, transparent); }
+.stop:focus-visible, .inlineButton:focus-visible, .dismiss:focus-visible { outline: 2px solid var(--accent, #9cc9f7); outline-offset: 1px; }
+.stop[aria-disabled='true'], .inlineButton[aria-disabled='true'] { opacity: .55; cursor: default; }
 
 /* working: one small ring, the same on the card and in the toolbar */
 .spinner {
@@ -63,7 +63,16 @@
   flex: none; height: 22px; padding: 0 8px; border: 1px solid var(--border-strong, rgb(255 255 255 / 15%)); border-radius: 6px;
   font: inherit; font-size: 12px; font-weight: 500; line-height: 1; cursor: pointer; color: var(--text, #f0f0f0); background: transparent;
 }
-.inlineButton:hover:not(:disabled) { background: var(--bg-hover, rgb(255 255 255 / 6%)); }
+.inlineButton:hover:not([aria-disabled='true']) { background: var(--bg-hover, rgb(255 255 255 / 6%)); }
+
+.dismiss {
+  display: grid; place-items: center; flex: none; height: 22px; width: 22px; border-radius: 5px;
+  cursor: pointer; color: var(--text-muted); background: transparent;
+}
+.dismiss:hover { color: var(--text); background: var(--bg-hover); }
+[data-timeline-status-row] .status { height: auto; min-height: 22px; width: 100%; }
+[data-timeline-status-row] .statusText { flex: 1; white-space: normal; line-height: 16px; overflow-wrap: anywhere; }
+[data-timeline-status-row] .statusTitle { font-weight: 600; }
 
 /* a long step in the background: a hairline running along the timeline's top edge, nothing in the way */
 .edge { position: absolute; left: 0; right: 0; top: 0; z-index: 60; height: 2px; overflow: hidden; pointer-events: none; }

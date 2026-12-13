@@ -16,7 +16,7 @@ import { carryFraming, framing, framingModes, withoutFraming } from './framing.m
 import { carryLoading, loadingBase, loadingForRecut, restyleLoading } from './speed-loading.mjs';
 
 /* what the repeated-take pass finds: a new pass (2: false starts inside lines) is run again on a cut made before it */
-const RETAKES_VERSION = 2;
+const RETAKES_VERSION = 3;
 /* the planner's own version: a plan made before restarts were found by timing, or before long wordless stretches were
    always cut, is made again (the words and the agent's retakes are kept) */
 const PLAN_VERSION = 3;
@@ -46,7 +46,7 @@ function cachedFrameTimes(key, file, from, duration, origin, signal) {
 /** The take a clip plays, measured for its look to be fitted to it (grade-fit.mjs); null when it can't be. */
 /* measured within the part of it the clip plays; with a face, `matte()` finds where its person is (takeMatte, asked
    once, only for a look with face color fixed), made when `build` (else only one made before), telling `onProgress` */
-const takeOf = async (root, film, clip, signal, build = false, onProgress) => {
+export const takeOf = async (root, film, clip, signal, build = false, onProgress) => {
   const file = readable(root, clip.src), take = await takeLook(film, root, file, signal, clip.time ?? null);
   if (!take?.skin) return take;
   let matte;
@@ -103,7 +103,7 @@ export const DEFAULT_MODULES = {
   /* faceColor: the person and the room graded apart (a matte made of the take): never unless the person turns it on */
   look: { on: false, path: null, strength: 100, faceColor: false },
   captions: { on: true, style: 'quiet' },
-  broll: { on: false, amount: 'few', sources: ['folder', 'web', 'generated'] },
+  broll: { on: false, amount: 'few', sources: ['folder', 'web'] },
   arrange: { on: false },
   /* punch-ins: on by default, a still zoom on every other cut (wide, close, wide…) so a jump cut reads as a cut */
   punch: { on: true, scale: 112 },
@@ -148,9 +148,9 @@ function observedFingerprint(film, value, id) {
   return fingerprint(film, loadingBase(film, value, id), id);
 }
 
-async function sourceOf(root, { clipId, source }) {
+async function sourceOf(root, { clipId, source }, initialFilm) {
   const film = await library('film');
-  const current = await film.readProjectFilm(root);
+  const current = initialFilm ?? await film.readProjectFilm(root);
   if (!current.value && current.text.trim()) throw new HttpError(409, current.problems.join('\n'));
   const tracks = current.value?.tracks ?? [];
   const all = tracks.flatMap((track) => track.clips).filter((clip) => film.kindOf(clip) === 'video' && !clip.attrs?.[OWNER]);
@@ -334,18 +334,21 @@ export async function readTakes(root, input = {}, { signal } = {}) {
  * from the take's words and merged into the file there. `text` is null when the track is not Auto Cut's or nothing
  * would change; the timeline writes it, one step of its history.
  */
-export async function captionsNow(root, src) {
+export async function captionsNow(root, src, planned = null) {
   const film = await library('film');
   const current = await film.readProjectFilm(root);
   const track = current.value?.tracks.find((t) => t.captions?.src === src && t.attrs?.[OWNER]);
-  if (!track) return { text: null };
-  const { anchor, original, saved } = await sourceOf(root, { clipId: track.attrs[OWNER] }).catch(() => ({}));
+  if (!track || track.locked) return { text: null };
+  const { anchor, original, saved } = await sourceOf(root, { clipId: track.attrs[OWNER] }, current).catch(() => ({}));
   const words = saved?.analysis?.words;
   const style = saved?.modules?.captions?.style ?? 'quiet';
   if (!anchor || !words?.length || !saved.report?.duration_before) return { text: null };
-  const fresh = timelineCaptionVtt(film, ownedVideo(film, current.value, anchor.id, original.src), words,
-    original.time?.[0] ?? 0, saved.report.duration_before, style);
-  const there = await readFile(readable(root, src), 'utf8').catch(() => null);
+  // A preview is read-only and can specify only timing. The saved take supplies the source and transcript.
+  const clips = planned ? planned.clips.map(c => ({ ...c, id: anchor.id, src: original.src }))
+    : ownedVideo(film, current.value, anchor.id, original.src);
+  const fresh = timelineCaptionVtt(film, clips, words,
+    original.time?.[0] ?? 0, saved.report.duration_before, style, saved.modules?.captions);
+  const there = planned ? planned.text : await readFile(readable(root, src), 'utf8').catch(() => null);
   const merged = there && fresh ? mergeCaptionVtt(there, fresh, words) : null;
   return { text: merged && merged !== there ? merged : null };
 }
@@ -649,17 +652,22 @@ function putSource(film, current, value, clip, media) {
  * A new video's footage on the timeline at once (an empty film: Promptcut's start), so the person sees and can play it
  * while it is cut; the cut then works on that clip. Nothing is changed in a film that already has something in it.
  */
-export async function placeSource(root, source) {
+export async function placeSource(root, source, { signal } = {}) {
+  signal?.throwIfAborted();
   const film = await library('film');
   const current = await film.readProjectFilm(root);
   if (current.value?.tracks.some((t) => t.clips.length) || (!current.value && current.text.trim())) return false;
-  const media = await probeVideo(readable(root, source));
+  const media = await probeVideo(readable(root, source), signal);
+  signal?.throwIfAborted();
   const value = structuredClone(current.value ?? film.EMPTY_FILM);
   putSource(film, current, value, { id: film.clipIdFor(source, []), src: source, at: 0 }, media);
   const checked = film.readFilmFile(film.filmHtml(value, current.text));
   if (!checked.doc) return false;
-  const change = await film.changeProjectFilm(root, (_, latest) => (latest.rev !== current.rev ? null : { value: checked.value }));
-  return Boolean(change);
+  const change = await film.changeProjectFilm(root, (_, latest) => {
+    signal?.throwIfAborted();
+    return latest.rev === current.rev ? { value: checked.value } : null;
+  });
+  return change?.rev ?? false;
 }
 
 export const applyModules = (root, input = {}, options = {}) =>
@@ -705,9 +713,11 @@ export async function effectsStage(root, film, previous, modules, value, { progr
  * A look or mirror change on a cut changed by hand: each of the cut's video clips gets the new look and flip, every other
  * part of its style (a punch-in's framing, a change of the person's) and the cut itself as the person left it. The
  * state keeps its fingerprint (the cut as Auto made it), so a change of the cut itself still asks before replacing
- * theirs. Null when the old look cannot be read again (then it is asked for as a new cut).
+ * theirs. Settings changes never rebuild the cut.
  */
-async function restyle(root, { film, current, anchor, original, saved }, previous, modules, { progress, signal, onHistory, format, clean = false }) {
+async function restyle(root, selection, previous, modules, { progress, signal, onHistory, format, clean, updateAudio }) {
+  const { film, current, anchor, original, saved } = selection;
+  let analysis = saved.analysis;
   /* the grade worked out only when the look changed (the mirror alone leaves the clips' grade as it is), and a matte
      made only for the new one */
   const gradeChanged = JSON.stringify(previous.look) !== JSON.stringify(modules.look);
@@ -739,23 +749,33 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
     }
   }
   if (captionsChanged && modules.captions.on && !captions) {
-    const words = saved.analysis?.words;
-    if (!words?.length || !saved.report?.duration_before) return null;
+    // A first cut with speech features disabled has no transcript. Listen to
+    // the take without planning cuts or writing intermediate timeline drafts.
+    let duration = saved.report?.duration_before;
+    if (!analysis?.words || !duration) {
+      const heard = await analyze(selection, { ...modules, cuts: { ...modules.cuts, on: false } }, { progress, signal });
+      analysis = heard.analysis;
+      duration = heard.report.duration_before;
+    }
+    const words = analysis?.words;
+    if (!words?.length) throw new HttpError(400, 'No speech found. Choose a clip with speech in New captions.');
     progress({ step: 'captions', status: 'running', message: 'Restyling your captions' });
     const text = timelineCaptionVtt(film, ownedVideo(film, current.value, anchor.id, original.src), words,
-      original.time?.[0] ?? 0, saved.report.duration_before, modules.captions.style);
-    captions = text ? await writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text) : null;
+      original.time?.[0] ?? 0, duration, modules.captions.style, modules.captions);
+    if (!text) throw new HttpError(400, 'No speech in the remaining clips. Choose another clip in New captions.');
+    captions = await writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text);
     progress({ step: 'captions', status: 'done' });
   }
   if (lookChanged) progress({ step: 'look', status: 'running', message: 'Putting the look on your clips as they are' });
   let was = {}, now = {};
   if (lookChanged) {
-    try { [was, now] = [await styled(previous, false, false), await styled(modules, gradeChanged, Boolean(modules.look.faceColor))]; } catch { return null; }
+    // A missing LUT or failed fit is a grade error. Rebuilding the cut can't repair it.
+    [was, now] = [await styled(previous, false, false), await styled(modules, gradeChanged, Boolean(modules.look.faceColor))];
   }
   signal?.throwIfAborted();
   const keys = new Set([...Object.keys(was), ...Object.keys(now)].filter((key) => was[key] !== now[key]));
   if (gradeChanged) keys.add(LUT);
-  const value = structuredClone(current.value);
+  let value = structuredClone(current.value);
   if (captionsChanged) {
     const at = value.tracks.findIndex((track) => track.captions && track.attrs?.[OWNER] === anchor.id);
     /* a new style: only the file it reads changes (the track hidden, locked or renamed stays so) */
@@ -789,7 +809,8 @@ async function restyle(root, { film, current, anchor, original, saved }, previou
   const fixed = await faceColored(root, anchored?.style);
   modules = { ...modules, look: { ...modules.look, faceColor: modules.look.on && fixed } };
   if ((lookChanged && fixed && anchored && await bakeTake(root, original, anchored.style, signal, progress)) || matting) progress({ step: 'matte', status: 'done' });
-  const state = JSON.stringify({ ...saved, modules, ...(clean ? { fingerprint: observedFingerprint(film, value, anchor.id) } : {}) });
+  if (updateAudio) value = await updateAudio(value);
+  const state = JSON.stringify({ ...saved, analysis, modules, ...(clean ? { fingerprint: observedFingerprint(film, value, anchor.id) } : {}) });
   const pointer = hash(state);
   for (const track of value.tracks) track.clips = track.clips.map((clip) => (clip.id === anchor.id ? { ...clip, attrs: { ...clip.attrs, [STATE]: pointer } } : clip));
   await writeProjectAsset(root, `${STORE}/${pointer}.json`, state, { exact: true });
@@ -837,18 +858,41 @@ async function bakeTake(root, clip, style, signal, progress) {
   return true;
 }
 
-async function apply(root, input, { progress = () => {}, signal, onHistory, staged }) {
-  const selection = await sourceOf(root, input);
+async function apply(root, input, { progress = () => {}, signal, onHistory, staged, initialFilm, expectedRevision }) {
+  signal?.throwIfAborted();
+  const selection = await sourceOf(root, input, initialFilm);
   const { anchor, original, saved, film, current } = selection;
+  if (expectedRevision && current.rev !== expectedRevision) throw new HttpError(409, 'The timeline changed before Auto cut. Your newer edit is safe.');
   const currentSound = soundSetting(current) ?? DEFAULT_SOUND;
   const previous = { ...DEFAULT_MODULES, ...saved?.modules, sound: currentSound };
-  const modules = mergeModules(previous, input.modules);
+  // The inspector or Undo may have replaced a mixed LUT since the last saved Auto settings.
+  // Compare the explicit switch request with the grade on disk, just as getModules does.
+  if (saved && typeof input.modules?.look?.faceColor === 'boolean') {
+    previous.look = { ...previous.look, faceColor: Boolean(previous.look.on) && await faceColored(root, anchor.style) };
+  }
+  const patch = input.updateOnly && input.modules?.look?.on && !previous.look?.path
+    ? await withLookFile(root, input.modules) : input.modules;
+  const modules = mergeModules(previous, patch);
   const format = (text) => withSoundSetting(film, text, modules.sound);
   const same = (key) => JSON.stringify(previous[key]) === JSON.stringify(modules[key]);
-  /* the sound or the effects alone: on the film as it is, in one write */
-  if (saved && !input.replaceEdits && !(same('sound') && same('sfx')) && Object.keys(modules).every((key) => key === 'sound' || key === 'sfx' || same(key))) {
-    let value = await effectsStage(root, film, previous, modules, structuredClone(current.value), { progress, signal, clipId: anchor.id });
-    value = await balanceStage(root, value, modules.sound, progress, signal);
+  // A preset can resolve to the exact LUT already on disk. Only an explicit recut
+  // may interpret identical settings as a request to build the timeline again.
+  const unchanged = Object.keys(modules).every(same);
+  if (input.updateOnly && !input.replaceEdits) {
+    if (!saved) throw new HttpError(409, 'This cut is no longer on the timeline. Reopen Auto to choose a clip.');
+    if (unchanged) return { ...saved.report, clipId: anchor.id, source: original.src, revision: current.rev, modules, restyled: true, unchanged: true };
+  }
+  // Rapid toggles can put audio and visual settings in a single patch.
+  // Mix on the same working copy and commit both in one history entry.
+  const updateAudio = same('sound') && same('sfx') ? null : async (value) => {
+    const effects = await effectsStage(root, film, previous, modules, value, { progress, signal, clipId: anchor.id });
+    return balanceStage(root, effects, modules.sound, progress, signal);
+  };
+  const ensureLoudness = async () => {
+    if (modules.sound.on && (await film.readProjectSettings(root)).loudness == null) await film.patchProjectSettings(root, { loudness: -14 });
+  };
+  if (saved && !input.replaceEdits && updateAudio && Object.keys(modules).every((key) => key === 'sound' || key === 'sfx' || same(key))) {
+    const value = await updateAudio(structuredClone(current.value));
     if (!same('sfx')) {
       const state = JSON.stringify({ ...saved, modules });
       const pointer = hash(state);
@@ -861,20 +905,17 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
       return { value };
     }, { format });
     onHistory?.({ before: change.current, after: { text: change.text, rev: change.rev } });
-    if (modules.sound.on && (await film.readProjectSettings(root)).loudness == null) await film.patchProjectSettings(root, { loudness: -14 });
+    await ensureLoudness();
     return { clipId: anchor.id, source: original.src, revision: change.rev, modules, ...saved.report };
   }
-  /* the look, the mirror or the captions alone: put on the film as it is, at once, whether the person changed the cut
-     by hand or not; never the cut heard, planned or built again, never the sound touched */
-  const dressing = ['look', 'mirror', 'captions'];
+  const dressing = ['look', 'mirror', 'captions', 'sound', 'sfx'];
   let clean = false;
   if (saved) try { clean = observedFingerprint(film, current.value, anchor.id) === saved.fingerprint; }
   catch (error) { if (!(error instanceof HttpError)) throw error; }
-  /* (the same modules again is Recut: the cut made again, as asked) */
-  const unchanged = Object.keys(modules).every((key) => JSON.stringify(previous[key]) === JSON.stringify(modules[key]));
-  if (saved && !input.replaceEdits && !unchanged && Object.keys(modules).every((key) => dressing.includes(key) || JSON.stringify(previous[key]) === JSON.stringify(modules[key]))) {
-    const done = await restyle(root, selection, previous, modules, { progress, signal, onHistory, format, clean });
-    if (done) return done;
+  if (saved && !input.replaceEdits && !unchanged && Object.keys(modules).every((key) => dressing.includes(key) || same(key))) {
+    const done = await restyle(root, selection, previous, modules, { progress, signal, onHistory, format, clean, updateAudio });
+    if (updateAudio) await ensureLoudness();
+    return done;
   }
   /* clips of the cut changed by hand: replaced only when the person says so (`replaceEdits`) */
   if (saved && !input.replaceEdits && !clean) {
@@ -970,7 +1011,7 @@ async function apply(root, input, { progress = () => {}, signal, onHistory, stag
     progress({ step: 'captions', status: 'skipped', reason: 'unchanged' });
   } else if (modules.captions.on && prepared.analysis.words?.length) {
     captions = await stage(progress, 'captions', async () => {
-      const text = timelineCaptionVtt(film, rebuilt, prepared.analysis.words, prepared.from, prepared.report.duration_before, modules.captions.style);
+      const text = timelineCaptionVtt(film, rebuilt, prepared.analysis.words, prepared.from, prepared.report.duration_before, modules.captions.style, modules.captions);
       return text ? writeProjectAsset(root, `captions/autocut-${hash(text)}.vtt`, text) : null;
     }, { message: `Writing captions for ${prepared.analysis.words.length.toLocaleString('en')} words` });
     if (captions) value.tracks.unshift({ clips: [], attrs: { [OWNER]: anchor.id }, captions: { kind: 'captions', src: captions, label: 'Auto Cut' } });

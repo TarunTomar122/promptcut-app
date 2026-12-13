@@ -81,7 +81,6 @@ export function PluginsPane({ sub = null, query, projectId, opened, onOpen, onWo
   const [skills, setSkills] = React.useState<SkillEntry[]>(() => seenSkills(projectId) ?? []);
   React.useEffect(() => {
     let live = true;
-    void sourcesApi.skills(projectId).then((list) => { if (live) setSkills(list); }, () => {});
     const stop = watchSkills(projectId, (list) => { if (live) setSkills(list); });
     return () => { live = false; stop(); };
   }, [projectId]);

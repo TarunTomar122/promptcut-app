@@ -25,8 +25,8 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.PROMPTCUT_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     for (const [locale, words] of /** @type {const} */ ([
-      ['en-US', { dialog: 'Export', bitrate: 'Bitrate', size: 'File size', high: 'High', small: 'Too small for this length' }],
-      ['zh-CN', { dialog: 'Export', bitrate: 'Bitrate', size: 'File size', high: 'High', small: 'Too small for this length' }],
+      ['en-US', { dialog: 'Export', bitrate: 'Bitrate', size: 'File size', high: 'High', small: 'Use at least 0.2 MB for this duration.' }],
+      ['zh-CN', { dialog: 'Export', bitrate: 'Bitrate', size: 'File size', high: 'High', small: 'Use at least 0.2 MB for this duration.' }],
     ])) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale, reducedMotion: 'reduce' });
       page.setDefaultTimeout(8000);
@@ -37,9 +37,10 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       const queued = [];
       await page.route(`**/api/plugins/film/projects/${project.id}/exports`, async (route) => {
         if (route.request().method() !== 'POST') return route.fallback();
-        queued.push(route.request().postDataJSON().jobs[0]);
+        const { jobs: [job], submission } = route.request().postDataJSON();
+        queued.push(job);
         /* what is asked only: the encoding is exports.test.mjs's */
-        await route.fulfill({ json: { exports: [] } });
+        await route.fulfill({ json: { exports: [{ id: submission, submission, kind: job.kind, status: 'queued', label: job.kind, at: Date.now() }] } });
       });
       await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
       await page.locator('[data-block-id]').first().waitFor({ state: 'visible' });
@@ -78,6 +79,7 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
       await open();
       await size.fill('0.1');
       await dialog.getByText(words.small).first().waitFor();
+      assert.equal(await size.getAttribute('aria-invalid'), 'true');
       assert.equal(await dialog.getByRole('button', { name: words.dialog, exact: true }).isDisabled(), true);
       await size.fill('20');
 

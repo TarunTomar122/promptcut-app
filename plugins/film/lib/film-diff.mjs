@@ -59,20 +59,22 @@ export const orDefault = (/** @type {string} */ key, /** @type {unknown} */ v) =
  * `prop␀id␀name␀prop`, `style␀id␀name␀key`, `track␀id` (the clips it shares a track with), `flag␀id␀flag` (its
  * track's), `captions␀src` (a caption track, by its file: its `<track>` and flags), `order` (the tracks, each as its
  * clips), `stage`. What two versions differ by; what a note names.
- * @param {FilmValue} film @returns {Map<string, unknown>}
+ * @param {FilmValue} film
+ * @param {{ placement?: boolean }} [options] Merges use track membership. A history summary ignores it.
+ * @returns {Map<string, unknown>}
  */
-export function unitsOf(film) {
+export function unitsOf(film, { placement = true } = {}) {
   /** @type {Map<string, unknown>} */
   const out = new Map();
   out.set('stage', film.stage);
-  out.set('order', film.tracks.map((t) => t.clips.map((c) => c.id).sort()));
+  if (placement) out.set('order', film.tracks.map((t) => t.clips.map((c) => c.id).sort()));
   for (const track of film.tracks) {
     if (track.captions) out.set(`captions\0${track.captions.src}`, captionsUnit(track));
-    const ids = track.clips.map((c) => c.id);
+    const ids = placement ? track.clips.map((c) => c.id).sort() : null;
     for (const clip of track.clips) {
       const id = clip.id;
       out.set(`clip\0${id}`, true);
-      out.set(`track\0${id}`, ids.filter((x) => x !== id).sort());
+      if (ids) out.set(`track\0${id}`, ids.filter((x) => x !== id));
       for (const f of FLAGS) if (track[f]) out.set(`flag\0${id}\0${f}`, true);
       clipUnits(clip, out);
     }
@@ -149,8 +151,14 @@ export function clipsById(film) {
  * @returns {{ added: string[], removed: string[], edited: string[], stage: boolean }}
  */
 export function filmDiff(before, after) {
-  const empty = /** @type {FilmValue} */ ({ stage: { w: 0, h: 0 }, tracks: [] });
-  const a = unitsOf(before ?? empty), b = unitsOf(after ?? empty);
+  if (!before || !after) {
+    const added = after ? [...clipsById(after).keys()] : [];
+    const removed = before ? [...clipsById(before).keys()] : [];
+    return { added, removed, edited: [], stage: false };
+  }
+  // differing() skips the track and order units. Building a list of every
+  // neighbor for each clip makes a one-clip change quadratic on long films.
+  const a = unitsOf(before, { placement: false }), b = unitsOf(after, { placement: false });
   const clipOf = (/** @type {string} */ k) => k.split('\0')[1];
   const added = [], removed = [];
   const edited = new Set(/** @type {string[]} */ ([]));

@@ -17,7 +17,7 @@
  * to bring as panes of its own), and may change with any version; the rest changes only with `version`.
  */
 import { api, type MediaMade } from '@/api';
-import { studioHost, type HostAttach, type StudioCommand, type StudioRef } from '@/lib/host';
+import { studioHost, type StudioAsk, type HostAttach, type StudioCommand, type StudioRef } from '@/lib/host';
 import { readReference, type Reference, type ReferenceCard, type ReferenceImage, type ReferenceSelection } from '@/lib/references';
 import { OWN_KIND_OWNER, referenceOf } from '@/lib/own-references';
 import type { MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
@@ -169,7 +169,7 @@ export function toast(message: string, options: { error?: boolean } = {}): void 
   if (options.error) shown?.showError(message); else shown?.show(message);
 }
 
-/** Open Promptcut's Settings, on one of its sections (`models`: the services that make media). */
+/** Open a Settings section or speech setup for an edit that requires transcription. */
 export function openSettings(section: SettingsSection = 'general'): void {
   frameStore.get()?.setSettingsOpen(section);
 }
@@ -215,7 +215,7 @@ export const chat: {
   readonly unrefer: ((reference: Reference | Ref) => void) | undefined;
   readonly select: ((selection: ReferenceSelection) => void) | undefined;
   readonly hover: ((reference: Reference | Ref | null) => void) | undefined;
-  readonly ask: ((request: { text: string; refs: ReadonlyArray<Reference | Ref>; send?: boolean }) => void) | undefined;
+  readonly ask: ((request: StudioAsk<ReadonlyArray<Reference | Ref>>) => void) | undefined;
   readonly attach: ((request: HostAttach) => void) | undefined;
 } = {
   get refer() {
@@ -236,7 +236,11 @@ export const chat: {
   },
   get ask() {
     const ask = studioHost?.ask;
-    return ask && ((request: { text: string; refs: ReadonlyArray<Reference | Ref>; send?: boolean }) => ask({ text: request.text, refs: request.refs.flatMap((ref) => asReference(ref) ?? []), ...(request.send ? { send: true } : {}) }));
+    return ask && ((request: StudioAsk<ReadonlyArray<Reference | Ref>>) => ask({
+      text: request.text,
+      refs: request.refs.flatMap((ref) => asReference(ref) ?? []),
+      ...(request.send ? { send: true, context: request.context } : {}),
+    }));
   },
   get attach() {
     return studioHost?.attach;

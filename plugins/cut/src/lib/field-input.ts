@@ -14,6 +14,8 @@ import { exactRate, timecodeSeconds } from '@promptcut/film/page';
 export type FieldInput = { set: number } | { rel: '+' | '-' | '*' | '/'; by: number };
 
 export interface FieldContext {
+  /** For a single dB value the sign is part of the level. Mixed selections still use offsets. */
+  signed?: boolean;
   /**
    * What `100%` is: a number (the stage's width for an X), or `'self'` when the field is a percentage itself (an
    * opacity, a crop). Without it, `%` is not understood.
@@ -47,6 +49,7 @@ function tokenize(raw: string, ctx: FieldContext, inScale: boolean): Token[] | n
     const m = /^(?:\d+(?:\.\d*)?|\.\d+)(?::\d+(?:\.\d*)?)*/.exec(s.slice(i));
     if (!m) return null;
     i += m[0].length;
+    while (i < s.length && /\s/.test(s[i]!)) i += 1;
     const rest = s.slice(i);
     const unit = /^(px|ms|s|f|%)/i.exec(rest)?.[1]?.toLowerCase() ?? units.find((u) => rest.toLowerCase().startsWith(u.toLowerCase()));
     if (unit) i += unit.length;
@@ -132,7 +135,7 @@ export function parseFieldInput(raw: string, ctx: FieldContext = {}): FieldInput
   const text = raw.trim().replace(/^[−–]/, '-');
   if (!text) return null;
   const lead = /^[+\-*/]/.exec(text)?.[0] as '+' | '-' | '*' | '/' | undefined;
-  if (lead) {
+  if (lead && !(ctx.signed && (lead === '+' || lead === '-'))) {
     const tokens = tokenize(text.slice(1), ctx, lead === '*' || lead === '/');
     const by = tokens && tokens.length ? evaluate(tokens) : null;
     if (by == null || (lead === '/' && by === 0)) return null;

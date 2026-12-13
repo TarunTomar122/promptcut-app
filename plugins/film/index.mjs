@@ -50,3 +50,8 @@ export const balanceSound = async (/** @type {string} */ root, /** @type {import
  * @param {string} file @param {unknown} [version] changes when the file does
  */
 export const hearRole = async (file, version) => (await import('./server/sound-kind.mjs')).hearRole(file, version);
+
+export { withoutMixGain } from './lib/sound-mix.mjs';
+
+/** Load the sound renderer only when the drawer is opened. */
+export const soundDrawer = () => import('./server/sound-actions.mjs');

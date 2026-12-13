@@ -87,6 +87,30 @@ test('speech download reports bytes, checks integrity, and publishes only a comp
   assert.deepEqual(await readFile(target), body);
 });
 
+test('a speech transfer that stops sending bytes leaves the old model intact and can be retried', { timeout: 5000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'promptcut-speech-stalled-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const target = join(dir, 'model.bin');
+  await writeFile(target, 'old');
+  const data = Buffer.from('complete');
+  let attempts = 0;
+  const server = createServer((_req, res) => {
+    if (++attempts === 1) res.write(data.subarray(0, 3));
+    else res.end(data);
+  });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const model = { url: 'http://127.0.0.1:' + server.address().port + '/model', bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') };
+  let got = 0;
+  await assert.rejects(downloadWhisperModel(target, model, n => { got = n; }, { stallMs: 300 }), /timed out/);
+  assert.equal(got, 3);
+  assert.equal(attempts, 1);
+  assert.equal(await readFile(target, 'utf8'), 'old');
+  assert.deepEqual(await readdir(dir), ['model.bin']);
+  await downloadWhisperModel(target, model, () => {});
+  assert.deepEqual(await readFile(target), data);
+});
+
 test('Auto Cut and Setup look in the shared model folder before the build’s own home', async (t) => {
   const { mkdir } = await import('node:fs/promises');
   const { sharedWhisperModel, whisperModel } = await import('../../src/whisper-cli.mjs');
@@ -106,4 +130,56 @@ test('Auto Cut and Setup look in the shared model folder before the build’s ow
   assert.equal(sharedModel, join(sharedModels, 'ggml-large-v3-turbo-q8_0.bin'));
   await writeFile(sharedModel, 'shared');
   assert.equal(whisperModel(), sharedModel);
+});
+
+test('Captions can use the native model installed after an initial failure, without a restart', { skip: process.platform === 'win32' }, async (t) => {
+  const { mkdir } = await import('node:fs/promises');
+  const { spawnSync } = await import('node:child_process');
+  const { subtitleTranscriber } = await import('./get.mjs');
+  const { readTranscript } = await import('./transcripts.mjs');
+  const { chooseProvider } = await import('./providers/index.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'promptcut-caption-setup-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const key of ['HOME', 'PROMPTCUT_HOME', 'PROMPTCUT_SHARED_HOME', 'PROMPTCUT_LIBRARY_CACHE']) {
+    setEnv(t, key, join(dir, key));
+  }
+  const cli = join(dir, 'stub whisper-cli');
+  const model = join(dir, 'ggml-large-v3-turbo.bin');
+  setEnv(t, 'PROMPTCUT_WHISPER_CLI', cli);
+  setEnv(t, 'PROMPTCUT_WHISPER_MODEL', model);
+  await writeFile(cli, `#!/bin/sh
+[ "$1" = "--help" ] && exit 0
+[ "$1" = "-m" ] && [ "$2" = "$PROMPTCUT_WHISPER_MODEL" ] || exit 1
+[ "$3" = "-f" ] && [ -s "$4" ] || exit 2
+while [ "$#" -gt 1 ]; do
+  if [ "$1" = "-of" ]; then
+    echo '{"transcription":[{"tokens":[{"text":" One","offsets":{"from":100,"to":320}},{"text":" two","offsets":{"from":400,"to":650}}]}]}' > "$2.json"
+    exit 0
+  fi
+  shift
+done
+exit 3
+`, { mode: 0o755 });
+  const src = 'assets/take.wav';
+  await mkdir(join(dir, 'assets'));
+  const audio = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '1', join(dir, src)]);
+  if (audio.error?.code === 'ENOENT') return t.skip('Requires FFmpeg');
+  assert.equal(audio.status, 0, String(audio.stderr));
+
+  const transcribe = await subtitleTranscriber();
+  const signal = new AbortController().signal;
+  await assert.rejects(transcribe(dir, src, signal), { code: 'not-connected' });
+  await writeFile(model, 'installed');
+  let setup;
+  await speechSetupRoute({ method: 'GET' }, { writeHead() {}, end(body) { setup = JSON.parse(body); } }, []);
+  assert.equal(setup.ready, true);
+  assert.equal(await chooseProvider('asr', { settings: { use: { asr: '' }, models: {} } }), null, 'respect an explicit off choice');
+  await transcribe(dir, src, signal);
+  const transcript = await readTranscript(dir, src);
+  assert.equal(transcript.lines[0].text, 'One two');
+  assert.equal(transcript.lines[0].startMs, 100);
+  assert.equal(transcript.lines[0].endMs, 1000); // final cue holds until the source ends
+  assert.ok(transcript.lines[0].marks?.some(mark => mark.startMs === 400));
+  await rm(model);
+  await assert.rejects(transcribe(dir, src, signal), { code: 'not-connected' });
 });

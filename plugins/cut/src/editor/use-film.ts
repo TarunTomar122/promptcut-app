@@ -17,15 +17,16 @@
  * does not read is.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyOps, DEFAULT_STAGE, EditError, FILM, filmApi, filmHead } from '@promptcut/film/page';
+import { alike, applyOps, DEFAULT_STAGE, EditError, FILM, filmApi, filmHead } from '@promptcut/film/page';
 import { type Film, type Op, type ProjectFilm } from '@promptcut/film/page';
-import { inverse } from './undo';
+import { historyOps, inverse } from './undo';
 import { styleOnly } from './style-only';
-import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps';
+import { dropStep, historyWrites, moveStep, nextStep, pushStep, type Steps } from './steps';
 import { ApiError, pluginApi, projectEvents } from 'promptcut/studio';
+import { soundAfterEdit, soundEnabled } from '../lib/auto-sound';
 import { startWork } from '../lib/auto-run';
 
-export type FilmState = { value: Film; rev: string };
+export type FilmState = { value: Film; rev: string; autoSound?: boolean };
 
 /** The film of a project with none yet: empty, at the stage's first size (plugins/film/lib/film-doc.mjs DEFAULT_STAGE). */
 export const emptyFilm = (): Film => ({ stage: { ...DEFAULT_STAGE }, tracks: [] });
@@ -53,8 +54,9 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const [state, setState] = useState<FilmState | null>(presentOnDraw ? null : initial);
   const [candidate, setCandidate] = useState<FilmCandidate | null>(null);
   const candidateRef = useRef(candidate);
-  const requestLatest = useRef<(() => void) | null>(null);
-  const refresh = useCallback(() => requestLatest.current?.(), []);
+  const requestLatest = useRef<((reload: boolean) => void) | null>(null);
+  const refresh = useCallback(() => requestLatest.current?.(true), []);
+  const reconcile = useCallback(() => requestLatest.current?.(false), []);
   const [error, setError] = useState<string | null>(null);
   /** The last unreadable revision, with diagnostics for the viewer's details. */
   const [broken, setBroken] = useState<{ rev: string; problems: string[] } | null>(null);
@@ -73,10 +75,19 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   }, []);
   const ref = useRef(state);
   const queue = useRef(Promise.resolve());
-  const savedRevision = useCallback(async () => {
-    await queue.current;
-    return ref.current?.rev;
-  }, []);
+  // Only fail readers that were waiting on a refused write. A later explicit
+  // export can use the recovered timeline after the editor has reviewed it.
+  const failedWrites = useRef(0);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [history] = useState(() => historyWrites(setHistoryBusy, error => setError(error instanceof Error ? error.message : String(error))));
+  const settled = useCallback(async () => {
+    let ok = true;
+    do {
+      if (!await history.settled()) ok = false;
+      await queue.current;
+    } while (history.busy() || pending.current);
+    return ok;
+  }, [history]);
   const changed = useRef(onChange);
   changed.current = onChange;
   const read = useRef(onRead);
@@ -95,7 +106,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const present = useCallback((next: FilmCandidate) => {
     if (candidateRef.current !== next || next.before !== ref.current || pending.current) return false;
     prepare(null);
-    const current = { value: next.value, rev: next.rev };
+    const current = { value: next.value, rev: next.rev, autoSound: next.autoSound };
     ref.current = current;
     setState(current);
     changed.current(current.value, 'server', next.head, true);
@@ -103,7 +114,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   }, [prepare]);
 
   /** Accept a disk snapshot only while it still belongs to this view and no newer edit superseded it. */
-  const fromServer = useCallback(async ({ signal, accept = () => true, force = false, recover = false, reload = false }: { signal?: AbortSignal; accept?: () => boolean; force?: boolean; recover?: boolean; reload?: boolean } = {}) => {
+  const fromServer = useCallback(async ({ signal, accept = () => true, force = false, recover, reload = false }: { signal?: AbortSignal; accept?: () => boolean; force?: boolean; recover?: FilmState; reload?: boolean } = {}) => {
     const read0 = await filmApi.film(projectId, signal);
     if (!accept()) return 'stale';
     read.current(read0);
@@ -118,7 +129,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     if (!force && !candidateRef.current && !brokenRev.current && latest.rev === ref.current?.rev) return 'current';
     if (!force && latest.rev === candidateRef.current?.rev) return 'current';
     if (brokenRev.current) { brokenRev.current = null; setBroken(null); setError(null); }
-    const next = { value: latest.value, rev: latest.rev };
+    const next = { value: latest.value, rev: latest.rev, autoSound: soundEnabled(latest.text) };
     /* a timeline with nothing on it has no picture to keep in step with: the new film shows on it at once (a first
        edit of a dozen new videos is long to draw), the preview drawing it after */
     const shownEmpty = Boolean(ref.current) && ref.current!.value.tracks.every((track) => !track.clips.length);
@@ -129,13 +140,60 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       prepare({ ...next, head: filmHead(latest.text), before: ref.current });
       return 'current';
     }
+    /* Returning to the old revision after a failed save isn't an outside edit. A genuinely
+       different revision still gets the conflict UI. */
+    const local = recover && (next.rev === recover.rev || alike(next.value, ref.current?.value));
     prepare(null);
     ref.current = next;
     setState(next);
-    changed.current(next.value, 'server', filmHead(latest.text));
+    changed.current(next.value, local ? 'edit' : 'server', filmHead(latest.text));
     return 'current';
   }, [projectId, prepare, presentOnDraw]);
 
+  // Compare settled revisions. File notifications also fire on manual levels, Undo,
+  // captions and our own mix. A pending check belongs only to the edit that queued it.
+  const lastAudioCheck = useRef<FilmState | null>(null);
+  const sound = useRef<ReturnType<typeof soundAfterEdit>>(null);
+  const checkSound = useCallback((saved: FilmState) => {
+    const previous = lastAudioCheck.current;
+    if (previous?.rev !== saved.rev) {
+      lastAudioCheck.current = saved;
+      sound.current = saved.autoSound && previous
+        ? soundAfterEdit(previous.value, saved.value, saved.rev, sound.current, () =>
+          pluginApi('autocut').post(`projects/${encodeURIComponent(projectId)}/live-sound`, { revision: saved.rev }))
+        : null;
+    }
+    return sound.current?.revision === saved.rev ? sound.current : null;
+  }, [projectId]);
+  const settledRev = writing ? null : state?.rev;
+  useEffect(() => {
+    const saved = ref.current;
+    if (!saved || !settledRev || saved.rev !== settledRev) return;
+    const check = checkSound(saved);
+    if (!check?.pending) return;
+    // During the idle delay make the upcoming automatic change visible.
+    // The server reports actual measurements and provides a separate Undo.
+    const notice = startWork(projectId, 'Auto Mix', 'Checking sound after your edit', { now: true });
+    const timer = setTimeout(() => {
+      notice.end();
+      if (pending.current || history.busy() || brokenRev.current || (candidateRef.current ?? ref.current)?.rev !== settledRev) return;
+      void check.finish().catch(() => {});
+    }, 1750);
+    return () => { clearTimeout(timer); notice.end(); };
+  }, [checkSound, history, projectId, settledRev]);
+
+  const savedRevision = useCallback(async () => {
+    const before = failedWrites.current;
+    if (!await settled()) throw new Error('The timeline could not be restored. Review the edit before exporting.');
+    if (failedWrites.current !== before) throw new Error('The edit could not be saved. Check the timeline before exporting.');
+    // The first film is already saved while its initial picture is drawing.
+    // Once a preview exists, keep exporting that revision until the next is shown.
+    const saved = ref.current;
+    if (!saved) return candidateRef.current?.rev;
+    // An export pressed before the idle timer runs still needs the new duck
+    // timing. Use only the revision returned by this edit's own check.
+    return checkSound(saved)?.finish() ?? saved.rev;
+  }, [checkSound, settled]);
   /* One refresh at a time. A transient read failure must not lose the folder's only change event. A read started
      before another change or an optimistic edit is rechecked after it, instead of painting an older timeline. */
   useEffect(() => {
@@ -178,23 +236,15 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       if (retry) { clearTimeout(retry); retry = null; }
       void sync();
     };
-    requestLatest.current = () => request(undefined, true, true);
-    let soundTimer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleSound = () => {
-      clearTimeout(soundTimer);
-      soundTimer = setTimeout(() => {
-        // The settled film on disk is the input, including edits from other windows and tools.
-        void pluginApi('autocut').post(`projects/${encodeURIComponent(projectId)}/live-sound`, {}).catch(() => {});
-      }, 1750);
-    };
+    requestLatest.current = (reload) => request(undefined, reload, reload);
     const stop = projectEvents(projectId, (event) => {
       const film = event.type === 'followed' && (event.file == null || event.file === FILM);
       /* gone once it was there: waited for (one never there is none yet: noFilmYet) */
       if (film && event.missing) { if (!noneYet.current()) brokenRev.current ??= 'missing'; request(); }
-      else if (film) { request(event.rev, !event.rev); scheduleSound(); }
+      else if (film) request(event.rev, !event.rev);
       /* The stream's initial project snapshot comes after the watcher is attached. Catch a write between the
          first HTTP read and that attachment, and recheck when a temporarily missing file is reported. */
-      else if (event.type === 'project') { request(); scheduleSound(); }
+      else if (event.type === 'project') request();
       else if (event.type === 'plugin' && event.plugin === 'autocut') {
         const data = event.data as { type?: string; token?: string; label?: string } | null;
         if (data?.type !== 'edit-step' || typeof data.token !== 'string') return;
@@ -220,7 +270,6 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       requestLatest.current = null;
       life.abort();
       if (retry) clearTimeout(retry);
-      clearTimeout(soundTimer);
       stop();
       document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('focus', visible);
@@ -234,6 +283,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   /* `quiet`: the caller says why it was refused itself (the inspector, beside its field), so `error` is not set.
      `one`: the step an undo or redo takes, moved to the other list once applied here */
   const run = useCallback((ops: Op[], record: 'do' | 'undo' | 'redo' = 'do', label = 'plugin.cut.history.stepEdit', quiet = false, one?: Step, outside?: OutsideStep): Promise<string | null> => {
+    if (record === 'do' && history.busy()) return Promise.resolve('Wait for Undo or Redo to finish saving.');
     const current = ref.current;
     if (!current || !ops.length) return Promise.resolve(null);
     /* Keep the last good film and pause edits while its source is being updated or cannot be read. */
@@ -250,14 +300,14 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     }
     prepare(null);
     const before = current.value;
-    const next = { value: after, rev: current.rev };
+    const next = { ...current, value: after };
     ref.current = next;
     setState(next);
     setError(null);
     changed.current(after, 'edit');
     pending.current += 1;
     setWriting(true);
-    const step: Step = { undo: inverse(before, after, ops), redo: ops, label, at: Date.now(), ...(outside ? { outside } : {}) };
+    const step: Step = { undo: inverse(before, after, ops), redo: historyOps(before, ops), label, at: Date.now(), ...(outside ? { outside } : {}) };
     setSteps((s) => (record === 'do' ? pushStep(s, step) : one ? moveStep(s, one, record) : s));
     const written = queue.current.then(async (): Promise<string | null> => {
       let done;
@@ -268,17 +318,20 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
         pending.current -= 1;
         if (!pending.current) setWriting(false);
         const why = e instanceof ApiError ? e.message : saveFailed;
-        /* what was not written is not a step to undo */
-        if (record === 'do') setSteps((s) => ({ ...s, done: s.done.filter((x) => x !== step) }));
         const recovered = pending.current ? 'stale' : await fromServer({
-          signal: AbortSignal.timeout(8000), accept: () => !pending.current, force: true, recover: true,
+          signal: AbortSignal.timeout(8000), accept: () => !pending.current, force: true, recover: current,
         }).catch(() => 'failed');
+        /* A disconnected response can follow a completed edit. Keep its history and captions
+           only if a fresh read confirms a new revision and the entire planned film. */
+        const saved = ref.current;
+        if (recovered === 'current' && !pending.current && saved && saved.rev !== current.rev && alike(saved.value, after)) return null;
+        if (record === 'do') setSteps((s) => ({ ...s, done: s.done.filter((x) => x !== step) }));
         if ((recovered === 'broken' || recovered === 'failed') && !pending.current) {
           /* the folder's film cannot be read: back to the film as it was before this edit (the note on the film says
              why, so it is not said again) */
           ref.current = current;
           setState(current);
-          changed.current(current.value, 'server');
+          changed.current(current.value, 'edit');
           if (recovered === 'broken') {
             if (one && record !== 'do') setSteps((s) => moveStep(s, one, record === 'undo' ? 'redo' : 'undo'));
             if (!quiet) setError(editUnavailable);
@@ -290,12 +343,17 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       }
       pending.current -= 1;
       if (!pending.current) setWriting(false);
+      // History restores an exact revision. A new mix here would erase the redo stack.
+      if (record !== 'do') {
+        lastAudioCheck.current = { value: done.value, rev: done.rev };
+        sound.current = null;
+      }
       const here = ref.current;
       if (!here) return null;
       /* Every edit here written: the folder's film is the truth (another write came in under this one). */
       const theirs = pending.current === 0 ? done.value : null;
       if (theirs && (done.rebased || JSON.stringify(theirs) !== JSON.stringify(here.value))) {
-        const next = { value: theirs, rev: done.rev };
+        const next = { value: theirs, rev: done.rev, autoSound: soundEnabled(done.text) };
         const head = filmHead(done.text);
         if (presentOnDraw) prepare({ ...next, head, before: here });
         else {
@@ -304,19 +362,20 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
           changed.current(theirs, 'server', head);
         }
       } else {
-        ref.current = { ...here, rev: done.rev };
+        ref.current = { ...here, rev: done.rev, autoSound: soundEnabled(done.text) };
         setState(ref.current);
       }
       return null;
     });
-    queue.current = written.then(() => {}, () => {});
+    queue.current = written.then(why => { if (why) failedWrites.current++; }, () => { failedWrites.current++; });
     return written;
-  }, [projectId, fromServer, prepare, setSteps, editUnavailable, presentOnDraw]);
+  }, [projectId, fromServer, prepare, setSteps, editUnavailable, presentOnDraw, history]);
 
   /* a step of another file: moved between the lists at once, its call made in turn with the film's writes; one that
      cannot be undone now (a later change is in the way) goes back where it was, and says why. Resolves once made: true,
      or false when it could not be */
   const runOutside = useCallback((step: Step, kind: 'undo' | 'redo'): Promise<boolean> => {
+    setError(null);
     setSteps((s) => moveStep(s, step, kind));
     const written = queue.current.then(async () => {
       const why = await step.outside![kind]().catch((e: unknown) => String(e instanceof Error ? e.message : e));
@@ -330,51 +389,55 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     queue.current = written.then(() => {}, () => {});
     return written;
   }, [setSteps]);
-  /* a step of the film: one whose ops cannot be applied or written now (the agent removed its clip since) leaves both
-     lists, as one of another file does, so the next undo takes the step before it and the history ends at the oldest.
-     Resolves once the next step can be taken: at once for film.html alone, once written for another file. */
-  const step = useCallback((one: Step, kind: 'undo' | 'redo'): Promise<void> => {
+  /** A step with captions changes them first. If the film refuses the write,
+   * restore the captions before another step or an export can begin. */
+  const step = useCallback(async (one: Step, kind: 'undo' | 'redo'): Promise<boolean> => {
     const ops = kind === 'undo' ? one.undo : one.redo;
-    if (ops.length && brokenRev.current) { setError(editUnavailable); return Promise.resolve(); }
-    const drop = (why: string | null) => { if (why && why !== editUnavailable) setSteps((s) => dropStep(s, one)); };
-    if (one.outside && !ops.length) return runOutside(one, kind).then(() => {});
-    /* film.html and another file: the other file first, both ways (it can be refused: written since), film.html only
-       once it is written, so the two never disagree */
-    /* film.html not written: the other file put back as it was (so film.html never names one it does not have; one that
-       cannot be is said, and is so already when the step is taken again), and the step back where it was */
+    if (ops.length && brokenRev.current) { setError(editUnavailable); return false; }
     if (one.outside) {
-      return runOutside(one, kind).then((ok) => (ok ? run(ops, kind).then(async (why) => {
-        if (!why) return;
-        const back = await one.outside![kind === 'undo' ? 'redo' : 'undo']().catch((e: unknown) => String(e instanceof Error ? e.message : e));
-        if (back) setError(`${why} ${back}`);
-        setSteps((s) => moveStep(s, one, kind === 'undo' ? 'redo' : 'undo'));
-      }) : undefined));
+      if (!await runOutside(one, kind)) return false;
+      if (!ops.length) return true;
+      const why = await run(ops, kind);
+      if (!why) return true;
+      const reverse = kind === 'undo' ? 'redo' : 'undo';
+      const back = await one.outside[reverse]().catch((e: unknown) => String(e instanceof Error ? e.message : e));
+      if (back) setError(`${why} ${back}`);
+      setSteps((s) => moveStep(s, one, reverse));
+      return false;
     }
-    /* nothing to apply (an edit that changed nothing): it only moves */
-    if (!ops.length) { setSteps((s) => moveStep(s, one, kind)); return Promise.resolve(); }
-    /* applied here at once: the next step can be taken now, its write queued after this one's */
-    void run(ops, kind, undefined, false, one).then(drop);
-    return Promise.resolve();
+    if (!ops.length) { setSteps((s) => moveStep(s, one, kind)); return true; }
+    const before = ref.current;
+    const why = await run(ops, kind, undefined, false, one);
+    if (why && why !== editUnavailable) {
+      // A temporary write failure can leave the film exactly as it was.
+      // Keep that step retryable. An invalid operation never moved lists.
+      const unchanged = before && before.rev === ref.current?.rev;
+      setSteps(s => unchanged && (kind === 'undo' ? s.undone : s.done).includes(one)
+        ? moveStep(s, one, kind === 'undo' ? 'redo' : 'undo')
+        : dropStep(s, one));
+    }
+    return !why;
   }, [run, runOutside, setSteps, editUnavailable]);
-  /* undo, redo and the history's jumps one at a time: the next step is looked for once the last one is taken */
-  const turn = useRef(inTurn());
-  const undo = useCallback(() => {
-    void turn.current(() => { const one = nextStep(stepsRef.current, 'undo'); return one ? step(one, 'undo') : undefined; });
-  }, [step]);
-  const redo = useCallback(() => {
-    void turn.current(() => { const one = nextStep(stepsRef.current, 'redo'); return one ? step(one, 'redo') : undefined; });
-  }, [step]);
+  const turn = useCallback((kind: 'undo' | 'redo') => {
+    history.submit(async () => {
+      const one = nextStep(stepsRef.current, kind);
+      return one ? step(one, kind) : true;
+    });
+  }, [history, step]);
+  const undo = useCallback(() => turn('undo'), [turn]);
+  const redo = useCallback(() => turn('redo'), [turn]);
   /** Undo or redo until `done` steps are done (the edit history's rows: click one to go back or forward to it), one
       step after another, each once the one before is taken (a step of another file waits for its write) */
   const rollbackTo = useCallback((done: number) => {
-    void turn.current(async () => {
+    history.submit(async () => {
       let { done: d, undone: u } = stepsRef.current;
       const order: Array<[Step, 'undo' | 'redo']> = [];
       while (d.length > done && d.length) { const one = d[d.length - 1]!; order.push([one, 'undo']); u = [...u, one]; d = d.slice(0, -1); }
       while (d.length < done && u.length) { const one = u[u.length - 1]!; order.push([one, 'redo']); d = [...d, one]; u = u.slice(0, -1); }
-      for (const [one, kind] of order) await step(one, kind);
+      for (const [one, kind] of order) if (!await step(one, kind)) return false;
+      return true;
     });
-  }, [step]);
+  }, [history, step]);
   /** `outside`: another file this edit changed too, made already; one undo takes both back (see Step). */
   const edit = useCallback((ops: Op[], label?: string, quiet?: boolean, outside?: OutsideStep) => run(ops, 'do', label, quiet, undefined, outside), [run]);
   /** An edit of another file, made already: kept as a step, so ⌘Z undoes it in turn with the film's. */
@@ -385,7 +448,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const forget = useCallback(() => setSteps(() => ({ done: [], undone: [] })), [setSteps]);
 
   return {
-    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, refresh, savedRevision, error, broken, saving: writing, edit, record, undo, redo, rollbackTo, forget, steps,
-    canUndo: steps.done.length > 0, canRedo: steps.undone.length > 0, settled: () => queue.current,
+    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, refresh, reconcile, savedRevision, error, broken, saving: writing || historyBusy, historyPending: history.busy, edit, record, undo, redo, rollbackTo, forget, steps,
+    canUndo: steps.done.length > 0, canRedo: steps.undone.length > 0, settled: async () => { await settled(); },
   };
 }

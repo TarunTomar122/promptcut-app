@@ -34,7 +34,7 @@ if (process.argv.includes('--pool')) {
             ...opts, signal, browsers: pool,
             onEncoder: (/** @type {string} */ encoder) => { process.send?.({ type: 'encoder', id, encoder }); },
             onProgress: (/** @type {number} */ done, /** @type {number} */ total) => { process.send?.({ type: 'progress', id, done, total }); },
-            onPrepare: (/** @type {number} */ k) => { process.send?.({ type: 'prepare', id, k }); },
+            onPrepare: (/** @type {number} */ k, /** @type {unknown} */ grades) => { process.send?.({ type: 'prepare', id, k, grades }); },
           });
           await say({ type: 'done', id, result });
           return;
@@ -73,7 +73,7 @@ if (process.argv.includes('--pool')) {
           result = await render(args, {
             ...opts, signal: abort.signal,
             onProgress: (/** @type {number} */ done, /** @type {number} */ total) => { process.send?.({ type: 'progress', done, total }); },
-            onPrepare: (/** @type {number} */ k) => { process.send?.({ type: 'prepare', k }); },
+            onPrepare: (/** @type {number} */ k, /** @type {unknown} */ grades) => { process.send?.({ type: 'prepare', k, grades }); },
             onSoftware: () => { process.send?.({ type: 'software' }); },
             onEncoder: (/** @type {string} */ encoder) => { process.send?.({ type: 'encoder', encoder }); },
             onPhase: (/** @type {string} */ phase) => { process.send?.({ type: 'phase', phase }); },

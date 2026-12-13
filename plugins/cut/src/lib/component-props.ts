@@ -14,7 +14,7 @@
 
 import type { FilmOverride } from '@promptcut/film/page';
 import { nextOverrides, overrideOf } from './film-overrides.ts';
-import { changedImage, changedText, changedVar, withImage, withText, withVar } from './template-controls.ts';
+import { fieldOf, isFontVar, labelOf, type TemplateControls, changedImage, changedText, changedVar, withImage, withText, withVar } from './template-controls.ts';
 
 /** Where the properties are kept on the clip. */
 export const PROPS_ATTR = 'data-props';
@@ -60,6 +60,29 @@ export function propsOf(clip: { attrs?: Record<string, string> } | null | undefi
 /** The properties as `data-props` keeps them; null when there are none (the attribute goes). */
 export function propsAttr(list: readonly ComponentProp[]): string | null {
   return list.length ? JSON.stringify(list) : null;
+}
+
+/** A page made directly in code may have no data-props. Offer the words and
+ * images the stage can address, plus simple design controls. Complex CSS
+ * expressions remain available through Add. Inspecting a clip writes nothing. */
+export function pageFields(controls: TemplateControls, labels: { text: string; image: string }, isColor?: (value: string) => boolean): ComponentProp[] {
+  const list: ComponentProp[] = [];
+  for (const type of ['text', 'image'] as const) {
+    for (const item of type === 'text' ? controls.texts : controls.images ?? []) {
+      const { at, n } = item;
+      const label = item.label.replace(/^#/, '').trim();
+      const name = freshName(list, label ? labelOf(label) : labels[type]);
+      const target = { name, at, ...(n ? { n } : {}) };
+      list.push('kind' in item ? { ...target, type: 'image', kind: item.kind } : { ...target, type: 'text' });
+    }
+  }
+  for (const { name, value } of controls.vars) {
+    if (!value || name === '--clip-length' || name.startsWith('--pc-') || name.startsWith('--_')) continue;
+    const field = fieldOf(value, isColor);
+    if (field.kind === 'raw' && !isFontVar(name, value)) continue;
+    list.push({ name: freshName(list, labelOf(name)), type: 'var', var: name });
+  }
+  return list;
 }
 
 /** A name not taken among `list`: `base`, else `base 2`, `base 3`… */

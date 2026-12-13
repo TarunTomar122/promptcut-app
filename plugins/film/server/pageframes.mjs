@@ -81,6 +81,9 @@ const MOST = { pictures: PICTURE_LANES, facts: 1 };
 const atWork = { pictures: 0, facts: 0 };
 /** @type {{ line: 'pictures' | 'facts', key: string, alone: boolean, go: () => void }[]} what waits its turn, in the order asked */
 const waiting = [];
+/** A stopped Studio's queued work must not start a fresh browser after closeBrowser().
+ * A later Studio in this process can still request frames of the same project. */
+let lifetime = new AbortController();
 /** how many wait or are at work that must be drawn alone (see withPage): nothing else begins meanwhile */
 let solo = 0;
 /** how many uses of a page have begun: one that began alone and ended with this unchanged had the browser to itself */
@@ -113,6 +116,7 @@ async function unchangedSince(/** @type {string} */ root, /** @type {string[]} *
 
 /** The whole film, as the timeline page plays it (served on the projects' origin beside the project's files). */
 export const FILM_PAGE = FILM_FILE;
+const FRAME_VERSION = 'width-2:';
 
 /**
  * The page `rel` of the folder served at `base` (its film-origin URL), drawn at `ms`, `width` px wide, as JPEG (with
@@ -125,6 +129,7 @@ export const FILM_PAGE = FILM_FILE;
  * @param {object[] | null} [overrides] @param {{ w: number, h: number } | null} [size] @param {boolean} [clear]
  */
 export async function pageFrame(root, base, rel, ms, width, overrides = null, size = null, clear = false) {
+  const { signal } = lifetime;
   clear &&= rel !== FILM_PAGE;
   const w = Math.max(32, Math.min(960, Math.round(width / 2) * 2 || 160));
   /* `rel` is the request's: a page of the project only, never one reached by `../` or a link out of the folder */
@@ -142,8 +147,9 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
   const listed = (await readJson(join(dir, `${key}.json`)))?.files;
   const known = Array.isArray(listed) ? /** @type {string[]} */ (listed) : null;
   const files = known?.includes(rel) ? known : [rel];
+  // Redraw thumbnails cached with the old 1920-wide assumption in place.
   const version = await stampOf(root, files);
-  if (known && version === await readFile(join(dir, `${key}.stamp`), 'utf8').catch(() => '')) {
+  if (known && FRAME_VERSION + version === await readFile(join(dir, `${key}.stamp`), 'utf8').catch(() => '')) {
     const cached = await readFile(file).catch(() => null);
     if (cached) return cached;
   }
@@ -162,10 +168,13 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
   const made = (async () => {
     /* the film's footage this browser does not decode (ProRes; HEVC without a chip for it) gets a copy it plays first,
        served in its place (pages.mjs): drawn without one, the film shows nothing where it is */
+    signal.throwIfAborted();
     if (rel === FILM_PAGE) await filmCopies(root, base, info);
+    signal.throwIfAborted();
     /* a page drawn with tweaks is one of its own: the page kept open for another clip of the same file has none */
     const drawn = tweaks ? `${version}:${createHash('sha256').update(tweaks).digest('hex').slice(0, 12)}` : version;
     const drawOnce = (/** @type {boolean} */ anew) => draw(pageUrl(base, rel), ms, w, drawn, base, tweaks ? overrides : null, laid ? size : null, clear, anew).catch((e) => {
+      signal.throwIfAborted();
       if (e instanceof BrowserMemoryError) heavy.set(`${root}\0${rel}`, { version: pageVersion, error: e });
       failures.set(id, { error: e, at: Date.now() });
       if (failures.size > 500) failures.delete(failures.keys().next().value ?? '');
@@ -176,6 +185,7 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
     /* drawn on a page opened before a file it loads was changed (see unchangedSince): opened again, once */
     let current = await unchangedSince(root, depsOf(out.loaded), out.since);
     if (!current && existsSync(root)) {
+      signal.throwIfAborted();
       out = await drawOnce(true);
       current = await unchangedSince(root, depsOf(out.loaded), out.since);
     }
@@ -196,7 +206,7 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
       if (ms < 0 && w === POSTER_W) await writeAtomic(join(root, TOOL_DIR, 'cache', FILM_POSTER), jpeg);
     }
     /* the stamp last: a request that finds it takes the frame as made, the film's length and poster written too */
-    await writeAtomic(join(dir, `${key}.stamp`), await stampOf(root, deps));
+    await writeAtomic(join(dir, `${key}.stamp`), FRAME_VERSION + await stampOf(root, deps));
     return jpeg;
   })();
   drawing.set(id, made);
@@ -300,6 +310,8 @@ const pageUrl = (/** @type {string} */ base, /** @type {string} */ rel) => `${ba
 
 /** Close the browser, and draw no first posters (Studio is stopping). */
 export async function closePageFrames() {
+  lifetime.abort();
+  lifetime = new AbortController();
   for (const timer of warming.values()) clearTimeout(timer);
   warming.clear();
   await closeBrowser();
@@ -346,7 +358,9 @@ function draw(/** @type {string} */ url, /** @type {number} */ ms, /** @type {nu
      it there: opened again at each width asked, every page of a film was loaded twice before its first thumbnail */
   const open = Math.max(w, POSTER_W);
   const shot = (/** @type {FilmPage} */ page, /** @type {{ format: 'jpeg' | 'webp', quality: number }} */ how) => page.capture({
-    ...how, ...(open === w ? {} : { width: w * (page.meta.width / (size?.w ?? 1920)) }),
+    // The page may declare its own viewport. Use the requested output width
+    // even when it differs from the size assumed while opening the browser.
+    ...how, width: Math.min(w, Math.max(1, Math.floor(4096 * page.meta.width / page.meta.height))),
   });
   return withPage(url, open, version, size, async (page, since) => {
     const duration = lengthOf(page);
@@ -424,6 +438,7 @@ async function loadedFiles(/** @type {FilmPage} */ page, /** @type {string} */ b
  * @param {string} root @param {string} base @param {string} rel
  */
 export async function pageFacts(root, base, rel) {
+  const { signal } = lifetime;
   /* `rel` is the request's: a page of the project only, never one reached by `../` or a link out of the folder */
   const file = inProject(root, rel);
   const info = file ? await stat(file).catch(() => null) : null;
@@ -445,10 +460,12 @@ export async function pageFacts(root, base, rel) {
     async () => { const now = await readFacts(root, rel); return now && 'facts' in now ? { facts: now.facts, loaded: /** @type {string[] | null} */ (null), since: 0 } : undefined; }, anew);
   const asked = (async () => {
     const present = (/** @type {string[]} */ loaded) => [...new Set([rel, ...loaded])].filter((f) => existsSync(join(root, f)));
+    signal.throwIfAborted();
     let said = await ask(false);
     /* said by a page opened before a file it loads was changed (see unchangedSince): asked of it opened again, once */
     let current = !said.loaded || await unchangedSince(root, present(said.loaded), said.since);
     if (!current) {
+      signal.throwIfAborted();
       said = await ask(true);
       current = !said.loaded || await unchangedSince(root, present(said.loaded), said.since);
     }
@@ -457,6 +474,7 @@ export async function pageFacts(root, base, rel) {
   })().catch(async (e) => {
     /* the page's own doing (FrameError: no film in it, a file it asks for not there), not the browser's (it could not
        start, it ran out of memory, it was closed under it): those are tried again */
+    signal.throwIfAborted();
     if (e instanceof FrameError) await keepFacts(root, rel, { failed: String(e.message ?? e), at: Date.now() }, []).catch(() => {});
     throw e;
   });
@@ -505,9 +523,11 @@ const factsAsked = new Map();
  * @param {string} root @param {string} base @param {string} rel @param {string} revision
  */
 export async function compoundSound(root, base, rel, revision) {
+  const { signal } = lifetime;
   const file = inProject(root, rel);
   const info = file ? await stat(file).catch(() => null) : null;
   if (!info?.isFile()) throw new PageFrameError(`${rel} is not there`);
+  signal.throwIfAborted();
   return withPage(pageUrl(base, rel), POSTER_W, `sound:${info.mtimeMs}:${info.size}:${revision}`, null, async (page) => ({
     duration: lengthOf(page),
     sounds: page.meta.sounds,
@@ -532,9 +552,12 @@ const lengthOf = (/** @type {FilmPage} */ page) => {
  * @returns {Promise<T>}
  */
 function withPage(url, w, version, size, use, line = 'pictures', had, anew = false) {
+  const { signal } = lifetime;
   const key = keyOf(url, w, version, size);
   const once = async () => {
+    signal.throwIfAborted();
     const already = await had?.().catch(() => undefined);
+    signal.throwIfAborted();
     if (already !== undefined) return already;
     /* at its turn, so the page is in no one's use: let go, and opened again as its files are now */
     if (anew) forget(url, w, version, size);
@@ -579,7 +602,7 @@ function withPage(url, w, version, size, use, line = 'pictures', had, anew = fal
         /* the browser was ended for its memory while other pages were drawn beside this one: which of them took it
            is not known (the browser's memory is one), and each would be held too heavy to draw. Each is drawn again
            alone: the one that takes it fails by itself, and the others are drawn */
-        const beside = 'error' in out && out.error instanceof BrowserMemoryError && !alone && !(single && begun === mark);
+        const beside = !signal.aborted && 'error' in out && out.error instanceof BrowserMemoryError && !alone && !(single && begun === mark);
         atWork[line] -= 1;
         inUse.delete(key);
         if (alone) solo -= 1;
@@ -656,6 +679,8 @@ async function pageFor(/** @type {string} */ url, /** @type {number} */ w, /** @
   open.set(key, opening);
   opening.then((page) => openedAt.set(page, since), () => {});
   opening.catch((e) => {
+    // A deliberate close emptied the map. Do not cache that as a page failure.
+    if (open.get(key) !== opening) return;
     open.delete(key);
     unopened.set(key, { error: e, at: Date.now() });
     if (unopened.size > 100) unopened.delete(unopened.keys().next().value ?? '');

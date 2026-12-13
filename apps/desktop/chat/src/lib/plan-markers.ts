@@ -104,12 +104,27 @@ export function withoutPlanMarkers(text: string, { streaming = false, steps = fa
   return out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\s+$/, '');
 }
 
+// Browser integration messages are not part of the agent's reply. Filter at
+// display time so older conversations benefit and their transcripts stay intact.
+function withoutBrowserStatus(text: string, streaming = false): string {
+  if (!text.includes('::')) return text;
+  const lines = text.split('\n');
+  const top = topLevel(lines);
+  const marker = '::browser-complete{';
+  return lines.filter((line, i) => {
+    if (!top[i]) return true;
+    const s = line.trim();
+    if (streaming && i === lines.length - 1 && s.startsWith('::') && (marker.startsWith(s) || s.startsWith(marker))) return false;
+    return !/^::browser-complete\{.*\}$/.test(s);
+  }).join('\n').trim();
+}
+
 /** A reply's words as the chat shows them: its rules (`[[learn: …]]`) and its plan (`[[plan]]`) are cards instead. */
 export function shownReply(text: string, { streaming = false }: { streaming?: boolean } = {}): string {
-  return withoutPlanMarkers(withoutLearnMarkers(text, { streaming }), { streaming });
+  return withoutPlanMarkers(withoutLearnMarkers(withoutBrowserStatus(text, streaming), { streaming }), { streaming });
 }
 
 /** A reply's words as copying it gives them: no rules' lines, the plan's steps as a numbered list. */
 export function copiedReply(text: string): string {
-  return withoutPlanMarkers(withoutLearnMarkers(text), { steps: true });
+  return withoutPlanMarkers(withoutLearnMarkers(withoutBrowserStatus(text)), { steps: true });
 }

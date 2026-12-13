@@ -36,9 +36,11 @@
  * Only the editor's origin is listened to and answered (the server puts it in for EDITOR).
  */
 (() => {
-  /* a page inside the timeline page (a clip of the film) has the film's own page for parent, not the editor: it says
-     nothing (a message to the editor's origin would only be refused) */
-  try { if (parent !== window && parent.location.origin === location.origin) return; } catch { /* the parent is the editor */ }
+  // Only a frame embedded by Studio receives editor commands. The thumbnail
+  // renderer opens this URL at the top level and drives film.frame() itself.
+  // Installing redraw there can seek back to zero during a requested frame.
+  if (parent === window) return;
+  try { if (parent.location.origin === location.origin) return; } catch { /* the parent is the editor */ }
   const EDITOR = __EDITOR__;
   const post = (message) => parent.postMessage({ source: 'promptcut-film', ...message }, EDITOR);
   const fail = (error) => post({ type: 'error', message: String(error?.message ?? error ?? 'the film failed') });
@@ -49,7 +51,15 @@
 
   /* window.film is set by the page's module script, which runs after this one: wait for it */
   const film = new Promise((resolve) => {
-    const look = () => (window.film && typeof window.film.frame === 'function' ? resolve(window.film) : setTimeout(look, 10));
+    let timer;
+    window.__filmRevisionStale = () => {
+      clearTimeout(timer);
+      post({ type: 'revision-stale' });
+    };
+    const look = () => {
+      if (window.film && typeof window.film.frame === 'function') resolve(window.film);
+      else timer = setTimeout(look, 10);
+    };
     look();
   });
   const facts = (f) => ({ duration: f.duration, width: f.width, height: f.height, sounds: window.__filmSounds?.() ?? [], spans: window.__filmSpans?.() ?? [] });

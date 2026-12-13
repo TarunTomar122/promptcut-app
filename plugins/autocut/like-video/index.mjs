@@ -18,10 +18,11 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { HttpError, library, readable } from 'promptcut/plugin-server';
+import { HttpError, library, readable, writeAtomic } from 'promptcut/plugin-server';
 import { askAgent } from '../agent.mjs';
+import { speakerFraming } from '../visual.mjs';
 import { arrangeBroll } from '../arrange.mjs';
-import { applyModules, placeSource } from '../edit.mjs';
+import { applyModules } from '../edit.mjs';
 import { withLookFile } from '../looks.mjs';
 import { ffmpegRun, mediaFacts, probeJson } from '../reel/media.mjs';
 import { findSpots } from '../spots.mjs';
@@ -98,7 +99,7 @@ async function joinTakes(root, takes, signal) {
  * pass through inside `edit`); `onHistory` each change to the film, for undo; `onMarkers` when spots are marked.
  * `ask`: the agent (askAgent's shape), for tests. Returns the result for the route.
  */
-export async function makeLikeVideo(root, input, { progress = () => {}, signal, ask = askAgent, onHistory = () => {}, onMarkers = () => {} } = {}) {
+export async function makeLikeVideo(root, input, { progress = () => {}, signal, ask = askAgent, onHistory = () => {}, onMarkers = () => {}, fetched, reelOptions } = {}) {
   if (!input?.reference) throw new HttpError(400, 'Give the video to edit like: a YouTube link or a video file of the project.');
   const film = await library('film');
   const before = await film.readProjectFilm(root);
@@ -106,11 +107,30 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
   if (hasClips(before.value) && input.replace !== true) {
     throw new HttpError(409, 'This project already has an edit. Make it in a new project, or ask to replace the edit.');
   }
+  // Every later stage belongs to the cut we just made. Undo, or a new
+  // hand edit between stages, ends this copy without touching that revision.
+  let expectedRevision = before.rev;
+  const record = (change) => {
+    expectedRevision = change.after.rev;
+    onHistory(change);
+  };
+  const checkRevision = async () => {
+    signal?.throwIfAborted();
+    const current = await film.readProjectFilm(root);
+    signal?.throwIfAborted();
+    if (current.rev !== expectedRevision) {
+      throw new HttpError(409, 'The timeline changed during style copy. Your newer edit is safe.');
+    }
+    return current;
+  };
   const notes = [];
   const step = async (name, job) => {
+    signal?.throwIfAborted();
     progress({ step: name, status: 'running' });
     try {
+      signal?.throwIfAborted();
       const out = await job();
+      signal?.throwIfAborted();
       progress({ step: name, status: 'done', ...(out?.message ? { message: out.message } : {}) });
       return out;
     } catch (error) {
@@ -121,8 +141,11 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
   const pictures = join(root, CACHE, 'pictures');
 
   const ref = await step('reference', async () => {
-    const got = await fetchVideo(root, input.reference, { signal });
+    progress({ step: 'reference', status: 'running', message: !fetched && /^https?:/i.test(input.reference) ? 'Downloading the reference' : 'Reading the reference file' });
+    const got = fetched ?? await fetchVideo(root, input.reference, { signal });
+    progress({ step: 'reference', status: 'running', message: 'Measuring cuts, pauses and colour' });
     const study = await studyVideo(got.file, pictures, { signal });
+    progress({ step: 'reference', status: 'running', message: 'Checking framing and captions' });
     const seen = await askStyle(study, got, { signal, ask });
     const recipe = recipeOf(study, seen.style);
     const parts = [`${recipe.pace} cut`, recipe.broll.share == null ? null : `${Math.round(recipe.broll.share * 100)} % B-roll`,
@@ -136,43 +159,52 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
     const out = await sortClips(root, { exclude: [ref.got.path].filter(Boolean), dir: pictures, signal, ask,
       onClip: (n, of) => progress({ step: 'clips', status: 'running', message: `${n} of ${of}` }) });
     if (!out.talk.length) {
-      const said = [...out.broll, ...out.music, ...out.unused].map((c) => `${c.path.split('/').pop()}: ${c.why}`).join('; ');
-      throw new HttpError(409, `None of the project's clips is a recording of you talking to the camera${said ? ` (${said})` : ''}. Bring your talking-head recording into the project and run it again.`);
+      if (out.broll.every((c) => !out.heard?.[c.path]?.sound)) {
+        throw new HttpError(409, 'No speech track found. Add a video with your voice and try again.');
+      }
+      throw new HttpError(409, 'Couldn’t find a speaking clip. Add a take with clear, sustained speech and try again.');
     }
     return { ...out, message: `${out.talk.length} talking head${out.talk.length === 1 ? '' : 's'}, ${out.broll.length} B-roll, ${out.music.length} music` };
   });
   if (sorted.by === 'rules' && sorted.why) notes.push('No AI editor looked at your clips, so the talking head was found by its sound alone.');
 
+  const first = sorted.talk[0].id;
+  const faceBottom = ref.recipe.captions.opening || sorted.broll.length
+    ? await speakerFraming(ref.recipe.captions, sorted.sheets.find(sheet => sheet.ids.includes(first)), first, signal) : undefined;
   const talkSeconds = sorted.talk.reduce((sum, t) => sum + (t.duration || 0), 0);
   const planned = modulesFor(ref.recipe, { broll: sorted.broll.length, mirror: input.mirror === true });
   const spots = wantSpots(ref.recipe, { broll: sorted.broll.length, seconds: talkSeconds });
   let music = musicChoice(ref.recipe, sorted.music);
-  if (ref.recipe.captions.style !== 'none' && ref.recipe.captions.position !== 'bottom') notes.push(`Its captions sit at the ${ref.recipe.captions.position}; yours are at the bottom (Auto Cut's captions have no other place yet).`);
   if (ref.recipe.titleCards) notes.push('It cuts to title cards between parts; add your own where you want them (none are made for you yet).');
 
   const edited = await step('edit', async () => {
     const source = sorted.talk.length === 1 ? sorted.talk[0].path : await joinTakes(root, sorted.talk, signal);
-    if (hasClips(before.value)) {
-      /* the film started again, at the talking head's shape */
-      const facts = await mediaFacts(readable(root, source), signal);
-      const change = await film.changeProjectFilm(root, (_, latest) => ({ value: { ...latest.value, stage: { w: Math.round(facts.w / 2) * 2, h: Math.round(facts.h / 2) * 2 }, tracks: [] } }));
-      if (change) onHistory({ before: change.current, after: { text: change.text, rev: change.rev } });
+    // Build off the opening revision. A missing model, cancellation or conflict must leave
+    // the pre-existing timeline intact, including when replacement was explicitly requested.
+    signal?.throwIfAborted();
+    if ((await film.readProjectFilm(root)).rev !== before.rev) {
+      throw new HttpError(409, 'The timeline changed during analysis. Your edit is safe. Start a new project to copy this style.');
     }
-    await film.patchProjectSettings(root, { loudness: -14 }).catch(() => {});
-    await placeSource(root, source).catch(() => false);
+    let initialFilm = before;
+    if (hasClips(before.value)) {
+      const facts = await mediaFacts(readable(root, source), signal);
+      const stage = { w: Math.round(facts.w / 2) * 2, h: Math.round(facts.h / 2) * 2 };
+      initialFilm = { ...before, value: { ...before.value, stage, tracks: [] } };
+    }
     const modules = await withLookFile(root, planned.modules);
-    const result = await applyModules(root, { source, modules, replaceEdits: true }, { progress, signal, onHistory });
+    const result = await applyModules(root, { source, modules }, { progress, signal, onHistory: record, initialFilm });
     return { source, result, message: `${Math.round(result.duration_after ?? 0) || '?'} s from ${Math.round(result.duration_before ?? talkSeconds)} s` };
   });
 
-  await step('voice', () => film.cleanVoice(root, {}, signal, onHistory)).catch((error) => {
+  await step('voice', () => film.cleanVoice(root, { expectedRevision }, signal, record)).catch((error) => {
     signal?.throwIfAborted();
     notes.push(`Your voice wasn't cleaned: ${error.message}`);
   });
 
+  await checkRevision();
   if (spots.mark) {
     await step('spots', async () => {
-      const found = await findSpots(root, { signal });
+      const found = await findSpots(root, { signal, ask, expectedRevision });
       onMarkers();
       return { message: `${found?.spots?.length ?? found?.length ?? 0} places` };
     }).catch((error) => { signal?.throwIfAborted(); notes.push(`The places for more B-roll weren't marked: ${error.message}`); });
@@ -183,12 +215,15 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
   let arranged = null;
   if (planned.modules.arrange.on) {
     arranged = await step('arrange', async () => {
-      const done = await arrangeBroll(root, { signal, ask, fresh: true, notBroll });
-      if (done.change) onHistory({ before: done.change.current, after: { text: done.change.text, rev: done.change.rev } });
+      const done = await arrangeBroll(root, { signal, ask, fresh: true, notBroll, expectedRevision,
+        copyClips: sorted.broll.map(c => c.path), captionLine: ref.recipe.captions.line, faceBottom, referenceShare: ref.recipe.broll.share });
+      if (done.warning) notes.push(done.warning);
+      if (done.change) record({ before: done.change.current, after: { text: done.change.text, rev: done.change.rev } });
       return { placed: done.placed, skipped: done.skipped, by: done.by, message: `${done.placed.length} placed, ${done.skipped.length} left out` };
     }).catch((error) => { signal?.throwIfAborted(); notes.push(`Your B-roll wasn't arranged: ${error.message}`); return null; });
   }
 
+  await checkRevision();
   /* the video has music under its voice and the person gave none: the free tracks nearest its music, and its own, for
      the person to pick from (music-pick.mjs); none is laid in until they do */
   let musicOffer = null;
@@ -206,7 +241,11 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
   let musicUsed = null;
   if (music.path) {
     musicUsed = await step('music', async () => {
-      const laid = await layMusic(root, music.path, { signal, onHistory });
+      const laid = await layMusic(root, music.path, {
+        signal,
+        onHistory: record,
+        write: async (job) => { await checkRevision(); return job(); },
+      });
       return { path: music.path, clips: laid.clips, message: `${music.path.split('/').pop()} under ${laid.length} s` };
     }).catch((error) => { signal?.throwIfAborted(); notes.push(`The music wasn't laid under the voice: ${error.message}`); return null; });
   }
@@ -216,10 +255,11 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
     reference: { title: ref.got.title, uploader: ref.got.uploader, url: ref.got.url, path: ref.got.path, studied: ref.study.seconds,
       ...(ref.got.length ? { length: ref.got.length } : {}) },
     style: ref.recipe, styleBy: ref.by,
+    ...(reelOptions ? { reelOptions } : {}),
     clips, clipsBy: sorted.by,
     source: edited.source, length: edited.result.duration_after ?? null,
     modules: planned.modules, why: { ...planned.why, spots: spots.why, music: music.why },
-    ...(arranged ? { arranged: { placed: arranged.placed, skipped: arranged.skipped } } : {}),
+    ...(arranged ? { arranged: { placed: arranged.placed, skipped: arranged.skipped, by: arranged.by } } : {}),
     music: musicUsed ? musicUsed.path : null,
     ...(musicOffer ? { musicChoices: { ...musicOffer, reference: undefined } } : {}),
     ...(notes.length ? { notes } : {}),
@@ -227,6 +267,7 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
   const kept = {
     at: new Date().toISOString(),
     input: { reference: input.reference, ...(input.mirror ? { mirror: true } : {}) },
+    ...(reelOptions ? { reelOptions } : {}),
     reference: { ...result.reference, measured: describeStudy(ref.study, ref.got), cuts: ref.study.cuts, look: ref.study.look, sound: ref.study.sound,
       every: ref.study.every },
     recipe: ref.recipe, recipeBy: ref.by, ...(ref.why ? { recipeWhy: ref.why } : {}),
@@ -236,6 +277,7 @@ export async function makeLikeVideo(root, input, { progress = () => {}, signal, 
     music: result.music, ...(musicOffer ? { musicChoices: musicOffer } : {}), ...(notes.length ? { notes } : {}),
   };
   await mkdir(join(root, '.promptcut'), { recursive: true });
-  await writeFile(join(root, SAVED), JSON.stringify(kept, null, 1));
+  await checkRevision();
+  await writeAtomic(join(root, SAVED), JSON.stringify(kept, null, 1), { signal });
   return result;
 }

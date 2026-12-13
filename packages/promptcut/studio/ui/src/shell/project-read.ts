@@ -6,6 +6,7 @@
  */
 import * as React from 'react';
 import { api, ApiError, projectEvents, type Listing, type ProjectRead } from '@/api';
+import { sameMediaListing } from '@/lib/media-probes';
 import { leaveProject } from '@/lib/navigate';
 
 export function useProjectRead(projectId: string) {
@@ -19,8 +20,19 @@ export function useProjectRead(projectId: string) {
   /* snapshots taken from elsewhere (adoptFilm): a first read answered after one of them is of an older film */
   const filmReads = React.useRef(0);
 
-  /** List the project's files again. */
-  const listFiles = React.useCallback(() => api.files(projectId).then(setRawListing, () => {}), [projectId]);
+  // A slow scan (e.g. a linked folder on another drive) can finish after the next import.
+  // Apply results in order, keeping the last successful one if a later scan failed.
+  const fileReads = React.useRef(0);
+  const shown = React.useRef(0);
+  const activeProject = React.useRef(projectId);
+  activeProject.current = projectId;
+  const listFiles = React.useCallback(async () => {
+    const seq = ++fileReads.current;
+    const next = await api.files(projectId).catch(() => null);
+    if (!next || seq < shown.current || activeProject.current !== projectId) return;
+    shown.current = seq;
+    setRawListing(now => now && sameMediaListing(now, next) ? now : next);
+  }, [projectId]);
   /** Read the project and its film again (a version put back), and take what is read. */
   const readFilm = React.useCallback(() => {
     void api.read(projectId).then((f) => { setLoaded(f); }, () => {});
@@ -60,5 +72,5 @@ export function useProjectRead(projectId: string) {
     return () => { live = false; stop(); };
   }, [projectId, listFiles]);
 
-  return { loaded, setLoaded, failure, filesTick, rawListing, setRawListing, firstRead, listFiles, readFilm, adoptFilm };
+  return { loaded, setLoaded, failure, filesTick, rawListing, firstRead, listFiles, readFilm, adoptFilm };
 }

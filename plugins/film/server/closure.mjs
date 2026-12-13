@@ -25,7 +25,8 @@
 import { LEGACY_DIR } from 'promptcut/kernel/brand-compat';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { voiceEdits, FILM_FILE, readFilmFile } from '../lib/film-doc.mjs';
+import { filmSnapshot } from './snapshot.mjs';
+import { voiceEdits, FILM_FILE } from '../lib/film-doc.mjs';
 import { mediaReferences, referenceSource } from 'promptcut/kernel/media-links';
 import { AUDIO, VIDEO, isMediaFile, projectFiles } from 'promptcut/kernel/server/folder-files';
 
@@ -320,12 +321,17 @@ export async function filmClosure(view) {
   }
   /* the clips, as the film reads them (a film with problems still names its files) */
   let value = null;
-  try { value = readFilmFile(filmText).value; } catch { /* read as HTML below */ }
+  try { value = filmSnapshot(filmText).value; } catch { /* read as HTML below */ }
+  const sources = new Set();
   for (const track of value?.tracks ?? []) {
     for (const clip of /** @type {{ src?: unknown, overrides?: unknown, attrs?: unknown }[]} */ (track.clips ?? [])) {
       if (typeof clip?.src !== 'string') continue;
-      const file = clipFile(clip.src);
-      if (file) await take(file, FILM_FILE);
+      if (!sources.has(clip.src)) {
+        sources.add(clip.src);
+        const file = clipFile(clip.src);
+        if (file) await take(file, FILM_FILE);
+      }
+      if (!Array.isArray(clip.overrides) || !clip.overrides.length) continue;
       /* a picture the person put in a page's place (an override's `url()`), named from the page's folder */
       const dir = posix.dirname(clip.src) === '.' ? '' : posix.dirname(clip.src);
       for (const o of Array.isArray(clip.overrides) ? clip.overrides : []) {
@@ -344,7 +350,7 @@ export async function filmClosure(view) {
     const here = posix.dirname(path) === '.' ? '' : posix.dirname(path);
     const pageDir = posix.dirname(page) === '.' ? '' : posix.dirname(page);
     if (posix.basename(path) === FILM_FILE) {
-      const parsed = readFilmFile(text).value;
+      const parsed = path === FILM_FILE ? value : filmSnapshot(text).value;
       for (const track of parsed?.tracks ?? []) {
         for (const clip of track.clips) {
           for (const region of voiceEdits(clip)?.regions ?? []) await ref(region.src, [here], path);
@@ -355,7 +361,20 @@ export async function filmClosure(view) {
       if (path !== FILM_FILE && ext !== 'svg') await besidePage(path);
       const found = htmlRefs(text);
       const map = { ...imports, ...found.imports };
-      for (const r of found.refs) await ref(r, [here], ext === 'svg' ? page : path, map);
+      // Large edits repeat source URLs and carry many unique data attributes.
+      // Read ahead a small batch of independent file sizes, then take files in
+      // document order. Leave templates and import-map resolution to ref.
+      const refs = [...new Set(found.refs)];
+      const plain = Object.keys(map).length === 0;
+      for (let i = 0; i < refs.length; i += 16) {
+        const batch = refs.slice(i, i + 16);
+        if (plain && batch.length > 1) for (const r of batch) {
+          if (r.includes('\0') || r.includes('${') || /[\n\r]/.test(r) || r.length > 1000) continue;
+          const name = projectPath(r, here);
+          if (name) void sizeOf(name);
+        }
+        for (const r of batch) await ref(r, [here], ext === 'svg' ? page : path, map);
+      }
       for (const c of found.css) for (const r of cssRefs(c)) await ref(r, [here], page, map);
       for (const s of found.scripts) for (const r of scriptStrings(s)) await stringRef(r, [here], ext === 'svg' ? page : path, map);
     } else if (ext === 'css') {

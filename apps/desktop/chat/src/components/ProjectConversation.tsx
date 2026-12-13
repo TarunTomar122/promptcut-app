@@ -27,7 +27,7 @@ import { useT, useUiLocale } from '@/i18n';
 import { relativeTime, useMinuteTick } from '@/lib/relative-time';
 import { isPendingAssetId } from '@/lib/asset-lists';
 import { TurnLogButton } from './TurnLog';
-import { FileChangesList } from './FileChangesList';
+import { TurnChanges } from './FileChangesList';
 import { TurnLearnings } from './LearningProposalCard';
 import { TurnPlan } from './PlanCard';
 import { copiedReply } from '@/lib/plan-markers';
@@ -260,6 +260,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
 }) {
   const t = useT();
   const showChanges = useShowChanges();
+  const developerMode = useDeveloperMode();
   /* A past turn's stored record is fetched when the turn scrolls near the viewport, not up front, so it is
      there by the time it is read. */
   const store = React.useContext(LiveTranscriptContext);
@@ -366,13 +367,16 @@ const ConversationTurn = React.memo(function ConversationTurn({
               it into a bare workspace path after Enter would disown what the user saw. With the original text,
               render the pills; otherwise the expanded prompt, which is the same for plain text and is all that
               older messages have. */}
-          {entry.promptDisplay || entry.prompt.trim() ? (
+          {requestCard(entry.prompt) ?? (entry.promptDisplay || entry.prompt.trim() ? (
             <p className="whitespace-pre-wrap break-words text-[14px] leading-[22px] text-[var(--text)]">
               {entry.promptDisplay
                 ? <PromptWithPills display={entry.promptDisplay} {...(pillPictures ? { pictures: pillPictures } : {})} />
                 : entry.prompt}
             </p>
-          ) : null}
+          ) : null)}
+          {entry.broll && <p className="mt-1 break-words text-[11px] text-[var(--text-muted)]" title={entry.broll.style?.notes}>
+            B-roll · {entry.broll.style?.name ?? 'Auto'}{entry.broll.once ? ' · This message' : ''}
+          </p>}
         </div>
       </div>
       <PromptFooter entry={entry} />
@@ -413,10 +417,9 @@ const ConversationTurn = React.memo(function ConversationTurn({
       {/* the pictures this turn made or changed, shown (and saved from their corner) rather than named */}
       {settled && !entry.changesUndone ? <TurnPictures changes={entry.fileChanges} turnId={entry.assetId} settledAt={entry.settledAt} /> : null}
 
-      {/* What this turn changed in the project's files, as a coding agent's app lists them (Settings → Developer
-          turns it off). No "version N · switch to it" link: going back belongs to the top bar's history. */}
-      {settled && showChanges && entry.fileChanges?.length ? (
-        <FileChangesList changes={entry.fileChanges} undone={entry.changesUndone === true}
+      {/* Jump straight to the edited clips. File details follow the Developer preference. */}
+      {settled && entry.fileChanges?.length ? (
+        <TurnChanges turnId={entry.assetId} showFiles={showChanges && developerMode} changes={entry.fileChanges} undone={entry.changesUndone === true}
           onUndo={!isLast && !running && entry.undoable && revert ? () => revert(entry) : undefined} />
       ) : null}
 
@@ -913,4 +916,48 @@ function TurnPictures({ changes, turnId, settledAt }: { changes?: FileChange[]; 
       {pictures.map((c) => <ImageThumb key={c.path} asset={{ kind: 'image', src: c.path }} until={settledAt ? Date.parse(settledAt) : undefined} />)}
     </div>
   );
+}
+
+// Presentation only. Preserve the original turn for resends, copy and audit.
+// Decline unrecognised formats so a creator's own words are never truncated.
+function requestCard(prompt: string) {
+  const lines = prompt.trim().split('\n');
+  const copy = lines[0] === 'Adapt this reference to my footage. Keep the timeline editable.';
+  const launch = lines[0] === 'Edit a launch film from my product story and keep it editable on the timeline.';
+  const footage = lines.at(-1)?.startsWith('My footage: "') && lines.at(-2) === '';
+  if (!copy && !launch && !footage) return null;
+  try {
+    const value = (line: string) => line.slice(line.indexOf(': ') + 2);
+    const names = (line: string) => (JSON.parse('['+value(line)+']') as string[]).map(n=>n.split('/').pop());
+    const pieces: string[] = [];
+    let files: (string | undefined)[] = [];
+    let brief = '';
+    if (copy) {
+      const ref = JSON.parse(value(lines[1]!));
+      pieces.push(/^https?:\/\//.test(ref) ? new URL(ref).hostname.replace(/^www\./,'') : ref.split('/').pop());
+      files = names(lines[2]!);
+      pieces.push(lines[3]!.split(' If music fits')[0]!);
+      let i = 4;
+      if (lines[i]?.startsWith('Target length: ')) pieces.push(value(lines[i++]!));
+      if (lines[i]?.startsWith('Read my creative brief: ')) files.push(...names(lines[i++]!));
+      if (lines[i]?.startsWith('Downloaded reference for analysis: ".promptcut/cache/like-video/')) i++;
+      brief = lines.slice(i).join('\n');
+    } else if (launch) {
+      files = names(lines[1]!);
+      let i=2;
+      if (lines[i]?.startsWith('Product name: ')) pieces.push(JSON.parse(value(lines[i++]!)));
+      if (lines[i]?.startsWith('Product demos: ')) files.push(...names(lines[i++]!));
+      if (lines[i]?.startsWith('Logo: ')) files.push(...names(lines[i++]!));
+      brief=lines.slice(i).join('\n');
+    } else {
+      files=names(lines.at(-1)!);
+      brief=lines.slice(0,-2).join('\n');
+    }
+    return <div data-edit-brief="" className="flex flex-col gap-2 py-1 text-[13px] leading-5">
+      {(copy || launch) && <strong className="text-[14px] font-semibold">{copy ? 'Copy video style' : 'Launch video'}</strong>}
+      {brief && <div className="whitespace-pre-wrap break-words">{brief}</div>}
+      {pieces.length>0 && <div className="break-words text-xs text-[var(--text-muted)]">{pieces.join(' · ')}</div>}
+      <div className="flex flex-wrap gap-1">{files.map((file,i)=><span key={i} className="max-w-full truncate rounded-md bg-[var(--bg-panel)] px-2 py-1 text-xs">{file}</span>)}</div>
+    </div>;
+  } catch { return null; }
 }

@@ -154,14 +154,23 @@ export function useEditorTools({
     },
     onRemove: (id) => saveMarkers(removeMarker(markersRef.current, id)),
     /* a B-roll spot's "Make it": the chat asked to make that one, its span pointed at (sent at once) */
-    onMake: chat.ask ? (id) => {
+    onMake: chat.ask ? (id, direction) => {
       const m = markersRef.current.find((x) => x.id === id);
       if (!m?.spot || m.end === undefined) return;
       const blocks = tracksRef.current.flatMap((tr) => tr.blocks);
       const stage = filmRef.current?.stage ?? null;
-      const ref = filmReference(rangeRef(projectId, { startMs: m.t * 1000, endMs: m.end * 1000 }, blocks), stage);
-      const plan = m.spot.note ? ` Plan: ${m.spot.note}.` : '';
-      chat.ask?.({ text: `Make the B-roll for this section, “${m.name ?? m.spot.kind}”: its shots one after another, timed to the words, each held at least 2 seconds. Real things (pages, posts, apps, images, GIFs) fetched; animation shots designed and built as your own pages (the broll-animation skill). Words on screen only where they add something.${plan} Only this section. `, refs: [ref], send: true });
+      const ref = filmReference(rangeRef(projectId, { startMs: m.t * 1000, endMs: m.end * 1000 }, blocks, true), stage);
+      const savedPlan = direction === undefined && m.spot.kind !== 'idea' && m.spot.note;
+      const idea = savedPlan
+        ? (m.name ? `Consider the saved plan for “${m.name}”.` : 'Consider the saved plan.')
+        : direction ?? m.spot.note;
+      const hint = direction === undefined && idea ? ' The suggested direction is optional. Use your judgment.' : '';
+      const details = savedPlan ? ` Saved plan: ${savedPlan}` : '';
+      chat.ask?.({
+        text: idea ? `Make B-roll for this section. ${idea}` : 'Make B-roll for this section.',
+        context: `Keep edits inside this section. Look at the surrounding edit and time it to the words. You can use my footage, search for images, videos or GIFs, capture public web pages, or create your own animation or explainer.${hint}${details}`,
+        refs: [ref], send: true,
+      });
     } : undefined,
     naming,
     onNamed,

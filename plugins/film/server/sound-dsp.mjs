@@ -133,9 +133,15 @@ export function quietestStretch(pcm, rate, length = 0.5) {
   return best;
 }
 
-/** `denoise`: off, on (gentle), or how hard ({ nr, nf }: denoiseFor). */
+/** `denoise`: off, on (gentle), or how hard ({ nr, nf }: denoiseFor).
+ * audioInput supplies 48 kHz. afftdn delays the samples by two 12.5 ms hops.
+ * Flush the tail before removing this delay so each word stays on its source clock. */
 export const voiceFilters = (denoise = true) => [
-  'highpass=f=80', ...(denoise ? [`afftdn=nr=${denoise === true ? 6 : denoise.nr}:nf=${denoise === true ? -45 : denoise.nf}`] : []),
+  'highpass=f=80', ...(denoise ? [
+    'apad=pad_len=1200',
+    `afftdn=nr=${denoise === true ? 6 : denoise.nr}:nf=${denoise === true ? -45 : denoise.nf}`,
+    'atrim=start_sample=1200', 'asetpts=N/SR/TB',
+  ] : []),
   'deesser=i=0.25:m=0.35:f=0.5',
   'acompressor=threshold=0.1:ratio=2:attack=15:release=120:knee=2.8:makeup=1.5',
   'equalizer=f=2800:t=o:w=1.25:g=1.5',

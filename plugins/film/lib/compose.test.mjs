@@ -4,10 +4,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { composable, composePlan, composeRuns, placed, positionOf } from './compose.mjs';
+import { exactRate } from './rate.mjs';
+import { composeGraph, composable, composePlan, composeRuns, pagesAlone, pageStates, placed, positionOf } from './compose.mjs';
 import { lookFilter, lookKind } from './browser-color.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { render } from './render.mjs';
+import { FilmPage, launch, serve } from './host.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ffmpeg = { skip: !hasFfmpeg && 'no ffmpeg', timeout: 300_000 };
@@ -230,5 +232,145 @@ test('composed from the film a host serves (its edit), not the film.html on disk
     assert.ok(Math.min(...frames) > 35, `the frame furthest apart: ${Math.min(...frames)} dB`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a held scale composes as a mirror, a zoom with the same endpoints still moves', ffmpeg, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-held-scale-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24:duration=4', '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', join(dir, 'a.mp4')]);
+  writeFileSync(join(dir, 'film.html'), `<!doctype html>
+<html><head><meta name="viewport" content="width=640, height=360">
+<style>
+@keyframes hold { from, to { scale: -1 1 } }
+@keyframes punch { from, to { scale: -1 1 } 50% { scale: -1.3 1.3 } }
+@keyframes fade { from { scale: -1 1; opacity: 0 } to { scale: -1 1; opacity: 1 } }
+</style></head><body>
+<section>
+  <video id="a" src="a.mp4#t=0,1" muted style="animation: hold 1s linear both"></video>
+  <video id="b" src="a.mp4#t=1,2" at="1" muted style="animation: punch 1s linear both"></video>
+  <video id="c" src="a.mp4#t=2,3" at="2" muted style="animation: fade 1s linear both"></video>
+  <video id="d" src="a.mp4#t=3,4" at="3" muted style="animation: hold .5s linear"></video>
+</section>
+</body></html>`);
+  const format = { video: ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0'], pix: 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', tag: [] };
+  const opts = { silent: true, onProgress() {}, workers: 1, fps: 24, format, fine: true };
+  const fast = await render([dir], { ...opts, out: join(dir, 'fast.mp4') });
+  const ref = await render([dir], { ...opts, compose: false, straight: false, out: join(dir, 'reference.mp4') });
+  assert.equal(fast.composed, 24, fast.lines.join('\n'));
+  execFileSync('ffmpeg', ['-v', 'error', '-i', fast.out, '-i', ref.out, '-lavfi', 'psnr=stats_file=psnr.log', '-f', 'null', '-'], { cwd: dir });
+  const frames = readFileSync(join(dir, 'psnr.log'), 'utf8').trim().split('\n');
+  assert.equal(frames.length, 96);
+  for (const frame of frames) assert.ok(/psnr_avg:inf/.test(frame) || Number(/psnr_avg:([\d.]+)/.exec(frame)?.[1]) > 35, frame);
+});
+
+test('only share pictures across timed words when the subtitle is visually static', { timeout: 60_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-word-states-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'film.html'), `<!doctype html><html><head><meta name="viewport" content="width=320, height=180"></head><body>
+<section><track kind="captions" src="words.vtt" label="Captions"></section>
+<section><iframe id="base" src="base.html#t=0,2"></iframe></section></body></html>`);
+  writeFileSync(join(dir, 'base.html'), '<!doctype html><script>window.film={duration:2,width:320,height:180,frame(){}}</script>');
+  const site = await serve(dir);
+  t.after(() => site.close());
+  const browser = await launch();
+  t.after(() => browser.close());
+  for (const style of ['', '::cue(:future) { opacity: .3 }', '::cue(:past) { color: lime }']) {
+    writeFileSync(join(dir, 'words.vtt'), `WEBVTT
+
+STYLE
+::cue { color: white }
+${style}
+
+00:00:00.000 --> 00:00:01.000
+<00:00:00.000>One <00:00:00.500>two
+
+00:00:01.000 --> 00:00:02.000
+Three
+`);
+    const film = await FilmPage.open(browser, site.url, 'film.html');
+    try {
+      const states = await pageStates(film, 0, 20, 10, 2);
+      assert.notEqual(states[2], states[12]);
+      assert.equal(states[2] === states[7], !style, style);
+    } finally { await film.close(); }
+  }
+});
+
+test('caption-only analysis matches every frame across gaps, overlaps, timed words and delayed motion', ffmpeg, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-cue-edges-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=320x180:rate=10:duration=3', '-c:v', 'libx264', join(dir, 'base.mp4')]);
+  writeFileSync(join(dir, 'words.vtt'), `WEBVTT
+
+00:00:00.100 --> 00:00:01.200
+One <00:00:00.500>two
+
+00:00:00.900 --> 00:00:01.650
+Overlap
+
+00:00:02.100 --> 00:00:02.800
+Three
+`);
+  const site = await serve(dir);
+  t.after(() => site.close());
+  const browser = await launch();
+  t.after(() => browser.close());
+  for (const css of ['', '.future { opacity: .4 }', '@keyframes enter { from { opacity: 0 } to { opacity: 1 } } .cue { animation: enter .4s .2s both }']) {
+    writeFileSync(join(dir, 'film.html'), `<!doctype html><html><head><meta name="viewport" content="width=320, height=180"><style>`+css+`</style></head><body>
+<section><track kind="captions" src="words.vtt"></section>
+<section><video id="base" src="base.mp4#t=0,3" muted></video></section></body></html>`);
+    const film = await FilmPage.open(browser, site.url, 'film.html', { transparent: true });
+    try {
+      await pagesAlone(film);
+      await film.page.evaluate(() => {
+        const w = /** @type {any} */ (window), frame = w.film.frame;
+        w.calls = 0;
+        w.film.frame = (.../** @type {any[]} */ args) => { w.calls++; return frame.apply(w.film, args); };
+      });
+      const fast = await pageStates(film, 0, 90, 30, 3);
+      const calls = await film.page.evaluate(() => {
+        const w = /** @type {any} */ (window);
+        delete w.__filmEditor.stage.captionBoundaries;
+        return w.calls;
+      });
+      assert.deepEqual(fast, await pageStates(film, 0, 90, 30, 3), css);
+      assert.notEqual(fast[4], fast[30]);
+      assert.equal(fast[0], fast[60]);
+      if (!css) assert.equal(calls, 7);
+      if (css.includes('future')) assert.notEqual(fast[5], fast[20]);
+      if (css.includes('enter')) assert.notEqual(fast[11], fast[12]);
+    } finally { await film.close(); }
+  }
+});
+
+test('composed pieces keep document order at a partial start, skipping sub-frame clips and resolving busy times', () => {
+  const film = { stage: { w: 640, h: 360 }, ground: '0x000000', layers: [
+    layer({ id: 'short', at: 0.31, end: 0.39 }),
+    layer({ id: 'later', at: 0.21, end: 0.5, busy: [[0.4, 0.45]] }),
+    layer({ id: 'first', at: 0, end: 0.6 }),
+  ] };
+  const states = new Int32Array(4);
+  const plan = composePlan(film, states, 3, 3, 7, 10, 1);
+  assert.deepEqual(plan.pieces.map(p => [p.layer.id, p.frames]), [['later', 2], ['first', 3]]);
+  assert.deepEqual(composeRuns(film, states, 3, 7, 10, 1, { grid: 1, least: 1, pixels: 640 * 360, workers: 1 }), [
+    { a: 3, b: 4, composed: true }, { a: 4, b: 5, composed: false }, { a: 5, b: 7, composed: true },
+  ]);
+});
+
+test('full screen cuts share a single base while gaps, overlaps and smaller boxes keep the ground', () => {
+  const piece = (first, frames, over = {}) => ({ first, frames, want: 0, layer: layer({ order: first, ...over }) });
+  const graph = (...pieces) => composeGraph({ pieces, frames: 59, pictures: [] }, { ground: '0x000000' },
+    { size: { w: 640, h: 360 }, scale: 1, rate: exactRate(29.97) }).graph;
+  const full = graph(piece(0, 20), piece(20, 1, { flip: true }), piece(21, 38), piece(12, 10, { track: 0 }));
+  assert.match(full, /concat=n=3:v=1:a=0,settb=1001\/30000,setpts=N/);
+  assert.doesNotMatch(full, /color=c=/);
+  assert.equal(full.match(/overlay=/g)?.length, 1);
+  for (const fallback of [graph(), graph(piece(1, 58)), graph(piece(0, 20), piece(19, 40)),
+    graph(piece(0, 20), piece(21, 38)), graph(piece(0, 58)), graph(piece(0, 59, { kind: 'image' })),
+    graph(piece(0, 59, { box: { x: 0, y: 0, w: 320, h: 360 } }))]) {
+    assert.match(fallback, /color=c=/);
+    assert.doesNotMatch(fallback, /concat=/);
   }
 });

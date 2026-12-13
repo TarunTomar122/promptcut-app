@@ -3,11 +3,11 @@ import { library } from 'promptcut/plugin-server';
 const SOUND_META = /^<meta name="promptcut-sound" content="(on|off):(low|medium|high)">$/m;
 export const DEFAULT_SOUND = { on: true, music: 'medium' };
 
-/** The project's Sound setting: on unless turned off (every project, Auto Cut or not, is balanced as it is edited). */
-export function soundSetting({ text }) {
+/** Auto Cut suggests Sound by default. A passive check must use only a saved setting. */
+export function soundSetting({ text }, fallback = DEFAULT_SOUND) {
   const match = SOUND_META.exec(text);
   if (match) return { on: match[1] === 'on', music: match[2] };
-  return DEFAULT_SOUND;
+  return fallback;
 }
 
 // A project setting in the same atomic write as its mix, retained even when the last dialogue clip is removed.

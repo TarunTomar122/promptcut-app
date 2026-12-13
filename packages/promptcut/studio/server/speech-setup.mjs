@@ -17,17 +17,22 @@ const TURBO = {
 };
 const NATIVE_NAME = 'Whisper Large v3 Turbo';
 
-export async function downloadWhisperModel(target, { url, bytes, sha256 }, progress) {
+export async function downloadWhisperModel(target, { url, bytes, sha256 }, progress, { stallMs = 60_000 } = {}) {
   const part = `${target}.part-${randomUUID()}`;
   const hash = createHash('sha256');
   let received = 0;
   await mkdir(dirname(target), { recursive: true });
+  // A stalled transfer can keep returning the same byte count through a
+  // healthy status endpoint. Bound inactivity separately from total time.
+  const stalled = new AbortController();
+  const timer = setTimeout(() => stalled.abort(), stallMs);
   try {
-    const signal = AbortSignal.timeout(2 * 60 * 60_000);
+    const signal = AbortSignal.any([stalled.signal, AbortSignal.timeout(2 * 60 * 60_000)]);
     const response = await fetch(url, { signal });
     if (!response.ok || !response.body) throw new Error(`Download returned HTTP ${response.status}.`);
     await pipeline(Readable.fromWeb(response.body), async function* (chunks) {
       for await (const chunk of chunks) {
+        if (chunk.length) timer.refresh();
         received += chunk.length;
         if (received > bytes) throw new Error('Unexpected speech model size.');
         hash.update(chunk);
@@ -38,7 +43,11 @@ export async function downloadWhisperModel(target, { url, bytes, sha256 }, progr
     if (received !== bytes) throw new Error('Incomplete speech model download.');
     if (hash.digest('hex') !== sha256) throw new Error('Speech model checksum mismatch.');
     await rename(part, target);
+  } catch (error) {
+    if (stalled.signal.aborted) throw new Error('Speech model download timed out.', { cause: error });
+    throw error;
   } finally {
+    clearTimeout(timer);
     await rm(part, { force: true });
   }
 }

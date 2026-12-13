@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
@@ -13,6 +14,29 @@ import { stageOf } from '../test/stage-of.mjs';
  */
 const samePlace = (now, was, message) => assert.ok(now.every((v, i) => Math.abs(v - was[i]) < 0.5), `${message} (${JSON.stringify(now)}, was ${JSON.stringify(was)})`);
 
+
+test('a proxy cover can clear for a decoded cut without clearing for other cuts of that file', { timeout: 30_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-stage-video-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=10:d=2', '-pix_fmt', 'yuv420p', join(dir, 'source.mp4')]);
+  } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('no ffmpeg');
+    throw error;
+  }
+  const clips = [0, 1].map(i => ({ id: 'take-' + i, src: 'source.mp4', time: [i, i + 1], at: i }));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }] }));
+  const { page, ask, close } = await stageOf(dir);
+  try {
+    const decoded = id => ask('videoDecoded', { id });
+    assert.equal(await decoded('take-0'), true);
+    assert.equal(await decoded('take-1'), false);
+    await page.evaluate(() => window.film.frame(1.5));
+    assert.equal(await decoded('take-0'), false);
+    assert.equal(await decoded('take-1'), true);
+    assert.equal(await decoded('gone'), false);
+  } finally { await close(); }
+});
 
 test('a click on a page\'s backdrop (a box filling the page) takes the clip, not the box; a smaller box is taken', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pc-stage-backdrop-'));

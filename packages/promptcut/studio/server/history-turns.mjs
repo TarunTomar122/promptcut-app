@@ -173,7 +173,7 @@ const turnCommit = async (/** @type {string} */ root, /** @type {string} */ turn
  * first found them; what it changes now is added. A file as it was is left out.
  * @param {string} root @param {string} turn
  * @param {{ agent?: string, session?: string, files: TurnFile[] }} o
- * @returns {Promise<{ files: number }>}
+ * @returns {Promise<{ files: number, links?: { path: string, target: string }[] }>}
  */
 export function keepTurn(root, turn, { agent = '', session = '', files }) {
   if (!TURN_ID.test(turn)) throw new HistoryError('which turn?', 400);
@@ -231,8 +231,45 @@ export function keepTurn(root, turn, { agent = '', session = '', files }) {
       for (const ref of refs.slice(TURNS_KEPT)) await git(root, ['update-ref', '-d', ref]);
       await sweep(repo);
     }
-    return { files: changed.length };
+    // Links are a convenience. A plugin failing to describe its edit must
+    // never make a successfully recorded turn lose Undo.
+    const links = await turnLinks(repo, tree, changed).catch(() => []);
+    return { files: changed.length, ...(links.length ? { links } : {}) };
   });
+}
+
+/** Use the saved snapshots for changed files, and read unchanged documents
+ * once (e.g. a turn that only rewrote the source of a graphic).
+ * @param {Repo} repo @param {Map<string, Entry>} tree @param {Changed[]} changed */
+async function turnLinks(repo, tree, changed) {
+  const paths = changed.map(f => f.path);
+  /** @type {Map<string, Promise<(string | null)[]>>} */
+  const reads = new Map();
+  const pair = async (/** @type {string} */ path) => {
+    const change = changed.find(f => f.path === path);
+    if (!change) {
+      const abs = join(repo.root, path);
+      const st = await lstat(abs).catch(() => null);
+      const now = st?.isFile() && st.size <= TEXT_MAX ? await readFile(abs, 'utf8') : null;
+      return [now, now];
+    }
+    if (change.lost) return [null, null];
+    const versions = [tree.get('before/' + path), tree.get('after/' + path)];
+    const blobs = await readBlobs(repo, versions.flatMap(entry => entry ? [entry.oid] : []));
+    return versions.map(entry => entry ? blobs.get(entry.oid)?.toString('utf8') ?? null : null);
+  };
+  const at = (/** @type {number} */ index) => async (/** @type {string} */ path) => {
+    if (!reads.has(path)) reads.set(path, pair(path));
+    return (await reads.get(path))?.[index] ?? null;
+  };
+  /** @type {{ path: string, target: string }[]} */
+  const links = [];
+  for (const hooks of await historyHooks()) {
+    await hooks.summary?.({ before: at(0), after: at(1), paths, link(path, target) {
+      if (links.length < 100 && target.length <= 512) links.push({ path, target });
+    } });
+  }
+  return links;
 }
 
 /**
@@ -401,4 +438,26 @@ async function sweep(/** @type {Repo} */ repo) {
     gone += 1;
   }
   return gone;
+}
+
+/** Read-only comparison. Limit this to the edit document. Never accept
+ * arbitrary paths, or materialize a historical project on disk.
+ * @param {string} root @param {string} turn */
+export function compareTurn(root, turn) {
+  if (!TURN_ID.test(turn)) throw new HistoryError('Invalid turn', 400);
+  return queued(root, async () => {
+    const repo = await ready(root);
+    const commit = await turnCommit(root, turn);
+    if (!commit) return null;
+    const { before, after, meta } = await readTurn(repo, commit);
+    const a = before.get('film.html'), b = after.get('film.html');
+    if (!b || b.media || a?.media || meta.files.some(f=>f.path==='film.html' && f.lost)) return null;
+    const blobs = await readBlobs(repo, a ? [a.oid, b.oid] : [b.oid]);
+    const plugin = (await historyHooks()).find(h => h.timelineValue);
+    if (!plugin?.timelineValue) return null;
+    const parse = plugin.timelineValue;
+    return { prior: a ? parse(blobs.get(a.oid)?.toString('utf8') ?? '') : null,
+      next: parse(blobs.get(b.oid)?.toString('utf8') ?? ''),
+      resources: meta.files.some(f => f.path !== 'film.html') };
+  });
 }

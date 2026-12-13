@@ -9,7 +9,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  alike, clipFile, FILM_FILE, filmClosure, filmDiff, filmHtml, filmReplaced, folderView, kindOf, merge3, readFilmFile, readProjectFilm, settleFiles, settleProjectFilm,
+  alike, clipFile, FILM_FILE, filmClosure, filmDiff, filmHtml, filmReplaced, folderView, kindOf, lutsOf, pictureLutsOf, merge3, readFilmFile, readProjectFilm, settleFiles, settleProjectFilm,
   STUDIO_STATE, unitsOf,
 } from './lib/film-core.mjs';
 import { TOOL_DIR } from 'promptcut/plugin-server';
@@ -79,7 +79,12 @@ export const history = {
   replaced(root, paths) {
     if (!paths || paths.includes(FILM_FILE)) filmReplaced(root);
   },
-  async summary({ before, after, paths }) {
+  timelineValue(/** @type {string} */ text) {
+    const result = readFilmFile(text);
+    return result.doc ? result.value : null;
+  },
+  async summary({ before, after, paths, link }) {
+    if (link && !paths.some(path => PICTURE.test(path) || /\.(vtt|cube|ctf|clf)$/i.test(path))) return null;
     const was = clipsOf((await before(FILM_FILE)) ?? '');
     const now = clipsOf((await after(FILM_FILE)) ?? '');
     const changed = new Set(paths);
@@ -93,6 +98,22 @@ export const history = {
     const edited = new Set(diff.edited);
     for (const [id, clip] of now.clips) if (was.clips.has(id) && changed.has(clip.file)) edited.add(id);
     for (const id of edited) tally(now.clips.get(id)).edited += 1;
+    // The same clip comparison as version history, with project links for
+    // chat. A page rewritten in place can affect several independent clips.
+    if (link && now.film && (was.film || changed.has(FILM_FILE))) {
+      const touched = new Set([...diff.added, ...edited]);
+      for (const track of now.film.tracks) {
+        const src = track.captions?.src;
+        if (src && changed.has(src)) link(src, FILM_FILE + '#captions=' + encodeURIComponent(src));
+        for (const clip of track.clips) {
+          if (!clip.id) continue;
+          const file = now.clips.get(clip.id)?.file;
+          const grade = [...lutsOf(clip), ...pictureLutsOf(clip)].find(path => changed.has(path));
+          const path = file && changed.has(file) ? file : grade ?? (touched.has(clip.id) ? FILM_FILE : null);
+          if (path) link(path, FILM_FILE + '#' + encodeURIComponent(clip.id));
+        }
+      }
+    }
     const files = new Set([...now.clips.values()].map((clip) => clip.file));
     summary.other = paths.some((path) => path !== FILM_FILE && !files.has(path) && PICTURE.test(path) && !path.startsWith(`${TOOL_DIR}/`));
     return { ...summary, changed: summary.stage || summary.other || [summary.scenes, summary.sounds].some((c) => c.added || c.removed || c.edited) };

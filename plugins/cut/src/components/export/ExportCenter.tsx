@@ -14,7 +14,7 @@
  */
 import { readKeptValue } from 'promptcut/kernel/brand-compat';
 import {
-  AlertTriangle, AudioLines, Captions, ChevronDown, ChevronRight, Clapperboard, Film, FolderArchive, FolderOpen, Images, Layers, Loader2,
+  AlertTriangle, AudioLines, Captions, Check, ChevronDown, ChevronRight, Clapperboard, Film, FolderArchive, FolderOpen, Images, Layers, Loader2,
   SlidersHorizontal, Sparkles, X,
 } from 'lucide-react';
 import React from 'react';
@@ -26,13 +26,14 @@ import { type FilmRange } from '@promptcut/film/page';
 import { appHost as studioHost, pickFolder } from 'promptcut/studio';
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE, MenuSelect } from 'promptcut/studio/ui';
 import { CustomFrame } from '../FramePicker';
-import { applyRangeDelivery, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
+import { applyRangeDelivery, exportEdgeText, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
 import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
 import { announceDeliveryLoudness, DELIVERY_LOUDNESS, keptLoudness } from '../../lib/delivery-loudness';
 import { cleanMoments, loadSharedMoments, MOMENTS_MAX, momentSeconds, saveMoments } from '../../lib/export-moments';
 import { EXPORT_COPY, loudnessName } from './export-copy';
 import { MomentPicker } from './MomentPicker';
 import { RangePicker } from './RangePicker';
+import styles from './ExportCenter.module.css';
 
 type Dest = 'video' | 'alpha' | 'nle' | 'gif' | 'audio' | 'subtitles' | 'images' | 'project';
 type ExportScope = 'all' | 'timeline' | 'custom';
@@ -218,7 +219,8 @@ export interface ExportCenterProps {
   onClose: () => void;
   projectId: string;
   /** Save pending edits before choosing the displayed revision to export. */
-  savedRevision?: () => Promise<string | undefined>;
+  savedRevision?: (timeSensitive?: boolean) => Promise<string | undefined>;
+  savingEdits?: boolean;
   refreshPreview?: () => void;
   title: string;
   /** The film's length. */
@@ -230,6 +232,7 @@ export interface ExportCenterProps {
    * What the timeline shows (its picture clips and sounds): scene boundaries for the range, the count of scene
    * stills, which stems there are. Missing: the range is the whole film or a part from 0, and the server finds the rest.
    */
+  cameraTrack?: number | null;
   film?: {
     scenes: readonly { startMs: number; durMs: number; label: string; src?: string }[];
     sounds: readonly { kind: Exclude<StemKind, 'footage'>; durMs: number; src?: string }[];
@@ -278,12 +281,13 @@ export function ExportCenter(props: ExportCenterProps) {
   const [hydrated, setHydrated] = React.useState(false);
   const [scope, setScope] = React.useState<ExportScope>('all');
   const range = scope !== 'all';
+  const projectFps = props.projectFps ?? 30;
   const timelineDraft: ExportRangeDraft | null = timelineRange
-    ? { id: 'timeline', from: String(timelineRange.startMs / 1000), to: String(timelineRange.endMs / 1000) }
+    ? { id: 'timeline', from: exportEdgeText(timelineRange.startMs, projectFps), to: exportEdgeText(timelineRange.endMs, projectFps) }
     : null;
   const [rangeParts, setRangeParts] = React.useState<ExportRangeDraft[]>([]);
   const [rangeDelivery, setRangeDelivery] = React.useState<RangeDelivery>('separate');
-  const [working, setWorking] = React.useState<string | null>(null);
+  const [working, setWorking] = React.useState<'finishingEdits' | 'queueing' | null>(null);
   /* the covers exported as pictures with a video: the main one, until others are ticked */
   const [coverPick, setCoverPick] = React.useState<readonly string[] | null>(null);
   /* the film's cover as the video's first frame (platforms that take the first frame show it) */
@@ -291,6 +295,8 @@ export function ExportCenter(props: ExportCenterProps) {
   const coversTicked = coverPick ?? (props.covers?.main ? [props.covers.main] : []);
   const [result, setResult] = React.useState<{ ok: boolean; text: string } | null>(null);
   /** The "Advanced" disclosure: closed unless the video was set up by hand. */
+  // A creative change belongs to this export, never a future project's defaults.
+  const [finish, setFinish] = React.useState<'off' | 'clean' | 'bright'>('off');
   const [advanced, setAdvanced] = React.useState(false);
   const [defaultFolder, setDefaultFolder] = React.useState<string>('');
   /** How many subtitle cues the film has (null until the server says). */
@@ -308,12 +314,38 @@ export function ExportCenter(props: ExportCenterProps) {
   /** Whether that name was typed over: only then is it sent, so a dialog left alone exports as it always did. */
   const [nameTyped, setNameTyped] = React.useState(false);
   const dialogRef = React.useRef<HTMLDivElement>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
+  const advancedRef = React.useRef<HTMLButtonElement>(null);
+  // A different format starts at its own first option, even after scrolling
+  // deep into the previous format's advanced controls.
+  React.useLayoutEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }, [s.dest]);
+  const showAdvanced = () => {
+    setAdvanced(true);
+    requestAnimationFrame(() => {
+      const toggle = advancedRef.current;
+      if (toggle?.getAttribute('aria-expanded') !== 'true') return;
+      toggle.focus({ preventScroll: true });
+      toggle.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+  };
+  // Waiting for an edit is cancellable. Once the request has gone out,
+  // cancellation belongs to the tray so it can stop an actual render.
+  const sending = React.useRef<{ waiting: boolean } | null>(null);
+  const close = React.useCallback(() => {
+    if (sending.current && !sending.current.waiting) return;
+    sending.current = null;
+    onClose();
+  }, [onClose]);
+  const submission = React.useRef<{ signature: string; id: string } | null>(null);
 
   React.useLayoutEffect(() => {
     if (!open) return;
     const previous = document.activeElement;
     dialogRef.current?.focus({ preventScroll: true });
     return () => {
+      if (sending.current?.waiting) sending.current = null;
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
     };
   }, [open]);
@@ -326,9 +358,11 @@ export function ExportCenter(props: ExportCenterProps) {
       ? { ...loaded, dest: 'alpha', alpha: { ...loaded.alpha, source: props.focusClipId } }
       : timelineRange && !supportsRange(loaded.dest, loadedAlphaClip) ? { ...loaded, dest: 'video' } : loaded;
     setS(next);
+    setFinish('off');
     /* the advanced settings open by themselves only for a video set up by hand (the Custom card) */
     setAdvanced(next.dest === 'video' && !VIDEO_CARDS.some((c) => c.preset === next.video.preset));
     setHydrated(true);
+    submission.current = null;
     setResult(null);
     setWorking(null);
     setFolderDraft(null);
@@ -336,7 +370,7 @@ export function ExportCenter(props: ExportCenterProps) {
     setExportName(props.title);
     setNameTyped(false);
     setScope(timelineDraft ? 'timeline' : 'all');
-    setRangeParts([timelineDraft ?? { id: 'initial', from: '0', to: String(Math.min(3000, totalMs) / 1000) }]);
+    setRangeParts([timelineDraft ?? { id: 'initial', from: '0', to: exportEdgeText(Math.min(3000, totalMs), projectFps) }]);
     setRangeDelivery('separate');
     setCaptionCount(null);
     setCaptionTracks(false);
@@ -364,10 +398,23 @@ export function ExportCenter(props: ExportCenterProps) {
 
   React.useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !working) onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.key === 'Escape') { close(); return; }
+      const dialog = dialogRef.current;
+      if (e.key !== 'Tab' || !dialog || !(e.target instanceof Node) || !dialog.contains(e.target)) return;
+      const choices = Array.from(dialog.querySelectorAll<HTMLElement>(
+        'button, input, select, textarea, a[href], [tabindex]',
+      )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length);
+      const first = choices[0], last = choices.at(-1);
+      if (!first || !last || (e.shiftKey ? e.target === first || e.target === dialog : e.target === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, working]);
+  }, [open, close]);
 
   const stage = props.stage;
   const film = props.film ?? null;
@@ -400,7 +447,6 @@ export function ExportCenter(props: ExportCenterProps) {
   /* Clip edges remain shortcuts; the time fields can name any point in the film. */
   const boundaries = React.useMemo(() => rangeMarks(film?.scenes ?? [], totalMs), [film, totalMs]);
 
-  const projectFps = props.projectFps ?? 30;
   const activeParts = scope === 'timeline' ? (timelineDraft ? [timelineDraft] : []) : rangeParts;
   const parsedRanges = range ? readExportRanges(activeParts, totalMs, projectFps) : null;
   const rangeMs = range && parsedRanges ? parsedRanges.reduce((n, [from, to]) => n + (to - from) * 1000, 0) : totalMs;
@@ -448,7 +494,7 @@ export function ExportCenter(props: ExportCenterProps) {
   const canRange = totalMs > 0 && supportsRange(dest, Boolean(alphaBlock));
   const scopeUnavailable = !canRange && range;
   const rangeInvalid = canRange && range && !parsedRanges;
-  const rangeError = activeParts.length ? t('plugin.cut.exportCenter.rangeInvalid').replace('{end}', String(totalMs / 1000)) : t('plugin.cut.exportCenter.rangePickOne');
+  const rangeError = activeParts.length ? t('plugin.cut.exportCenter.rangeInvalid').replace('{end}', exportEdgeText(totalMs, projectFps)) : t('plugin.cut.exportCenter.rangePickOne');
   /* how long what comes out is: one element alone is its own length, not the film's */
   const outMs = dest === 'alpha' && alphaBlock ? alphaBlock.durMs : rangeMs;
   const selectedVideoPreset = exportPreset(s.video.preset);
@@ -466,6 +512,17 @@ export function ExportCenter(props: ExportCenterProps) {
   /* a delivery's bitrate or size, for the codecs held to one on the processor (HEVC's needs libx265) */
   const targetable = TARGET_CODECS.includes(videoCodec) && (videoCodec !== 'hevc' || !can || can.hevcBitrate !== false);
   const videoTarget = targetable ? s.video.target : null;
+  // Keep unfinished input out of saved settings. The draft stays visible
+  // across blur so a click on Export can't submit the last valid number.
+  const [targetDraft, setTargetDraft] = React.useState<string | null>(null);
+  const targetHintId = React.useId();
+  React.useEffect(() => setTargetDraft(null), [open, dest, videoTarget]);
+  const targetText = targetDraft ?? String(videoTarget === 'bitrate' ? s.video.targetMbps : s.video.targetMB);
+  const changeTarget = (text: string) => {
+    setTargetDraft(text);
+    const n = parseTarget(text);
+    if (n != null) patch('video', videoTarget === 'bitrate' ? { targetMbps: n } : { targetMB: n });
+  };
   const alphaCodec: ExportVideoCodec = EXPORT_ALPHA_CODECS.includes(s.alpha.codec) && codecAvailable(s.alpha.codec, can) ? s.alpha.codec : 'prores4444';
   const audioFormat = s.audio.format === 'mp3' && can && !can.mp3 ? 'wav' : s.audio.format;
   /* the same draft is 剪映's or CapCut's: the one on this computer, else (both or neither) 剪映 in Chinese and CapCut in
@@ -492,6 +549,7 @@ export function ExportCenter(props: ExportCenterProps) {
   );
 
   /* ── the exports this screen asks for ── */
+  const cameraTrack = videoCodec === 'h264' || videoCodec === 'hevc' ? props.cameraTrack : null;
   const baseRequests = React.useMemo((): ExportRequest[] => {
     /* subtitles drawn into the picture: only a film that has some */
     const burn = (on: boolean) => (on && !captionTracks ? { burnSubtitles: true } : {});
@@ -501,6 +559,7 @@ export function ExportCenter(props: ExportCenterProps) {
         return [{
           kind: 'video', codec: videoCodec, frame: resolveFrame(v.frame), fill: v.fill, shortEdge: v.shortEdge, fps: fpsFor(v.fps),
           ...(videoTarget === 'bitrate' ? { bitrate: Math.round(v.targetMbps * 1e6) } : videoTarget === 'size' ? {} : { quality: v.quality }),
+          ...(cameraTrack != null && finish !== 'off' ? { cameraFinish: { track: cameraTrack, mode: finish } } : {}),
           audio: v.audio, label: selectedVideoPreset?.name ?? codecName(videoCodec), ...burn(v.burn),
           ...(selectedVideoPreset ? { preset: selectedVideoPreset.name } : {}),
           ...((captionCount == null || captions > 0) && v.sidecar !== 'none' && videoCodec !== 'png' ? { sidecar: v.sidecar } : {}),
@@ -535,7 +594,7 @@ export function ExportCenter(props: ExportCenterProps) {
         const framing = { shortEdge: s.images.shortEdge, frame: resolveFrame(s.images.frame), fill: s.images.fill, at, ...burn(s.images.burn) };
         return s.images.as === 'pdf' || s.images.as === 'pptx'
           ? [{ kind: 'slides', format: s.images.as, ...framing, label: s.images.as.toUpperCase() }]
-          : [{ kind: 'stills', as: s.images.as, format: s.images.format, ...framing, label: t('plugin.cut.exportCenter.summaryImages').replace('{n}', String(at.length)) }];
+          : [{ kind: 'stills', as: s.images.as, format: s.images.format, ...framing, label: momentsSummary(s.images.as, at.length, t) }];
       }
       case 'project':
         return [{
@@ -544,7 +603,7 @@ export function ExportCenter(props: ExportCenterProps) {
         }];
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, nleSourceFps, captions, captionCount, captionTracks, projectParts, moments, coverFirst, firstCover, scope]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cameraTrack, finish, dest, s, can, nleApp, nleAlpha, draftApp, props.frame, blocks, nleSourceFps, captions, captionCount, captionTracks, projectParts, moments, coverFirst, firstCover, scope]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* the sound a video's size target leaves room for: none when the film is known to have none */
   const targetAudio = (r: ExportRequest) => (r.kind === 'video' && r.audio && !knownSilent ? targetAudioBps(r.codec) : 0);
@@ -577,7 +636,7 @@ export function ExportCenter(props: ExportCenterProps) {
       const size = exportFramedDims(stage, frame, fill, r.shortEdge ?? Math.min(stage.w, stage.h));
       const range = exportEstimateBytes({
         codec: r.codec, size, filmPixels: exportFilmPixels(stage, frame, fill, size), fps: r.fps, quality: r.quality ?? 'high', durationMs: requestDurationMs(r, totalMs),
-        audio: r.audio && r.codec !== 'png' && !knownSilent, proresKs: !can?.proresChip,
+        audio: r.audio && r.codec !== 'png' && !knownSilent, proresKs: !can?.proresChip, mainVideo: props.cameraTrack != null,
       });
       return r.codec.startsWith('prores') ? total + range[1] / 1.1 : likely(range);
     }
@@ -596,7 +655,7 @@ export function ExportCenter(props: ExportCenterProps) {
       return total + r.parts.reduce((n, part) => n + (projectSizes[part] ?? 0), projectSizes.work);
     }
     return total;
-  }, 0), [requests, stage, totalMs, soundKinds, knownSilent, projectSizes, can]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, 0), [requests, stage, totalMs, soundKinds, knownSilent, projectSizes, can, props.cameraTrack]); // eslint-disable-line react-hooks/exhaustive-deps
   /* "≈ 23 MB" */
   const estText = estBytes > 0 ? EXPORT_COPY.estimate.replace('{size}', formatBytes(estBytes)) : '';
   /* a size asked is what the file stays under, said in its own words (formatBytes counts in 1024s) */
@@ -618,18 +677,22 @@ export function ExportCenter(props: ExportCenterProps) {
     ? t('plugin.cut.exportCenter.missingMedia').replace('{n}', String(missing.length))
       .replace('{files}', missing.slice(0, 3).map((f) => f.split('/').pop()).join(', ') + (missing.length > 3 ? ', …' : ''))
     : null;
+  const targetError = ((): string | null => {
+    if (dest !== 'video' || !videoTarget) return null;
+    if (parseTarget(targetText) == null) return t('plugin.cut.exportCenter.targetNumber');
+    const mbps = videoTarget === 'bitrate' ? s.video.targetMbps : Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity))) / 1e6;
+    if (videoTarget === 'bitrate' && !(mbps >= TARGET_MBPS[0] && mbps <= TARGET_MBPS[1])) return t('plugin.cut.exportCenter.targetRange');
+    if (videoTarget === 'size' && !(mbps >= TARGET_MBPS[0])) {
+      const least = Math.max(...requests.map((r) => (r.kind === 'video' ? sizeTargetLeast(r.codec, requestDurationMs(r, totalMs), targetAudio(r)) : 0)));
+      return t('plugin.cut.exportCenter.targetTooSmall').replace('{min}', `${Math.ceil(least / 1e5) / 10} MB`);
+    }
+    return null;
+  })();
   const emptyReason = ((): string | null => {
     if (!totalMs && dest !== 'project') return t('plugin.cut.exportCenter.emptyFilm');
     if (scopeUnavailable) return t('plugin.cut.exportCenter.rangeUnavailable');
     if (rangeInvalid) return rangeError;
-    if (dest === 'video' && videoTarget) {
-      const mbps = videoTarget === 'bitrate' ? s.video.targetMbps : Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity))) / 1e6;
-      if (videoTarget === 'bitrate' && !(mbps >= TARGET_MBPS[0] && mbps <= TARGET_MBPS[1])) return t('plugin.cut.exportCenter.targetRange');
-      if (videoTarget === 'size' && !(mbps >= TARGET_MBPS[0])) {
-        const least = Math.max(...requests.map((r) => (r.kind === 'video' ? sizeTargetLeast(r.codec, requestDurationMs(r, totalMs), targetAudio(r)) : 0)));
-        return t('plugin.cut.exportCenter.targetTooSmall').replace('{min}', `${Math.ceil(least / 1e5) / 10} MB`);
-      }
-    }
+    if (targetError) return targetError;
     if (dest === 'images' && moments.length === 0) return t('plugin.cut.exportCenter.pickMoments');
     if (dest === 'images' && imageDocument && moments.length > MOMENTS_MAX.slides) return t('plugin.cut.exportCenter.imagePageLimit').replace('{n}', String(MOMENTS_MAX.slides));
     if (dest === 'subtitles' && captionCount != null && captions === 0) return t('plugin.cut.exportCenter.noCaptions');
@@ -638,24 +701,40 @@ export function ExportCenter(props: ExportCenterProps) {
   })();
 
   /* ── doing it ── */
-  const queue = async (jobs: ExportRequest[]) => {
-    if (working || rangeInvalid || scopeUnavailable) return;
+  const queue = async (jobs: ExportRequest[], sample = false) => {
+    if (sending.current || working || emptyReason) return;
+    const attempt = { waiting: true };
+    sending.current = attempt;
+    dialogRef.current?.focus({ preventScroll: true });
     setResult(null);
-    setWorking(t('plugin.cut.exportCenter.queueing'));
+    setWorking('finishingEdits');
     try {
       /* the name typed here, unless there is none or its field is hidden (a draft is named by its app): every way out
          of this screen comes through here */
-      const typed = nameTyped && !toDrafts ? exportName.trim() : '';
+      const typed = sample ? (exportName.trim() || props.title) + ' - Preview' : nameTyped && !toDrafts ? exportName.trim() : '';
       const named = typed ? jobs.map((job, index) => ({ ...job, name: typed + (canRange && range && rangeDelivery === 'separate' && (parsedRanges?.length ?? 0) > 1 ? ` - ${String(index + 1).padStart(2, '0')}` : '') })) : jobs;
-      const revision = named.some((job) => job.kind !== 'project') ? await props.savedRevision?.() : undefined;
-      const queued = await startExports(props.projectId, named, s.folder || undefined, revision);
+      const needsFilm = named.some((job) => job.kind !== 'project');
+      const timeSensitive = sample || range || dest === 'images' || (dest === 'video' && videoTarget === 'size');
+      const saved = await props.savedRevision?.(timeSensitive);
+      if (sending.current !== attempt) return;
+      attempt.waiting = false;
+      const revision = needsFilm ? saved : undefined;
+      setWorking('queueing');
+      if (needsFilm && props.savedRevision && !revision) throw new Error(t('plugin.cut.exportCenter.waitForFilm'));
+      // Reuse the same receipt only while this dialog is still waiting for confirmation.
+      // The server knows the default directory even before exportSettings resolves.
+      const outputFolder = s.folder || undefined;
+      const signature = JSON.stringify([props.projectId, named, outputFolder, revision, sample]);
+      if (submission.current?.signature !== signature) submission.current = { signature, id: crypto.randomUUID() };
+      const queued = await startExports(props.projectId, named, outputFolder, revision, submission.current.id, sample);
       props.onQueued?.(queued);
       /* the ticked covers, as pictures beside the video */
-      if (dest === 'video' && scope !== 'timeline' && props.covers && coversTicked.length) {
+      if (!sample && dest === 'video' && scope !== 'timeline' && props.covers && coversTicked.length) {
         void coversApi.draw(props.covers.projectId, [...coversTicked], 'jpg', { folder: folder || undefined, reveal: false }).catch(() => {});
       }
       onClose();
     } catch (e) {
+      if (sending.current !== attempt) return;
       if (e instanceof Error && 'code' in e && e.code === 'export-preview-expired') {
         props.refreshPreview?.();
         setResult({ ok: false, text: t('plugin.cut.exportCenter.previewRefreshing') });
@@ -663,7 +742,10 @@ export function ExportCenter(props: ExportCenterProps) {
         setResult({ ok: false, text: e instanceof TypeError ? t('plugin.cut.exportCenter.engineDown') : (e instanceof Error ? e.message : String(e)) });
       }
     } finally {
-      setWorking(null);
+      if (sending.current === attempt) {
+        sending.current = null;
+        setWorking(null);
+      }
     }
   };
 
@@ -694,8 +776,15 @@ export function ExportCenter(props: ExportCenterProps) {
 
   if (!open || typeof document === 'undefined') return null;
 
-  const primaryLabel = working
-    ?? (fileCount > 1 ? t('plugin.cut.exportCenter.exportN').replace('{n}', String(fileCount)) : t('plugin.cut.exportCenter.export'));
+  const primaryLabel = working ? t(`plugin.cut.exportCenter.${working}`)
+    : (fileCount > 1 ? t('plugin.cut.exportCenter.exportN').replace('{n}', String(fileCount)) : t('plugin.cut.exportCenter.export'));
+  // A proof goes through the same queue, saved revision, grade, mix and
+  // encoder as delivery. Never queue adjacent parts or publish sidecars.
+  const candidate = requests[0];
+  const proof = candidate?.kind === 'video' && !candidate.clip && !candidate.ranges && requests.length === 1 ? candidate : null;
+  const [low, high] = proof?.range ?? [0, totalMs / 1000];
+  const from = Math.max(low, Math.min(high - 5, (props.playheadMs ?? 0) / 1000));
+  const to = Math.min(high, from + 5);
   const disabled = Boolean(working) || Boolean(emptyReason) || (dest === 'nle' && s.nle.app === 'auto' && !can);
 
   /* ── the video page's share sheet ── */
@@ -706,7 +795,7 @@ export function ExportCenter(props: ExportCenterProps) {
   /* the shape asked is not the film's: fit it with bars or fill and crop, said beside the cards */
   const videoFrameDiffers = videoFrame !== 'native' && Math.abs(filmFrameRatio(videoFrame, stage) - stage.w / Math.max(1, stage.h)) > 0.01;
   const dimsText = (d: { w: number; h: number }) => `${d.w} × ${d.h}`;
-  const qualityText = videoCodec.startsWith('prores') || videoCodec === 'png' ? ''
+  const qualityText = targetError || videoCodec.startsWith('prores') || videoCodec === 'png' ? ''
     : videoTarget === 'bitrate' ? formatMbps(s.video.targetMbps * 1e6)
     : videoTarget === 'size' ? `≤ ${Number(s.video.targetMB.toFixed(2))} MB`
     : `${t(`plugin.cut.exportCenter.q${s.video.quality[0]!.toUpperCase()}${s.video.quality.slice(1)}`)} ${t('plugin.cut.exportCenter.quality').toLowerCase()}`;
@@ -727,7 +816,7 @@ export function ExportCenter(props: ExportCenterProps) {
       /* a plain dim, no backdrop blur: a blur over the whole window is drawn again on every frame of a wheel scroll in
          the dialog, and the window flickered on macOS */
       className={LARGE_DIALOG_BACKDROP}
-      onClick={() => { if (!working) onClose(); }}
+      onClick={close}
     >
       <div
         ref={dialogRef}
@@ -735,13 +824,14 @@ export function ExportCenter(props: ExportCenterProps) {
         tabIndex={-1}
         aria-modal="true"
         aria-label={t('plugin.cut.exportCenter.title')}
-        className={`${LARGE_DIALOG} outline-none`}
+        aria-busy={Boolean(working)}
+        className={`${LARGE_DIALOG} ${styles.dialog} outline-none`}
         style={{ animation: 'promptcut-rise 0.16s ease-out both' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* left: the video first, the other formats under it */}
         {/* the list scrolls when the window is short; the note under it stays whole */}
-        <nav className={LARGE_DIALOG_SIDE}>
+        <nav inert={!!working} className={`${LARGE_DIALOG_SIDE} ${styles.side}`}>
           <h2 className="shrink-0 px-6 pb-4 pt-6 text-[16px] font-semibold tracking-tight text-[var(--text)]">{t('plugin.cut.exportCenter.title')}</h2>
           <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-3 pb-2">
           {DESTS.map((d, index) => {
@@ -754,6 +844,7 @@ export function ExportCenter(props: ExportCenterProps) {
                 <button
                   type="button"
                   aria-pressed={on}
+                  title={t(`plugin.cut.exportCenter.dest.${d.id}`)}
                   onClick={() => { patch('dest', d.id); setResult(null); }}
                   className={`flex items-start gap-3 rounded-lg px-3 py-2 text-left transition ${
                     on ? 'bg-[var(--bg-pressed)]' : 'hover:bg-[var(--bg-hover)]'
@@ -783,7 +874,7 @@ export function ExportCenter(props: ExportCenterProps) {
 
         {/* right: settings and summary */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-start gap-2 px-6 pb-2 pt-6">
+          <div className={`${styles.heading} flex shrink-0 items-start gap-2 px-6 pb-2 pt-6`}>
             <div className="min-w-0 flex-1">
               <h3 className="text-[16px] font-semibold tracking-tight text-[var(--text)]">
                 {dest === 'video' ? EXPORT_COPY.destinationTitle : t(`plugin.cut.exportCenter.dest.${dest}`)}
@@ -794,8 +885,8 @@ export function ExportCenter(props: ExportCenterProps) {
             </div>
             <button
               type="button"
-              onClick={onClose}
-              disabled={Boolean(working)}
+              onClick={close}
+              disabled={working === 'queueing'}
               aria-label={t('plugin.cut.exportDialog.close')}
               className="rounded-lg p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
             >
@@ -803,12 +894,12 @@ export function ExportCenter(props: ExportCenterProps) {
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-4">
+          <div ref={contentRef} inert={!!working} className={`${styles.content} min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-4`}>
             <div className="flex flex-col gap-6">
               {/* the destination cards: one click sets the size, shape and frame rate */}
               {dest === 'video' && (
                 <div className="flex flex-col gap-3" data-export-presets="">
-                  <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                  <div className={styles.cards}>
                     {[...VIDEO_CARDS, { preset: 'custom', title: EXPORT_COPY.cardCustom }].map((card) => {
                       const on = cardPreset === card.preset;
                       const custom = card.preset === 'custom';
@@ -817,7 +908,7 @@ export function ExportCenter(props: ExportCenterProps) {
                       const dims = exportFramedDims(stage, frame, s.video.fill, settings.shortEdge);
                       const sub = custom
                         ? (on ? `${selectedVideoPreset ? `${selectedVideoPreset.name} · ` : ''}${dimsText(dims)}` : EXPORT_COPY.cardCustomSub)
-                        : card.preset === 'default' ? `${dimsText(dims)} · ${EXPORT_COPY.cardOriginalSub}` : dimsText(dims);
+                        : dimsText(dims);
                       return (
                         <button
                           key={card.preset}
@@ -827,15 +918,16 @@ export function ExportCenter(props: ExportCenterProps) {
                           onClick={() => {
                             if (custom) {
                               if (cardPreset !== 'custom') patch('video', { preset: 'custom' });
-                              setAdvanced(true);
+                              showAdvanced();
                             } else {
                               patch('video', videoExportPreset(card.preset, projectFps));
                             }
                           }}
-                          className={`flex min-h-[96px] flex-col items-start justify-between gap-3 rounded-xl border p-4 text-left transition ${
+                          className={`${styles.preset} relative flex flex-col items-start justify-between rounded-xl border text-left transition ${
                             on ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
                           }`}
                         >
+                          {on && <Check size={15} strokeWidth={2.5} aria-hidden className="absolute right-2 top-2 text-[var(--accent)]" />}
                           {custom && !on ? (
                             <span className="grid h-[22px] place-items-center text-[var(--text-muted)]"><SlidersHorizontal size={18} /></span>
                           ) : (
@@ -867,11 +959,11 @@ export function ExportCenter(props: ExportCenterProps) {
                 </div>
               )}
               {(canRange || timelineRange || range) && (
-                <Field label={t('plugin.cut.exportCenter.range')}>
+                <Field compact={scope === 'all'} label={t('plugin.cut.exportCenter.range')}>
                   <Segmented<ExportScope>
                     value={scope}
                     options={[
-                      { value: 'all', label: `${t('plugin.cut.exportCenter.rangeAll')} · ${formatFilmTime(totalMs)}` },
+                      { value: 'all', label: props.savingEdits ? t('plugin.cut.exportCenter.rangeAll') : `${t('plugin.cut.exportCenter.rangeAll')} · ${formatFilmTime(totalMs)}` },
                       ...(timelineRange ? [{ value: 'timeline' as const, label: t('plugin.cut.exportCenter.rangeTimeline') }] : []),
                       { value: 'custom', label: t('plugin.cut.exportCenter.rangePart') },
                     ]}
@@ -890,7 +982,7 @@ export function ExportCenter(props: ExportCenterProps) {
                       stage={stage}
                       boundaries={boundaries}
                       value={rangeParts}
-                      onChange={setRangeParts}
+                      onChange={(parts) => { setRangeParts(parts); setResult(null); }}
                       delivery={rangeDelivery}
                       onDelivery={setRangeDelivery}
                       error={rangeInvalid ? rangeError : null}
@@ -901,7 +993,7 @@ export function ExportCenter(props: ExportCenterProps) {
               {dest === 'video' && (
                 <>
                   {!(videoCodec.startsWith('prores') || videoCodec === 'png') && (
-                    <Field label={t('plugin.cut.exportCenter.quality')}>
+                    <Field compact={!videoTarget} label={t('plugin.cut.exportCenter.quality')}>
                       <QualityPicker
                         value={videoTarget ?? s.video.quality}
                         targets={targetable}
@@ -911,23 +1003,43 @@ export function ExportCenter(props: ExportCenterProps) {
                       {videoTarget && (
                         <div className="flex max-w-[400px] flex-col gap-2">
                           <TargetInput
-                            key={videoTarget}
-                            value={videoTarget === 'bitrate' ? s.video.targetMbps : s.video.targetMB}
+                            value={targetText}
+                            invalid={!!targetError}
+                            hint={targetHintId}
                             unit={videoTarget === 'bitrate' ? 'Mb/s' : 'MB'}
                             label={t(videoTarget === 'bitrate' ? 'plugin.cut.exportCenter.qBitrate' : 'plugin.cut.exportCenter.qSize')}
-                            onChange={(n) => patch('video', videoTarget === 'bitrate' ? { targetMbps: n } : { targetMB: n })}
+                            onChange={changeTarget}
                           />
                           <Hint>
-                            {videoTarget === 'bitrate'
-                              ? t('plugin.cut.exportCenter.targetBitrateHint')
-                              : t('plugin.cut.exportCenter.targetSizeHint').replace('{rate}', formatMbps(Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity)))))}
+                            <span id={targetHintId} aria-live="polite" className={targetError ? 'text-[var(--warn)]' : undefined}>
+                              {targetError ?? (videoTarget === 'bitrate'
+                                ? t('plugin.cut.exportCenter.targetBitrateHint')
+                                : t('plugin.cut.exportCenter.targetSizeHint').replace('{rate}', formatMbps(Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity))))))}
+                            </span>
                           </Hint>
                         </div>
                       )}
                     </Field>
                   )}
+                  {cameraTrack != null && (
+                    <Field compact label={t('plugin.cut.exportCenter.cameraFinish')}>
+                      <Segmented<'off' | 'clean' | 'bright'>
+                        value={finish}
+                        options={[
+                          { value: 'off', label: t('plugin.cut.exportCenter.cameraOriginal') },
+                          { value: 'clean', label: t('plugin.cut.exportCenter.cameraClean') },
+                          { value: 'bright', label: t('plugin.cut.exportCenter.cameraBright') },
+                        ]}
+                        onChange={(mode) => { setFinish(mode); setResult(null); }}
+                      />
+                      <Hint>
+                        {t(finish === 'off' ? 'plugin.cut.exportCenter.cameraOriginalHint'
+                          : finish === 'clean' ? 'plugin.cut.exportCenter.cameraCleanHint' : 'plugin.cut.exportCenter.cameraBrightHint')}
+                      </Hint>
+                    </Field>
+                  )}
                   {/* what comes out, said plainly: the settings behind Advanced, read without opening it */}
-                  <Field label={EXPORT_COPY.summaryTitle}>
+                  <Field compact label={EXPORT_COPY.summaryTitle}>
                     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 rounded-xl border border-[var(--border)] px-4 py-3 text-[13px]" data-export-summary="">
                       <dt className="text-[var(--text-muted)]">{EXPORT_COPY.summaryPicture}</dt>
                       <dd className="tabular-nums text-[var(--text)]">{pictureSummary}</dd>
@@ -1295,8 +1407,9 @@ export function ExportCenter(props: ExportCenterProps) {
                 <div className="flex flex-col border-t border-[var(--border)] pt-4" data-export-advanced="">
                   <button
                     type="button"
+                    ref={advancedRef}
                     aria-expanded={advanced}
-                    onClick={() => setAdvanced((v) => !v)}
+                    onClick={() => advanced ? setAdvanced(false) : showAdvanced()}
                     className="-mx-2 flex items-center gap-2 rounded-lg px-2 py-2 text-left transition hover:bg-[var(--bg-hover)]"
                   >
                     <ChevronRight size={14} aria-hidden className={`shrink-0 text-[var(--text-muted)] transition-transform ${advanced ? 'rotate-90' : ''}`} />
@@ -1464,8 +1577,9 @@ export function ExportCenter(props: ExportCenterProps) {
 
           {/* bottom: where it goes (a button like the dialog's other pickers: a click picks another folder), what it is
               called, what comes out, and the primary button */}
-          <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t border-[var(--border)] px-6 py-4">
-            <div className="flex min-w-[280px] max-w-[560px] flex-1 items-center gap-2">
+          <div className={`${styles.footer} flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t border-[var(--border)] px-6 py-4`}>
+            {result && <p role="alert" className="w-full text-[13px] leading-snug text-[var(--err)]">{result.text}</p>}
+            <div inert={!!working} className="flex min-w-[280px] max-w-[560px] flex-1 items-center gap-2">
               {toDrafts ? (
                 <span className="flex h-10 min-w-0 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-[13px] text-[var(--text-muted)]">
                   <Clapperboard size={15} className="shrink-0" />
@@ -1519,8 +1633,8 @@ export function ExportCenter(props: ExportCenterProps) {
             </div>
             <div className="ml-auto flex min-w-0 items-center gap-4">
               <div className="min-w-0 text-right text-[12px] leading-snug">
-                {result ? (
-                  <span className={result.ok ? 'text-[var(--ok)]' : 'text-[var(--err)]'}>{result.text}</span>
+                {props.savingEdits && dest !== 'project' ? (
+                  <span role="status" className="text-[var(--text-muted)]">{t('plugin.cut.exportCenter.updatingDuration')}</span>
                 ) : emptyReason ? (
                   <span data-export-reason="" className="text-[var(--text-muted)]">{emptyReason}</span>
                 ) : missingReason ? (
@@ -1541,14 +1655,28 @@ export function ExportCenter(props: ExportCenterProps) {
                   </>
                 )}
               </div>
+              {working === 'finishingEdits' ? (
+                <button type="button" onClick={close} className="h-10 shrink-0 rounded-lg px-3 text-[13px] text-[var(--text)] hover:bg-[var(--bg-hover)]">
+                  {t('plugin.cut.exportTray.cancel')}
+                </button>
+              ) : null}
+              {proof && to > from && !working && (
+                <button type="button" data-export-proof="" disabled={disabled}
+                  title={`Save a sample from ${from.toFixed(1)}s to ${to.toFixed(1)}s in the Previews folder. Open it in the export tray.`}
+                  className="h-10 shrink-0 rounded-lg border border-[var(--border)] px-3 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                  onClick={() => void queue([{ ...proof, range: [from, to], label: 'Preview', sidecar: undefined, cover: from === low ? proof.cover : undefined }], true)}>
+                  Preview {Number((to - from).toFixed(1))}s
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void queue(requests)}
+                aria-busy={!!working} aria-live="polite"
                 disabled={disabled}
                 /* the one primary on the sheet: the accent, filled */
                 className="flex h-10 min-w-[120px] shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-6 text-[14px] font-semibold text-[var(--on-accent)] transition hover:bg-[var(--primary-hover)] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {working ? <Loader2 size={14} className="animate-spin" /> : null}
+                {working ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : null}
                 {primaryLabel}
               </button>
             </div>
@@ -1565,7 +1693,8 @@ export function ExportCenter(props: ExportCenterProps) {
 /** What the picked moments come out as: one picture, pictures in a zip, or pages. */
 function momentsSummary(output: ImageOutput, n: number, t: (k: string) => string): string {
   if (output === 'pdf' || output === 'pptx') return `${output.toUpperCase()} · ${t(n === 1 ? 'plugin.cut.exportCenter.summarySlide' : 'plugin.cut.exportCenter.summarySlides').replace('{n}', String(n))}`;
-  return t(output === 'zip' ? 'plugin.cut.exportCenter.summaryImagesZip' : n === 1 ? 'plugin.cut.exportCenter.summaryImage' : 'plugin.cut.exportCenter.summaryImages').replace('{n}', String(n));
+  if (output === 'zip') return t(n === 1 ? 'plugin.cut.exportCenter.summaryImageZip' : 'plugin.cut.exportCenter.summaryImagesZip').replace('{n}', String(n));
+  return t(n === 1 ? 'plugin.cut.exportCenter.summaryImage' : 'plugin.cut.exportCenter.summaryImages').replace('{n}', String(n));
 }
 
 /** A folder's own name, the last part of its path (the whole path is the button's tooltip). */
@@ -1573,9 +1702,9 @@ function folderName(path: string): string {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children, compact }: { label: string; children: React.ReactNode; compact?: boolean }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" data-export-compact={compact || undefined}>
       <span className="text-[13px] font-medium text-[var(--text)]">{label}</span>
       {children}
     </div>
@@ -1751,24 +1880,24 @@ function QualityPicker<Q extends ExportQuality | 'bitrate' | 'size'>({ value, on
 /** A bitrate in Mb/s, as the dialog says it. @param bits a second */
 const formatMbps = (bits: number) => `${Number((bits / 1e6).toFixed(bits < 1e8 ? 1 : 0))} Mb/s`;
 
-/** A target's number and its unit: what is typed is kept while it is no number yet, and the last number stands. */
-function TargetInput({ value, unit, label, onChange }: { value: number; unit: string; label: string; onChange: (n: number) => void }) {
-  const [draft, setDraft] = React.useState(String(value));
-  const n = Number(draft.trim());
-  const valid = draft.trim() !== '' && Number.isFinite(n) && n > 0;
+function parseTarget(text: string): number | null {
+  const n = Number(text);
+  return /^(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) && Number.isFinite(n * 1e6) && n > 0 ? n : null;
+}
+
+function TargetInput({ value, unit, label, invalid, hint, onChange }: {
+  value: string; unit: string; label: string; invalid: boolean; hint: string; onChange: (text: string) => void;
+}) {
   return (
-    <label className={`flex h-8 w-[160px] items-center gap-2 rounded-lg border bg-[var(--bg-panel)] px-3 text-[13px] focus-within:border-[var(--text-faint)] ${valid ? 'border-[var(--border)]' : 'border-[var(--warn)]'}`}>
+    <label className={`flex h-8 w-[160px] items-center gap-2 rounded-lg border bg-[var(--bg-panel)] px-3 text-[13px] focus-within:border-[var(--text-faint)] ${!invalid ? 'border-[var(--border)]' : 'border-[var(--warn)]'}`}>
       <input
-        value={draft}
+        value={value}
         inputMode="decimal"
         spellCheck={false}
         aria-label={`${label} (${unit})`}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          const next = Number(e.target.value.trim());
-          if (e.target.value.trim() !== '' && Number.isFinite(next) && next > 0) onChange(next);
-        }}
-        onBlur={() => { if (!valid) setDraft(String(value)); }}
+        aria-invalid={invalid}
+        aria-describedby={hint}
+        onChange={(e) => onChange(e.target.value)}
         className="min-w-0 flex-1 bg-transparent font-mono tabular-nums text-[var(--text)] outline-none"
       />
       <span className="shrink-0 text-[var(--text-muted)]">{unit}</span>

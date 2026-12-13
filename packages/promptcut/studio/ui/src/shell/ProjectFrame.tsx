@@ -22,6 +22,7 @@ import { studioHost, type StudioCommand } from '@/lib/host';
 import { linkOfCommand, parseLink, routeLink } from '@/lib/links';
 import { commandOfOwn, referenceOf, studioRefOf } from '@/lib/own-references';
 import type { Reference } from '@/lib/references';
+import { ImportUnconfirmed } from '@/lib/media-imports';
 import { mediaFetch } from '@/lib/media-queue';
 import { mediaProbeTargets } from '@/lib/media-probes';
 import { useHoverOpen } from '@/lib/hover-open';
@@ -50,7 +51,7 @@ export function useProjectFrame(projectId: string) {
 
   /* ── the project and its files, as the folder has them (shell/project-read) ── */
   const read = useProjectRead(projectId);
-  const { loaded, setLoaded, filesTick, rawListing, setRawListing } = read;
+  const { loaded, setLoaded, filesTick, rawListing, listFiles } = read;
   const [facts, setFacts] = React.useState<Map<string, ReturnType<typeof factsOfProbe> & { audio?: boolean }>>(new Map());
 
   /* media facts (length, size, sound) of the project's videos, stills and sounds and its web pages, probed once each: a
@@ -128,10 +129,12 @@ export function useProjectFrame(projectId: string) {
     let timer = 0;
     let before: Record<string, MediaProxy> | null = null;
     let undecoded: string[] = [];
+    let request = 0;
     const ask = async () => {
+      const current = ++request;
       const answer = await fetch(`/api/projects/${encodeURIComponent(projectId)}/proxies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undecoded }) })
         .then((r) => (r.ok ? r.json() : null), () => null) as { states?: Record<string, MediaProxy>; checks?: Record<string, PlayCheck> } | null;
-      if (!alive || !answer) return;
+      if (!alive || current !== request || !answer) return;
       const states = answer.states ?? {};
       setProxies(states);
       /* made since the last answer, or found made for footage just said not to decode (the server had not heard yet) */
@@ -140,10 +143,12 @@ export function useProjectFrame(projectId: string) {
         : state.needed));
       const wiring = wiringStore.get();
       const playing = wiring?.srcsInUse?.() ?? [];
-      if (now.some(([path]) => playing.some((src) => srcHitsAsset(src, path)) || [...unplayed.current].some((src) => srcHitsAsset(src, path)))) wiring?.reloadPicture?.();
+      const relevant = now.filter(([path]) => playing.some((src) => srcHitsAsset(src, path)) ||
+        [...unplayed.current].some((src) => srcHitsAsset(src, path)));
+      if (relevant.length) wiring?.reloadPicture?.(relevant.every(([, state]) => !state.needed));
       before = states;
       const found = (await Promise.all(Object.entries(answer.checks ?? {}).map(async ([path, check]) => ((await decodes(check)) ? [] : [path])))).flat();
-      if (!alive) return;
+      if (!alive || current !== request) return;
       const listed = rawListing.files.filter(({ kind }) => kind === 'video');
       for (const src of unplayed.current) {
         let path = src.split(/[?#]/)[0]!.replace(/^(?:\.\/)+/, '');
@@ -163,9 +168,20 @@ export function useProjectFrame(projectId: string) {
        (studio/server/proxies.mjs), asked for again a moment after the changes stop, so the parts it plays now get theirs */
     let filmTimer = 0;
     const stopFilm = projectEvents(projectId, (event) => {
+      if (event.type === 'proxy-ready') {
+        // Coalesce notifications when several clips finish together. The regular
+        // poll still covers missed events and reports progress during conversion.
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => { if (alive) void ask(); }, 50);
+        return;
+      }
       if (event.type !== 'followed' || event.missing) return;
       window.clearTimeout(filmTimer);
-      filmTimer = window.setTimeout(() => { if (alive) askProxies.current?.(); }, 1500);
+      // An edit can move a phone clip beyond the section already converted.
+      // Start recovery before the incoming frame replaces the old picture.
+      // Ordinary performance proxies can wait until editing has settled.
+      const blocked = before && Object.values(before).some(s => s.needed);
+      filmTimer = window.setTimeout(() => { if (alive) askProxies.current?.(); }, blocked ? 100 : 1500);
     });
     return () => { alive = false; window.clearTimeout(timer); window.clearTimeout(filmTimer); stopFilm(); askProxies.current = null; };
   }, [rawListing, projectId, prefsTick]);
@@ -203,7 +219,8 @@ export function useProjectFrame(projectId: string) {
     return folder ? (typeof answer.path === 'string' ? [answer.path] : []) : Array.isArray(answer.paths) ? answer.paths.map(String) : [];
   }, [postJson]);
   const onBring = React.useCallback(async (paths: string[], into: string, mode: 'auto' | 'link'): Promise<string[]> => {
-    const { ok, answer } = await postJson(`${projectApi}/files/bring`, { paths, into, mode });
+    const { ok, answer } = await postJson(`${projectApi}/files/bring`, { paths, into, mode }).catch(() => { throw new ImportUnconfirmed(); });
+    if (!ok && !answer.error) throw new ImportUnconfirmed();
     if (!ok) throw new Error(String(answer.error ?? t('assets.uploadFailed')));
     /* big media that could only come in as a second copy was left where it is kept, and linked: said, so it is no surprise */
     if (mode === 'auto' && Array.isArray(answer.linked) && answer.linked.length) showToast(t('media.keptInPlace').replace('{n}', String(answer.linked.length)));
@@ -230,12 +247,10 @@ export function useProjectFrame(projectId: string) {
   const hasLinks = React.useMemo(() => Object.keys(rawListing?.links ?? {}).length > 0, [rawListing]);
   React.useEffect(() => {
     if (!hasLinks) return undefined;
-    const back = () => {
-      void api.files(projectId).then((next) => setRawListing((now) => (JSON.stringify(now?.links ?? {}) === JSON.stringify(next.links ?? {}) ? now : next)), () => {});
-    };
+    const back = () => { void listFiles(); };
     window.addEventListener('focus', back);
     return () => window.removeEventListener('focus', back);
-  }, [hasLinks, projectId]);
+  }, [hasLinks, listFiles]);
   const findMissing = React.useCallback(async () => {
     const picked = await onPick(t('media.pickMissingFolder'), true);
     if (picked === 'no-dialog') { toast.show(t('media.noDialog')); return; }
@@ -280,9 +295,10 @@ export function useProjectFrame(projectId: string) {
           try { body = JSON.parse(xhr.responseText); } catch { /* no answer to read */ }
           done({ ok: xhr.status >= 200 && xhr.status < 300, body });
         };
-        xhr.onerror = () => done({ ok: false, body: {} });
+        xhr.onerror = xhr.onabort = xhr.ontimeout = () => done({ ok: false, body: {} });
         xhr.send(file);
       });
+      if (!ok && !body.error) throw new ImportUnconfirmed();
       if (!ok) throw new Error(String(body.error ?? t('assets.uploadFailed')));
       if (body.path) landed.push(body.path);
       if (body.unreadable) toast.show(t('assets.unreadable').replace('{name}', file.name).replace('{why}', body.unreadable));

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { trimFence } from './timeline-drag.ts';
 import { readFilm } from '../../lib/film-doc.mjs';
 import { canvasTimeMs, layoutTracks, rulerMarks, rulerSteps, type TimelineFilm } from './timeline-layout.ts';
 
@@ -132,4 +133,22 @@ test('the canvas runs on past the film\'s end: zoomed in, there is room after th
   /* zoomed out past the film: one view */
   assert.equal(canvasTimeMs(5_000, 1000, 0.1), 10_000);
   assert.equal(canvasTimeMs(0, 1000, 0.1), 10_000);
+});
+
+test('bulk trim fences match single-clip drags on unsorted, overlapping and simultaneous clips', () => {
+  const clips = Array.from({ length: 137 }, (_, i) => ({
+    id: 'take-' + i, src: 'assets/footage/product.mp4', at: ((i * 43) % 97) / 2, time: [0, 0.25 + (i % 5) / 4],
+  }));
+  const videos = clips.map((c, i) => video(c.id, i, c.at * 1000, c.time[1]! * 1000));
+  const rows = layoutTracks({ scenes: [], videos, sounds: [], captions: [], doc: { stage: doc.stage, tracks: [{ clips }] } });
+  const blocks = rows.flatMap(row => row.blocks);
+  assert.equal(blocks.length, clips.length);
+  assert.ok(rows.length > 1);
+  for (const b of blocks) assert.equal(b.nextMs, trimFence(b, blocks.filter(o => o.id !== b.id)).endMs, b.id);
+});
+
+test('the section title follows its row even while the preview catches up', () => {
+  const named = { ...doc, tracks: [{ ...doc.tracks[0], attrs: { title: '   Field footage  ' } }] };
+  const [first] = layoutTracks({ scenes: [], sounds: [], captions: [], doc: named, videos: [video('open', 0, 0, 2000)] });
+  assert.equal(first?.sectionTitle, 'Field footage');
 });

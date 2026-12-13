@@ -5,7 +5,7 @@
  * right. Every button is at least 28px square.
  */
 import type React from 'react';
-import { Maximize, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import { Maximize, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { useT } from 'promptcut/studio/react';
 import { formatTimecode, mediaButton, useTimecodeFps } from '@promptcut/film/page';
 import { LiveText, type PlaybackClock } from './LiveTime';
@@ -147,6 +147,14 @@ export function ViewerBar({
       </div>
       <div className="flex min-w-0 items-center justify-end gap-1">
         {extra}
+        {playback?.monitor && (
+          <Tooltip label={playback.monitor.muted ? 'Unmute preview' : playback.monitor.boost ? 'Mute preview · +10 dB' : 'Mute preview'}>
+            <button type="button" data-preview-sound="" aria-label={playback.monitor.muted ? 'Unmute preview' : 'Mute preview'}
+              onMouseDown={keep} onClick={playback.monitor.toggleMute} className={mediaButton(playback.monitor.muted || playback.monitor.boost, MEDIA_ICON)}>
+              {playback.monitor.muted ? <VolumeX size={GLYPH} aria-hidden /> : <Volume2 size={GLYPH} aria-hidden />}
+            </button>
+          </Tooltip>
+        )}
         {playback ? (
           <PlaybackMenu settings={playback} disabled={!playable} size={MEDIA_ICON} />
         ) : null}

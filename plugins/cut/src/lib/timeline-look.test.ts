@@ -62,3 +62,14 @@ test('a B-roll band says what it is when wide, its name alone when narrow, nothi
   assert.equal(brollBandLabel(undefined, 120), 'B-roll');
   assert.equal(brollBandLabel('', 30), null);
 });
+
+test('the editor’s names survive overlapping rows without renumbering the unnamed tracks', () => {
+  const tracks = [
+    row('plate', { sectionTitle: 'Details', docIndex: 0, role: 'mg' }),
+    row('plate#2', { sectionTitle: 'Details', docIndex: 0, role: 'mg' }),
+    row('shot', { docIndex: 1, role: 'mg' }),
+    row('a1', { sectionTitle: 'Score', docIndex: 2, kind: 'audio' }),
+  ];
+  const names = trackNames(tracks);
+  assert.deepEqual(tracks.map(tr => names.get(tr.lane)), ['Details', 'Details', 'Graphics', 'Score']);
+});

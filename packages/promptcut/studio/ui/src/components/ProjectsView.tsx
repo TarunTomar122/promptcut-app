@@ -1,7 +1,7 @@
 /** Project browser: sidebar folders, history, path, and direct file selection. */
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
 import { DropStart } from './DropStart';
-import { HomeLibrary, HomeStart } from './HomeStart';
+import { HomeLibrary, HomeStart, type HomeSelection } from './HomeStart';
 import startStyles from './DropStart.module.css';
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -133,6 +133,7 @@ export function ProjectsView({
   const language = useLanguage();
   /* in the desktop sidebar's page: its bar is the page's (on the window's title bar line), its list the whole page */
   const inPage = useInSidePage();
+  const [selectionAtHome, setSelectionAtHome] = React.useState<HomeSelection>({ files: [], busy: false });
   const [sort, setSort] = React.useState<LibrarySort>(() =>
     readPreference('sort', 'recent', ['recent', 'newest', 'oldest', 'duration', 'title']),
   );
@@ -387,7 +388,7 @@ export function ProjectsView({
     { id: 'all', label: t('library.selectAll'), disabled: !keys.length, onSelect: () => setSelected(new Set(keys)) },
   ];
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (event.defaultPrevented || moving || context || (event.target as HTMLElement).closest('[role="menu"]')) return;
+    if (event.defaultPrevented || moving || context || (event.target as HTMLElement).closest('[role="menu"],dialog,[role="dialog"]')) return;
     if (!shown) return;
     const mod = event.metaKey || event.ctrlKey;
     if (mod && event.key.toLowerCase() === 'f') {
@@ -722,13 +723,13 @@ export function ProjectsView({
             aria-label={t('projectBrowser.contents')}
             {...dropProps(folderId)}
             onContextMenu={(event) => {
-              if ((event.target as HTMLElement).closest('[data-browser-item]')) return;
+              if ((event.target as HTMLElement).closest('[data-browser-item],dialog,[role="dialog"]')) return;
               event.preventDefault();
               setSelected(new Set());
               setContext({ x: event.clientX, y: event.clientY, keys: [] });
             }}
             onPointerDown={(event) => {
-              if (event.button !== 0 || (event.target as HTMLElement).closest('[data-browser-item],button,input'))
+              if (event.button !== 0 || (event.target as HTMLElement).closest('[data-browser-item],dialog,[role="dialog"],button,input,label,select,textarea,a,[contenteditable]'))
                 return;
               surface.current?.focus({ preventScroll: true });
               const rect = event.currentTarget.getBoundingClientRect();
@@ -788,7 +789,7 @@ export function ProjectsView({
             {/* Promptcut's home: the start (a headline, one prompt, quick starts), then the person's own videos, the
                 latest first, and under them the library of videos to copy (HomeLibrary, after the list). With no video
                 yet the start is the whole page; with some it is short, so "Your videos" comes up into view */}
-            {inPage && !folderId && !query ? <HomeStart returning={!bareHome} />
+            {inPage && !folderId && !query ? <HomeStart returning={!bareHome} onSelection={setSelectionAtHome} />
               : !folderId && !query ? <div className={styles.homeSection}><div className={startStyles.startRow}><DropStart /></div></div> : null}
             {/* the head of the person's videos: its name, and at its right the search (⌘K finds across everything) and
                 the list's tools. There while there are videos, and while a search is typed (it is typed here) */}
@@ -915,7 +916,7 @@ export function ProjectsView({
                 ) : null}
               </div>
             ) : null}
-            {inPage && !folderId && !query ? <HomeLibrary /> : null}
+            {inPage && !folderId && !query ? <HomeLibrary selection={selectionAtHome} /> : null}
             {marquee ? <div className={styles.marquee} style={marquee} /> : null}
           </div>
           {inPage ? null : <footer className={styles.status} aria-live="polite">

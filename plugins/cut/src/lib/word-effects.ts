@@ -7,7 +7,38 @@
  *
  * Plain TypeScript, no React: the editor's tests import it as it is.
  */
-import { cueRule, setCueBlock, setCueRule, type Vtt } from '@promptcut/film/page';
+import { cuePlain, timedText, cueRule, setCueBlock, setCueRule, type Vtt } from '@promptcut/film/page';
+
+// A mixed track can have both aligned speech and lines added later. Leave
+// existing timestamps alone, including intentional groups of words.
+export function needsWordTimes(cue: Vtt['cues'][number]): boolean {
+  return !/<\s*\d+:\d{2}/.test(cue.text) && Boolean(cuePlain(cue.text).trim());
+}
+
+/** Retain inline formatting and entities when inserting estimated timestamps. */
+export function withMissingWordTimes(vtt: Vtt): Vtt {
+  const cues = vtt.cues.map(cue => {
+    if (!needsWordTimes(cue)) return cue;
+    const plain = cuePlain(cue.text);
+    const timed = timedText(plain, cue.start, cue.end);
+    if (plain === cue.text && plain.trim() === plain) return { ...cue, text: timed };
+    const stamps = new Map<number, string>();
+    let offset = plain.length - plain.trimStart().length;
+    for (const [, stamp, words] of timed.matchAll(/(<[\d:.]+>)([^<]*)/g)) {
+      stamps.set(offset, stamp!);
+      offset += cuePlain(words!).length;
+    }
+    offset = 0;
+    const text = cue.text.replace(/<[^<>]*>|&(?:#x[0-9a-f]+|#\d+|[a-z]+);|[^<]/giu, part => {
+      if (part.startsWith('<')) return part;
+      const stamp = stamps.get(offset) ?? '';
+      offset += part.startsWith('&') ? cuePlain(part).length : part.length;
+      return stamp + part;
+    });
+    return { ...cue, text };
+  });
+  return { ...vtt, cues };
+}
 
 export interface WordEffect {
   id: string;
@@ -61,7 +92,8 @@ export function wordEffectOf(vtt: Vtt): { id: string | null; color: string } {
 /** The track's words given an effect (its CSS in place of what they had), lit with `color` where it lights. */
 export function withWordEffect(vtt: Vtt, id: string, color = WORD_COLOR): Vtt {
   const fx = WORD_EFFECTS.find((e) => e.id === id) ?? WORD_EFFECTS[0]!;
-  let out = setCueRule(setCueRule(vtt, PAST, null), FUTURE, null);
+  const timed = fx.id !== 'none' && vtt.cues.some(needsWordTimes) ? withMissingWordTimes(vtt) : vtt;
+  let out = setCueRule(setCueRule(timed, PAST, null), FUTURE, null);
   for (const e of WORD_EFFECTS) if (e.frames) out = setCueBlock(out, frameOf(e.id), null);
   if (fx.past || fx.color) out = setCueRule(out, PAST, { ...(fx.color ? { '--wfx-color': color } : {}), ...fx.past });
   if (fx.future) out = setCueRule(out, FUTURE, fx.future);

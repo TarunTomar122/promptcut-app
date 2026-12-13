@@ -25,10 +25,12 @@ const isStill = (kind) => kind === 'image' || kind === 'still';
 
 /** The project's own clips to make the reel of: videos and pictures in Media but `exclude`, by name. */
 export async function reelClips(root, exclude = []) {
+  // Copy Style may have imported several references across retries. None of
+  // them is source footage, even when the current reference has changed.
   const skip = new Set(exclude.filter(Boolean));
   const files = await listAssetSources(root);
   return files.filter(({ path, kind, source }) => !source && (kind === 'video' || isStill(kind)) && !skip.has(path)
-    && !/^assets\/(?:audio|broll|captions|\.)/i.test(path) && !/\/\./.test(path) && !/\.source\.json$/i.test(path))
+    && !/^assets\/(?:audio|broll|captions|inspiration\/|brief\/|\.)/i.test(path) && !/\/\./.test(path) && !/\.source\.json$/i.test(path))
     .sort((a, b) => a.path.localeCompare(b.path)).slice(0, MOST);
 }
 

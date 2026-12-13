@@ -12,7 +12,7 @@ import { fileOf } from '../../../plugins/film/lib/shared.mjs';
 import { startPages } from '../../../packages/promptcut/studio/server/pages.mjs';
 import { projectFiles as exportedFiles } from '../../../plugins/film/server/exports.mjs';
 import { copyVersion, saveVersion } from '../../../packages/promptcut/studio/server/history.mjs';
-import { changeMediaReferences } from '../../../packages/promptcut/src/media-links.mjs';
+import { changeMediaReferences, mediaReference } from '../../../packages/promptcut/src/media-links.mjs';
 
 let root, trash;
 beforeEach(() => {
@@ -468,4 +468,20 @@ test('media is dated when it came into the project: a copy now, a link when it w
   /* what a link leads to keeps its own date: its pictures are made again when it changes */
   assert.equal(of('assets/linked.mp4').mtime, new Date('2020-01-01').getTime());
   assert.equal(of('assets/here.png').added, of('assets/here.png').mtime);
+});
+
+test('media lookup preserves alias order and updates on replacement, removal and re-creation', () => {
+  const file = join(root, 'assets', 'takes', 'interview.mp4');
+  const parent = { name: 'assets/takes', directory: true, to: join(root, 'originals'), added: 1 };
+  const child = { name: 'assets/takes/interview.mp4', directory: false, to: join(root, 'second.mp4'), added: 2 };
+  assert.equal(mediaReference(root, file), null);
+  changeMediaReferences(root, () => [parent, child]);
+  assert.deepEqual(mediaReference(root, file), { entry: parent, tail: ['interview.mp4'] });
+  assert.equal(mediaReference(root, join(root, 'assets', 'takes-old', 'interview.mp4')), null);
+  changeMediaReferences(root, () => [child, parent, { ...child, added: 3 }]);
+  assert.deepEqual(mediaReference(root, file), { entry: child, tail: [] });
+  rmSync(join(root, '.promptcut', 'media-links.json'));
+  assert.equal(mediaReference(root, file), null);
+  changeMediaReferences(root, () => [parent]);
+  assert.deepEqual(mediaReference(root, file), { entry: parent, tail: ['interview.mp4'] });
 });

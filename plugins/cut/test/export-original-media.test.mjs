@@ -33,9 +33,10 @@ test('editing-project exports keep effects automatically and remember whether to
         const response = await route.fetch();
         return route.fulfill({ json: { ...await response.json(), drafts: { jianying: false, capcut: false } } });
       }
-      queued.push(route.request().postDataJSON().jobs[0]);
+      const { jobs: [job], submission } = route.request().postDataJSON();
+      queued.push(job);
       /* UI contract only: actual file generation is covered by server/nle-source.test.mjs. */
-      await route.fulfill({ json: { exports: [] } });
+      await route.fulfill({ json: { exports: [{ id: submission, submission, kind: job.kind, status: 'queued', label: job.kind, at: Date.now() }] } });
     });
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     await page.locator('[data-block-id]').first().waitFor({ state: 'visible' });

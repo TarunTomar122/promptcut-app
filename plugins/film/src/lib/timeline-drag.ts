@@ -598,12 +598,13 @@ function groupFitsAt(
     if (moved && Boolean(lane.sound) !== (m.sound ?? Boolean(home?.sound))) return null;
     landed.push({ member: m, docIndex: lane.docIndex, moved });
   }
-  /* landings may not overlap on one track (rows spread from one track share its index) */
-  for (let i = 0; i < landed.length; i += 1) {
-    for (let j = i + 1; j < landed.length; j += 1) {
-      if (landed[i]!.docIndex !== landed[j]!.docIndex) continue;
-      if (rangeOverlaps(landed[i]!.member, [landed[j]!.member])) return null;
-    }
+  // Rows can share a track. Check adjacent landings in time order on each
+  // track, keeping the original selection order for the returned moves.
+  const ends = new Map<number, number>();
+  for (const { docIndex, member } of [...landed].sort((a, b) => a.member.startMs - b.member.startMs || a.member.endMs - b.member.endMs)) {
+    const end = ends.get(docIndex);
+    if (end != null && member.startMs < end) return null;
+    ends.set(docIndex, member.endMs);
   }
   return landed.filter((o) => o.moved).map((o) => ({ id: o.member.id, trackIndex: o.docIndex }));
 }

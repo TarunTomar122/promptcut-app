@@ -12,6 +12,7 @@
  * behind it (the server says so: `closer`): asked for again a little later, it takes the first one's place.
  */
 import * as React from 'react';
+import type { ThumbSpan } from './thumb-cache';
 
 import { mediaFetch, mediaImage } from 'promptcut/studio';
 
@@ -44,7 +45,8 @@ export function stripCellStyle(cell: NonNullable<ReturnType<typeof parseStripCel
   return {
     backgroundImage: `url(${JSON.stringify(cell.src)})`,
     backgroundRepeat: 'no-repeat',
-    backgroundSize: `${cell.cols * cell.w * k}px ${cell.rows * cell.h * k}px`,
+    // Old caches report only occupied rows. Keep the JPEG aspect ratio so padded rows stay out of view.
+    backgroundSize: `${cell.cols * cell.w * k}px auto`,
     backgroundPosition: `${-x}px ${-y}px`,
   } as const;
 }
@@ -81,10 +83,14 @@ export function stripShots(times: readonly number[], fromMs: number, toMs: numbe
  * Whether the strip has a picture within `withinMs` of `atMs`: the frame at `atMs` then need not be asked for, the
  * cell it is for shows as much of that moment from the strip.
  */
-export function stripHas(times: readonly number[], atMs: number, withinMs: number): boolean {
+export function stripHas(times: readonly number[], atMs: number, withinMs: number, clip?: ThumbSpan): boolean {
   if (!times.length) return false;
   const i = firstAtLeast(times, atMs);
-  return (i < times.length && times[i]! - atMs <= withinMs) || (i > 0 && atMs - times[i - 1]! <= withinMs);
+  // For a visible shot we need an actual neighbor inside this cut. Margin requests are
+  // only for extending a trim, so any nearby frame can still satisfy those.
+  const inside = clip && atMs >= clip.startMs && atMs < clip.endMs;
+  return (i < times.length && times[i]! - atMs <= withinMs && (!inside || times[i]! < clip.endMs))
+    || (i > 0 && atMs - times[i - 1]! <= withinMs && (!inside || times[i - 1]! >= clip.startMs));
 }
 
 /** How long after a strip could not be had it is asked for again, each try (ms); then no more until its file changes. */

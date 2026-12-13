@@ -6,6 +6,13 @@ import { runInNewContext } from 'node:vm';
 const BRIDGE = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
 const EDITOR = 'http://127.0.0.1:4792';
 
+test('a top-level thumbnail renderer owns its seek even when the editor would redraw', () => {
+  // A headless frame uses Studio's page URL without an editor iframe parent.
+  // Any listeners installed here could drive a second seek as footage loads.
+  const window = { addEventListener() { assert.fail('unexpected editor listener on a thumbnail'); } };
+  runInNewContext(BRIDGE, { window, parent: window, __EDITOR__: EDITOR });
+});
+
 /**
  * The bridge in a film page of its own: the film's draws held until let go, and what it says to the editor. Its clock
  * and its screen's refreshes are the test's: `refresh(ms)` moves the clock on and runs the frame callbacks waiting.

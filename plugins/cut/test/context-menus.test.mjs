@@ -67,7 +67,7 @@ test('a click only selects; a right click gives the whole menu, Reference first,
     for (const id of ['duplicate', 'speed', 'mute', 'copy-attrs']) assert.ok(clipMenu.some((row) => row.startsWith(`${id}|`)), id);
     /* Speed is checked while on, and the clip's edges say so; it is in the menu only, not in the timeline's toolbar */
     assert.equal(await page.locator('[data-timeline] button[aria-label^="Speed"]').count(), 0);
-    await page.getByRole('menuitem', { name: /^Speed/ }).click();
+    await page.getByRole('menuitem', { name: 'Edges change speed', exact: true }).click();
     await until(() => page.locator('[data-timeline][data-speed-mode]').count(), 'Speed turns the edges into speed handles');
     assert.ok(await video.locator('[data-speed-handle]').count() > 0, 'the clip\'s edges change its speed');
     /* said by the frame's color alone: no bars or dots on its edges */

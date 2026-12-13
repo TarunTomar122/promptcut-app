@@ -15,34 +15,29 @@ const read = (): Seen => { try { return { cuts: 0, ...JSON.parse(localStorage.ge
 const write = (seen: Seen) => { try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch { /* storage off */ } };
 
 type Id = 'auto' | 'range';
-type Spot = { el: Element; side: 'top' | 'bottom' | 'right'; text: string };
+type Spot = { el: Element; side: 'bottom' | 'right'; text: string };
 /* Auto's panel draws in its own shadow root: its host is found once and kept while it is on the page */
 let autoHost: Element | null = null;
 const cutCount = () => {
   if (!autoHost?.isConnected) autoHost = [...document.querySelectorAll('*')].find((e) => e.shadowRoot?.querySelector('[data-review]')) ?? null;
   return autoHost?.shadowRoot?.querySelector('[data-review]') ?? null;
 };
-const SPOTS: Record<Id, () => Spot | null> = {
-  /* the "23 cuts" under the new length, else (Auto's panel closed) its tab */
-  auto: () => {
-    const count = cutCount();
-    if (count) return { el: count, side: 'bottom', text: 'Click to see what got cut. You can put any cut back.' };
-    const tab = document.querySelector('[data-library-kind="autocut"]');
-    return tab ? { el: tab, side: 'right', text: 'Open Auto to see what got cut.' } : null;
-  },
-  range: () => {
-    const ruler = document.querySelector('[data-zoom-layer="content"][role="slider"]');
-    return ruler ? { el: ruler, side: 'top', text: 'Drag here to select part of your video. Then tell the chat what to change.' } : null;
-  },
-};
+/* the "23 cuts" under the new length, else (Auto's panel closed) its tab */
+function autoSpot(): Spot | null {
+  const count = cutCount();
+  if (count) return { el: count, side: 'bottom', text: 'Click to see what got cut. You can put any cut back.' };
+  const tab = document.querySelector('[data-library-kind="autocut"]');
+  return tab && tab.getAttribute('aria-pressed') !== 'true' ? { el: tab, side: 'right', text: 'Open Auto to review your edit.' } : null;
+}
 
-export function FirstHints({ projectId, drawing, ranged }: { projectId: string; drawing: boolean; ranged: boolean }) {
+/** The range hint shares the toolbar's status slot. Playback and zoom remain reachable. */
+export function FirstHints({ projectId, drawing, ranged, children }: { projectId: string; drawing: boolean; ranged: boolean; children?: React.ReactNode }) {
   const [seen, setSeen] = React.useState(read);
   const [landed, setLanded] = React.useState(false);
   React.useEffect(() => projectEvents(projectId, (event) => {
     if (event.type !== 'plugin' || event.plugin !== 'autocut') return;
-    const data = event.data as { type?: string; status?: string } | null;
-    if (data?.type !== 'run' || data.status !== 'done') return;
+    const data = event.data as { type?: string; status?: string; operation?: string } | null;
+    if (data?.type !== 'run' || data.status !== 'done' || data.operation === 'sound') return;
     const now = read();
     now.cuts += 1;
     write(now);
@@ -65,12 +60,18 @@ export function FirstHints({ projectId, drawing, ranged }: { projectId: string; 
     return () => window.removeEventListener('pointerdown', down, true);
   }, [id, done]);
 
-  const at = useSpot(id);
+  const at = useSpot(id === 'auto' && !children);
+  if (children) return children;
+  if (id === 'range') return (
+    <span className={styles.inline} role="status">
+      <span title="Drag across the ruler to select a range for chat">Drag on the ruler to select a range</span>
+      <button type="button" onClick={() => done(id)} aria-label="Dismiss range tip">×</button>
+    </span>
+  );
   if (!id || !at) return null;
   const { rect, side, text } = at;
   const style: React.CSSProperties = side === 'right' ? { left: rect.right + 12, top: Math.max(rect.top, 44) }
-    : side === 'bottom' ? { left: Math.max(8, rect.left - 14), top: rect.bottom + 12 }
-      : { left: rect.left + 24, top: rect.top - 12 };
+    : { left: Math.max(8, rect.left - 14), top: rect.bottom + 12 };
   return ReactDOM.createPortal(
     <div className={styles.hint} data-side={side} style={style} role="status">
       <p>{text}</p>
@@ -81,12 +82,12 @@ export function FirstHints({ projectId, drawing, ranged }: { projectId: string; 
 }
 
 /** Where the hint's thing is on screen, followed as the window and panels move; null while it is not there or not seen. */
-function useSpot(id: Id | null) {
+function useSpot(active: boolean) {
   const [spot, setSpot] = React.useState<{ rect: DOMRect; side: Spot['side']; text: string } | null>(null);
   React.useEffect(() => {
-    if (!id) { setSpot(null); return undefined; }
+    if (!active) { setSpot(null); return undefined; }
     const look = () => {
-      const found = SPOTS[id]();
+      const found = autoSpot();
       let r = found?.el.getBoundingClientRect();
       /* a wide strip (the ruler, scrolled) counts where it shows: inside the first box above it that clips */
       for (let up = found?.el.parentElement; r && up; up = up.parentElement) {
@@ -105,6 +106,6 @@ function useSpot(id: Id | null) {
     const timer = window.setInterval(look, 400);
     window.addEventListener('resize', look);
     return () => { window.clearInterval(timer); window.removeEventListener('resize', look); };
-  }, [id]);
+  }, [active]);
   return spot;
 }

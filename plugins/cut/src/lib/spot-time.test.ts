@@ -9,5 +9,6 @@ test('a spot reads as minutes and seconds, its length after', () => {
 test('an hour in, the hours too; a minute or more long, in minutes', () => {
   assert.equal(spotClock(3_725_000), '1:02:05');
   assert.equal(spotLength(65), '1m 5s');
-  assert.equal(spotLength(0.2), '1s');
+  assert.equal(spotLength(0.2), '200 ms');
+  assert.equal(spotRangeText(3200, 3400), '0:03.200 – 0:03.400 · 200 ms');
 });

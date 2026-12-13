@@ -241,3 +241,16 @@ test('a failed download said plainly, and the film\'s length', () => {
   assert.match(downloadTrouble('ERROR: unable to download: <urlopen error [Errno 8] nodename nor servname provided> getaddrinfo failed'), /reach the site/);
   assert.equal(filmLength({ tracks: [{ clips: [{ at: 2, time: [0, 10] }, { at: 0, time: [5, 9], speed: 2 }] }, { clips: [{ src: 'x.vtt' }] }] }), 12);
 });
+
+test('a short speaking take can lead the edit, but a silent, music or reaction clip cannot', () => {
+  const clips = [6, 12, 19, 20, 30].map((duration, i) => ({ kind: 'video', path: 'take-' + i, id: String(i), duration }));
+  const heard = new Map(clips.map(({ path }) => [path, { sound: true, talk: .86, role: 'voice' }]));
+  for (const clip of clips) assert.equal(decideRoles([clip], heard, null)[0].role, 'talk');
+  assert.deepEqual(decideRoles(clips.slice(0, 2), heard, null).map(c => c.role), ['talk', 'talk']);
+  assert.deepEqual(decideRoles(clips, heard, null).map(c => c.role), ['broll', 'broll', 'broll', 'talk', 'talk']);
+  const short = clips[1];
+  assert.equal(decideRoles([short], heard, new Map([[short.id, { role: 'broll' }]]))[0].role, 'broll');
+  assert.equal(decideRoles([short], new Map(), null)[0].role, 'broll');
+  heard.get(short.path).role = 'music';
+  assert.equal(decideRoles([short], heard, null)[0].role, 'broll');
+});

@@ -33,3 +33,22 @@ test('a project keeps its markers in .promptcut/markers.json, outside film.html'
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a delayed planner cannot overwrite another marker edit, a changed film or a cancellation', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pc-spot-guard-'));
+  try {
+    const proposed = [{ id: 'spot1', t: 0, end: 2, color: 'yellow', spot: { kind: 'idea' } }];
+    const expected = await writeMarkers(root, proposed, { expected: [] });
+    assert.deepEqual(expected, proposed);
+    await assert.rejects(writeMarkers(root, [], { expected, revision: 'stale' }), /timeline or markers changed/);
+    await assert.rejects(writeMarkers(root, [], { expected, signal: AbortSignal.abort() }), { name: 'AbortError' });
+    assert.deepEqual(await readMarkers(root), expected);
+    const own = [{ id: 'keep', t: 1.5, color: 'blue' }];
+    const saved = writeMarkers(root, own);
+    await assert.rejects(writeMarkers(root, [], { expected }), /timeline or markers changed/);
+    await saved;
+    assert.deepEqual(await readMarkers(root), own);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

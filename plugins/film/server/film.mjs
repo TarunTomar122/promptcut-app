@@ -15,6 +15,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { filmSnapshot } from './snapshot.mjs';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { EditError, applyOps } from './ops.mjs';
 import { filmMerged, filmReplaced, filmToMerge, filmWritten, keepAside, mergeFilmWrite, replaceIfStill } from './person-edits.mjs';
@@ -42,12 +43,19 @@ function remember(/** @type {string} */ root, /** @type {string} */ rev, /** @ty
 /** @returns {string | undefined} */
 export const recentFilm = (/** @type {string} */ root, /** @type {string} */ rev) => recentFilms.get(`${root}\0${rev}`);
 
+// Reads for tools and edits have always been independently mutable.
+/** @param {string} root */
+export async function readProjectFilm(root) {
+  const { text, rev, value, doc, problems } = await readProjectSnapshot(root);
+  return { text, rev, ...structuredClone({ value, doc, problems }) };
+}
+
 /**
  * The film as it is on disk: its text, revision, the raw value (clips named, see readFilm) and the checked edit, or the
  * problems that keep it from being one. A folder without film.html reads as an empty film.
  * @param {string} root
  */
-export async function readProjectFilm(root) {
+export async function readProjectSnapshot(root) {
   let text;
   try { text = await readFile(join(root, FILM_FILE), 'utf8'); }
   catch (e) {
@@ -56,7 +64,7 @@ export async function readProjectFilm(root) {
   }
   const rev = revOf(text);
   if (!text.trim()) return { text, rev, value: null, doc: null, problems: [`${FILM_FILE} is empty`] };
-  const { value, doc, problems } = readFilmFile(text);
+  const { value, doc, problems } = filmSnapshot(text);
   if (doc) remember(root, rev, text);
   return { text, rev, value: doc ? value : null, doc, problems };
 }
@@ -81,7 +89,7 @@ export async function pageClipLook(root, id) {
 /** @type {Map<string, Promise<unknown>>} each project's reads and writes of film.html, one at a time */
 const queues = new Map();
 /** @template T @param {string} root @param {() => Promise<T>} job @returns {Promise<T>} */
-function serial(root, job) {
+export function serial(root, job) {
   const next = (queues.get(root) ?? Promise.resolve()).then(job);
   const settled = next.catch(() => {});
   queues.set(root, settled);

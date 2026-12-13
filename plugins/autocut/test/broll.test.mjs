@@ -10,6 +10,7 @@ import { changeBroll, planShots } from '../broll.mjs';
 import { applyModules } from '../edit.mjs';
 import { autoBroll } from '../broll-auto.mjs';
 import { wordsForRange } from '../broll-words.mjs';
+import { findSpots } from '../spots.mjs';
 
 const film = await library('film');
 const offline = { preview: async (_root, _film, times) => ({ sampleTimes: times }) };
@@ -30,14 +31,14 @@ async function project(t) {
   return root;
 }
 
-test('B-roll cues use exact word starts and reject late emphasis and shots shorter than two seconds', () => {
+test('B-roll cues use exact word starts and keep the hold for templates and emphasis', () => {
   const words = [{ text: 'Show', start: 1, clipId: 'host' }, { text: 'App.', start: 1.25, clipId: 'host-second', anchorId: 'host' },
     { text: 'Here', start: 3 }, { text: 'Late', start: 4 }];
   const [a, b] = planShots([{ cue: 'show app' }, { cue: 'here' }], 0, 5, words);
   assert.equal(b.start, 3);
   assert.equal(a.length, 2);
   assert.throws(() => planShots([{ cue: 'show app', emphasis: 'late' }], 0, 5, words), /two seconds to hold/);
-  assert.throws(() => planShots([{ cue: 'late' }], 0, 5, words), /two seconds within/);
+  assert.throws(() => planShots([{ cue: 'late', template: 'stat' }], 0, 5, words), /two seconds within/);
   assert.throws(() => planShots([{ cue: 'unspoken' }], 0, 5, words), /word timings/);
 });
 
@@ -88,6 +89,8 @@ test('acquire, compose, dedupe, replace and remove keep the video and source pro
   assert.ok(props.some(({ kind, at }) => kind === 'bg' && at === '#media1'));
   assert.equal(clip.overrides.find(({ style }) => style?.['--accent-at']).style['--accent-at'], '0.75s');
 
+  assert.equal(clip.overrides.find(({ style }) => style?.['--zoom']).style['--zoom'], '1');
+  assert.equal(clip.overrides.find(({ at }) => at === '.arrow').style.display, 'none');
   await copyFile(join(root, art), join(root, 'assets/copied.svg'));
   await assert.rejects(changeBroll(root, { from: 4, to: 7, shots: [{ template: 'meme-cut', assets: ['assets/copied.svg'] }] }, 'add', offline), /already appears/);
   await assert.rejects(changeBroll(root, { from: 2, to: 4 }, 'remove', offline), /whole B-roll clip/);
@@ -100,7 +103,22 @@ test('acquire, compose, dedupe, replace and remove keep the video and source pro
   assert.deepEqual(JSON.parse(await readFile(join(root, art + '.source.json'), 'utf8')), sidecar);
 });
 
-test('Auto Cut uses kept words and the same kit for both B-roll densities', async (t) => {
+test('new recipes leave stickers off and never use a brief attachment as a cutaway', async (t) => {
+  const { DEFAULT_MODULES } = await import('../edit.mjs');
+  const { RECIPES } = await import('../recipes.mjs');
+  for (const modules of [DEFAULT_MODULES, ...Object.values(RECIPES).map(r => r.modules)]) {
+    assert.ok(!modules.broll?.sources?.includes('generated'));
+  }
+  const root = await project(t);
+  const { value } = await film.readProjectFilm(root);
+  await mkdir(join(root, 'assets/brief'));
+  await writeFile(join(root, 'assets/brief/umbrella.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>');
+  const prepared = { analysis: { words: [{ text: 'umbrella', start: 1, end: 1.4 }] }, plan: { kept: [{ start: 0, end: 8 }] } };
+  const made = await autoBroll(root, value, { at: 0 }, prepared, { amount: 'few', sources: ['folder'] });
+  assert.deepEqual(made.clips, []);
+});
+
+test('an explicit legacy sticker request still follows the kept words for both densities', async (t) => {
   const root = await project(t);
   const { value } = await film.readProjectFilm(root);
   const original = { at: 2 };
@@ -208,6 +226,19 @@ test('Studio MCP applies a B-roll write and returns frames from the scratch time
   const opened = await openProject(root);
   const studio = await startStudio({ port: 0, openBrowser: () => {} });
   t.after(() => studio.close());
+  const ws = new WebSocket(studio.origin.replace(/^http/, 'ws') + `/api/projects/${encodeURIComponent(opened.id)}/events`,
+    { headers: { 'x-studio-key': studio.key } });
+  t.after(() => ws.close());
+  const events = [];
+  ws.addEventListener('message', ({ data }) => {
+    const event = JSON.parse(data);
+    if (event.type === 'plugin' && event.plugin === 'autocut') events.push(event.data);
+  });
+  await new Promise((resolve, reject) => {
+    ws.addEventListener('open', resolve, { once: true });
+    ws.addEventListener('error', reject, { once: true });
+  });
+  const original = await film.readProjectFilm(root);
   const auth = await fetch(`${studio.origin}/api/mcp/door?project=${encodeURIComponent(opened.id)}`, { headers: { 'x-studio-key': studio.key } });
   assert.equal(auth.status, 200);
   const door = await auth.json();
@@ -225,6 +256,41 @@ test('Studio MCP applies a B-roll write and returns frames from the scratch time
   assert.equal(receipt.sampleTimes.length, 3);
   assert.ok((await readFile(receipt.contactSheet)).byteLength > 0);
   assert.equal((await film.readProjectFilm(root)).value.tracks[0].clips[0].id, receipt.added[0].id);
+  const activity = await fetch(`${studio.origin}/api/plugins/autocut/projects/${encodeURIComponent(opened.id)}/activity`, { headers: { 'x-studio-key': studio.key } });
+  assert.deepEqual(await activity.json(), { running: null, reviews: [] });
+  const step = events.find(e => e.type === 'edit-step');
+  assert.equal(step?.label, 'Add B-roll');
+  assert.ok(events.some(e => e.type === 'broll-review' && e.active));
+  const history = async (token, direction) => {
+    const res = await fetch(`${studio.origin}/api/plugins/autocut/projects/${encodeURIComponent(opened.id)}/history-step`, {
+      method: 'POST', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' },
+      body: JSON.stringify({ token, direction }),
+    });
+    assert.equal(res.status, 200);
+    return (await res.json()).revision;
+  };
+  assert.equal(await history(step.token, 'undo'), original.rev);
+  assert.equal(await history(step.token, 'redo'), receipt.revision);
+  const removed = await fetch(`${studio.origin}/api/actions/autocut/broll-remove?project=${encodeURIComponent(opened.id)}`, {
+    method: 'POST', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' },
+    body: JSON.stringify({ input: { from: 0, to: 4 } }),
+  });
+  assert.equal((await removed.json()).ok, true);
+  assert.deepEqual((await film.readProjectFilm(root)).value, original.value);
+  const remove = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Missing remove history event')), 3000);
+    function check() {
+      const event = events.find(e => e.type === 'edit-step' && e.token !== step.token);
+      if (!event) return;
+      clearTimeout(timer);
+      ws.removeEventListener('message', check);
+      resolve(event);
+    }
+    ws.addEventListener('message', check);
+    check();
+  });
+  assert.equal(remove.label, 'Remove B-roll');
+  assert.equal(await history(remove.token, 'undo'), receipt.revision);
 });
 
 test('word timings use audible Auto Cut audio and ignore muted pictures and sounds', async (t) => {
@@ -314,6 +380,28 @@ test('the whole plan is validated before acquisition and a stale commit cleans u
   assert.equal(JSON.parse(await readFile(join(root, path + '.source.json'), 'utf8')).warning, reply.warning);
 });
 
+test('authored pages keep their viewport and fit the stage or the requested inset', async (t) => {
+  const root = await project(t);
+  await mkdir(join(root, 'broll'));
+  const head = '<!-- <meta name="viewport" content="width=1,height=1"> -->' +
+    '<meta content="height=720, width=1280" name="viewport"><canvas width="1280" height="720"></canvas>';
+  assert.equal(film.pageViewport('<meta name="viewport" content="width=device-width,initial-scale=1">'), null);
+  assert.equal(film.pageViewport('<meta name="viewport" content="width=9000,height=100">'), null);
+  for (const name of ['a', 'b']) await writeFile(join(root, 'broll', name + '.html'), head);
+  await changeBroll(root, { from: 0, to: 4, shots: [
+    { page: 'broll/a.html', start: 0 }, { page: 'broll/b.html', start: 2, placement: 'pip' },
+  ] }, 'add', offline);
+  const { value } = await film.readProjectFilm(root);
+  const [whole, inset] = value.tracks[0].clips;
+  assert.deepEqual(whole.size, { w: 1280, h: 720 });
+  assert.deepEqual(inset.size, whole.size);
+  assert.deepEqual(whole.box, { x: 0, y: 0, ...value.stage });
+  assert.ok(inset.box.w < value.stage.w && inset.box.h < value.stage.h);
+  const rect = film.pictureRect('page', whole.size, value.stage, whole.box);
+  assert.equal(rect.w, value.stage.w);
+  assert.ok(rect.y > 0 && rect.y + rect.h < value.stage.h);
+});
+
 test('a page of the agent\'s own goes in as a B-roll shot, timed to its cue, once; replace and remove take it like any other', async (t) => {
   const root = await project(t);
   const { value: original } = await film.readProjectFilm(root);
@@ -330,4 +418,176 @@ test('a page of the agent\'s own goes in as a B-roll shot, timed to its cue, onc
   await assert.rejects(changeBroll(root, { from: 5, to: 8, shots: [{ page: 'broll/loop.html' }] }, 'add', offline), /already appears/);
   await changeBroll(root, { from: 0, to: 4 }, 'remove', offline);
   assert.deepEqual((await film.readProjectFilm(root)).value.tracks, original.tracks);
+});
+
+test('a preview finishing after Undo reports an outdated snapshot and leaves the edit alone', async (t) => {
+  const root = await project(t);
+  const original = await film.readProjectFilm(root);
+  await writeFile(join(root, 'assets/photo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"/>');
+  const receipt = await changeBroll(root, { from: 0, to: 3, shots: [{ assets: ['assets/photo.svg'] }] }, 'add', {
+    preview: async () => {
+      await film.changeProjectFilm(root, () => ({ value: original.value }));
+      return { review: ['Frames ready'] };
+    },
+  });
+  assert.equal(receipt.stale, true);
+  assert.equal(receipt.review[0], 'Frames ready');
+  assert.match(receipt.warnings[0], /respect any undo/);
+  assert.deepEqual((await film.readProjectFilm(root)).value, original.value);
+});
+
+test('unthemed stills and trimmed video use editable media clips, preserve speech and remove cleanly', async (t) => {
+  const root = await project(t);
+  const original = (await film.readProjectFilm(root)).value;
+  const still = 'assets/still.svg', movie = 'assets/cutaway.mp4';
+  await writeFile(join(root, still), '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="white"/></svg>');
+  await copyFile(join(root, 'assets/source.mp4'), join(root, movie));
+  const input = { from: 0, to: 6, shots: [{ start: 0, assets: [still] },
+    { start: 3, assets: [movie], sourceStart: 2, fit: 'cover', placement: 'pip' }] };
+  await assert.rejects(changeBroll(root, { ...input, shots: [{ assets: [movie], sourceStart: 5 }] }, 'add', offline), /source ends/);
+  await assert.rejects(changeBroll(root, { ...input, shots: [{ assets: [still, movie] }] }, 'add', offline), /one asset/);
+  await changeBroll(root, input, 'add', offline);
+  const { value } = await film.readProjectFilm(root);
+  const [image, video] = value.tracks[0].clips;
+  assert.equal(image.src, still);
+  assert.match(image.style, /object-fit: contain/);
+  assert.equal(video.src, movie);
+  assert.equal(video.volume, 0);
+  assert.match(video.style, /object-fit: cover/);
+  assert.ok(video.box.w < value.stage.w);
+  assert.deepEqual(video.time, [2, 5]);
+  assert.deepEqual(value.tracks[1], original.tracks[0]);
+  await changeBroll(root, { from: 0, to: 6 }, 'remove', offline);
+  assert.deepEqual((await film.readProjectFilm(root)).value.tracks, original.tracks);
+});
+
+test('naming a search result keeps the actual image, framing and credit', async (t) => {
+  const root = await project(t);
+  const src = 'assets/crater.svg';
+  const get = async (folder) => {
+    await mkdir(join(folder, 'assets'));
+    await writeFile(join(folder, src), '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><circle r="90"/></svg>');
+    await writeFile(join(folder, src + '.source.json'), JSON.stringify({ provider: 'openverse', kind: 'image', source_url: 'https://example.org/crater', license: 'CC0' }));
+    return JSON.stringify({ images: [{ src }] });
+  };
+  const result = await changeBroll(root, { from: 0, to: 4, shots: [{
+    label: 'Lunar crater', fit: 'contain', fetch: [{ verb: 'image-search', term: 'lunar crater' }],
+  }] }, 'add', { ...offline, get });
+  const [clip] = (await film.readProjectFilm(root)).value.tracks[0].clips;
+  assert.equal(clip.src, src);
+  assert.equal(clip.attrs.title, 'Lunar crater');
+  assert.match(clip.style, /object-fit: contain/);
+  assert.equal(result.assets[0].source.license, 'CC0');
+});
+
+test('distinct silent excerpts of one take can be brief, adjacent and independently replaceable', async (t) => {
+  const root = await project(t);
+  const movie = 'assets/cutaway.mov';
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-i', join(root, 'assets/source.mp4'), '-c', 'copy', join(root, movie)]);
+  const add = (from, to, sourceStart) => changeBroll(root, { from, to, shots: [{ assets: [movie], sourceStart }] }, 'add', offline);
+  const a = await changeBroll(root, { from: 0, to: .9, shots: [
+    { assets: [movie], sourceStart: 3, end: .4 }, { assets: [movie], sourceStart: 1 },
+  ] }, 'add', offline);
+  assert.deepEqual(a.added.map(c => [c.src, c.from, c.to, c.sourceStart, c.sourceEnd]), [[movie, 0, .4, 3, 3.4], [movie, .4, .9, 1, 1.5]]);
+  assert.ok(a.added.every(c => !c.template));
+  assert.ok(a.sampleTimes.every(t => t >= 0 && t < .9));
+  await assert.rejects(add(1, 2, 1.2), /already appears/);
+  assert.equal((await film.readProjectFilm(root)).rev, a.revision);
+  const b = await add(1, 1.12, 1.5);
+  assert.ok(b.sampleTimes.every(t => t >= 1 && t < 1.12));
+  const replaced = await changeBroll(root, { from: .4, to: .9, shots: [{ assets: [movie], sourceStart: 4 }] }, 'replace', offline);
+  assert.deepEqual(replaced.removed, [a.added[1].id]);
+  const now = (await film.readProjectFilm(root)).value.tracks[0].clips;
+  assert.ok(now.every(c => c.volume === 0));
+  assert.ok(now.some(c => c.id === a.added[0].id));
+  assert.ok(now.some(c => c.id === b.added[0].id));
+});
+
+test('remove and cancel leave a user copy and the original film alone', async (t) => {
+  const root = await project(t);
+  const input = { from: .5, to: 1.1, shots: [{ assets: ['assets/source.mp4'], sourceStart: 3 }] };
+  const a = await changeBroll(root, input, 'add', offline);
+  await assert.rejects(changeBroll(root, input, 'remove', { signal: AbortSignal.abort() }), { name: 'AbortError' });
+  assert.equal((await film.readProjectFilm(root)).rev, a.revision);
+  await film.changeProjectFilm(root, value => {
+    const clips = value.tracks[0].clips;
+    clips.push({ ...clips[0], id: 'copy', at: 3 });
+    return { value };
+  });
+  const removed = await changeBroll(root, { from: 0, to: 5 }, 'remove', offline);
+  assert.deepEqual(removed.removed, [a.added[0].id]);
+  assert.deepEqual((await film.readProjectFilm(root)).value.tracks[0].clips.map(c => c.id), ['copy']);
+});
+
+test('a longer sequence shows every shot, including quick inserts', async (t) => {
+  const root = await project(t);
+  const shots = Array.from({ length: 8 }, (_, i) => ({ start: i / 4, assets: ['assets/source.mp4'], sourceStart: i }));
+  const receipt = await changeBroll(root, { from: 0, to: 2, shots }, 'add', offline);
+  assert.deepEqual(receipt.sampleTimes, shots.map(s => s.start + .125));
+});
+
+test('the real planner honours consecutive short ideas and drops late responses after manual changes', async (t) => {
+  const root = await project(t);
+  await writeFile(join(root, 'assets/source.vtt'), `WEBVTT
+
+00:00:00.000 --> 00:00:07.500
+<00:00:00.100>Look <00:00:00.400>up <00:00:00.900>now. <00:00:01.000>There <00:00:01.500>is <00:00:02.000>Earth. <00:00:02.600>Find <00:00:03.000>colour <00:00:03.500>film. <00:00:04.000>Here <00:00:05.000>it <00:00:06.000>is.
+`);
+  const own = { id: 'spot1', t: 7.7, color: 'red', name: 'Retake' };
+  await film.writeMarkers(root, [own]);
+  const ask = async (prompt, parse) => {
+    assert.match(prompt, /Frame 1080×1920/);
+    return { by: 'fixture', value: parse(JSON.stringify([0, 1, 2].map(from => ({ from, idea: 'Visual ' + from })))) };
+  };
+  const receipt = await findSpots(root, { ask });
+  assert.equal(receipt.spots.length, 3);
+  assert.equal(receipt.spots[0].id, 'spot2');
+  assert.equal(receipt.spots[0].t, .1);
+  assert.ok(receipt.spots[0].end <= 1);
+  assert.deepEqual((await film.readMarkers(root))[0], own);
+  const later = [{ ...own, name: 'Keep this' }];
+  await assert.rejects(findSpots(root, { ask: async (...args) => {
+    await film.writeMarkers(root, later);
+    return ask(...args);
+  } }), /timeline or markers changed/);
+  assert.deepEqual(await film.readMarkers(root), later);
+  const controller = new AbortController();
+  await assert.rejects(findSpots(root, { signal: controller.signal, ask: async (...args) => {
+    controller.abort();
+    return ask(...args);
+  } }), { name: 'AbortError' });
+  assert.deepEqual(await film.readMarkers(root), later);
+});
+
+test('arrangement rejects a late proposal without updating the film or reuse cache', async (t) => {
+  const { arrangeBroll } = await import('../arrange.mjs');
+  const root = await project(t);
+  await copyFile(join(root, 'assets/source.mp4'), join(root, 'assets/insert.mp4'));
+  await mkdir(join(root, 'assets/inspiration'));
+  await copyFile(join(root, 'assets/source.mp4'), join(root, 'assets/inspiration/old.mp4'));
+  const initial = await film.readProjectFilm(root);
+  const ask = async (prompt, parse, { images }) => {
+    assert.equal(images.length, 1);
+    assert.match(prompt, /Frame (1080|800)×1920/);
+    return { by: 'fixture', value: parse('[{"clip":"C1","line":0,"word":"Spotify","from":1,"length":0.8}]') };
+  };
+  const controller = new AbortController();
+  await assert.rejects(arrangeBroll(root, { signal: controller.signal, ask: (...args) => {
+    controller.abort();
+    return ask(...args);
+  } }), { name: 'AbortError' });
+  assert.equal((await film.readProjectFilm(root)).rev, initial.rev);
+  await assert.rejects(arrangeBroll(root, { ask: async (...args) => {
+    await film.changeProjectFilm(root, value => { value.stage.w = 800; return { value }; });
+    return ask(...args);
+  } }), /timeline changed/);
+  await assert.rejects(readFile(join(root, '.autocut/arrange.json')), { code: 'ENOENT' });
+  const done = await arrangeBroll(root, { ask });
+  const result = await film.readProjectFilm(root);
+  assert.equal(result.value.stage.w, 800);
+  assert.equal(result.value.tracks[0].clips[0].volume, 0);
+  assert.equal(done.placed[0].at, 1.75);
+  assert.equal(done.placed[0].length, .8);
+  await arrangeBroll(root, { ask: () => assert.fail('should reuse the plan') });
+  assert.equal((await film.readProjectFilm(root)).rev, result.rev);
 });

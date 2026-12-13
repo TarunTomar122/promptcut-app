@@ -67,15 +67,18 @@ test('the offline Library lists and previews bundled music, LUT looks and B-roll
   const response = await taken;
   assert.ok(response.ok(), await response.text());
   await page.locator('[data-block-id]:not([data-block-kind="video"]):not([data-block-kind="mg"])').first().waitFor();
+  await page.locator('[data-block-kind="music"]').first().waitFor();
+  assert.match(await readFile(join(root, 'film.html'), 'utf8'), /data-sound-role="music"/);
   assert.match(await readFile(join(root, 'CREDITS.md'), 'utf8'), /MTA.*Kevin MacLeod/);
 
   await category('Filters');
   const warm = drawer.locator('[data-library-card="luts/golden-room"]');
   await warm.locator('img').waitFor();
-  assert.equal(await drawer.locator('[data-library-card^="luts/"]').count(), 6);
+  assert.equal(await drawer.locator('[data-library-card^="luts/"]').count(), 8);
   await page.locator('[data-block-kind="video"]').first().click({ position: { x: 20, y: 10 } });
   const picture = page.frameLocator('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])');
   const video = picture.locator('video').first();
+  await category('Filters');
   const original = await video.evaluate((element) => {
     const frame = document.createElement('canvas');
     frame.width = element.videoWidth;
@@ -89,7 +92,7 @@ test('the offline Library lists and previews bundled music, LUT looks and B-roll
   const draft = picture.locator('canvas[data-film-lut="test"]');
   await draft.waitFor();
   const graded = await draft.evaluate((canvas) => [...canvas.getContext('2d').getImageData(4, 4, 1, 1).data].slice(0, 3));
-  assert.ok(graded.every((channel, i) => channel - original[i] >= 5), `Warm Film lifts the black patch from ${original} to ${graded}`);
+  assert.ok(graded.every((channel, i) => channel - original[i] >= 5), `Golden Room lifts the black patch from ${original} to ${graded}`);
   assert.equal(await readFile(join(root, 'film.html'), 'utf8'), beforeTrial);
   await warm.click();
   await draft.waitFor({ state: 'hidden' });
@@ -98,8 +101,9 @@ test('the offline Library lists and previews bundled music, LUT looks and B-roll
   await warm.locator('button').filter({ has: page.locator('svg.lucide-plus') }).click();
   const savedLookResponse = await savedLook;
   assert.ok(savedLookResponse.ok(), await savedLookResponse.text());
+  await page.locator('[data-block-kind="video"]').first().click({ position: { x: 20, y: 10 } });
   await page.locator('[data-inspector-workspace]').getByRole('tab', { name: 'Color', exact: true }).click();
-  await page.locator('[data-inspector-workspace]').getByText('Warm Film', { exact: true }).waitFor();
+  await page.locator('[data-inspector-workspace]').getByText('Golden Room', { exact: true }).waitFor();
   assert.match(await readFile(join(root, 'film.html'), 'utf8'), /--pc-lut:.*bundled-golden-room-85-/);
 
   await category('B-roll');
@@ -110,4 +114,6 @@ test('the offline Library lists and previews bundled music, LUT looks and B-roll
   await post.locator('button').filter({ has: page.locator('svg.lucide-plus') }).click();
   await page.locator('[data-block-kind="mg"]').first().waitFor();
   assert.match(await readFile(join(root, 'film.html'), 'utf8'), /saved\/promptcut\/broll-tweet-highlight\/tweet-highlight-shot\.html/);
+  await page.reload();
+  await page.locator('[data-block-kind="music"]').first().waitFor();
 });

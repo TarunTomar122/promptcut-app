@@ -9,6 +9,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { fileOf } from './media-links.mjs';
 import { Bus, RATE, clipChain, gainAt } from './sound-engine.mjs';
 import { renderSound } from './sound-render.mjs';
@@ -39,6 +40,21 @@ export function kill(proc) {
   else proc.kill('SIGKILL');
 }
 
+// The Apple silicon bundle's standard x265 accepts only 8-bit inputs.
+// Use the separate encoder exclusively for software HEVC Main 10, including
+// the fallback when hardware would freeze changing detail. Keep all decoding,
+// grading, remuxing and other encodes on the regular runtime.
+const resources = /^(.*\/Contents\/Resources)\/app\.asar(?:\.unpacked)?\//.exec(fileURLToPath(import.meta.url));
+const main10 = resources ? resources[1] + '/runtime/camera/ffmpeg-main10'
+  : fileURLToPath(new URL('../.dev/ffmpeg-main10', import.meta.url));
+
+function ffmpegProgram(args) {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64' ||
+      !args.some((a, i) => a === '-c:v' && args[i + 1] === 'libx265') ||
+      !args.some((a, i) => a === '-profile:v' && args[i + 1] === 'main10')) return 'ffmpeg';
+  return resources || existsSync(main10) ? main10 : 'ffmpeg';
+}
+
 /** Run ffmpeg. `timeoutMs` caps the total time and `idleTimeoutMs` caps time without output progress. `cwd`: the folder it runs
     in, which a file named in a filter is read from. `onFrames`: told how many frames it has written so far, as it
     goes (its `-progress` report, about twice a second). */
@@ -46,7 +62,7 @@ export function ffmpeg(args, { input = false, timeoutMs = 0, idleTimeoutMs = 0, 
   /* -nostdin: ffmpeg never reads keys from a terminal it was started in (an agent's shell is one) */
   const watchProgress = Boolean(onFrames || idleTimeoutMs);
   const progress = watchProgress ? ['-progress', 'pipe:1', '-stats_period', '0.25'] : [];
-  const proc = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...progress, ...args], { stdio: [input ? 'pipe' : 'ignore', watchProgress ? 'pipe' : 'inherit', 'pipe'], windowsHide: true, cwd });
+  const proc = spawn(ffmpegProgram(args), ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...progress, ...args], { stdio: [input ? 'pipe' : 'ignore', watchProgress ? 'pipe' : 'inherit', 'pipe'], windowsHide: true, cwd });
   let stalled = false;
   const idle = idleTimeoutMs > 0 ? setTimeout(() => { stalled = true; kill(proc); }, idleTimeoutMs) : null;
   idle?.unref();

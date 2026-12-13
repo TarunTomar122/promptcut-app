@@ -22,6 +22,7 @@ export interface ProjectVersionEntry {
    * or it was sent before this field existed.
    */
   promptDisplay?: PromptDisplay;
+  broll?: Turn['broll'];
   /** What came with the message (names and thumbnails); empty when nothing did. */
   attachments: TurnAttachment[];
   /** The poster of the film this turn made; empty when it made none (talk, running, failed). */
@@ -107,6 +108,7 @@ export function deriveProjectTurns(
       label: film ? `v${filmCount}` : '',
       title: asset.prompt,
       prompt: asset.prompt,
+      ...(asset.broll ? { broll: asset.broll } : {}),
       ...(asset.promptDisplay ? { promptDisplay: asset.promptDisplay } : {}),
       attachments: asset.attachments ?? [],
       ...(film?.result.posterUrl ? { posterUrl: film.result.posterUrl } : {}),

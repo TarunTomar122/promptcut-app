@@ -380,7 +380,7 @@ function SessionHistory({
   const needle = query.trim().toLowerCase();
   const at = (s: ProjectSessionItem) => Date.parse(s.updatedAt || s.createdAt) || 0;
   const listed = sessions
-    .filter((item) => item.turns > 0 && (!needle || labelOf(item).toLowerCase().includes(needle)))
+    .filter((item) => (item.turns > 0 || (typeof item.pendingStart === 'string' && item.pendingStart)) && (!needle || labelOf(item).toLowerCase().includes(needle)))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || at(b) - at(a));
   const live = listed.filter((item) => !item.archived);
   const archived = listed.filter((item) => item.archived);

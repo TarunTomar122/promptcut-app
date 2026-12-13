@@ -36,7 +36,7 @@
 import type { Op, PropValue } from './records.ts';
 import { filmTrackBadges } from './film.ts';
 import {
-  TOUCH_MS, draftOf, findInDraft, follow, linkedIds, planOf, rippleAt, setStart, trackAt,
+  TOUCH_MS, carryOverlap, draftOf, findInDraft, follow, linkedIds, mainTrackOf, planOf, rippleAt, setStart, trackAt,
   type Draft, type EditClip, type EditModel, type EditTrack, type TrackDest,
 } from './timeline-edit.ts';
 
@@ -127,6 +127,8 @@ export interface TransitionOpts {
   ripple: boolean;
   /** Linked clips go with each other (the Linked switch, unless ⌥). */
   linked: boolean;
+  /** Short overlays from the incoming shot onward follow the main track when linkage is enabled. */
+  linkage?: boolean;
   /** The white page's path (dip to white). */
   whiteSrc?: string;
 }
@@ -441,11 +443,20 @@ function partnerTrack(d: Draft, facts: FactsOf, x: EditClip, at: number, skip: R
 
 /** Add a transition at a cut. */
 export function planTransition(model: EditModel, facts: FactsOf, kind: TransitionKind, cut: CutRef, durationMs: number, opts: TransitionOpts): TransitionPlan {
+  const existing = cut.a && cut.b ? findTransitions(model, facts).find((x) => x.a === cut.a && (x.rest === cut.b || x.b === cut.b)) : undefined;
+  const next = addAtCut(model, facts, kind, cut, durationMs, opts, existing?.rest ? existing : undefined);
+  if ('error' in next || !existing || (existing.kind !== 'dip-black' && existing.kind !== 'dip-white')) return next;
+  // Clear the dip before a split copies its fades onto the new pieces. Remove its
+  // white page last so track indices still refer to the original layout.
+  const off = planRemoveTransition(model, facts, existing, opts);
+  if ('error' in off) return off;
+  const ops = [...off.ops.filter(op => op.op !== 'remove'), ...next.ops, ...off.ops.filter(op => op.op === 'remove')];
+  return { ...next, ops };
+}
+
+function addAtCut(model: EditModel, facts: FactsOf, kind: TransitionKind, cut: CutRef, durationMs: number, opts: TransitionOpts, there?: FilmTransition): TransitionPlan {
   const d = draftOf(model);
   const fades: Fades = new Map();
-  /* a cut with a transition on one track already: an overlap made this one in its place (its length and fades), else
-     that one taken off first, in the same write */
-  const there = cut.a && cut.b ? findTransitions(model, facts).find((x) => x.rest && x.a === cut.a && (x.rest === cut.b || x.b === cut.b)) : undefined;
   if (there && (kind === 'dissolve' || kind === 'move' || kind === 'crossfade')) {
     const plan = resizeOneTrack(model, facts, there, durationMs, opts, kind);
     return 'error' in plan ? plan : { ...plan, pieces: [], replaced: { a: there.a, b: there.b } };
@@ -501,7 +512,7 @@ export function planTransition(model: EditModel, facts: FactsOf, kind: Transitio
   const ids = new Set(incoming.map((c) => c.id));
   if (opts.ripple) {
     const tracks = [a.track.index, ...incoming.map((c) => findInDraft(d, c.id)!.track.index)];
-    closeAfter(d, b.clip.endMs, -overlap, [...tracks, ...chainedTracks(model, facts, ids)], tracks, ids, headsAfter(d, model, facts, ids, opts));
+    closeAfter(d, model, opts, b.clip.startMs, b.clip.endMs, -overlap, [...tracks, ...chainedTracks(model, facts, ids)], tracks, ids, headsAfter(d, model, facts, ids, opts));
   }
   const taken = new Set(allClips(model).map(({ clip }) => clip.id));
   const splits: Op[] = [];
@@ -557,13 +568,18 @@ function headsAfter(d: Draft, model: EditModel, facts: FactsOf, ids: ReadonlySet
  * What follows `point` closed up (`deltaMs` below 0) or opened (above) on `tracks`, as far as `bound` has room, `skip`
  * staying; the next transitions' heads across the point (`heads`) moved by as much.
  */
-function closeAfter(d: Draft, point: number, deltaMs: number, tracks: readonly number[], bound: readonly number[], skip: ReadonlySet<string>, heads: readonly EditClip[]): void {
+function closeAfter(d: Draft, model: EditModel, opts: TransitionOpts, fromMs: number, point: number, deltaMs: number, tracks: readonly number[], bound: readonly number[], skip: ReadonlySet<string>, heads: readonly EditClip[]): void {
   const lanes = heads.map((h) => findInDraft(d, h.id)?.track.index).filter((i): i is number => i != null);
-  const moved = rippleAt(d, point, deltaMs, [...new Set([...tracks, ...lanes])], new Set([...skip, ...heads.map((h) => h.id)]), bound);
+  const affected = new Set([...tracks, ...lanes]);
+  const moved = rippleAt(d, point, deltaMs, [...affected], new Set([...skip, ...heads.map((h) => h.id)]), bound);
   for (const h of heads) {
     h.startMs += moved;
     h.endMs += moved;
   }
+  if (!moved || !opts.linkage) return;
+  const main = mainTrackOf(model);
+  if (main == null || !bound.includes(main)) return;
+  carryOverlap(d, model, main, fromMs, moved, affected, skip);
 }
 
 /**
@@ -580,7 +596,7 @@ function takeOff(d: Draft, model: EditModel, facts: FactsOf, tr: FilmTransition,
   const rests = new Set(pairs.map(({ r }) => r.id));
   if (opts.ripple) {
     const tracks = [a.track.index, ...pairs.map(({ r }) => findInDraft(d, r.id)!.track.index)];
-    closeAfter(d, Math.max(...pairs.map(({ r }) => r.endMs)), lap, [...tracks, ...chainedTracks(model, facts, rests)], tracks,
+    closeAfter(d, model, opts, tr.startMs, Math.max(...pairs.map(({ r }) => r.endMs)), lap, [...tracks, ...chainedTracks(model, facts, rests)], tracks,
       new Set([...rests, ...pairs.map(({ h }) => h.id)]), headsAfter(d, model, facts, rests, opts));
   }
   const links = new Map<string, number>();
@@ -711,7 +727,7 @@ function resizeOneTrack(model: EditModel, facts: FactsOf, tr: FilmTransition, du
   const rests = new Set(pairs.map(({ r }) => r.id));
   if (delta && opts.ripple) {
     const tracks = [a.track.index, ...pairs.map(({ r }) => findInDraft(d, r.id)!.track.index)];
-    closeAfter(d, Math.max(...pairs.map(({ r }) => r.endMs)), -delta, [...tracks, ...chainedTracks(model, facts, rests)], tracks,
+    closeAfter(d, model, opts, tr.startMs, Math.max(...pairs.map(({ r }) => r.endMs)), -delta, [...tracks, ...chainedTracks(model, facts, rests)], tracks,
       new Set([...rests, ...pairs.map(({ h }) => h.id)]), headsAfter(d, model, facts, rests, opts));
   }
   for (const { h, r } of pairs) {

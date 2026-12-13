@@ -100,7 +100,11 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
     const block = placeRef.current.spec.blocks.find((b) => b.owner === owner && b.id === id);
     if (block && block !== centerOf(placeRef.current.spec)) placeBlock(block.key, { open });
   }, [placeBlock]);
-  const assetsPaneOpen = workspacePrefs.assets;
+  // Focus is temporary. Keep the saved arrangement, chat and timeline intact.
+  const [focusMode, setFocusMode] = React.useState(false);
+  const focused = focusMode && !layoutDraft.draft && !workspacePrefs.tree &&
+    workspacePrefs.libraryDock !== 'chat' && workspacePrefs.libraryDock !== 'top';
+  const assetsPaneOpen = workspacePrefs.assets && !focused;
   /* a block is drawn when its workbench is in the page (one of another workbench's whose plugin is off is not) */
   const drawnIn = React.useCallback((spec: ArrangementSpec) => (key: string) => { const block = spec.blocks.find((b) => b.key === key); return !block || block.owner === spec.name || inPage(block.owner); }, [inPage]);
 
@@ -114,7 +118,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   /* the page's panels docked: the chat's column at its side, the library beside it (or in it) */
   const dockOf = (layout: WorkspaceLayout) => {
     const active = layout.mode === workspaceMode ? hostPanel : null;
-    return workspaceGeometry({ ...layout, chat: active?.open ?? layout.chat,
+    return workspaceGeometry({ ...layout, assets: focused && layout.mode === workspaceMode ? false : layout.assets, chat: active?.open ?? layout.chat,
       /* Promptcut: an app with a chat column may still dock the library beside the work (its modules, media and B-roll
          on the left, the chat on the right); only `chat` and `top` put it in the column */
       libraryDock: !hostAssets && (layout.libraryDock === 'chat' || layout.libraryDock === 'top') ? 'left' : layout.libraryDock },
@@ -258,7 +262,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   /* above the chat, open: the app is told how much of the column's top it takes, the chat below it */
   const assetsTop = inColumn === 'top' && libraryOpen ? topHeight + PANE_GAP : 0;
   React.useLayoutEffect(() => { hostPanel?.setAssetsTop(assetsTop); }, [assetsTop, Boolean(hostPanel)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const openLibrary = (open: boolean) => { updateWorkspace({ assets: open }); hostAssets?.setOpen(open); };
+  const openLibrary = (open: boolean) => { if (open) setFocusMode(false); updateWorkspace({ assets: open }); hostAssets?.setOpen(open); };
 
   /* how the panes and each kept workbench's box are placed: the room kept round them where the panels are docked,
      and the box where they float (its arrangement's main block's) */
@@ -311,7 +315,7 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   const previewSizes = React.useCallback((layout: WorkspaceLayout, room: BlockRoom): Readonly<Record<string, DrawnBlock>> => sizesOf(specOf(layout.mode), layout, room, null), [sizesOf, specOf]);
 
   return {
-    workspaceMode, workspacePrefs, shownSpec, workspaceLayout: useSame(workspaceLayout), workspaceViewport, workspaceLeft, workspaceStorageFailed,
+    focusMode: focused, setFocusMode, workspaceMode, workspacePrefs, shownSpec, workspaceLayout: useSame(workspaceLayout), workspaceViewport, workspaceLeft, workspaceStorageFailed,
     layoutDraft: rearranged, layoutEditing, updateWorkspace, placeBlock, openBlock, previewSizes,
     amongFree, keptFree, freeGeometry, amongDock, keptDocks, places, blockBox, arrangement, amongDrawn, setBlockRoom, drawnIn,
     libraryCover, setLibraryCover, coveringLibrary, setCoveringLibrary,

@@ -1,0 +1,14 @@
+.stage { position:absolute; inset:0; z-index:12; display:grid; place-items:center; background:#0d0e10; color:white; pointer-events:auto; overflow:hidden }
+.stage video,.stage img { position:absolute; width:100%; height:100%; object-fit:contain }
+.label,.failed { position:absolute; display:flex; align-items:center; gap:8px; left:12px; max-width:calc(100% - 24px); padding:6px 10px; border-radius:9px; background:rgba(12,13,16,.77); backdrop-filter:blur(14px); font-size:12px }
+.label { top:12px; font-weight:500 }
+.failed { bottom:12px }
+.label span,.label select { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent; color:#eee; border-left:1px solid #ffffff40; padding-left:8px; font-weight:400 }
+.label select { cursor:pointer }
+.label option { background:#18191b }
+
+.status { min-height: 34px; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:2px 10px; color:var(--text-muted); font-size:12px }
+.status span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.status button { display:flex; gap:6px; align-items:center; flex-shrink:0; padding:4px 7px; border-radius:7px; color:var(--text) }
+.status button:hover { background:var(--bg-hover) }
+.status button[aria-pressed=true] { color:var(--accent) }

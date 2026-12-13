@@ -104,11 +104,11 @@ test('a pack of the library’s side bar held and moved: the others make room as
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {} });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en-US', reducedMotion: 'reduce' });
+    const page = await browser.newPage({ viewport: { width: 1780, height: 960 }, locale: 'en-US', reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(() => {
-      localStorage.setItem('promptcut.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 320, libraryHeight: 280, chatWidth: 420 }));
+      localStorage.setItem('promptcut.workspace.page.v1', JSON.stringify({ assets: true, chat: true, libraryDock: 'chat', chatSide: 'left', assetsWidth: 560, libraryHeight: 280, chatWidth: 580 }));
       localStorage.setItem('promptcut.language', 'en');
     });
     await page.route('**/api/examples', (route) => route.fulfill({ json: { examples: [] } }));

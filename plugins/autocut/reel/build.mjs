@@ -1,7 +1,7 @@
 /**
  * The reel built: a 1080×1920 film.html from the plan, cut on the song's beat grid. The cold open's flashes cut on the
  * song's clicks (or the reference's own cuts) under the title; each shot then lasts its beats; the clips keep their own sound
- * (never muted: the person mutes them if they like) under the reference's song (a music track, faded out at the end); every clip is graded by a light look (a bundled
+ * (unless the person chose Music reel) under the selected song (a music track, faded out at the end); every clip is graded by a light look (a bundled
  * LUT mixed with no change at the recipe's warmth) and covers the frame whatever its shape. The words are a WebVTT
  * caption track: the title and subtitle over the opening, two small labels on every shot (by the recipe: the clip's
  * recording time on the left, its activity on the right), the ending and the sign-off over the last beats.
@@ -29,8 +29,7 @@ export const onFrame = (t) => Math.floor((Math.round(t * 30) * 1000) / 30) / 100
 const LAST_HOLD = 3;
 
 /**
- * The reference's own shots after its opening, as the new reel's slots: the same song plays from its start, so its cuts
- * fall on the same notes. Slivers under 0.25 s (a whip or a flash frame the scene detection split) join the shot before;
+ * The reference's own shots after its opening, as the new reel's slots, optionally adjusted to the selected song's grid. Slivers under 0.25 s (a whip or a flash frame the scene detection split) join the shot before;
  * the reel ends on the cut nearest the length asked. Null when there are too few shots to follow or they are too long
  * for clips to hold (the beat grid is used then).
  */
@@ -65,16 +64,20 @@ export function reelTiming({ grid, flash, length, songDuration, cuts = null }) {
   const period = grid?.period > 0.2 ? grid.period : 0.6;
   const first = grid?.first >= 0 ? grid.first % period : 0;
   const beat = (k) => r3(first + k * period);
-  const openEnd = flash?.end ?? 0;
-  const flashSlots = flash ? Math.max(0, flash.cuts.length - 1) : 0;
+  const most = Math.min(Number.isFinite(songDuration) && songDuration > 0 ? songDuration - 0.05 : Infinity, 180);
+  // Leave room for a body shot even when the footage is shorter than the reference's opening.
+  const openEnd = flash && flash.end + 0.9 <= most ? flash.end : 0;
+  const flashSlots = openEnd ? Math.max(0, flash.cuts.length - 1) : 0;
   let k0 = 0;
   while (beat(k0) < openEnd + 0.9) k0++;
-  const most = Math.min(Number.isFinite(songDuration) && songDuration > 0 ? songDuration - 0.05 : Infinity, 180);
   let kEnd = Math.round((Math.min(length, most) - first) / period);
   while (kEnd > k0 && beat(kEnd) > most) kEnd--;
   kEnd = Math.max(kEnd, k0 + 3);
   const beats = { period, first, openEnd, flashSlots, k0, kEnd, budget: 2 + kEnd - k0, length: beat(kEnd) };
-  const slots = cuts ? slotsFromCuts(cuts, { openEnd, length, songDuration }) : null;
+  let slots = cuts ? slotsFromCuts(cuts, { openEnd, length, songDuration }) : null;
+  // A very short reference may end before even the first full beat phrase.
+  // Hold one shot to its end instead of extending the video beyond the song.
+  if (!slots && beats.length > most) slots = [[openEnd, r3(most)]];
   if (!slots) return { ...beats, mode: 'beats' };
   return { ...beats, mode: 'cuts', slots, budget: slots.length, length: slots.at(-1)[1] };
 }
@@ -146,6 +149,21 @@ export function twoLines(text, longer = 16) {
   return best < 0 ? t : `${t.slice(0, best)}\n${t.slice(best + 1)}`;
 }
 
+// Match the number of display lines where the new title allows it. Keep
+// whole words together and leave longer copy to the ordinary line wrapper.
+function displayTitle(title, rows) {
+  const words = title.split(/\s+/);
+  if (title.length > 24 || words.some(w => w.length > 10)) return twoLines(title);
+  const lines = [];
+  for (let n = Math.min(rows || 2, words.length); n > 1; n--) {
+    const target = (words.join(' ').length - n + 1) / n;
+    let line = words.shift();
+    while (words.length >= n && line.length + (1 + words[0].length) / 2 < target) line += ' ' + words.shift();
+    lines.push(line);
+  }
+  return [...lines, words.join(' ')].join('\n');
+}
+
 const FONTS = {
   serif: '"New York", "Iowan Old Style", Georgia, serif',
   sans: '"SF Pro Display", "Inter", -apple-system, sans-serif',
@@ -153,14 +171,15 @@ const FONTS = {
 
 /** The caption file's STYLE: small white labels with a soft shadow; the title large in the recipe's font. */
 export function vttStyle(recipe) {
+  const titleInk = recipe.title?.color ?? '#ffffff';
   const colour = recipe.labels?.color ?? '#ffffff';
   return [
     'STYLE',
     `::cue { background: transparent; color: ${colour}; font-family: "SF Pro Text", "Inter", -apple-system, sans-serif;` +
       ' font-size: 34px; font-weight: 500; text-shadow: 0 1px 3px rgba(0,0,0,.7), 0 2px 14px rgba(0,0,0,.55); line-height: 1.2; }',
     recipe.title?.size === 'small'
-      ? `::cue(.title) { color: #ffffff; font-family: ${FONTS[recipe.title?.font] ?? FONTS.serif}; font-size: 58px; font-weight: 500; line-height: 1.15; }`
-      : `::cue(.title) { color: #ffffff; font-family: ${FONTS[recipe.title?.font] ?? FONTS.serif}; font-size: 112px; font-weight: 400; letter-spacing: -1px; line-height: 0.95; }`,
+      ? `::cue(.title) { color: ${titleInk}; font-family: ${FONTS[recipe.title?.font] ?? FONTS.serif}; font-size: 58px; font-weight: 500; line-height: 1.15; }`
+      : `::cue(.title) { color: ${titleInk}; font-family: ${FONTS[recipe.title?.font] ?? FONTS.serif}; font-size: ${recipe.title?.stacked ? 138 : 112}px; font-weight: ${recipe.title?.stacked && recipe.title.font === 'sans' ? 750 : 400}; letter-spacing: -1px; line-height: 0.95; }`,
     '::cue(.clock) { font-family: "SF Mono", Menlo, monospace; font-size: 60px; font-weight: 300; letter-spacing: 3px; }',
     '::cue(.what) { font-size: 38px; font-weight: 700; }',
     '::cue(.sub) { color: #ffffff; font-size: 34px; font-weight: 500; }',
@@ -169,10 +188,49 @@ export function vttStyle(recipe) {
 }
 
 /**
+ * A sparse plan can exhaust a take and fall back to its beginning. Fit the
+ * repeated ranges against the final frame-snapped cuts, including the last
+ * hold. Leave distinct choices alone, even when intentionally out of order.
+ * Opening flashes are separate excerpts and can preview a later shot.
+ */
+function separateRepeats(placed, videos) {
+  const groups = new Map();
+  const firstShot = videos.length - placed.length;
+  for (const [i, shot] of placed.entries()) {
+    if (shot.clip.kind === 'still') continue;
+    const video = videos[firstShot + i];
+    shot.from = video.time[0];
+    const group = groups.get(video.src) ?? [];
+    group.push({ shot, video });
+    groups.set(video.src, group);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const ordered = [...group].sort((a, b) => a.video.time[0] - b.video.time[0]);
+    if (!ordered.some(({ video }, i) => i && ordered[i - 1].video.time[1] > video.time[0])) continue;
+    const span = group.reduce((total, { shot }) => total + shot.end - shot.at, 0);
+    const room = group[0].shot.clip.duration - 0.03;
+    // Never slow the entire take below half speed just to meet a length target.
+    if (room < span * 0.5) continue;
+    const speed = Math.min(1, Math.floor(1000 * room / span) / 1000);
+    const gap = Math.min(0.3, Math.max(0, (room - span * speed) / (group.length - 1)));
+    let from = 0;
+    for (const { shot, video } of group) {
+      const end = from + (shot.end - shot.at) * speed;
+      shot.from = r3(from);
+      video.time = [shot.from, r3(end)];
+      if (speed < 1) video.speed = speed;
+      else delete video.speed;
+      from = end + gap;
+    }
+  }
+}
+
+/**
  * The film and its captions from the plan (see the top of this file). `clips`: the studied clips by id. Returns the
  * film's value, the WebVTT text, and what was placed.
  */
-export function buildReel({ plan, recipe, timing, flash, clips, song, lut, refCuts = null, flip = new Set(), captions = 'captions/reel.vtt' }) {
+export function buildReel({ plan, recipe, timing, flash, clips, song, musicOnly = false, lut, refCuts = null, flip = new Set(), captions = 'captions/reel.vtt' }) {
   const { period, first, k0, kEnd } = timing;
   const beat = (k) => r3(first + k * period);
   const lower = (t, on) => (on ? String(t ?? '').toLowerCase() : String(t ?? ''));
@@ -240,33 +298,42 @@ export function buildReel({ plan, recipe, timing, flash, clips, song, lut, refCu
   }
   const total = r3(at);
   if (!placed.length) throw new HttpError(422, 'The plan placed no shots.');
+  separateRepeats(placed, videos);
 
   /* the words */
   const cues = [];
   const cue = (a, b, settings, words) => { if (b - a >= 0.2 && String(words).trim()) cues.push({ a: r3(a), b: r3(b), settings, words }); };
   /* the title for as many of the reference's shots as it shows on (to the reel's next cut), else over the first beats */
-  const refEdges = refCuts ? [0, ...refCuts] : null;
+  // With a continuous reference there is no first cut. Frame zero is
+  // the start of the title, never its end.
+  const refEdges = refCuts?.length ? [0, ...refCuts] : null;
   const shown = recipe.title?.shots > 0 && refEdges ? refEdges[Math.min(recipe.title.shots, refEdges.length - 1)] : null;
   const reelEdges = [...(flash && plan.flashes.length ? flash.cuts.slice(1).map(onFrame) : []), timing.openEnd, ...placed.map((s) => s.end)].sort((p, q) => p - q);
-  const titleEnd = r3(Math.min(shown != null ? (reelEdges.find((t) => t >= shown - 0.05) ?? beat(k0 + 3)) : beat(k0 + 3), total - (plan.ending ? 2 : 0.3)));
+  const hold = recipe.title?.measured ? Math.min(3, total * .35) : total;
+  const edge = shown > 0 ? reelEdges.find(t => t >= Math.max(.2, shown - .05)) : null;
+  const titleEnd = r3(Math.min(hold, edge ?? beat(k0 + 3), total - (plan.ending ? 2 : .3)));
   const titleCase = recipe.title?.case !== 'as-is';
   if (plan.title) {
     const small = recipe.title?.size === 'small';
     const tLine = recipe.title?.line ?? 38;
     const where = recipe.title?.align === 'left' ? 'position:8% align:start size:84%' : 'position:50% align:center size:90%';
-    const words = small ? lower(plan.title, titleCase) : twoLines(lower(plan.title, titleCase));
-    cue(0, titleEnd, `line:${tLine}% ${where}`, `<c.title>${escapeCue(words)}</c>`);
+    const title = lower(plan.title, titleCase);
+    const words = recipe.title?.stacked ? displayTitle(title, recipe.title.rows) : small ? title : twoLines(title);
+    const margin = 3 + words.split('\n').length * (small ? 2 : 4);
+    const anchor = recipe.title?.measured ? `${Math.max(margin,Math.min(100-margin,tLine))}%,center` : `${tLine}%`;
+    cue(0, titleEnd, `line:${anchor} ${where}`, `<c.title>${escapeCue(words)}</c>`);
     if (plan.subtitle && recipe.title?.subtitle !== false) cue(0, titleEnd, `line:${Math.min(85, tLine + (small ? 5 : 14))}% ${where}`, `<c.sub>${escapeCue(lower(plan.subtitle, titleCase))}</c>`);
   }
   const labelCase = recipe.labels?.case !== 'as-is';
   const line = recipe.labels?.line ?? 62;
   const clock = recipe.labels?.clock ?? '12h';
-  const side = (what, s) => (what === 'time' ? (s.clip.created ? clockLabel(new Date(new Date(s.clip.created).getTime() + s.from * 1000), clock) : '')
+  const side = (what, s) => (what === 'time' ? (s.clip.created && s.clip.createdFrom !== 'file' ? clockLabel(new Date(new Date(s.clip.created).getTime() + s.from * 1000), clock)
+      : recipe.labels.elapsedIfUnknown ? '+' + Math.floor(s.at / 60) + ':' + String(Math.floor(s.at % 60)).padStart(2, '0') : '')
     : what === 'activity' || what === 'place' ? lower(s.activity, labelCase) : '');
   /* one label for a run of shots that say the same (a jump cut's two parts), none under the title */
   const labels = [];
   for (const s of placed) {
-    const left = side(recipe.labels?.left ?? 'time', s), right = side(recipe.labels?.right ?? 'activity', s);
+    const left = side(recipe.labels?.left ?? 'none', s), right = side(recipe.labels?.right ?? 'none', s);
     const prev = labels.at(-1);
     if (prev && prev.clipId === s.clip.id && prev.right === right) { prev.b = s.end; continue; }
     labels.push({ a: s.at, b: s.end, left, right, clipId: s.clip.id });
@@ -282,11 +349,15 @@ export function buildReel({ plan, recipe, timing, flash, clips, song, lut, refCu
       /* centred, one above the other: a time over its activity, the time the larger */
       const top = recipe.labels?.left === 'time' ? l.left : l.right, under = recipe.labels?.left === 'time' ? l.right : l.left;
       const timeTop = (recipe.labels?.left === 'time' || recipe.labels?.right === 'time');
-      cue(a, b, `line:${line}% position:50% align:center size:80%`, timeTop ? `<c.clock>${escapeCue(top)}</c>` : escapeCue(top));
-      cue(a, b, `line:${Math.min(90, line + 4)}% position:50% align:center size:80%`, `<c.what>${escapeCue(under)}</c>`);
+      if (top) cue(a, b, `line:${line}% position:50% align:center size:80%`, timeTop ? `<c.clock>${escapeCue(top)}</c>` : escapeCue(top));
+      if (under) cue(a, b, `line:${Math.min(90, line + 4)}% position:50% align:center size:80%`, `<c.what>${escapeCue(under)}</c>`);
       continue;
     }
     /* a pair either side of the middle, a small gap between: close enough to read as one line, not lost at the edges */
+    if (recipe.labels.elapsedIfUnknown && (!l.left || !l.right)) {
+      cue(a, b, `line:${line}% position:50% align:center size:80%`, escapeCue(l.left || l.right));
+      continue;
+    }
     cue(a, b, `line:${line}% position:45% align:end size:42%`, escapeCue(l.left));
     cue(a, b, `line:${line}% position:55% align:start size:42%`, escapeCue(l.right));
   }
@@ -295,14 +366,14 @@ export function buildReel({ plan, recipe, timing, flash, clips, song, lut, refCu
   cues.sort((p, q) => p.a - q.a || p.b - q.b);
   const vtt = ['WEBVTT', '', vttStyle(recipe), '', ...cues.flatMap((c, i) => [`c${i + 1}`, `${vttTime(c.a)} --> ${vttTime(c.b)} ${c.settings}`, c.words, ''])].join('\n');
 
-  const music = { src: song, id: 'song', at: 0, time: [0, total], volume: MUSIC_VOLUME, overrides: [{ fade: [0, r3(Math.min(1, period * 1.5))] }],
+  const music = { src: song, id: 'song', at: 0, time: [0, total], volume: MUSIC_VOLUME, overrides: [{ fade: [0, r3(Math.min(1, period * 1.5, total))] }],
     attrs: { 'data-sound-role': 'music' } };
   const value = {
     stage: { ...STAGE },
     tracks: [
-      { clips: [], captions: { src: captions, kind: 'captions', label: 'Labels' }, attrs: { title: 'Labels', [REEL]: 'labels' } },
-      { clips: videos, attrs: { title: 'Video', [REEL]: 'video' } },
-      { clips: [music], attrs: { title: 'Music', [REEL]: 'music' } },
+      ...(cues.length ? [{ clips: [], captions: { src: captions, kind: 'captions', label: 'Labels' }, attrs: { title: 'Labels', [REEL]: 'labels' } }] : []),
+      { clips: videos, ...(musicOnly ? { muted: true } : {}), attrs: { title: 'Video', [REEL]: 'video' } },
+      ...(song ? [{ clips: [music], attrs: { title: 'Music', [REEL]: 'music' } }] : []),
     ],
   };
   const brand = placed.filter((s) => s.brand).reduce((sum, s) => sum + (s.end - s.at), 0);
@@ -340,17 +411,21 @@ export const hasClips = (value) => Boolean(value?.tracks?.some((t) => t.clips.le
  * The built reel written to the project: its captions file, then film.html (refused over a film with clips unless
  * `replace`). Returns the change for the history (null when nothing changed).
  */
-export async function writeReel(root, built, { replace = false, captions = 'captions/reel.vtt' } = {}) {
+export async function writeReel(root, built, { replace = false, captions = 'captions/reel.vtt', signal, expectedRev } = {}) {
+  signal?.throwIfAborted();
   const film = await library('film');
   const current = await film.readProjectFilm(root);
   if (!current.value && current.text.trim()) throw new HttpError(409, `film.html does not read: ${current.problems.join('; ')}`);
+  if (expectedRev !== undefined && current.rev !== expectedRev) throw new HttpError(409, 'The timeline changed. Your edit is safe. Start a new project to copy this style.');
   if (hasClips(current.value) && !replace) throw new HttpError(409, 'This project already has an edit. Make the reel in a new project, or ask to replace the edit.');
   /* a reel replacing another gets captions of its own name, so undoing back to the other finds its own words */
-  const vttPath = await writeOwn(root, captions, built.vtt, !hasClips(current.value));
-  if (vttPath !== captions) built.value.tracks[0].captions.src = vttPath;
+  const labels = built.value.tracks.find((track) => track.captions);
+  if (labels) labels.captions.src = await writeOwn(root, captions, built.vtt, !hasClips(current.value));
   const checked = film.readFilm(built.value);
   if (!checked.doc) throw new HttpError(422, `The reel did not make a valid film: ${checked.problems.join('; ')}`);
   return film.changeProjectFilm(root, (_, latest) => {
+    signal?.throwIfAborted();
+    if (latest.rev !== current.rev) throw new HttpError(409, 'The timeline changed while preparing the reel. Your edit is safe.');
     if (hasClips(latest.value) && !replace) throw new HttpError(409, 'This project already has an edit. Make the reel in a new project, or ask to replace the edit.');
     return { value: built.value };
   });

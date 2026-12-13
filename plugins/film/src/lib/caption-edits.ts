@@ -68,7 +68,20 @@ export function withIds(vtt: Vtt): Vtt {
   const taken = new Set(vtt.cues.map((c) => c.id).filter(Boolean));
   let n = 0;
   const next = () => { do n += 1; while (taken.has(`c${n}`)); taken.add(`c${n}`); return `c${n}`; };
-  return { ...vtt, cues: vtt.cues.map((c) => (c.id ? c : { ...c, id: next() })).sort(byStart) };
+  // Imported/recut files can repeat an identifier. It is also the React key
+  // and the edit target. Reserve all real IDs before allocating replacements.
+  const seen = new Set<string>();
+  let result = vtt;
+  const cues = vtt.cues.map(c => {
+    if (c.id && !seen.has(c.id)) { seen.add(c.id); return c; }
+    const id = next();
+    if (c.id && vtt.styles.length) {
+      const style = cueRule(vtt, '::cue(#' + c.id + ')');
+      if (Object.keys(style).length) result = setCueRule(result, '::cue(#' + id + ')', style);
+    }
+    return { ...c, id };
+  }).sort(byStart);
+  return { ...result, cues };
 }
 
 /** An id no cue of the file has. */
@@ -118,6 +131,32 @@ const timeOf = (text: string) => {
   const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?$/.exec(text.trim());
   return m ? Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number((m[4] ?? '0').padEnd(3, '0')) / 1000 : NaN;
 };
+
+/**
+ * A linked picture trim removes speech in [from, to). Use the onset of each word, as splitCue does.
+ * Only handle plain, word-timed lines. Guessing where to cut a translation or a styled span can lose text.
+ * Undefined leaves the ordinary clip linkage in charge. Null removes a line with no speech left.
+ */
+export function trimSpokenCue(text: string, startMs: number, endMs: number, from: number, to: number, ripple: boolean) {
+  const parts = [...text.matchAll(/<(\d[\d:.]*)>([^<]*)/g)];
+  if (!parts.length || parts.map(m => m[0]).join('') !== text) return;
+  const shift = (time: number) => time >= to && ripple ? time - (to - from) : time;
+  const words: string[] = [];
+  let first: number | undefined, last = -1;
+  for (const [, stamp, word] of parts) {
+    const at = Math.round(timeOf(stamp!) * 1000);
+    if (!Number.isFinite(at) || at < startMs || at >= endMs || at < last || !word!.trim()) return;
+    last = at;
+    if (at >= from && at < to) continue;
+    first ??= shift(at);
+    words.push(`<${vttTime(shift(at) / 1000)}>${word}`);
+  }
+  if (first == null) return null;
+  const start = startMs < from ? startMs : first;
+  const end = endMs <= to ? from : shift(endMs);
+  if (end - start < MIN_CUE_S * 1000) return null;
+  return { startMs: start, endMs: end, timedText: words.join('').trimEnd() };
+}
 
 /** One edge of a cue dragged to `at` (s): kept inside its room and at least MIN_CUE_S long; neighbors reached cut short. */
 export function retimeCue(vtt: Vtt, id: string, edge: 'start' | 'end', at: number): Vtt {

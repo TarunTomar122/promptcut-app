@@ -13,7 +13,7 @@ import { assetClipElement, assetClipKindOf, dropDurMsOf, insertPointOn, magnetOn
 import { type Op } from '@promptcut/film/page';
 import type { ResourceDragItem } from 'promptcut/studio';
 
-export type PlaceFile = Pick<ResourceDragItem, 'path' | 'kind' | 'durationMs' | 'endless' | 'reflows' | 'w' | 'h'>;
+export type PlaceFile = Pick<ResourceDragItem, 'path' | 'kind' | 'durationMs' | 'soundRole' | 'endless' | 'reflows' | 'w' | 'h'>;
 
 /** A part of the file, in its own ms (the source viewer's in and out). */
 export type SourceRange = { inMs: number; outMs: number };

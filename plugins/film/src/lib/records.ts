@@ -48,10 +48,10 @@ export type Op =
   | { op: 'uncaptions'; src: string }
   | { op: 'props'; edits: PropEdit[] }
   | { op: 'stage'; w: number; h: number }
-  | { op: 'fields'; clip: string; fields: Record<string, unknown> }
+  | { op: 'fields'; clip: string; fields: Record<string, unknown>; overridesFrom?: unknown[] }
   | { op: 'keyframes'; set: Record<string, string | null> };
 
 /** A value a clip's property takes (null removes it). */
 export type PropValue = number | string | boolean | readonly number[] | Record<string, unknown> | null;
 /** One property of one clip, by the clip's id (see plugins/film/server/ops.mjs). */
-export type PropEdit = { clip: string; prop: string; value: PropValue };
+export type PropEdit = { clip: string; prop: string; value: PropValue; overridesFrom?: unknown[] };

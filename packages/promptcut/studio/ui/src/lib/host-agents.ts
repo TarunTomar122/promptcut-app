@@ -1,23 +1,56 @@
 import React from 'react';
 import { studioHost, type HostAgent } from './host';
 
-export function useHostAgents(): HostAgent[] | null {
+export function useHostAgents() {
   const [agents, setAgents] = React.useState<HostAgent[] | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const [refreshing, setRefreshing] = React.useState(false);
+  const refresh = React.useRef<() => void>(() => {});
   React.useEffect(() => {
     const host = studioHost?.agents;
-    if (!host) return undefined;
-    let live = true;
+    if (!host) return;
     let revision = 0;
-    const read = (ask: () => Promise<HostAgent[]>) => {
-      const started = revision;
-      void ask().then((list) => { if (live && revision === started) setAgents(list); }).catch(() => {});
+    let active = 0;
+    let manual = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const show = (list: HostAgent[]) => {
+      setAgents(list);
+      setFailed(!list.length);
     };
-    const stop = host.onChange((list) => { revision++; if (live) setAgents(list); });
-    read(() => host.list());
-    /* a sign-in finished in Terminal: coming back is the moment to look again */
-    const onFocus = () => read(() => host.list());
+    const read = (explicit = false) => {
+      if (manual) return;
+      const id = ++active;
+      const started = revision;
+      manual = explicit;
+      if (explicit) setRefreshing(true);
+      clearTimeout(timer);
+      const finish = (list?: HostAgent[]) => {
+        if (id !== active) return;
+        active++;
+        clearTimeout(timer);
+        manual = false;
+        setRefreshing(false);
+        // An event from the desktop is newer than the original snapshot.
+        if (started !== revision) return;
+        if (list) show(list);
+        else setFailed(true);
+      };
+      timer = setTimeout(finish, 10_000);
+      const request = explicit && host.refresh ? host.refresh() : host.list();
+      void request.then(finish, () => finish());
+    };
+    const stop = host.onChange((list) => { revision++; show(list); });
+    refresh.current = () => read(true);
+    read();
+    // A sign-in may have finished in Terminal while the app was in the background.
+    const onFocus = () => read();
     window.addEventListener('focus', onFocus);
-    return () => { live = false; stop(); window.removeEventListener('focus', onFocus); };
+    return () => {
+      active++;
+      clearTimeout(timer);
+      window.removeEventListener('focus', onFocus);
+      stop();
+    };
   }, []);
-  return agents;
+  return { agents, failed, refreshing, refresh: () => refresh.current() };
 }

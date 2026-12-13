@@ -121,3 +121,103 @@
 .tileSound { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 8px;
   background: color-mix(in srgb, var(--accent) 16%, var(--bg-raised)); color: color-mix(in srgb, var(--accent) 70%, var(--text)); }
 .tileSound small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--text-muted); }
+
+/* Keep the reference, footage and actions aligned when the editor window narrows. */
+.referenceTitle { font-size: 13px; font-weight: 600; }
+/* Preserve the whole reference frame so a portrait and a landscape clip are easy to tell apart. */
+.referenceFile {
+  display: flex; gap: 12px; align-items: center; min-width: 0; padding-right: 8px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 9px; color: var(--text-muted);
+}
+.referenceThumb { position: relative; flex: none; display: grid; place-items: center; width: 100px; height: 56px; background: #111318; color: #aeafb3; }
+.referenceThumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.referenceInfo { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.referenceInfo .chipName { font-weight: 500; }
+.referenceFile button { flex: none; display: grid; place-items: center; height: 28px; border-radius: 6px; }
+.referenceFile button:not(:disabled):hover { background: var(--bg-hover); color: var(--text); }
+.changeReference { padding-inline: 8px; font-size: 12px; font-weight: 600; color: var(--text); }
+.removeReference { width: 28px; }
+@media (max-height: 640px), (max-width: 540px) {
+  .referenceFile { gap: 8px; }
+  .referenceThumb { width: 78px; height: 44px; }
+}
+.copyFlow > footer { position: sticky; bottom: 0; z-index: 1; background: var(--bg-raised); }
+.copyFlow > footer button { flex: none; }
+.copyFlow .footError { overflow-wrap: anywhere; }
+@media (max-height: 640px) {
+  .copyFlow > button:not(.close) { min-height: 0; padding-block: 14px; gap: 4px; }
+  .copyFlow > div:first-of-type { padding-block: 18px 12px; }
+}
+@media (max-width: 720px) {
+  .copyFlow > div:not(:first-of-type) { margin-inline: 20px; }
+  .copyFlow > footer { padding-inline: 20px; }
+  .copyFlow .linkRow { flex-wrap: wrap; }
+  .copyFlow .input { flex-basis: 210px; }
+}
+@media (max-width: 510px) {
+  .copyFlow > footer { flex-wrap: wrap; justify-content: flex-end; }
+  .copyFlow > footer > span { flex-basis: 100%; }
+  .copyFlow .or { display: none; }
+}
+
+/* Keep the source name readable when there is just one clip. */
+.tilePlaceholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); }
+.tile video { position: relative; }
+.tile[data-single] {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; aspect-ratio: auto;
+  min-width: 0; height: 76px; padding-right: 10px; background: var(--bg-raised);
+}
+.tile[data-single] :is(video, img, .tilePlaceholder) { width: 112px; flex: none; height: 76px; }
+.tile[data-single] .tileTime { position: static; flex: none; background: none; color: var(--text-muted); padding: 0; font-size: 12px; }
+.tile[data-single] .tileOff { position: static; flex: none; width: 26px; height: 26px; opacity: 1; color: var(--text-muted); background: transparent; }
+.tile[data-single] .tileOff:hover { background: var(--bg-hover); color: var(--text); }
+.singleName { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+
+.recovery { padding: 28px; max-width: 480px; }
+.recovery h1 { margin: 0 0 8px; color: var(--text); font-size: 21px; font-weight: 600; }
+.recovery p { margin: 0 0 24px; font-size: 14px; color: var(--text-muted); line-height: 1.5; }
+.recovery .actions { padding: 0; justify-content: flex-end; border: 0; }
+.dialog[open]:has(> .recovery) { width: min(480px, calc(100vw - 40px)); height: fit-content; max-height: calc(100vh - 40px); overflow-y: auto; }
+
+.editChoice { margin: 15px 36px 16px; display: grid; gap: 7px; }
+.editChoice:has(+ div) { margin-bottom: 0; }
+.editChoice fieldset { margin: 0; padding: 0; border: 0; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.editChoice legend { float: left; margin-right: 12px; font-size: 13px; font-weight: 600; }
+.editChoice label { position: relative; cursor: pointer; }
+.editChoice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.editChoice span {
+  display: block; padding: 6px 11px; border-radius: 7px; font-size: 12.5px; font-weight: 550;
+  color: var(--text-muted); background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.editChoice label:hover span { color: var(--text); }
+.editChoice input:checked + span {
+  color: color-mix(in srgb, var(--accent) 76%, var(--text)); background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.editChoice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.editChoice p { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--text-muted); }
+@media (max-width: 470px) {
+  .editChoice fieldset { flex-wrap: wrap; }
+  .editChoice legend { float: none; margin-bottom: 6px; }
+  .editChoice span { padding: 6px 8px; }
+}
+
+.dialog[open]:has(> .copyFlow) { scroll-padding-bottom: 80px; }
+.copyFlow :is(input, select, textarea, button) { scroll-margin-block: 8px; }
+@media (max-height: 680px) {
+  .copyFlow[data-brief] .tile:not([data-single]) { aspect-ratio: auto; height: 54px; }
+  .copyFlow[data-brief] .tile[data-single],
+  .copyFlow[data-brief] .tile[data-single] :is(video, img, .tilePlaceholder) { height: 54px; }
+  .copyFlow[data-brief] .tile[data-single] :is(video, img, .tilePlaceholder) { width: 90px; }
+  .copyFlow[data-brief] .textarea { min-height: 58px; }
+  .copyFlow[data-brief] .editChoice { margin-top: 10px; gap: 5px; }
+  .copyFlow[data-brief] > footer { padding-block: 9px; }
+  .copyFlow[data-brief] > div:first-of-type p { display: none; }
+}
+@media (max-width: 510px) {
+  .dialog[open]:has(> .copyFlow) { scroll-padding-bottom: 125px; }
+  .briefRow { flex-wrap: wrap; }
+}
+
+.soundtrack { display: flex; align-items: center; gap: 14px; font-size: 13px; font-weight: 550; }
+.soundtrack select { padding: 5px 8px; background: var(--bg-raised); color: var(--text); border: 1px solid var(--border); border-radius: 7px; }

@@ -15,6 +15,7 @@ import { copyFile, cp, link, lstat, mkdir, readFile, readdir, readlink, rename, 
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { eachLimited } from './clone.mjs';
 import { projectMarks, projectParts } from '../../src/project-folder.mjs';
 import { clipKind } from '../../src/media-kind.mjs';
 import { savedRoot, libraryRoot } from '../../src/locations.mjs';
@@ -212,19 +213,40 @@ export async function listFiles(root) {
   const pages = [];
   /** @type {Record<string, { to: string, missing?: true }>} */
   const links = {};
-  const references = mediaReferences(root);
+  // A reference belongs to one directory. Avoid resolving every alias
+  // again at every level of a large media tree.
+  /** @type {Map<string, ReturnType<typeof mediaReferences>>} */
+  const byDirectory = new Map();
+  for (const ref of mediaReferences(root)) {
+    const dir = dirname(join(root, ...ref.name.split('/')));
+    const group = byDirectory.get(dir);
+    if (group) group.push(ref);
+    else byDirectory.set(dir, [ref]);
+  }
 
   async function walk(/** @type {string} */ dir, /** @type {number} */ depth, /** @type {boolean} */ media, logical = dir) {
     let entries;
     try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+    // Only probe files that can appear in the result. Preserve directory
+    // order for equal numeric names, regardless of which stat finishes first.
+    const regular = entries.filter(e => e.isFile() && !e.name.startsWith('.')
+      && (media ? !e.name.endsWith(SOURCE_SUFFIX) : /\.html?$/i.test(e.name)));
+    /** @type {Map<string, import('node:fs').Stats>} */
+    const metadata = new Map();
+    await eachLimited(regular, 12, async (entry) => {
+      const info = await stat(join(dir, entry.name)).catch(() => null);
+      if (info) metadata.set(entry.name, info);
+    });
+    const parent = posix(relative(root, logical));
+    const prefix = parent ? parent + '/' : '';
     for (const entry of entries) {
       if (media && logical === dir && entry.name === KEEP && entry.isFile()) made.push(posix(relative(root, dir)));
       if (entry.name.startsWith('.') || (media && entry.name.endsWith(SOURCE_SUFFIX))) continue;
-      const abs = join(dir, entry.name);
-      const rel = posix(relative(root, join(logical, entry.name)));
+      const rel = prefix + entry.name;
       /* a link the person made to media kept elsewhere: followed to a place they linked; one that leads nowhere (a
          NAS that is off), or out of the project to a place they never linked (a project from elsewhere), is missing */
       if (media && entry.isSymbolicLink()) {
+        const abs = join(dir, entry.name);
         const to = await readlink(abs).catch(() => '');
         const permitted = logical === dir ? readableLink(root, abs) : Boolean(referenceSource(root, join(logical, entry.name)));
         const info = permitted ? await stat(abs).catch(() => null) : null;
@@ -237,12 +259,12 @@ export async function listFiles(root) {
         continue;
       }
       if (entry.isDirectory()) {
+        const abs = join(dir, entry.name);
         if (media) { folders.push(rel); if (depth < 8) await walk(abs, depth + 1, true, join(logical, entry.name)); }
         else if (!SKIP.has(entry.name) && depth < 3) await walk(abs, depth + 1, false);
         continue;
       }
-      if (!entry.isFile()) continue;
-      const info = await stat(abs).catch(() => null);
+      const info = metadata.get(entry.name);
       if (!info) continue;
       if (media) files.push({ path: rel, kind: kindOf(entry.name), size: info.size, mtime: Math.round(info.mtimeMs), added: Math.round(info.mtimeMs) });
       /* what a plugin opens (film.html, the edit's) is the project's own, not one of its pages; one in a part of the
@@ -252,9 +274,9 @@ export async function listFiles(root) {
         pages.push({ path: rel, size: info.size, mtime: Math.round(info.mtimeMs), ...(part ? { part: true } : {}) });
       }
     }
-    if (media && logical === dir) for (const ref of references) {
+    if (media && logical === dir) for (const ref of byDirectory.get(dir) ?? []) {
       const alias = join(root, ...ref.name.split('/'));
-      if (dirname(alias) !== dir || lstatSync(alias, { throwIfNoEntry: false })) continue;
+      if (lstatSync(alias, { throwIfNoEntry: false })) continue;
       const source = referenceSource(root, alias);
       const info = source ? await stat(source).catch(() => null) : null;
       links[ref.name] = { to: ref.to, ...(info ? {} : { missing: true }) };
@@ -266,7 +288,8 @@ export async function listFiles(root) {
   }
   await walk(join(root, ASSETS), 0, true);
   await walk(root, 0, false);
-  const sort = (/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => a.path.localeCompare(b.path, undefined, { numeric: true });
+  const compare = new Intl.Collator(undefined, { numeric: true }).compare;
+  const sort = (/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => compare(a.path, b.path);
   return { files: files.sort(sort), folders: folders.sort(), made: made.sort(), pages: pages.sort(sort), links };
 }
 

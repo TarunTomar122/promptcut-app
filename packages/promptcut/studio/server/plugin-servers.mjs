@@ -22,6 +22,7 @@
  *                            outside the project or in its `.promptcut/`
  *   readable(root, rel)      the same, to read it: a linked file is followed to where it is kept
  *   emit(root, data)         told to the pages showing the project at `root`, as `{ type: 'plugin', plugin: id, data }`
+ *   onAction(name, context)  run this built-in write with Studio’s project state and undo history
  *   projectCoverChanged(id)  tell open Studio pages to read a project's cover again
  *                            on its stream of events (the editor's lib/plugin-api `events`)
  *   prefs()                  Studio's preferences (prefs.mjs), to read
@@ -49,6 +50,7 @@
  * stopped when the plugin is turned off.
  */
 import { existsSync } from 'node:fs';
+import { runAction } from '../../src/actions.mjs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pluginStates, pluginsDir } from '../../src/plugins.mjs';
@@ -60,6 +62,8 @@ import { readPrefs } from './prefs.mjs';
 import { projectMissing } from './project-presence.mjs';
 import { projectById } from './projects.mjs';
 
+/** @typedef {(root: string) => object} ActionContext */
+
 /** The file of a plugin that brings server code. */
 export const PLUGIN_SERVER = 'server.mjs';
 
@@ -70,6 +74,7 @@ export const PLUGIN_SERVER = 'server.mjs';
  *   project: (id: string) => Promise<{ id: string, name: string, path: string }>,
  *   inside: typeof inside, readable: typeof readable,
  *   emit: (root: string, data: unknown) => void,
+ *   onAction?: (name: string, handler: ActionContext) => void,
  *   projectCoverChanged: (id: string) => void,
  *   prefs: typeof readPrefs,
  *   translator: (root: string) => ReturnType<typeof import('./get.mjs').subtitleTranslator>,
@@ -115,6 +120,8 @@ export function createPluginServers({ emit, projectCoverChanged, translator, tra
   /** each plugin's routes, once its default export was called (null: it brings no server code) */
   /** @type {Map<string, Promise<PluginRoute[] | null>>} */
   const loaded = new Map();
+  /** @type {Map<string, ActionContext>} */
+  const handlers = new Map();
 
   /** @param {string} id @returns {PluginStudio} */
   const studioFor = (id) => {
@@ -127,6 +134,7 @@ export function createPluginServers({ emit, projectCoverChanged, translator, tra
         return { id: found, name, path };
       },
       inside, readable,
+      onAction: (name, handler) => { handlers.set(`${id}.${name}`, handler); },
       emit: (root, data) => emit(root, { type: 'plugin', plugin: id, data }),
       projectCoverChanged,
       prefs: readPrefs,
@@ -160,7 +168,18 @@ export function createPluginServers({ emit, projectCoverChanged, translator, tra
     return routes;
   };
 
+  // A registered first-party write shares the same film revision queue as the
+  // timeline. All writes still go through runAction validation and confirmation.
+  /** @type {typeof runAction} */
+  const invoke = async (action, input, context) => {
+    if (!action.own || action.effects !== 'write' || !context?.project) return runAction(action, input, context);
+    await load(action.plugin);
+    const handler = handlers.get(action.id);
+    return runAction(action, input, handler ? { ...context, apart: false, studio: handler(context.project) } : context);
+  };
+
   return {
+    invoke,
     /**
      * Answer `/api/plugins/<id>/<parts…>`: the route of a plugin that is on, else 404.
      * `always`: answered whether or not it is on (a route the edit itself uses: server.mjs says which).

@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { CLIPS_NOTE, SPEECH_NOTE, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
 import { writeAtomic } from 'promptcut/kernel/server/atomic';
 import { CONNECT_TRANSLATOR, filmCaptions, readSubtitleStyle } from './captions.mjs';
-import { editProjectFilm, readProjectFilm } from './film.mjs';
+import { editProjectFilm, readProjectSnapshot } from './film.mjs';
 import { FILM_SUBTITLE_DEFAULT, filmSubtitleShown, isFilmSubtitleLanguage, subtitleStyleVtt } from './film-subtitle.mjs';
 
 export { subtitleStyleVtt };
@@ -231,7 +231,7 @@ async function subtitlesTrack(root, name, clips = null) {
  * @returns {Promise<{ made?: string, updated?: string }>}
  */
 export async function syncSpeechCaptions(root, { name, label }) {
-  const doc = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ ((await readProjectFilm(root)).doc);
+  const doc = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ ((await readProjectSnapshot(root)).doc);
   if (!doc) return {};
   const read = async (/** @type {string} */ src) => {
     const text = await readFile(join(root, src), 'utf8').catch(() => null);

@@ -206,7 +206,7 @@ export function captionVtt(words, plan, preset, offset) {
   return placedCaptionVtt(keptWords(words, plan), plan.duration_after, preset, offset);
 }
 
-export function timelineCaptionVtt(film, clips, words, sourceFrom, sourceLength, preset) {
+export function timelineCaptionVtt(film, clips, words, sourceFrom, sourceLength, preset, type) {
   let duration = 0;
   const placed = [];
   /* each clip looks only at the words near the part of the take it plays (a word's middle is inside its own span; a
@@ -227,7 +227,7 @@ export function timelineCaptionVtt(film, clips, words, sourceFrom, sourceLength,
     }
   }
   placed.sort((a, b) => a.start - b.start);
-  return placedCaptionVtt(placed, duration, preset, 0);
+  return placedCaptionVtt(placed, duration, preset, 0, type);
 }
 
 /**
@@ -291,12 +291,20 @@ export function mergeCaptionVtt(there, fresh, words) {
   const used = new Set(kept.map((cue) => cue.id));
   let n = 0;
   const free = () => { do n += 1; while (used.has(`c${n}`)); used.add(`c${n}`); return `c${n}`; };
-  const settings = was.cues[0]?.settings;
+  const settings = was.cues.find((cue) => !cue.text.includes('<c.opening>'))?.settings;
   const cues = [...kept, ...added.map((f) => ({ ...f, id: free(), ...(settings ? { settings } : {}) }))].sort((a, b) => a.start - b.start);
   return writeVtt({ ...was, cues });
 }
 
-function placedCaptionVtt(words, duration, preset, offset) {
+// Only bounded measurements cross from reference analysis into a cue stylesheet.
+function typography(type) {
+  const color = /^#[a-f0-9]{6}$/i.test(type.color) ? ' color: ' + type.color + ';' : '';
+  const font = type.font === 'serif' ? ' font-family: Georgia, serif;' : type.font === 'sans' ? ' font-family: system-ui, sans-serif;' : '';
+  const size = Number.isFinite(type.height) ? ' font-size: ' + Math.max(2.5, Math.min(6, type.height)) + 'vh;' : '';
+  return color + font + size;
+}
+
+function placedCaptionVtt(words, duration, preset, offset, type = {}) {
   const kept = words.filter((word) => !isFiller(word.text));
   if (!kept.length) return null;
   const { chars, css } = CAPTIONS[preset];
@@ -318,18 +326,33 @@ function placedCaptionVtt(words, duration, preset, offset) {
       const start = Math.max(0, part.startMs / 1000);
       const end = Math.min(duration, Math.max(start + 0.15, part.endMs / 1000));
       const times = (part.marks ?? []).map((m) => ({ index: m.index, at: Math.min(end, Math.max(start, m.startMs / 1000)) + offset }));
+      // Use the creator's own first phrase, only when the reference opens with display type.
+      const opening = !cues.length && start < 1.5 && Number.isFinite(type.opening?.line);
+      const at = opening ? type.opening.line : type.line;
+      const line = Number.isFinite(at) ? Math.round(Math.max(10, Math.min(90, at))) : 90;
+      // OCR and the reference editor report the centre of the text.
+      // WebVTT defaults a percentage line to the top of the cue box.
+      const anchor = Number.isFinite(at) ? ',center' : '';
+      const center = !opening && Number.isFinite(type.center) ? Math.max(25, Math.min(75, Math.round(type.center))) : 50;
+      const width = Math.min(86, 2 * Math.min(center, 100 - center) - 6);
+      const words = captionText(part.text, opening ? 'quiet' : preset, times);
       if (end > start) cues.push({ id: `c${cues.length + 1}`, start: start + offset, end: end + offset,
-        settings: 'line:90% position:50% align:center size:86%', text: captionText(part.text, preset, times) });
+        settings: `line:${line}%${anchor} position:${center}% align:center size:${width}%`, text: opening ? `<c.opening>${words}</c>` : words });
     }
     phrase = [];
   };
   for (const word of kept) {
-    if (phrase.length && (word.start - phrase.at(-1).end > 0.4 || word.start - phrase[0].start > 7)) flush();
+    if (phrase.length && (type.perWord || word.start - phrase.at(-1).end > 0.4 || word.start - phrase[0].start > 7)) flush();
     phrase.push(word);
     if (/[.!?]["')\]]*$/.test(word.text)) flush();
   }
   flush();
-  for (let i = 0; i + 1 < cues.length; i++) cues[i].end = Math.min(cues[i].end, cues[i + 1].start);
+  for (let i = 0; i + 1 < cues.length; i++) {
+    const next = cues[i + 1].start;
+    cues[i].end = type.perWord && next - cues[i].end < .35 ? next : Math.min(cues[i].end, next);
+  }
   return writeVtt({ header: 'WEBVTT', notes: [], regions: [], cues: cues.filter((cue) => cue.end > cue.start + 0.001),
-    styles: [`::cue { ${css} }${preset === 'bold' ? '\n::cue(.key) { color: #ffe34d; }' : ''}`] });
+    styles: [`::cue { ${css}${typography(type)} }` +
+      (preset === 'bold' && !type.color ? '\n::cue(.key) { color: #ffe34d; }' : '') +
+      (type.opening ? `\n::cue(.opening) { background: transparent; font-weight: 700;${typography({ ...type.opening, height: 5.2 })} }` : '')] });
 }

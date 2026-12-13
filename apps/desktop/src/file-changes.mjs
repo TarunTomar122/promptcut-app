@@ -52,7 +52,7 @@ export const dropHold = (/** @type {string | null} */ hold) => (hold ? rm(hold, 
  * @typedef {{ files: Map<string, Seen>, cut: boolean, kept?: true }} Snapshot
  * @typedef {{ oldStart: number, oldLines: number, newStart: number, newLines: number, lines: string[] }} Hunk
  * @typedef {{ path: string, change: 'added' | 'removed' | 'changed', added?: number, removed?: number,
- *   hunks?: Hunk[], cut?: boolean }} FileChange
+ *   hunks?: Hunk[], cut?: boolean, links?: string[] }} FileChange
  */
 
 /**

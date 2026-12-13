@@ -8,7 +8,7 @@
  * A caption's look is the inspector's (components/CaptionInspector), on the track or the captions picked.
  */
 import React from 'react';
-import { Check, FileText, Plus } from 'lucide-react';
+import { Check, FileText, Loader2, Plus } from 'lucide-react';
 import { FILM_SUBTITLE_LANGUAGES } from '../../server/film-subtitle.mjs';
 import { useLanguage, useT } from 'promptcut/studio/react';
 import { CcMark, FOOT_ROOM, MenuSelect } from 'promptcut/studio/ui';
@@ -36,7 +36,7 @@ export interface CaptionsActions {
   /** Transcribing, or making the tracks, now. */
   making: boolean;
   /** Why the speech with no transcript could not be transcribed; `connect`: no service can transcribe. */
-  problem: { text: string; connect: boolean } | null;
+  problem: { text: string; connect: boolean; downloading?: boolean } | null;
   /** The track of the captions of speech (its badge, V3), and whether they follow the cuts by themselves (not changed by hand). */
   speechTrack: string | null;
   speechAuto: boolean;
@@ -45,7 +45,7 @@ export interface CaptionsActions {
   /** Captions of what the clips with a transcript and the ticked ones say. */
   make: (o: CaptionsMake) => void;
   fromFile: (file: File, o: CaptionsMake) => void;
-  /** Settings › Services, where a transcriber is connected. */
+  /** Open speech setup without discarding the selected clips. */
   connect: () => void;
   /** A caption at the playhead, on `captionTrack` or a new track. */
   addOne: () => void;
@@ -57,9 +57,10 @@ export interface CaptionsActions {
 export type CaptionsSource = 'speech' | 'file' | 'hand';
 
 export function CaptionsPane({ actions, source }: { actions: CaptionsActions; source: CaptionsSource }) {
+  if (source !== 'hand') return <New actions={actions} source={source} />;
   return (
     <div className={`min-h-0 flex-1 overflow-y-auto px-3 pt-3 ${FOOT_ROOM}`}>
-      {source === 'hand' ? <ByHand actions={actions} /> : <New actions={actions} source={source} />}
+      <ByHand actions={actions} />
     </div>
   );
 }
@@ -96,89 +97,108 @@ function New({ actions, source }: { actions: CaptionsActions; source: 'speech' |
     translating ? t('plugin.film.assetDrawer.captionsPlanTranslate').replace('{lang}', languageName) : null,
   ].filter(Boolean);
   const plan = steps.length ? `${t('plugin.film.assetDrawer.captionsPlanLead')}${steps.join(t('plugin.film.assetDrawer.captionsPlanAnd'))}${t('plugin.film.assetDrawer.captionsPlanEnd')}` : '';
-  const go = () => { if (source === 'speech') actions.make(what); else if (file) actions.fromFile(file, what); };
+  const setup = source === 'speech' && problem?.connect && ticked.length > 0;
+  // Keep the selection visible when the checked rows have scrolled out of view.
+  const selection = source === 'speech' && heard.length > 1
+    ? t('plugin.film.assetDrawer.captionsSelection').replace('{count}', String(ready.length + ticked.length)).replace('{total}', String(heard.length))
+    : null;
+  const go = () => {
+    if (making) return;
+    if (setup) actions.connect();
+    else if (source === 'speech') actions.make(what);
+    else if (file) actions.fromFile(file, what);
+  };
+  const buttonLabel = making ? t('plugin.film.timeline.captionsMaking')
+    : !setup ? t('plugin.film.assetDrawer.captionsGo')
+    : problem.downloading ? t('plugin.film.assetDrawer.captionsProgress') : t('plugin.film.assetDrawer.captionsConnect');
   return (
-    <div className="flex flex-col gap-4">
-      {/* the captions of speech made by themselves: where they are, and whether they still follow the cuts */}
-      {source === 'speech' && speechTrack ? (
-        <Notice text={speechAuto ? t('plugin.film.assetDrawer.captionsAutoOn').replace('{track}', speechTrack) : t('plugin.film.assetDrawer.captionsAutoOff').replace('{track}', speechTrack)} />
-      ) : null}
-      {source === 'speech' ? (
-        heard.length ? (
-          <>
-            {/* what has its words already: nothing to choose, used as it is */}
-            {ready.length ? (
-              <Field label={t('plugin.film.assetDrawer.captionsReady')} note={t('plugin.film.assetDrawer.captionsReadyNote')}>
-                <div data-captions-ready="" className="flex flex-col overflow-hidden rounded-md bg-[var(--bg-field)] py-0.5">
-                  {ready.map((h) => (
-                    <div key={h.clipId} className="flex h-7 items-center gap-2 px-2.5 text-[12px]">
-                      <CcMark className="shrink-0 text-[var(--accent)]" />
-                      <span className="min-w-0 flex-1 truncate text-[var(--text)]">{h.name}</span>
-                      <span className="shrink-0 tabular-nums text-[10.5px] text-[var(--text-faint)]">{mmss(h.startMs)}–{mmss(h.endMs)}</span>
-                    </div>
-                  ))}
-                </div>
-              </Field>
-            ) : null}
-            {/* what would have to be heard first: only what is ticked, here or on its clip */}
-            <Field label={t('plugin.film.assetDrawer.captionsWanting')} note={wanting.length ? t('plugin.film.assetDrawer.captionsWantingNote') : undefined}>
-              {wanting.length ? (
-                <div data-captions-wanting="" className="flex flex-col overflow-hidden rounded-md bg-[var(--bg-field)]">
-                  {wanting.map((h) => {
-                    const on = picked.has(h.clipId);
-                    return (
-                      <button key={h.clipId} type="button" role="checkbox" aria-checked={on} onClick={() => actions.pick(h.clipId, !on)}
-                        className="flex h-8 items-center gap-2 px-2.5 text-left text-[12px] hover:bg-[var(--bg-hover)]">
-                        <Box on={on} />
+    <div className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pt-3 ${FOOT_ROOM}`}>
+      <div className="flex min-h-20 shrink flex-col gap-3 overflow-y-auto px-3">
+        {/* the captions of speech made by themselves: where they are, and whether they still follow the cuts */}
+        {source === 'speech' && speechTrack ? (
+          <Notice text={speechAuto ? t('plugin.film.assetDrawer.captionsAutoOn').replace('{track}', speechTrack) : t('plugin.film.assetDrawer.captionsAutoOff').replace('{track}', speechTrack)} />
+        ) : null}
+        {source === 'speech' ? (
+          heard.length ? (
+            <>
+              {/* what has its words already: nothing to choose, used as it is */}
+              {ready.length ? (
+                <Field label={t('plugin.film.assetDrawer.captionsReady')} note={t('plugin.film.assetDrawer.captionsReadyNote')}>
+                  <div data-captions-ready="" className="flex flex-col overflow-hidden rounded-md bg-[var(--bg-field)] py-0.5">
+                    {ready.map((h) => (
+                      <div key={h.clipId} className="flex h-7 items-center gap-2 px-2.5 text-[12px]">
+                        <CcMark className="shrink-0 text-[var(--accent)]" />
                         <span className="min-w-0 flex-1 truncate text-[var(--text)]">{h.name}</span>
                         <span className="shrink-0 tabular-nums text-[10.5px] text-[var(--text-faint)]">{mmss(h.startMs)}–{mmss(h.endMs)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : <p className="text-[11.5px] text-[var(--text-faint)]">{t('plugin.film.assetDrawer.captionsNoneWanting')}</p>}
-            </Field>
-          </>
-        ) : <p className="text-[12px] text-[var(--text-faint)]">{t('plugin.film.assetDrawer.captionsNoSpeech')}</p>
-      ) : (
-        <Field label={t('plugin.film.assetDrawer.captionsFile')} note={t('plugin.film.assetDrawer.captionsFileText')}>
-          <div
-            onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => { e.preventDefault(); setOver(false); const f = fileOf(e.dataTransfer.files); if (f) setFile(f); }}
-            className={`flex flex-col items-center gap-2 rounded-md border border-dashed px-3 py-5 ${over ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]' : 'border-[var(--border-strong)]'}`}
-          >
-            <FileText size={20} strokeWidth={1.6} className={file ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'} />
-            {file ? <span data-captions-file="" className="max-w-full truncate text-[12px] text-[var(--text)]">{file.name}</span> : null}
-            <Quiet onClick={() => input.current?.click()}>{t(file ? 'plugin.film.assetDrawer.captionsFileOther' : 'plugin.film.assetDrawer.captionsFileGo')}</Quiet>
-            <span className="text-[11px] text-[var(--text-faint)]">{t('plugin.film.assetDrawer.captionsFileDrop')}</span>
-          </div>
-          <input ref={input} type="file" accept=".srt,.vtt" hidden
-            onChange={(e) => { const f = fileOf(e.target.files); e.target.value = ''; if (f) setFile(f); }} />
-        </Field>
-      )}
-      {/* what is made: each its own track */}
-      <Field label={t('plugin.film.assetDrawer.captionsMakeWhat')}>
-        <div className="flex flex-col overflow-hidden rounded-md bg-[var(--bg-field)]">
-          <Tick on={original} onClick={() => setOriginal(!original)} label={t('plugin.film.assetDrawer.captionsOriginal')} where={into} />
-          <Tick on={translating} onClick={() => setTranslate(translating ? null : language)} label={t('plugin.film.assetDrawer.captionsTranslated')} where={t('plugin.film.assetDrawer.captionsIntoNew')}>
-            <div className="w-[108px]" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-              <MenuSelect label={t('plugin.film.assetDrawer.captionsTranslateTo')} value={language} groups={[{ choices: languages }]}
-                onPick={(v) => { setLanguage(v); setTranslate(v); }} />
+                      </div>
+                    ))}
+                  </div>
+                </Field>
+              ) : null}
+              {/* what would have to be heard first: only what is ticked, here or on its clip */}
+              {wanting.length ? (
+                <Field label={t('plugin.film.assetDrawer.captionsWanting')} note={wanting.length > 1 ? t('plugin.film.assetDrawer.captionsWantingNote') : undefined}>
+                  <div data-captions-wanting="" className="flex flex-col overflow-hidden rounded-md bg-[var(--bg-field)]">
+                    {wanting.map((h) => {
+                      const on = picked.has(h.clipId);
+                      return (
+                        <button key={h.clipId} type="button" role="checkbox" aria-checked={on} onClick={() => actions.pick(h.clipId, !on)}
+                          className="flex h-8 items-center gap-2 px-2.5 text-left text-[12px] hover:bg-[var(--bg-hover)]">
+                          <Box on={on} />
+                          <span className="min-w-0 flex-1 truncate text-[var(--text)]">{h.name}</span>
+                          <span className="shrink-0 tabular-nums text-[10.5px] text-[var(--text-faint)]">{mmss(h.startMs)}–{mmss(h.endMs)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
+              ) : null}
+            </>
+          ) : <p className="text-[12px] text-[var(--text-faint)]">{t('plugin.film.assetDrawer.captionsNoSpeech')}</p>
+        ) : (
+          <Field label={t('plugin.film.assetDrawer.captionsFile')} note={t('plugin.film.assetDrawer.captionsFileText')}>
+            <div
+              onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
+              onDragLeave={() => setOver(false)}
+              onDrop={(e) => { e.preventDefault(); setOver(false); const f = fileOf(e.dataTransfer.files); if (f) setFile(f); }}
+              className={`flex flex-col items-center gap-2 rounded-md border border-dashed px-3 py-5 ${over ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]' : 'border-[var(--border-strong)]'}`}
+            >
+              <FileText size={20} strokeWidth={1.6} className={file ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'} />
+              {file ? <span data-captions-file="" className="max-w-full truncate text-[12px] text-[var(--text)]">{file.name}</span> : null}
+              <Quiet onClick={() => input.current?.click()}>{t(file ? 'plugin.film.assetDrawer.captionsFileOther' : 'plugin.film.assetDrawer.captionsFileGo')}</Quiet>
+              <span className="text-[11px] text-[var(--text-faint)]">{t('plugin.film.assetDrawer.captionsFileDrop')}</span>
             </div>
-          </Tick>
-        </div>
-      </Field>
-      {problem ? (
-        <Notice warn text={problem.connect ? t('plugin.film.assetDrawer.captionsNoTranscriber') : t('plugin.film.timeline.subtitlesFailed').replace('{error}', problem.text)}
-          action={problem.connect ? { label: t('plugin.film.assetDrawer.captionsConnect'), run: actions.connect } : undefined} />
-      ) : null}
-      <div className="flex flex-col gap-1.5">
-        <button type="button" data-captions-go="" disabled={making || !has || (!original && !translating)} onClick={go}
-          className="h-8 rounded-md bg-[var(--primary)] text-[12.5px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)]">
-          {making ? t('plugin.film.timeline.captionsMaking') : t('plugin.film.assetDrawer.captionsGo')}
+            <input ref={input} type="file" accept=".srt,.vtt" hidden
+              onChange={(e) => { const f = fileOf(e.target.files); e.target.value = ''; if (f) setFile(f); }} />
+          </Field>
+        )}
+        {/* what is made: each its own track */}
+        <Field label={t('plugin.film.assetDrawer.captionsMakeWhat')}>
+          <div className="flex flex-col overflow-hidden rounded-md bg-[var(--bg-field)]">
+            <Tick on={original} onClick={() => setOriginal(!original)} label={t('plugin.film.assetDrawer.captionsOriginal')} where={into} />
+            <Tick on={translating} onClick={() => setTranslate(translating ? null : language)} label={t('plugin.film.assetDrawer.captionsTranslated')} where={t('plugin.film.assetDrawer.captionsIntoNew')}>
+              <div className="w-[108px]" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                <MenuSelect label={t('plugin.film.assetDrawer.captionsTranslateTo')} value={language} groups={[{ choices: languages }]}
+                  onPick={(v) => { setLanguage(v); setTranslate(v); }} />
+              </div>
+            </Tick>
+          </div>
+        </Field>
+      </div>
+      <div className="flex shrink-0 flex-col gap-1.5 px-3">
+        {selection ? <p className="text-[11px] tabular-nums text-[var(--text-muted)]">{selection}</p> : null}
+        {setup ? (
+          <Notice warn={!problem.downloading} text={problem.text || t('plugin.film.assetDrawer.captionsNoTranscriber')} />
+        ) : source === 'speech' && problem && !problem.connect ? (
+          <Notice warn text={t('plugin.film.timeline.subtitlesFailed').replace('{error}', problem.text)} />
+        ) : null}
+        <button type="button" data-captions-go="" disabled={!has || (!original && !translating)} onClick={go}
+          aria-disabled={making || !has || (!original && !translating)} aria-busy={making}
+          className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-[var(--primary)] text-[12.5px] font-medium text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)] disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100">
+          {making ? <Loader2 aria-hidden="true" size={14} className="motion-safe:animate-spin" /> : null}
+          {buttonLabel}
         </button>
-        {plan && has ? <p data-captions-plan="" className="text-[11px] leading-relaxed text-[var(--text-faint)]">{plan}</p> : null}
+        {!setup && !making && plan && has ? <p data-captions-plan="" className="text-[11px] leading-relaxed text-[var(--text-faint)]">{plan}</p> : null}
       </div>
     </div>
   );
@@ -236,11 +256,10 @@ function Field({ label, note, children }: { label: string; note?: string; childr
 }
 
 /** A line over the form: how the captions stand, or why something is not done and where to change that. */
-function Notice({ text, warn, action }: { text: string; warn?: boolean; action?: { label: string; run: () => void } }) {
+function Notice({ text, warn }: { text: string; warn?: boolean }) {
   return (
     <div role="status" className={`flex items-start gap-2 rounded-md bg-[var(--bg-field)] px-2.5 py-2 text-[11.5px] leading-relaxed ${warn ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}>
       <span className="min-w-0 flex-1">{text}</span>
-      {action ? <button type="button" onClick={action.run} className="shrink-0 font-medium text-[var(--accent)] hover:underline">{action.label}</button> : null}
     </div>
   );
 }

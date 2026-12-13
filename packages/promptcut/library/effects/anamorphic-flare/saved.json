@@ -10,7 +10,7 @@
     "attrs": {
       "data-props": "[{\"name\": \"Color\", \"type\": \"var\", \"var\": \"--color\"}, {\"name\": \"Amount\", \"type\": \"var\", \"var\": \"--amount\"}, {\"name\": \"Speed\", \"type\": \"var\", \"var\": \"--speed\"}]"
     },
-    "style": "mix-blend-mode: screen"
+    "style": "mix-blend-mode: screen; opacity: 0.32"
   },
   "durationMs": 4000
 }

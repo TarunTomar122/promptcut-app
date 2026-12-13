@@ -116,6 +116,18 @@ export interface StudioProblem {
   step?: string;
 }
 
+// Library, history and keyboard settings mount together. Share only overlapping
+// reads, and detach any earlier one when preferences are written.
+let readingPrefs: Promise<StudioPrefs> | undefined;
+function readPrefs() {
+  if (readingPrefs) return readingPrefs;
+  const read = call<StudioPrefs>('prefs');
+  readingPrefs = read;
+  const clear = () => { if (readingPrefs === read) readingPrefs = undefined; };
+  void read.then(clear, clear);
+  return read;
+}
+
 export const api = {
   /** this Studio's version and the latest promptcut on npm; `check`: ask npm now */
   version: (check = false) => call<StudioVersion>(`version${check ? '?check=1' : ''}`),
@@ -126,7 +138,7 @@ export const api = {
   /** the diagnostic file (server/diagnostics.mjs): `report` and the rest, zipped into the exports folder and shown there */
   exportDiagnostics: (report: string, conversations: boolean) => call<{ path: string; files: string[]; conversations: boolean }>('diagnostics/export', { method: 'POST', json: { report, conversations } }),
   projects: (includeUnlisted = false) => call<{ projects: Project[] }>(`projects${includeUnlisted ? '?all=1' : ''}`).then((r) => r.projects),
-  prefs: () => call<StudioPrefs>('prefs'),
+  prefs: readPrefs,
   /** where new projects and personal assets go, and the free space on the projects disk */
   locations: () => call<StudioLocations>('locations'),
   /** the room every project takes and what of it is cache that can be cleared (studio/server/storage.mjs); cleared, the bytes that came back */
@@ -144,6 +156,7 @@ export const api = {
   /** one of them in the system's file manager */
   openLocation: (which: keyof StudioLocations) => call<{ ok: true }>(`locations/${which}`, { method: 'POST', json: {} }),
   setPrefs: (patch: { proxies?: Partial<StudioPrefs['proxies']>; seenVersion?: string; projectsFolder?: string | null; keys?: unknown; autoVersions?: boolean; libraryCategories?: StudioPrefs['libraryCategories']; packNames?: StudioPrefs['packNames']; hiddenItems?: StudioPrefs['hiddenItems'] }) => call<StudioPrefs>('prefs', { method: 'PATCH', json: patch }).then((prefs) => {
+    readingPrefs = undefined;
     if (patch.autoVersions === undefined || Object.keys(patch).length > 1) window.dispatchEvent(new Event(PREFS_EVENT));
     return prefs;
   }),
@@ -282,7 +295,7 @@ export type StudioNotice = { id: string; kind: 'balance'; provider: string; prov
 
 export type FolderEvent = { type: 'followed'; file: string | null; rev?: string; missing?: true } | { type: 'files'; paths?: string[]; reconnected?: number; made?: boolean } | { type: 'history' } | { type: 'open'; to: string }
   | { type: 'project-cover'; projectId: string }
-  | { type: 'history-progress'; op: string; phase: string; done: number; total: number }
+  | { type: 'proxy-ready' } | { type: 'history-progress'; op: string; phase: string; done: number; total: number }
   | { type: 'ask'; ask: SpendAsk } | { type: 'asked'; id: string } | { type: 'notice'; notice: StudioNotice } | { type: 'project'; project: Project }
   /* files in Studio's folder put back (an agent's turn undone), which the workbenches that show them read again */
   | { type: 'restored'; paths: string[] }

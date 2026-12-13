@@ -13,6 +13,7 @@
  * (lib/frame-marks), so they land where they were drawn whatever size the viewer or the picture taken is.
  */
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { MoveUpRight, PencilLine, SendHorizontal, Square, Trash2, Undo2, X } from 'lucide-react';
 import { appHost, chat, toast } from 'promptcut/studio';
 import { useT } from 'promptcut/studio/react';
@@ -104,7 +105,8 @@ async function markedFrame(frame: ImageBitmap, marks: readonly Mark[], stage: Si
   return new Promise((done, fail) => canvas.toBlob((blob) => (blob ? done(blob) : fail(new Error('no picture'))), 'image/png'));
 }
 
-export function FrameMarkLayer({ projectId, stage, timeMs, playing, ready }: {
+export function FrameMarkLayer({ projectId, stage, timeMs, playing, ready, viewer }: {
+  viewer: React.RefObject<HTMLDivElement | null>;
   projectId: string;
   /** the film's size: the frame's pixels */
   stage: Size;
@@ -279,7 +281,9 @@ export function FrameMarkLayer({ projectId, stage, timeMs, playing, ready }: {
   if (!attach) return null;
   if (!marking) {
     if (playing || !ready) return null;
-    return (
+    // Keep the pen in the viewer corner, clear of a portrait title. Only
+    // the drawing surface needs to live inside the zoomed picture.
+    const start = (
       <div data-capture-hide="" data-theme="dark" className="pointer-events-none absolute inset-0 z-30">
         <Tooltip label={t('plugin.cut.mark.start')}>
           <button type="button" data-frame-mark-start="" aria-label={t('plugin.cut.mark.start')}
@@ -291,6 +295,7 @@ export function FrameMarkLayer({ projectId, stage, timeMs, playing, ready }: {
         </Tooltip>
       </div>
     );
+    return viewer.current ? createPortal(start, viewer.current) : start;
   }
 
   const shown = draft ? [...marks, draft] : marks;

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps, EditError } from '@promptcut/film';
 import type { Film, Op } from '@promptcut/film/page';
-import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps.ts';
+import { dropStep, historyWrites, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps.ts';
 import { inverse } from './undo.ts';
 
 /* The edit history as the editor keeps it (use-film): ⌘Z pressed again and again goes back step by step and stops at
@@ -115,4 +115,35 @@ test('two undos pressed at once: the second looks for its step once the first is
   const order: string[] = [];
   await Promise.all([turn(() => { throw new Error('refused'); }).catch(() => order.push('failed')), turn(() => { order.push('next'); })]);
   assert.deepEqual(order, ['failed', 'next']);
+});
+
+test('a reader waiting on an undo includes the film after captions and a queued redo', async () => {
+  const log: string[] = [];
+  const queue = historyWrites(b => log.push(b ? 'busy' : 'idle'), assert.fail);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  queue.submit(async () => { log.push('captions'); await promise; log.push('film'); return true; });
+  const reader = queue.settled().then(ok => { assert.ok(ok); log.push('export'); });
+  await Promise.resolve();
+  assert.ok(queue.busy());
+  assert.deepEqual(log, ['busy', 'captions']);
+  queue.submit(async () => { log.push('redo'); return true; });
+  resolve();
+  await reader;
+  assert.deepEqual(log, ['busy', 'captions', 'film', 'redo', 'idle', 'export']);
+  assert.equal(queue.busy(), false);
+});
+
+test('a failed history write stops queued work and the waiting export, then accepts a fresh retry', async () => {
+  const log: string[] = [];
+  const queue = historyWrites(() => {}, e => log.push(String(e)));
+  queue.submit(async () => { log.push('rollback'); return false; });
+  queue.submit(async () => { log.push('queued'); return true; });
+  assert.equal(await queue.settled(), false);
+  assert.deepEqual(log, ['rollback']);
+  assert.equal(queue.busy(), false);
+  queue.submit(async () => { throw new Error('lost'); });
+  assert.equal(await queue.settled(), false);
+  assert.deepEqual(log, ['rollback', 'Error: lost']);
+  queue.submit(async () => true);
+  assert.equal(await queue.settled(), true);
 });

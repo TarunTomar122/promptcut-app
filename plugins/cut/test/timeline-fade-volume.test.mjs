@@ -156,20 +156,19 @@ test('the clip under the pointer, and it alone, has a fade dot just inside each 
     const soundDotBox = await sound.locator('[data-fade-handle="out"] > span').boundingBox();
     assert.ok(soundDotBox.x + soundDotBox.width <= soundBox.x + soundBox.width + 0.5 && soundDotBox.x + soundDotBox.width >= soundBox.x + soundBox.width - 2, 'inside its end');
     const soundDot = middle(soundDotBox);
-    assert.ok(Math.abs(soundDot.y - (soundBox.y + 15)) <= 1, 'under its name');
+    assert.ok(Math.abs(soundDot.y - (soundBox.y + 17)) <= 1, 'under its name');
     assert.equal(await sound.locator('[data-volume-line]').count(), 1);
     assert.equal(await video.locator('[data-fade-handle], [data-volume-line]').count(), 0);
 
-    /* a box drawn round the clips, from empty space to empty space (with ⇧: a plain drag there marks a range):
+    /* a box drawn round the clips, from empty space to empty space:
        all selected, none with dots or a line */
     const lastBox = await page.locator('[data-block-id]').last().boundingBox();
-    await page.mouse.move(pageBox.x + pageBox.width + 40, pageBox.y - 6);
-    await page.keyboard.down('Shift');
+    const right = Math.min(pageBox.x + pageBox.width - 12, page.viewportSize().width - 50);
+    await page.mouse.move(right, Math.max(soundBox.y + soundBox.height, lastBox.y + lastBox.height) + 8);
     await page.mouse.down();
     await page.mouse.move(pageBox.x + 20, soundBox.y + 10, { steps: 6 });
-    await page.mouse.move(pageBox.x - 20, Math.max(soundBox.y + soundBox.height, lastBox.y + lastBox.height) + 8, { steps: 6 });
+    await page.mouse.move(pageBox.x + 20, pageBox.y - 3, { steps: 6 });
     await page.mouse.up();
-    await page.keyboard.up('Shift');
     await until(async () => (await page.locator('[data-block-frame]').count()) === 3, 'the box selects the clips');
     assert.deepEqual(await shown(), [], 'clips selected by a box show no dots');
 
@@ -193,14 +192,15 @@ test('the clip under the pointer, and it alone, has a fade dot just inside each 
     await until(async () => (await sound.locator('[data-volume-line]').count()) === 1, 'the sound shows its line');
     const asIs = await drawn();
     assert.equal(asIs.volume, 1);
-    assert.ok(asIs.peak > asIs.band * 0.4 && asIs.peak < asIs.band * 0.6 && asIs.warm === 0, `half the band as is (${JSON.stringify(asIs)})`);
+    // The band spans −40 to 0 dB. Half amplitude is −6 dB, about 85% of the height.
+    assert.ok(Math.abs(asIs.peak - asIs.band * 0.85) <= 1 && asIs.warm === 0, `half amplitude as is (${JSON.stringify(asIs)})`);
     /* where the line puts a volume (lib/clip-volume volumeLineY), its area all under the sound's name */
-    const lineFor = (v) => soundBox.y + 15 + (soundBox.height - 15) * (1 - Math.cbrt(v / 5));
+    const lineFor = (v) => soundBox.y + 17 + (soundBox.height - 17) * (1 - Math.cbrt(v / 5));
     const soundLine = middle(await sound.locator('[data-volume-line]').boundingBox());
     await page.mouse.move(soundLine.x, soundLine.y);
     await page.mouse.down();
     await page.mouse.move(soundLine.x, lineFor(1.6), { steps: 4 });
-    await until(async () => (await drawn()).peak > asIs.peak + asIs.band * 0.2, 'taller while the line is in hand');
+    await until(async () => (await drawn()).peak > asIs.peak + asIs.band * 0.05, 'taller while the line is in hand');
     const held = await drawn();
     assert.equal(held.warm, 0, `+4 dB: louder, not yet clipping (${JSON.stringify(held)})`);
     await page.mouse.move(soundLine.x, lineFor(4), { steps: 4 });

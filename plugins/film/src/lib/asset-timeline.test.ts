@@ -139,6 +139,8 @@ test('the clip written for a dropped file: a box for a still or video of another
   const stage = { w: 1920, h: 1080 };
   assert.deepEqual(assetClipElement({ path: 'assets/a.png', kind: 'image', w: 1000, h: 1000 }, stage), { src: 'assets/a.png', time: [0, 4], box: { x: 420, y: 0, w: 1080, h: 1080 } });
   assert.deepEqual(assetClipElement({ path: 'assets/a.mp4', kind: 'video', w: 1920, h: 1080 }, stage), { src: 'assets/a.mp4' });
+  assert.deepEqual(assetClipElement({ path: 'assets/mta.m4a', kind: 'audio', soundRole: 'music' }, stage),
+    { src: 'assets/mta.m4a', attrs: { 'data-sound-role': 'music' } });
   assert.deepEqual(assetClipElement({ path: 'assets/a.mp3', kind: 'audio', w: 500, h: 500 }, stage), { src: 'assets/a.mp3' });
   /* a video file the pane calls a sound (a song kept as an .mp4): its sound alone, never a <video> that draws nothing */
   assert.deepEqual(assetClipElement({ path: 'assets/song.mp4', kind: 'audio' }, stage), { src: 'assets/song.mp4', sound: true });

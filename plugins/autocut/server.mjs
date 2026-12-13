@@ -1,3 +1,6 @@
+import { publicUrl } from 'promptcut/kernel/public-network';
+import { checkPicture, fetchVideo } from './like-video/reference.mjs';
+import { trackSettings, changeTrack } from './track.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { checkJson } from 'promptcut/kernel/json-schema';
 import { HttpError, library, readable, readJson } from 'promptcut/plugin-server';
@@ -5,7 +8,8 @@ import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, extname, join } from 'node:path';
+import { basename, extname, join, relative, sep } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { LOOK_NAMES, LOOKS, RECIPES } from './recipes.mjs';
@@ -15,6 +19,9 @@ import { bundledLook } from 'promptcut/kernel/server/library';
 import { applyModules, captionsNow, getModules, inspectPlan, placeSource, previewLayers, readTakes } from './edit.mjs';
 import { mixSound, saidMix, soundSetting, soundSignature } from './sound.mjs';
 import { customPrompt, customSpec, isBrollStyle, readBrollStyle, readCustomStyle, refreshKits, styledClip, stylesOf, withBrollStyle, withBrollStyleMeta, writeCustomStyle } from './broll-style.mjs';
+import { directionState } from 'promptcut/kernel/broll-direction';
+import { directions, changeDirection } from './directions.mjs';
+import { studyDirection } from './study-direction.mjs';
 import { getReference } from './reel/reference.mjs';
 import { askAgent } from './agent.mjs';
 
@@ -27,7 +34,7 @@ import { cuttableVideos, readAutoCutState } from './state.mjs';
 import { makeReel, readReel, REEL_INPUT, TalkingHead } from './reel/index.mjs';
 import { makeLaunchFilm } from './launch/index.mjs';
 import { LIKE_VIDEO_INPUT, makeLikeVideo, readLikeVideo, SAVED as LIKE_VIDEO_SAVED } from './like-video/index.mjs';
-import { listenFile, pickMusic, shownChoices } from './like-video/music-pick.mjs';
+import { listenFile, MUSIC_TRACK, pickMusic, shownChoices } from './like-video/music-pick.mjs';
 
 const LAUNCH_INPUT = Object.freeze({
   type: 'object',
@@ -46,7 +53,7 @@ export { history } from './history.mjs';
 const actions = manifest.extensions['dev.promptcut'].actions;
 const selection = { clipId: actions.plan.input.properties.clipId, source: actions.plan.input.properties.source };
 const using = (properties) => ({ type: 'object', properties, additionalProperties: false });
-const writing = using({ ...selection, modules: actions.apply.input.properties.modules, verify: { type: 'boolean' }, replaceEdits: { type: 'boolean' } });
+const writing = using({ ...selection, modules: actions.apply.input.properties.modules, verify: { type: 'boolean' }, updateOnly: { type: 'boolean' }, replaceEdits: { type: 'boolean' } });
 
 const OWNER = 'data-promptcut-owner';
 /** The film's own video clips (not those Auto Cut made), to pick the one to cut. */
@@ -57,7 +64,7 @@ async function projectVideos(root) {
   const clips = cuttableVideos(film.kindOf, tracks);
   /* every video but Auto Cut's own pieces: what a clip id or source may name */
   const all = tracks.flatMap((track) => track.clips).filter((clip) => film.kindOf(clip) === 'video' && !clip.attrs?.[OWNER]);
-  return { film, clips, all };
+  return { film, clips, all, current };
 }
 
 async function videoClips(root) {
@@ -260,6 +267,7 @@ export default function routes(studio) {
   /* one run of Auto Cut per project at a time (a second is refused, not raced), and how the last one ended */
   const running = new Map();
   const lastRun = new Map();
+  const reviews = new Map();
   const writes = new Map();
   const serialize = (root, job) => {
     const next = (writes.get(root) ?? Promise.resolve()).then(job);
@@ -305,11 +313,16 @@ export default function routes(studio) {
     running.set(root, { requestId, operation, startedAt: Date.now(), controller, steps: {}, length: null, stopped: false });
   };
   /** A run as the page reads it (its stop left out). */
-  const shown = (run) => run && { requestId: run.requestId, operation: run.operation, startedAt: run.startedAt, steps: run.steps, length: run.length };
+  const shown = (run) => run && { requestId: run.requestId, operation: run.operation, startedAt: run.startedAt, steps: run.steps, length: run.length,
+    ...(run.stopped ? { stopping: true } : run.committing ? { finishing: true } : {}) };
   /** The progress events of one run: told to the pages and kept on the run. */
   const tell = (root, requestId, operation) => (event) => {
     const run = running.get(root);
     if (run?.requestId === requestId && event.step) {
+      if (run.operation === 'reel' && operation === 'like-video') {
+        run.operation = operation;
+        run.steps = {};
+      }
       const was = run.steps[event.step];
       const finished = ['done', 'skipped', 'error'].includes(event.status);
       run.steps[event.step] = { ...was, ...event, at: was?.at ?? Date.now(), ...(finished ? { doneAt: Date.now() } : {}),
@@ -319,7 +332,9 @@ export default function routes(studio) {
     studio.emit(root, { type: 'progress', requestId, operation, ...event });
   };
   const end = (root, requestId, operation, error, result) => {
-    const stopped = running.get(root)?.requestId === requestId && running.get(root).stopped;
+    const active = running.get(root);
+    const stopped = active?.requestId === requestId && active.stopped;
+    if (running.get(root)?.requestId === requestId) operation = running.get(root).operation;
     if (running.get(root)?.requestId === requestId) running.delete(root);
     const status = stopped ? 'stopped' : error ? 'failed' : 'done';
     /* a reel whose reference was someone talking was made like a talking-head video: said as that */
@@ -329,7 +344,13 @@ export default function routes(studio) {
     const said = status === 'failed' ? { error: String(error.message ?? error) } : {
       ...(typeof result?.said === 'string' ? { said: result.said } : {}), ...(typeof result?.title === 'string' ? { title: result.title } : {}),
       ...(typeof result?.undo === 'string' ? { undo: result.undo } : {}), ...(result?.restyled ? { restyled: true } : {}) };
-    lastRun.set(root, { requestId, operation, status, ...said, at: Date.now() });
+    if (stopped && active.committed && ['like-video', 'reel'].includes(operation)) {
+      said.keptCut = true;
+      said.stoppedAt = Object.keys(active.steps).reverse().find(key => active.steps[key].status !== 'done');
+    }
+    if (status === 'done' && ['like-video', 'reel'].includes(operation)
+      && [result?.styleBy, result?.recipeBy, result?.by, result?.arranged?.by].some(by => by === 'rules' || by === 'local')) said.approximate = true;
+    if (!['broll', 'framing', 'track'].includes(operation)) lastRun.set(root, { requestId, operation, status, ...said, at: Date.now() });
     studio.emit(root, { type: 'run', requestId, operation, status, ...said });
   };
   /**
@@ -340,14 +361,16 @@ export default function routes(studio) {
   /* the sound as it was when the picture alone last changed, per project: not balanced for that change, nor later
      while what is heard is still as it was then */
   const pictureOnly = new Map();
-  const liveSound = (root, { quiet = false, picture = false } = {}) => {
+  const liveSound = (root, { quiet = false, picture = false, revision } = {}) => {
     if (running.has(root)) return Promise.resolve({ changed: false });
     return balancing(root, async (signal) => {
       const film = await library('film');
       const before = await film.readProjectFilm(root);
       /* no film, or one that cannot be read right now (being written): nothing to balance */
-      if (!before.value) return { changed: false };
-      const setting = soundSetting(before);
+      if (!before.value || (revision != null && before.rev !== revision)) return { changed: false };
+      // Opening or trimming an ordinary film must not adopt the recipe's default mix.
+      const setting = soundSetting(before, null);
+      if (!setting) return { changed: false };
       const signature = soundSignature(film, before.value, setting);
       if (!setting?.on) {
         rememberMix(root, signature);
@@ -359,9 +382,7 @@ export default function routes(studio) {
       /* said on the timeline's toolbar as it goes (the timeline free) and what it set once done, never a level
          that changes by itself with nothing said */
       const requestId = `sound-${randomUUID()}`;
-      /* never balanced here yet (a project from before, the first change after an update): checked quietly, whatever
-         the change was (a look, a caption), and said only if it set a level */
-      const told = !(quiet || known === 'unknown');
+      const told = !quiet;
       /* nothing said once it is stopped (an Auto run began: its card is not to be replaced by this) */
       const say = !told ? () => {} : (event) => { if (!signal.aborted) studio.emit(root, { type: 'progress', requestId, operation: 'sound', step: 'mix', ...event }); };
       say({ status: 'running' });
@@ -377,7 +398,7 @@ export default function routes(studio) {
           record(root, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Balance sound');
         } else if (!value) rememberMix(root, signature);
         studio.emit(root, { type: 'run', requestId, operation: 'sound', status: 'done', ...(change ? { said: saidMix(changes) } : {}) });
-        return { changed: Boolean(change) };
+        return change && revision != null ? { changed: true, revision: change.rev } : { changed: Boolean(change) };
       } catch (error) {
         /* stopped for an Auto edit: it balances the sound itself */
         const stopped = signal.aborted;
@@ -435,16 +456,84 @@ export default function routes(studio) {
         /* the sound checked once a run is done (from what is measured already: quick), quietly. Never after a stopped
            or failed one (it leaves nothing changed behind it), nor after a look, the mirror or the captions alone: what
            is heard is as it was, and nothing is balanced behind a change of the picture (its Undo the last step) */
-        if (completed) void liveSound(root, { quiet: true, picture: restyled }).catch(() => {});
+        if (completed && !['broll', 'framing', 'track'].includes(operation)) void liveSound(root, { quiet: true, picture: restyled }).catch(() => {});
       }
     });
   };
+  // Home opens the editor once begin() accepts the run. end() retains any later
+  // failure for panels that open after the run has finished.
+  const startFromHome = (url, root, requestId, operation, job) => {
+    const completion = runEdit(root, requestId, operation, job);
+    if (url?.searchParams.get('start') !== '1') return completion;
+    void completion.catch(() => {}); // already saved and emitted by runEdit
+    return { requestId, started: true };
+  };
   const record = (root, { before, after }, label = 'Auto Cut') => {
     const token = randomUUID();
+    const run = running.get(root);
+    if (run) run.committed = true;
     steps.set(token, { root, before: { text: before.text, rev: before.rev }, after });
     if (steps.size > 64) steps.delete(steps.keys().next().value);
     studio.emit(root, { type: 'edit-step', token, label });
   };
+  // The editor can stop an analysis up to the guarded write. Afterwards its
+  // history event is what lets the user undo that precise change.
+  for (const [name, label, message] of [
+    ['punch-in', 'Punch-ins', 'Checking framing at the cuts'],
+    ['screen-zoom', 'Screen zoom', 'Finding details on screen'],
+    ['speed-loading', 'Speed up waits', 'Finding pauses in the recording'],
+  ]) {
+    studio.onAction?.(name, (root) => {
+      const id = randomUUID();
+      return {
+        edit: (job) => runEdit(root, id, 'framing', (signal) => {
+          tell(root, id, 'framing')({ step: 'prepare', status: 'running', message });
+          return job(AbortSignal.any([signal, AbortSignal.timeout(180_000)]));
+        }),
+        onCommit: () => {
+          const run = running.get(root);
+          if (run?.requestId === id) run.committing = true;
+        },
+        onHistory: (step) => record(root, step, label),
+      };
+    });
+  }
+  // Run through Studio’s film writer. An isolated write after a redo can
+  // otherwise be merged as a competing edit and resurrect the previous shot.
+  for (const [name, label] of [['broll-add', 'Add B-roll'], ['broll-replace', 'Replace B-roll'], ['broll-remove', 'Remove B-roll'], ['spots', 'Find B-roll ideas']]) {
+    studio.onAction?.(name, (root) => {
+      const id = randomUUID();
+      return {
+        edit: (job) => runEdit(root, id, 'broll', (signal) => {
+          tell(root, id, 'broll')({ step: 'prepare', status: 'running', message: name === 'spots' ? 'Finding ideas' : 'Preparing clips' });
+          return job(signal);
+        }),
+        onCommit: () => {
+          const run = running.get(root);
+          if (run?.requestId === id) run.committing = true;
+        },
+        onMarkers: () => studio.emit(root, { type: 'markers' }),
+        onHistory: (step) => record(root, step, label),
+        preview: async (_root, _film, times, timeline) => {
+          reviews.set(id, root);
+          studio.emit(root, { type: 'broll-review', id, active: true });
+          try {
+            return await new Promise((resolve, reject) => {
+              const worker = new Worker(new URL('./broll-review-worker.mjs', import.meta.url), { workerData: { root, times, timeline } });
+              worker.once('message', resolve);
+              worker.once('error', reject);
+              worker.once('exit', () => reject(new Error('Preview closed before drawing the contact sheet.')));
+            });
+          } catch (error) {
+            return { reviewError: error.message };
+          } finally {
+            reviews.delete(id);
+            studio.emit(root, { type: 'broll-review', id, active: false });
+          }
+        },
+      };
+    });
+  }
   /* the cut's B-roll spots marked on the timeline (spots.mjs), the pages told to read the markers again */
   const markSpots = async (root, progress = () => {}, options = {}) => {
     progress({ step: 'spots', status: 'running' });
@@ -459,10 +548,10 @@ export default function routes(studio) {
     }
   };
   /* the person's own clips in Media arranged on the film (arrange.mjs), a step of its own: the cut stands if it fails */
-  const arrange = async (root, progress = () => {}, signal, fresh = false) => {
+  const arrange = async (root, progress = () => {}, signal, fresh = false, expectedRevision) => {
     progress({ step: 'arrange', status: 'running' });
     try {
-      const done = await arrangeBroll(root, { signal, fresh });
+      const done = await arrangeBroll(root, { signal, fresh, expectedRevision });
       if (done.change) record(root, { before: done.change.current, after: { text: done.change.text, rev: done.change.rev } }, 'Arrange B-roll');
       progress({ step: 'arrange', status: 'done' });
       const { change: _, ...result } = done;
@@ -502,7 +591,10 @@ export default function routes(studio) {
     const progress = tell(project.path, requestId, name);
     const perform = async () => {
       controller.signal.throwIfAborted();
-      if (input.modules) input.modules = await withLookFile(project.path, input.modules);
+      // A partial switch-on should reuse the saved grade. Resolve the default only
+      // after apply has read the current settings under the edit lock.
+      const resumeLook = input.updateOnly && input.modules?.look?.on && !input.modules.look.preset && !input.modules.look.path;
+      if (input.modules && !resumeLook) input.modules = await withLookFile(project.path, input.modules);
       validate(input, schema);
       /* a film whose voice was cleaned keeps it clean: the cut's new clips are cleaned again */
       const cleaned = name === 'apply' || name === 'modules' ? await voiceCleaned(project.path) : false;
@@ -522,11 +614,37 @@ export default function routes(studio) {
     return name === 'apply' || name === 'modules' ? runEdit(project.path, requestId, name, perform, controller) : perform();
   };
   return {
-    /* an Auto Cut caption track in step with the timeline (edit.mjs captionsNow): the cut plugin asks after an edit */
+    /* Preview the new words before saving the edit. Never write a second, delayed history entry. */
+    'POST /projects/:id/captions-now': async ({ params, req }) => {
+      const seconds = { type: 'number', minimum: 0 };
+      const timing = using({
+        at: seconds, time: { type: 'array', items: seconds, minItems: 1, maxItems: 2 },
+        speed: { type: 'number', minimum: 0.01, maximum: 100 }, reverse: { type: 'boolean' }, disabled: { type: 'boolean' },
+      });
+      const input = validate(await readJson(req), { ...using({
+        src: { type: 'string', minLength: 1 }, text: { type: 'string' },
+        clips: { type: 'array', items: timing, minItems: 1 },
+      }), required: ['src', 'text', 'clips'] });
+      return captionsNow((await studio.project(params.id)).path, input.src, input);
+    },
     'GET /projects/:id/captions-now': async ({ params, url }) => {
       const src = url.searchParams.get('src') ?? '';
       if (!src) throw new HttpError(400, 'Which caption track?');
       return captionsNow((await studio.project(params.id)).path, src);
+    },
+    // The toolbar needs only active work. Reading module settings here would
+    // probe the media again every time an editor opens or reconnects.
+    'GET /projects/:id/activity': async ({ params }) => {
+      const { path } = await studio.project(params.id);
+      return { running: shown(running.get(path)) ?? null,
+        reviews: [...reviews].filter(([, root]) => root === path).map(([id]) => id) };
+    },
+    'POST /projects/:id/track': async ({ req, params }) => {
+      const { path: root } = await studio.project(params.id);
+      const input = await readJson(req);
+      if (typeof input?.requestId !== 'string' || !/^track-[a-z0-9-]{1,64}$/.test(input.requestId)) throw new HttpError(400, 'Invalid track request.');
+      return runEdit(root, input.requestId, 'track', signal => changeTrack(root, input, signal,
+        step => record(root, step, 'Auto · ' + input.key), () => { running.get(root).committing = true; }));
     },
     'GET /projects/:id/modules': async ({ params, url }) => {
       const project = await studio.project(params.id);
@@ -538,8 +656,10 @@ export default function routes(studio) {
       } catch (error) {
         /* no clip to cut yet, or several to choose from: said as a state, with the clips to pick from */
         if (!(error instanceof HttpError) || ![400, 404].includes(error.status ?? error.statusCode)) throw error;
-        const clips = await videoClips(project.path);
-        return { applied: false, modules: null, report: null, problem: clips.length > 1 ? 'ambiguous' : 'empty', message: error.message, clips, ...run };
+        const { film, clips: videos, current } = await projectVideos(project.path);
+        const clips = videos.map(c => ({ id: c.id, src: c.src, at: c.at ?? 0 }));
+        const main = clips.length > 1 && !input.clipId && !input.source ? trackSettings(film, current) : null;
+        return { applied: false, main, modules: null, report: null, problem: clips.length > 1 ? 'ambiguous' : 'empty', message: error.message, clips, ...run };
       }
     },
     /* the words of the cut clip, for the transcript in the Auto edit tab (read only) */
@@ -589,27 +709,40 @@ export default function routes(studio) {
       }
       const placed = Promise.withResolvers();
       const progress = tell(project.path, requestId, 'apply');
+      // A queued run can be stopped before placement. runEdit resolves in that
+      // case, so settle the waiting Home request on either completion path.
       void runEdit(project.path, requestId, 'apply', async (signal) => {
         const input = { ...rest, ...(modules ? { modules: await withLookFile(project.path, modules) } : {}) };
         validate(input, writing);
-        /* the template's loudness first, so the editor opens hearing it (the preview and the export follow it) */
+        // This route starts a new project. Never turn a placement conflict into
+        // permission to re-cut a take someone just edited in another window.
+        let expectedRevision;
+        if (typeof input.source === 'string') {
+          expectedRevision = await placeSource(project.path, input.source, { signal });
+          if (!expectedRevision) throw new HttpError(409, 'The timeline changed. Open the project to review it before cutting.');
+        }
+        signal.throwIfAborted();
         if (typeof known?.loudness === 'number') await (await library('film')).patchProjectSettings(project.path, { loudness: known.loudness }).catch(() => {});
-        /* the footage on the timeline before the cut starts, so the editor never opens on an empty film */
-        if (typeof input.source === 'string') await placeSource(project.path, input.source).catch(() => false);
+        signal.throwIfAborted();
         placed.resolve({ requestId });
-        await applyModules(project.path, input, { progress, signal, onHistory: (step) => record(project.path, step) });
+        const applied = await applyModules(project.path, input, { progress, signal, expectedRevision, onHistory: (step) => record(project.path, step) });
+        expectedRevision = applied.revision;
+        signal.throwIfAborted();
         /* the voice cleaned (a step of its own: the cut stands if it fails) */
         if (known?.voice) {
           progress({ step: 'voice', status: 'running' });
-          await (await library('film')).cleanVoice(project.path, {}, signal, (step) => record(project.path, step, 'Clean Voice')).then(
+          await (await library('film')).cleanVoice(project.path, { expectedRevision }, signal, (step) => {
+            expectedRevision = step.after.rev;
+            record(project.path, step, 'Clean Voice');
+          }).then(
             () => progress({ step: 'voice', status: 'done' }),
             (error) => progress({ step: 'voice', status: 'error', message: error.message }));
         }
         signal.throwIfAborted();
-        if (known?.spots) await markSpots(project.path, progress, { signal }).catch(() => null);
+        if (known?.spots) await markSpots(project.path, progress, { signal, expectedRevision }).catch(() => null);
         signal.throwIfAborted();
-        if (input.modules?.arrange?.on) await arrange(project.path, progress, signal);
-      }).catch(placed.reject);
+        if (input.modules?.arrange?.on) await arrange(project.path, progress, signal, false, expectedRevision);
+      }).then(placed.resolve, placed.reject);
       return placed.promise;
     },
     /* a look or mirror shown on a clip not cut yet (the cut keeps the clip as it was underneath) */
@@ -640,6 +773,14 @@ export default function routes(studio) {
     'GET /projects/:id/arrange': async ({ params }) => arrangeStatus((await studio.project(params.id)).path),
     /* the project's B-roll style (broll-style.mjs): read, and picked (every B-roll shot already made restyled at once,
        one step in the history) */
+    'GET /projects/:id/directions/current': async ({ params }) => directionState((await studio.project(params.id)).path),
+    'GET /projects/:id/directions': async ({ params }) => directions((await studio.project(params.id)).path),
+    'POST /projects/:id/directions': async ({ req, params }) =>
+      changeDirection((await studio.project(params.id)).path, await readJson(req, 2 << 20)),
+    'POST /projects/:id/directions/study': async ({ req, params }) => {
+      await studio.project(params.id);
+      return studyDirection(await readJson(req, 2 << 20));
+    },
     'GET /projects/:id/broll-style': async ({ params }) => {
       const { path: root } = await studio.project(params.id);
       return { style: await readBrollStyle(root), styles: await stylesOf(root) };
@@ -703,7 +844,7 @@ export default function routes(studio) {
        inspiration reel (a link or a project file), to its song, with the brief. Answers when the reel is made; the
        steps (reference, clips, plan, build) are told as `progress` events meanwhile. The last one made: GET. */
     'GET /projects/:id/reel': async ({ params }) => readReel((await studio.project(params.id)).path),
-    'POST /projects/:id/reel': async ({ req, params }) => {
+    'POST /projects/:id/reel': async ({ req, params, url }) => {
       const project = await studio.project(params.id);
       const body = await readJson(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
@@ -711,7 +852,7 @@ export default function routes(studio) {
       if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
       validate(input, REEL_INPUT);
       const progress = tell(project.path, requestId, 'reel');
-      return runEdit(project.path, requestId, 'reel', async (signal) => {
+      return startFromHome(url, project.path, requestId, 'reel', async (signal) => {
         try {
           const { result, change } = await makeReel(project.path, input, { progress, signal });
           if (change) record(project.path, { before: change.current, after: { text: change.text, rev: change.rev } }, 'Make it like this reel');
@@ -720,7 +861,9 @@ export default function routes(studio) {
           if (!(error instanceof TalkingHead)) throw error;
           /* a talking-head reference: edited like a talking-head video, its steps told as that run's */
           return { requestId, madeAs: 'like-video', ...(await makeLikeVideo(project.path, { reference: error.reference, ...(input.mirror != null ? { mirror: input.mirror } : {}) }, {
-            progress: tell(project.path, requestId, 'like-video'), signal,
+            progress: tell(project.path, requestId, 'like-video'), signal, fetched: error.fetched,
+            reelOptions: { ...(input.brief ? { brief: input.brief } : {}), ...(input.briefFile ? { briefFile: input.briefFile } : {}),
+              ...(input.length ? { length: input.length } : {}) },
             onHistory: (step) => record(project.path, step, 'Make it like this video'),
             onMarkers: () => studio.emit(project.path, { type: 'markers' }),
           })) };
@@ -733,7 +876,25 @@ export default function routes(studio) {
        and the music laid under the voice. Answers when it is made; the steps (reference, clips, edit with Auto Cut's own
        steps inside, voice, spots, arrange, music) are told as `progress` events meanwhile. The last one made: GET. */
     'GET /projects/:id/like-video': async ({ params }) => readLikeVideo((await studio.project(params.id)).path),
-    'POST /projects/:id/like-video': async ({ req, params }) => {
+    'POST /projects/:id/check-reference': async ({ req, res, params }) => {
+      const project = await studio.project(params.id);
+      const reference = (await readJson(req))?.reference;
+      if (typeof reference !== 'string' || !reference || reference.length > 8192) throw new HttpError(400, 'Choose a video or public link.');
+      if (!reference.startsWith('assets/inspiration/')) {
+        try { publicUrl(reference); } catch { throw new HttpError(400, 'Choose a public video link.'); }
+        if (!/^https?:\/\/\S+$/i.test(reference)) throw new HttpError(400, 'Choose a public video link.');
+      }
+      const controller = new AbortController();
+      const stop = () => controller.abort();
+      res?.once('close', stop);
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]);
+        const { file } = await fetchVideo(project.path, reference, { signal });
+        await checkPicture(file, signal);
+        return { readable: true, local: relative(project.path, file).split(sep).join('/') };
+      } finally { res?.off('close', stop); }
+    },
+    'POST /projects/:id/like-video': async ({ req, params, url }) => {
       const project = await studio.project(params.id);
       const body = await readJson(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
@@ -741,7 +902,7 @@ export default function routes(studio) {
       if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
       validate(input, LIKE_VIDEO_INPUT);
       const progress = tell(project.path, requestId, 'like-video');
-      return runEdit(project.path, requestId, 'like-video', async (signal) => ({ requestId, ...(await makeLikeVideo(project.path, input, {
+      return startFromHome(url, project.path, requestId, 'like-video', async (signal) => ({ requestId, ...(await makeLikeVideo(project.path, input, {
         progress, signal,
         onHistory: (step) => record(project.path, step, 'Make it like this video'),
         onMarkers: () => studio.emit(project.path, { type: 'markers' }),
@@ -750,7 +911,14 @@ export default function routes(studio) {
     /* Music for a video made like another (like-video/music-pick.mjs): the free tracks like its music and its own, to
        pick from; the pick fetched (its progress told as `music-fetch` events), put in the project and laid under the
        voice, one step of the history. */
-    'GET /projects/:id/music-choices': async ({ params }) => shownChoices(await readLikeVideo((await studio.project(params.id)).path)),
+    'GET /projects/:id/music-choices': async ({ params }) => {
+      const root = (await studio.project(params.id)).path;
+      const offer = shownChoices(await readLikeVideo(root));
+      if (!offer.picked) return offer;
+      const { value } = await (await library('film')).readProjectFilm(root);
+      const active = value?.tracks.some((track) => track.attrs?.[MUSIC_TRACK] && track.clips.some((clip) => clip.src === offer.music));
+      return active ? offer : { ...offer, picked: null, music: null };
+    },
     'POST /projects/:id/music-choice': async ({ req, params }) => {
       const root = (await studio.project(params.id)).path;
       const body = await readJson(req);
@@ -807,7 +975,7 @@ export default function routes(studio) {
     },
     /* The Launch film (launch/index.mjs): the talking head cut, with archive montages, the person's screen recordings
        and their face on the key lines, ending on the product's name. Steps: cut, voice, plan, archive, screens, build. */
-    'POST /projects/:id/launch': async ({ req, params }) => {
+    'POST /projects/:id/launch': async ({ req, params, url }) => {
       const project = await studio.project(params.id);
       const body = (await readJson(req)) ?? {};
       if (typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
@@ -815,7 +983,7 @@ export default function routes(studio) {
       if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
       validate(input, LAUNCH_INPUT);
       const progress = tell(project.path, requestId, 'launch');
-      return runEdit(project.path, requestId, 'launch', async (signal) => {
+      return startFromHome(url, project.path, requestId, 'launch', async (signal) => {
         const film = await library('film');
         const before = await film.readProjectFilm(project.path);
         const result = await makeLaunchFilm(project.path, { ...input, progress, signal });
@@ -826,11 +994,15 @@ export default function routes(studio) {
     },
     /* the run going on stopped by the person: what it finished is kept (a stopped edit is picked up again from Auto,
        hearing only what it had not heard yet); answers whether there was one */
-    'POST /projects/:id/stop': async ({ params }) => {
+    'POST /projects/:id/stop': async ({ params, req }) => {
       const project = await studio.project(params.id);
+      const { requestId } = await readJson(req);
       const run = running.get(project.path);
-      if (!run) return { stopped: false };
+      if (!run || (requestId !== undefined && requestId !== run.requestId)) return { stopped: false };
+      if (run.committing) return { stopped: false, finishing: true };
+      if (run.stopped) return { stopped: true, operation: run.operation };
       run.stopped = true;
+      studio.emit(project.path, { type: 'stopping', requestId: run.requestId, operation: run.operation });
       run.controller.abort(new Error('Stopped.'));
       return { stopped: true, operation: run.operation };
     },
@@ -840,7 +1012,31 @@ export default function routes(studio) {
     'PUT /projects/:id/modules': handle('modules', { ...writing, required: ['modules'] }, applyModules),
     /* the sound balanced after an edit: heard and measured outside the project's queue (an Auto edit asked meanwhile
        never waits on it: it stops it, and balances the sound itself), written in it if the film is still as it was */
-    'POST /projects/:id/live-sound': async ({ params }) => liveSound((await studio.project(params.id)).path),
+    'POST /projects/:id/live-sound': async ({ params, req }) => {
+      const { revision } = await readJson(req);
+      return liveSound((await studio.project(params.id)).path, { revision });
+    },
+    'GET /projects/:id/sound-effects': async ({ params, url, res }) => {
+      const { path } = await studio.project(params.id);
+      const drawer = await (await library('film')).soundDrawer();
+      const preview = url.searchParams.get('preview');
+      if (!preview) return drawer.soundChoices(path);
+      const wav = await drawer.previewEffect(path, preview, AbortSignal.timeout(20000));
+      res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': wav.length, 'cache-control': 'private, no-store' });
+      res.end(wav);
+    },
+    'POST /projects/:id/sound-effects': async ({ req, params }) => {
+      const { path } = await studio.project(params.id);
+      const input = await readJson(req);
+      const drawer = await (await library('film')).soundDrawer();
+      return serialize(path, async () => {
+        rejectWhileRunning(path, 'changing effects');
+        try {
+          return await drawer.placeEffect(path, input, AbortSignal.timeout(45000),
+            step => record(path, step, input.replace ? 'Replace sound effect' : 'Add sound effect'));
+        } catch (error) { throw new HttpError(409, error.message); }
+      });
+    },
     'POST /projects/:id/history-step': async ({ req, params }) => {
       const project = await studio.project(params.id);
       const { token, direction } = validate(await readJson(req), {

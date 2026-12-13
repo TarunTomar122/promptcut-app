@@ -2,21 +2,18 @@
  * The reel's plan: which clips, in what order, from where and for how many beats, with each shot's activity label; the
  * title, subtitle and ending; the cold open's flashes; and the clips left out, with why. The person's own AI agent
  * makes it from the reference's recipe, the clips' frames and facts and the brief; its answer is checked strictly
- * (known clips, whole beats, a part of the clip that exists, a clip used at most twice, in two parts that do not
- * overlap; with one or two clips, as many parts of each as fit). When no agent answers, rules make one: the clips in the order of the day, those whose light clashes with
- * their neighbours left out, two beats each, labelled by their times alone.
+ * for available footage, distinct source ranges and the timing of the reference. If the agent is unavailable,
+ * the local plan fits the material to the measured cuts or beat grid.
  */
 import { basename } from 'node:path';
 import { HttpError } from 'promptcut/plugin-server';
+import { labelSubjects } from '../visual.mjs';
 import { askAgent } from '../agent.mjs';
 import { clipLine } from './clips.mjs';
 
 const r3 = (t) => Math.round(t * 1000) / 1000;
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const MOST_BEATS = 8;
-/** How many parts of one clip a reel may use: twice when there are clips enough, else as many as fit. */
-export const usesOf = (clipCount) => (clipCount >= 3 ? 2 : 24);
-
 /** The share of the reel the brief wants to feature its brand ("at least 50% of the video features…"), or null. */
 export function brandShareFromBrief(brief) {
   const m = /(?:at least|minimum of|min\.?)\s*(\d{1,3})\s*%/i.exec(String(brief ?? ''));
@@ -41,7 +38,7 @@ export function planPrompt({ recipe, reference, clips, sheets, brief, timing, pr
     '',
     'THE BRIEF (what the creator was asked to make; follow it where it says what to show, the share of a brand, the',
     'message and the ending):',
-    brief || '(none: make a warm, natural reel of their day)',
+    brief || '(No brief. Let the footage and the reference guide the edit.)',
     '',
     'THE CLIPS: each row of the sheets is one clip: four frames of it, from 10 % to 90 % of its length, its id in the',
     'top-left corner.',
@@ -55,41 +52,33 @@ export function planPrompt({ recipe, reference, clips, sheets, brief, timing, pr
       ' appear later.' : 'It opens straight on the first shot, under the title.',
     slots ? `Then exactly ${slots.length} shots, one for each of its shots in order, lasting (seconds): ` +
       `${slots.map(([a, b], i) => `#${i + 1} ${(b - a).toFixed(2)}`).join(', ')}. Its rhythm is the point: a long slot` +
-      ' holds something happening that is worth watching (the creator doing something: working, cooking, walking), never' +
-      ' a still view; quick, lively moments go on the short ones. Two shots side by side never show the same scene.'
+      ' should earn its time. Use motion, a held image or related details as the footage calls for.'
       : `Then the shots, which must add up to exactly ${budget} beats (the first shot counts as 2).`,
     '',
-    'Rules:',
-    '- Order the shots as one day, by the time of day each clip was recorded (the date does not matter), morning to',
-    '  night, unless the brief asks for another order.',
+    'Choose the story, order, emphasis and transitions between shots. Look for what the footage actually shows.',
+    'Use the reference for rhythm and visual ideas. Follow a time of day only if it matters to the story.',
     ...(slots ? [
       '- "from": the second of the clip the shot starts at: its best, steadiest part; from + its slot\'s length must fit',
-      `  in the clip. ${reuseLine(clips.length)}`,
+      `  in the clip. Use distinct, non-overlapping parts when returning to a take.`,
     ] : [
-      '- Most shots 2 beats; a few longer holds of 3–5 beats on the best moments, like the reference. Never more than',
+      '- Choose each hold to suit the moment and the song. The maximum beats per shot is',
       `  ${MOST_BEATS}.`,
       `- "from": the second of the clip the shot starts at: its best, steadiest part; from + beats × ${period} must fit in`,
-      `  the clip. ${reuseLine(clips.length)}`,
+      `  the clip. Use distinct, non-overlapping parts when returning to a take.`,
     ]),
-    '- Leave out clips that would clash with their neighbours: a sunny blue sky between grey overcast shots, night among',
-    '  daytime, a much darker or colder clip, shaky or blurred ones, other people\'s faces close up, accidental',
-    '  recordings. Say why for each one left out ("skip"). Use every clip that fits.',
-    '- "activity": the label on the shot, in the reference\'s voice' + (examples ? ` (its labels: ${examples})` : '') + ':',
-    '  lower case, personal, 1–5 words, about what the creator is doing or feeling there. A jump cut may repeat it.',
-    '  The time label is written from the clip\'s recording time; do not write it.',
-    '- "brand": true on shots that show what the brief\'s brand is about (its place, product or app), if the brief has one.',
-    '  When the brand is where the creator lives (a student accommodation, a building), everything filmed at home counts:',
-    '  their room, desk, kitchen, the building\'s gym, study rooms, corridors, lounges and entrance.',
+    '- Use the shots that serve the edit. Explain omissions in "skip".',
+    '- If the reference has an opening title or activity labels, write original words for the creator’s actual footage. Use any explicit Title or Shot lines in their brief.',
+    '- "activity": only when the reference uses labels. Keep it short, specific and supported by the image or brief.' +
+      (examples ? ` Reference examples: ${examples}.` : ''),
+    '  Leave it empty when no label belongs. The editor handles any recorded time.',
+    '- "brand": true only if the brief names a brand and the shot actually represents it.',
     ...(share && slots ? [`- The brief wants at least ${share} % of the reel to feature the brand: brand shots on slots adding up to at least`,
       `  ${share} % of the time (the long slots).`] : []),
     ...(share && !slots ? [`- The brief wants at least ${share} % of the reel to feature the brand: give brand shots at least ${Math.ceil((budget * share) / 100)}`,
       `  of the ${budget} beats (longer holds on them, fewer shots elsewhere).`] : []),
-    '- "title" and "subtitle": the opening words, in the reference\'s look (length, case, tone) but about this reel:',
-    '  the brief\'s own title or hook, shortened to 2–5 words; never the reference\'s own title.',
-    '- "ending": "" unless the brief itself gives a closing message (a line it wants said at the end): then that,',
-    '  shortened to one line of at most 8 words. Never make one up or repeat the title: an ending takes the labels off',
-    '  the last shots.',
-    recipe.ending ? `  "closing": the reference's sign-off ("${recipe.ending}") adapted.` : '  "closing": "" (the reference has no sign-off).',
+    '- "title", "subtitle", "ending", "closing": use only the words this edit needs. Empty strings are fine.',
+    '  Follow the reference typography and the creator’s own wording. Never put editing instructions, private brief',
+    '  details, another creator’s sign-off or unsupported claims on screen.',
     ...(previous ? ['', ...revisionLines(previous, note, slots)] : []),
     '',
     'Answer with one JSON object only, no other text:',
@@ -99,12 +88,6 @@ export function planPrompt({ recipe, reference, clips, sheets, brief, timing, pr
       : ' "shots":[{"clip":"C1","from":0.8,"beats":2,"activity":"…","brand":true},…],',
     ' "skip":[{"clip":"C9","why":"…"}]}',
   ].join('\n');
-}
-
-/** How often a clip may come back, for the prompt. */
-function reuseLine(count) {
-  return count >= 3 ? 'A long clip may be used twice in a row (a jump cut: two parts at least 1.5 s apart).'
-    : `There ${count === 1 ? 'is only one clip' : 'are only two clips'}: use ${count === 1 ? 'it' : 'each'} many times, a different part every time (parts never overlap and are at least 1.5 s apart), in the order they happen in the clip.`;
 }
 
 /** The last version and the creator's note on it, for a revision. `previous`: its plan, clip ids as they are now. */
@@ -123,7 +106,7 @@ export function revisionLines(previous, note, slots) {
     `slots with the same labels, the same title and words) unless the change needs others to move${slots ? '' : ' or their beats to change'}.`,
     'A clip the note rejects is not used again anywhere, flashes included (put it in "skip" with the note as the reason).',
     'When the note asks for more of a part, give it more and longer slots and take them from the shots the note does not',
-    'mention, keeping the day in order. Clips added since the last version are in the list above: use them where the note',
+    'mention, preserving unrelated decisions. Clips added since the last version are in the list above: use them where the note',
     'points to them.',
   ];
 }
@@ -131,7 +114,7 @@ export function revisionLines(previous, note, slots) {
 /**
  * An answer checked against the clips and the timing: the plan, or null when it is not one (fewer than three usable
  * shots, or than the clips there are). Shots are kept as asked where they can be, mended where a number is off (a start that runs past the clip is
- * moved back), and left out where they cannot be (an unknown clip, a third use, a part overlapping its other use).
+ * moved back), and left out where they cannot be (an unknown clip, a part overlapping its other use).
  */
 export function parsePlan(answer, { clips, period, budget, flashSlots = 0, share = null, slots = null }) {
   const json = String(answer ?? '').match(/\{[\s\S]*\}/)?.[0];
@@ -141,7 +124,7 @@ export function parsePlan(answer, { clips, period, budget, flashSlots = 0, share
   if (!v || typeof v !== 'object' || !Array.isArray(v.shots)) return null;
   const byId = new Map(clips.map((c) => [c.id, c]));
   if (slots) return parseSlotPlan(v, { byId, slots, flashSlots, share });
-  const used = new Map(), most = usesOf(clips.length);
+  const used = new Map();
   const shots = [], problems = [];
   for (const item of v.shots) {
     const clip = byId.get(String(item?.clip ?? '').trim().toUpperCase());
@@ -162,7 +145,6 @@ export function parsePlan(answer, { clips, period, budget, flashSlots = 0, share
     if (!still) from = Math.max(0, Math.min(from, clip.duration - span - 0.05));
     else from = 0;
     const parts = used.get(clip.id) ?? [];
-    if (parts.length >= most) { problems.push(`${clip.id} used more than ${most === 2 ? 'twice' : `${most} times`}`); continue; }
     if (parts.some(([a, b]) => from < b && from + span > a)) {
       /* the second part moved past the first when the clip has room */
       const after = Math.max(...parts.map(([, b]) => b)) + 0.3;
@@ -209,7 +191,6 @@ export function parseSlotPlan(v, { byId, slots, flashSlots = 0, share = null }) 
   for (const item of v.shots) {
     const clip = byId.get(String(item?.clip ?? '').trim().toUpperCase());
     if (!clip) { problems.push(`unknown clip ${item?.clip}`); continue; }
-    if ((uses.get(clip.id) ?? 0) >= usesOf(byId.size)) { problems.push(`${clip.id} used more than ${usesOf(byId.size) === 2 ? 'twice' : `${usesOf(byId.size)} times`}`); continue; }
     uses.set(clip.id, (uses.get(clip.id) ?? 0) + 1);
     const from = Number(item.from);
     shots.push({ clip: clip.id, path: clip.path, from: Number.isFinite(from) && from >= 0 ? from : 0, activity: text(item.activity, 48), brand: item.brand === true });
@@ -272,10 +253,17 @@ export function fitSlots(shotsIn, slotsIn, byId, sparesIn = []) {
     const top = c.duration - 0.05;
     const room = Math.max(span * SLOWEST, Math.min(span, top));
     if (top < span * SLOWEST) return null;
-    const clear = (f) => taken(c.id, i).every((o) => f + room <= o.from - 0.3 || f >= o.from + (o.slot[1] - o.slot[0]) + 0.3);
+    const earlier = taken(c.id, i);
+    const clear = (f) => earlier.every((o) => f + room <= o.from - 0.3 + 1e-6 || f >= o.from + (o.slot[1] - o.slot[0]) + 0.3 - 1e-6);
     const first = r3(Math.max(0, Math.min(want, top - room)));
     if (clear(first)) return first;
-    for (let f = 0; f + room <= top + 1e-6; f = r3(f + 0.1)) if (clear(f)) return f;
+    // A free range starts at zero or immediately after a prior range. Avoid
+    // scanning an entire long recording in tenths of a second for every shot.
+    if (clear(0)) return 0;
+    for (const o of earlier.sort((a, b) => a.from - b.from)) {
+      const f = Math.ceil((o.from + o.slot[1] - o.slot[0] + 0.3 - 1e-6) * 1000) / 1000;
+      if (f + room <= top + 1e-6 && clear(f)) return f;
+    }
     return null;
   };
   for (let i = 0; i < shots.length; i++) {
@@ -294,7 +282,7 @@ export function fitSlots(shotsIn, slotsIn, byId, sparesIn = []) {
         Object.assign(x, { clip: pick.sp.id, path: pick.sp.path, activity: x.spare ? '' : x.activity, brand: false });
         from = pick.f;
       } else {
-        problems.push(`${x.clip} can't hold ${span.toFixed(1)} s: slowed`);
+        problems.push(`${x.clip} needs a new range for the ${span.toFixed(1)} s shot`);
         from = 0;
       }
     }
@@ -403,11 +391,11 @@ export function balanceBrand(shots, share, byId, period) {
   return out;
 }
 
-/** The brief's first short line or sentence, as the title. */
+/** Without the agent, a brief is private direction. Only a labelled title is on-screen copy. */
 function rulesTitle(brief, recipe) {
-  const first = (brief ?? '').split(/\n|(?<=[.!?])\s/).map((l) => l.replace(/^\[Slide \d+\]$/, '').replace(/[.!]+$/, '').trim())
-    .find((l) => l.length >= 3 && l.length <= 48) ?? '';
-  return (recipe.title.case === 'lower' ? first.toLowerCase() : first) || recipe.format || '';
+  const title = String(brief ?? '').match(/^[ \t]*(?:on[- ]screen[ \t]+)?title[ \t]*:[ \t]*([^\r\n]+)$/im)?.[1].trim() ?? '';
+  if (title.length > 48) return '';
+  return recipe.title.case === 'lower' ? title.toLowerCase() : title;
 }
 
 /** Minutes after midnight, for ordering a day. */
@@ -452,14 +440,14 @@ export function rulePlan({ clips, recipe, brief, timing }) {
     for (const c of usable) if (!pick.includes(c)) skip.push({ clip: c.id, path: c.path, why: 'Left out for time.' });
     const fitted = fitSlots(pick.map((c) => ({ clip: c.id, path: c.path, from: few && c.kind !== 'still' ? 0 : c.kind === 'still' ? 0 : r3(c.duration * 0.3), activity: '', brand: false })), timing.slots, byId,
       few ? moreParts(usable, n) : usable.filter((c) => !pick.includes(c)));
-    return { title: rulesTitle(brief, recipe), subtitle: '', ending: '', closing: recipe.ending ?? '',
+    return { title: rulesTitle(brief, recipe), subtitle: '', ending: '', closing: '',
       flashes: fillFlashes([], fitted.shots, flashSlots), shots: fitted.shots, slots: fitted.slots, skip, problems: fitted.problems };
   }
   const shots = few ? partsOf(usable, budget, period)
     : usable.map((c) => ({ clip: c.id, path: c.path, from: c.kind === 'still' ? 0 : r3(Math.max(0, (c.duration - 2 * period) * 0.35)), beats: 2, activity: '', brand: false }));
   return {
     title: rulesTitle(brief, recipe),
-    subtitle: '', ending: '', closing: recipe.ending ?? '',
+    subtitle: '', ending: '', closing: '',
     flashes: fillFlashes([], shots, flashSlots), shots: fitBudget(shots, budget, byId, period, { reuse: few }), skip, problems: [],
   };
 }
@@ -489,5 +477,40 @@ export async function makePlan(input, { signal, ask = askAgent } = {}) {
   if (answer.value) return { plan: answer.value, by: answer.by };
   /* a note only an editor can follow: nothing changes without one */
   if (input.previous) throw new HttpError(503, `The AI editor didn't answer, so the reel is as it was${answer.why ? ` (${answer.why})` : ''}.`);
-  return { plan: rulePlan(input), by: 'rules', why: answer.why };
+  const plan = rulePlan(input);
+  if (input.recipe.labels?.elapsedIfUnknown || input.recipe.title?.measured || input.recipe.title?.shots ||
+    [input.recipe.labels?.left, input.recipe.labels?.right].includes('activity')) {
+    const subjects = new Map();
+    for (const sheet of input.sheets.slice(0, 4)) {
+      const values = await labelSubjects(sheet, signal);
+      sheet.ids.forEach((id, i) => subjects.set(id, values[i]));
+    }
+    supplyLabels(plan, { ...input, clips: input.clips.map(c => ({ ...c, subject: subjects.get(c.id) })) });
+  }
+  return { plan, by: 'rules', why: answer.why };
+}
+
+// Base new wording only on the creator's directions or visible subject matter.
+// Never transfer a stranger's names, schedule, or sponsor copy from OCR.
+export function supplyLabels(plan, { recipe, brief = '', clips, timing }) {
+  const { title, labels } = recipe;
+  const names = new Map([...brief.matchAll(/^\s*(C\d+)\s*:\s*([^\r\n]{1,40})$/gim)].map(m => [m[1].toUpperCase(), m[2].trim()]));
+  const byId = new Map(clips.map(c => [c.id, c]));
+  const shotNames = new Map([...brief.matchAll(/^\s*shot[ \t]+(\d+)[ \t]*:[ \t]*([^\r\n]{1,40})$/gim)].map(m => [Number(m[1]), m[2].trim()]));
+  if (/\b(?:no|without|skip) (?:on-screen )?(?:text|words|labels)\b/i.test(brief)) {
+    recipe.labels = { ...labels, left: 'none', right: 'none' };
+    return;
+  }
+  if (!plan.title && title.shots && !/\b(no|without|skip) (?:a |the )?(?:title|text|words)\b/i.test(brief)) {
+    const subject = clips.find(c => c.subject && clips.filter(other => other.subject === c.subject).length > clips.length/2)?.subject;
+    const seconds = Math.max(1, Math.round(timing.length || 0));
+    const words = subject || (seconds < 60 ? seconds + ' seconds' : Math.floor(seconds/60) + 'm ' + seconds%60 + 's');
+    plan.title = title.uppercase ? words.toUpperCase() : words;
+  }
+  if ([labels.left, labels.right].includes('activity')) {
+    for (const [i, shot] of plan.shots.entries()) {
+      const clip = byId.get(shot.clip);
+      shot.activity = shotNames.get(i + 1) || names.get(shot.clip) || clip?.subject || '';
+    }
+  }
 }
