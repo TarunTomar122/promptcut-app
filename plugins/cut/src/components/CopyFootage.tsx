@@ -22,7 +22,7 @@ export function CopyFootage({ projectId, files, sources }: {
   // player on one file, including when the user seeks after a long pause.
   const playback = useVideoPlayback(file, sources);
   const name = file.path.split('/').pop();
-  const media = React.useRef<HTMLVideoElement>(null);
+  const media = React.useRef<HTMLMediaElement | null>(null);
   React.useEffect(() => {
     const video = media.current;
     if (!video) return;
@@ -37,8 +37,10 @@ export function CopyFootage({ projectId, files, sources }: {
   }, [file.path, playback.src, playback.failed]);
   const still = '/api/projects/' + encodeURIComponent(projectId) + '/media?what=frame&ms=500&w=720&path=' + encodeURIComponent(file.path) + '&v=' + file.mtimeMs;
   return <div className={styles.stage} data-copy-footage="" onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>
-    {file.kind === 'video' && playback.src && !playback.failed
-      ? <video ref={media} aria-label={'Original · ' + name} key={file.path} poster={still} src={playback.src}
+    {file.kind === 'audio' ? <audio key={file.path} ref={el => { media.current = el; }} controls preload="metadata"
+        aria-label={'Original · ' + name} src={playback.src} onError={playback.onError} />
+      : file.kind === 'video' && playback.src && !playback.failed
+      ? <video ref={el => { media.current = el; }} aria-label={'Original · ' + name} key={file.path} poster={still} src={playback.src}
           controls playsInline preload="auto" onError={playback.onError} />
       : <img alt={name} src={file.kind === 'video' ? still : sources.file(file)} />}
     <div className={styles.label}>
@@ -48,7 +50,7 @@ export function CopyFootage({ projectId, files, sources }: {
       </select> : <span>{name}</span>}
     </div>
     {playback.preparing && <span className={styles.failed} role="status">Preparing preview…</span>}
-    {playback.failed && <span className={styles.failed}>Still preview · This file can’t play here.</span>}
+    {playback.failed && <span className={styles.failed}>{file.kind === 'audio' ? 'Audio preview unavailable' : 'Still preview · This file can’t play here.'}</span>}
   </div>;
 }
 

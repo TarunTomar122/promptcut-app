@@ -1,4 +1,4 @@
-/** Exercise Home with real local imports. Only the responses to edit requests are simulated. */
+/** Exercise Home with real local imports. Simulate edit responses and the remote reference download. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
@@ -35,6 +35,10 @@ test('Home keeps the selected take across dialogs and keeps an import when the e
       const req = route.request();
       const url = new URL(req.url());
       if (![studio.origin, studio.pagesOrigin, studio.pluginOrigin].includes(url.origin)) return route.abort();
+      if (req.method() === 'POST' && url.pathname.endsWith('/check-reference') &&
+          req.postDataJSON().reference === 'https://www.youtube.com/watch?v=example') {
+        return route.fulfill({ json: { local: '.promptcut/cache/reference/example.mp4' } });
+      }
       if (req.method() === 'POST' && url.pathname.endsWith('/start')) {
         starts.push(req.postDataJSON());
         return route.fulfill({ status: 503, json: { error: 'Service temporarily unavailable.' } });
@@ -71,8 +75,17 @@ test('Home keeps the selected take across dialogs and keeps an import when the e
     const chooser = page.waitForEvent('filechooser');
     await add.press('Enter');
     await (await chooser).setFiles(files.slice(0, 2));
+    await home.getByRole('button', { name: 'Make first cut' }).waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('[data-poster="ready"]').length === 2);
+    assert.ok(await home.locator('canvas').first().evaluate(el => el.getContext('2d').getImageData(24, 24, 1, 1).data[3] === 255));
+    const preview = home.getByRole('button', { name: 'Preview first.mp4' });
+    await preview.press('Enter');
+    await page.waitForFunction(() => document.querySelector('dialog video')?.readyState >= 2);
+    await page.keyboard.press('Escape');
+    await home.locator('video').waitFor({ state: 'detached' });
+    await home.getByRole('button', { name: 'Auto cut one clip' }).click();
     await home.getByRole('button', { name: 'Use second.mp4 for Auto cut' }).press('Enter');
-    await page.waitForFunction(() => document.querySelector('[data-home-drop] video')?.readyState >= 2);
+    assert.equal(await home.getByRole('button', { name: 'Use second.mp4 for Auto cut' }).getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await readdir(process.env.PROMPTCUT_LIBRARY), []);
     const copy = home.getByRole('button', { name: 'Copy video style' });
     await copy.press('Enter');
@@ -157,6 +170,15 @@ test('Home keeps the selected take across dialogs and keeps an import when the e
     assert.notEqual(sent[1].id, id);
     for (const value of ['youtube.com/watch?v=example', 'Keep my voice', 'Open on the demo.', '30 seconds']) assert.ok(sent[1].message.includes(value));
     assert.deepEqual(copies, []);
+    await home.getByRole('button', { name: 'Edit together with AI' }).click();
+    await home.getByRole('button', { name: 'Make first cut' }).click();
+    await page.waitForFunction(() => window.requests.length === 3);
+    const group = await page.evaluate(() => window.requests[2]);
+    assert.match(group.message, /first cut directly on my blank timeline/);
+    assert.doesNotMatch(group.message, /review cut|before inserting/i);
+    assert.match(group.message, /"assets\/second.mp4", "assets\/first.mp4"/);
+    assert.deepEqual((await readdir(join((await projectById(group.id)).path, 'assets'))).sort(), ['first.mp4', 'second.mp4']);
+    assert.equal(starts.length, 1, 'no separate Auto cut started');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

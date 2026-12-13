@@ -132,6 +132,14 @@ const timeOf = (text: string) => {
   return m ? Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number((m[4] ?? '0').padEnd(3, '0')) / 1000 : NaN;
 };
 
+/** A WebVTT cue can leave its first timestamp implicit. Accept that form only
+ * for a single first word followed by explicit word timing. */
+export function timedForCut(text: string, startMs: number, endMs: number): string | null {
+  const full = /^\S+?\s+<\d[\d:.]*>/.test(text) && !text.startsWith('<')
+    ? `<${vttTime(startMs / 1000)}>${text}` : text;
+  return trimSpokenCue(full, startMs, endMs, endMs + 1, endMs + 2, false) ? full : null;
+}
+
 /**
  * A linked picture trim removes speech in [from, to). Use the onset of each word, as splitCue does.
  * Only handle plain, word-timed lines. Guessing where to cut a translation or a styled span can lose text.

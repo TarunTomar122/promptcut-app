@@ -165,6 +165,12 @@ export const CAPTION_BASE_CSS = `
 [data-film-captions] .cue { position: absolute; box-sizing: border-box; text-align: center; white-space: pre-line; }
 [data-film-captions] .cue-auto { position: absolute; left: 0; right: 0; bottom: 4%; display: flex; flex-direction: column; align-items: center; gap: .2em; }
 [data-film-captions] .cue-auto > .cue { position: relative; width: 100%; }
+/* The word span is an inline-block. Reserve room for the enclosing box's
+   padding before it wraps. Only unstyled, automatically placed cues get this
+   margin. Authored STYLE, region and positioned layouts keep their own sizing. */
+[data-default-captions] .cue-auto > .cue { padding-inline: 5%; }
+[data-default-captions] .cue-auto .cue-text { display: inline-block; max-width: 100%; box-sizing: border-box; --size: min(5cqh, 7cqw); --box-radius: .18em; --box-pad: .06em .35em; }
+[data-default-captions] .cue-auto .cue-words { max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
 [data-film-captions] .cue-region { position: absolute; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
 [data-film-captions] .cue-region > .cue { position: relative; width: 100%; }
 [data-film-captions] .cue-text { color: var(--color, #fff); background: var(--box, rgba(0, 0, 0, .8)); padding: var(--box-pad, 0 .25em);

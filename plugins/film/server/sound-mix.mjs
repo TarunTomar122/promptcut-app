@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fingerprint, held } from 'promptcut/kernel/media-fingerprint';
-import { audioChannels, knowAudioChannels, mix, soundSources } from 'promptcut/kernel/media-tools';
+import { audioChannels, knowAudioChannels, mix, soundIndex, soundSources } from 'promptcut/kernel/media-tools';
 import { fileOf } from 'promptcut/kernel/media-links';
 import { loudnessOf } from 'promptcut/kernel/server/derived';
 import { clipAudio, clipSounds, clipSpan, kindOf, srcHref, voiceEdits, withAudioLanes } from '../lib/film-doc.mjs';
@@ -46,28 +46,92 @@ function speechIn(log, lufs, length) {
   return spans;
 }
 
-async function measure(inputs, length, voice) {
+const METER = 'ebur128=peak=true';
+/** Levels (and, for a voice, its speech) from an ebur128 log. */
+function levelsOf(log, length, voice) {
+  const levels = loudnessOf(log);
+  return { ...levels, ...(voice ? { speech: speechIn(log, levels.lufs, length) } : {}) };
+}
+/** The sounds of `inputs` a meter can hear (a silent video's has none). */
+async function audible(inputs) {
   await knowAudioChannels(inputs);
-  const clips = inputs.filter(({ file, stream }) => audioChannels(file, stream) > 0);
+  return inputs.filter(({ file, stream }) => audioChannels(file, stream) > 0);
+}
+/** One plain trim of one file, at the start, at its own speed, with nothing on it: read straight from the file. */
+const plain = (clips) => clips.length === 1 && clips[0].at === 0 && clips[0].speed === 1 && !clips[0].reverse && !clips[0].fade && !clips[0].gains?.length;
+
+async function measure(inputs, length, voice) {
+  const clips = await audible(inputs);
   if (!clips.length) return {};
   const [only] = clips;
-  const meter = 'ebur128=peak=true';
   let log;
-  if (clips.length === 1 && only.at === 0 && only.speed === 1 && !only.reverse && !only.fade && !only.gains?.length) {
+  if (plain(clips)) {
     const { input, map, format } = audioInput(only.file, only.stream, only.from, only.to);
-    log = await audioFFmpeg([...input, ...map, '-af', `${format},${meter}`, '-f', 'null', '-']);
+    log = await audioFFmpeg([...input, ...map, '-af', `${format},${METER}`, '-f', 'null', '-']);
   } else {
     const folder = await mkdtemp(join(tmpdir(), 'promptcut-mix-measure-'));
     try {
       const wav = join(folder, 'clip.wav');
       await mix(clips, length, wav, WAV);
-      log = await audioFFmpeg(['-i', wav, '-af', meter, '-f', 'null', '-']);
+      log = await audioFFmpeg(['-i', wav, '-af', METER, '-f', 'null', '-']);
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
   }
-  const levels = loudnessOf(log);
-  return { ...levels, ...(voice ? { speech: speechIn(log, levels.lufs, length) } : {}) };
+  return levelsOf(log, length, voice);
+}
+
+/* plain trims metered in one ffmpeg, each through its own named meter (the same filters, the same numbers, as one at
+   a time): a film cut into many trims of a few files is not an ffmpeg started per trim */
+const TOGETHER = 12;
+/** Each meter's lines of a log, by its number. */
+function metersOf(log) {
+  const meters = new Map();
+  let at = null;
+  for (const line of log.split('\n')) {
+    const named = /^\[ebur128@m(\d+) @ [^\]]*\]\s?(.*)$/.exec(line);
+    if (named) {
+      at = Number(named[1]);
+      if (!meters.has(at)) meters.set(at, []);
+      meters.get(at).push(named[2]);
+    } else if (at != null && /^(\s|$)/.test(line)) meters.get(at).push(line); // its summary
+    else at = null;
+  }
+  return meters;
+}
+/** `jobs` ({ clip, length, voice }, each a plain trim) metered together; a run or a meter that fails is metered alone. */
+async function measureTogether(jobs) {
+  if (jobs.length === 1) return [null];
+  const input = [], graph = [], output = [];
+  jobs.forEach(({ clip }, i) => {
+    const { input: own, format } = audioInput(clip.file, clip.stream, clip.from, clip.to);
+    input.push(...own);
+    graph.push(`[${i}:a:${soundIndex(clip.stream)}]${format},${METER.replace('ebur128', `ebur128@m${i}`)}[m${i}]`);
+    output.push('-map', `[m${i}]`, '-f', 'null', '-');
+  });
+  const meters = await audioFFmpeg([...input, '-filter_complex', graph.join(';'), ...output]).then(metersOf, () => new Map());
+  return jobs.map(({ length, voice }, i) => {
+    const log = meters.get(i)?.join('\n');
+    return log?.includes('Summary:') ? levelsOf(log, length, voice) : null;
+  });
+}
+
+/** `work` on each of `items`, at most `limit` at once, the answers in order; the first failure once all have settled. */
+async function inTurn(items, limit, work, signal) {
+  const answers = new Array(items.length);
+  let next = 0, failure = null;
+  const worker = async () => {
+    while (next < items.length && !failure) {
+      const i = next++;
+      try {
+        signal?.throwIfAborted();
+        answers[i] = await work(items[i], i);
+      } catch (error) { failure ??= { error }; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  if (failure) throw failure.error;
+  return answers;
 }
 
 /** A clip's file name, as the person knows it. */
@@ -77,7 +141,10 @@ const nameOf = (clip) => { try { return decodeURIComponent(String(clip.src ?? ''
  * Plan against the actual trims and dialogue patches the film plays. Returns null for a no-op.
  * `options.onStep(message)` says what it is on when that takes a moment (hearing what a dropped file is, measuring a
  * clip not measured before); `options.onChanges(changes)` gets each clip it set: its name, what it is (voice, music, an
- * effect), its volume before and after, and whether it now dips under the voice.
+ * effect), its volume before and after, and whether it now dips under the voice. `options.onMeasurements(rows, identities)` gets
+ * what each clip it weighed measured, before it plans, set or not: `{ id, name, role, heard, fixed, at, length, volume,
+ * lufs, peak, fresh }`, with `speech` (the clip's talking, [start, end] clip seconds) for a voice and `trim` for an
+ * effect trimmed by its placer; `lufs`/`peak` null when it could not tell, `fresh` when measured now, not kept.
  */
 export async function balanceSound(root, value, options, signal) {
   const onStep = typeof options?.onStep === 'function' ? options.onStep : () => {};
@@ -113,10 +180,16 @@ export async function balanceSound(root, value, options, signal) {
     return role === undefined || role === 'voice' || role === 'dialogue' || !fixed && ['music', 'sfx'].includes(role) ? [{ clip, role, fixed }] : [];
   }));
   const identities = new Map();
+  /* a file's facts once a balance, however many trims of it there are */
+  const factsOf = new Map();
+  const facts = (file) => {
+    if (!factsOf.has(file)) factsOf.set(file, Promise.all([mediaFacts(file), knowAudioChannels([file], signal)]).then(([info]) => info));
+    return factsOf.get(file);
+  };
   /* the clips nothing named, by what they were heard to be */
   const heard = new Map();
-  let fresh = 0;
-  async function row({ clip, role, fixed }) {
+  /* what a clip plays and the key its levels are kept by, or null when it plays nothing to measure */
+  async function prepare({ clip, role, fixed }) {
     const source = await media(clip.src);
     if (!source) return null;
     /* dropped on the timeline with nothing to say what it is: an effect, music or a voice, by how it sounds */
@@ -133,10 +206,10 @@ export async function balanceSound(root, value, options, signal) {
     }
     const voice = role === 'voice' || role === 'dialogue';
     if (fixed && !voice) return null;
-    const facts = await mediaFacts(source.file);
-    if (!facts?.audio) return null;
+    const known = await facts(source.file);
+    if (!known?.audio) return null;
     let span;
-    try { span = clipSpan(clip, facts.duration, clip.id); }
+    try { span = clipSpan(clip, known.duration, clip.id); }
     catch { return null; } // A missing or stale trim should not stall the other clips.
     if (span.length <= 0) return null;
     const edit = voiceEdits(clip);
@@ -155,28 +228,67 @@ export async function balanceSound(root, value, options, signal) {
     if (!inputs.length) return null;
     const versions = await Promise.all(sounds.map(({ src }) => media(src)));
     const key = JSON.stringify([inputs, versions, voice]);
-    const disk = keyOf(key);
+    const trim = Number(clip.attrs?.['data-sfx-trim']);
+    return { key, disk: keyOf(key), inputs, voice, name: nameOf(clip),
+      row: { id: clip.id, role, fixed, at: clip.at ?? 0, length: span.length, volume: clip.volume, ...(trim ? { trim } : {}) } };
+  }
+  const prepared = (await inTurn(sources, 4, prepare, signal)).filter(Boolean);
+  /* what is not measured yet, once each; kept as asked before anything waits, so a balance meanwhile waits on it too */
+  const jobs = [];
+  for (const item of prepared) {
+    const { key, disk } = item;
     if (!measured.has(key) && store.levels[disk]) measured.set(key, Promise.resolve(store.levels[disk]));
     if (!measured.has(key)) {
-      fresh++;
-      onStep(sources.length <= 3 ? `Checking ${nameOf(clip)}` : `${Math.min(sources.length, rows.length + fresh)} of ${sources.length} clips`);
-      const task = measure(inputs, span.length, voice);
-      void task.then((levels) => { store.levels[disk] = levels; store.dirty = true; }, () => {});
-      measured.set(key, task);
-      void task.catch(() => measured.delete(key));
+      const job = { ...item, ...Promise.withResolvers() };
+      void job.promise.then((levels) => { store.levels[disk] = levels; store.dirty = true; }, () => measured.delete(key));
+      measured.set(key, job.promise);
       if (measured.size > 4096) measured.delete(measured.keys().next().value);
+      jobs.push(job);
     }
-    const trim = Number(clip.attrs?.['data-sfx-trim']);
-    return { id: clip.id, role, fixed, at: clip.at ?? 0, length: span.length, volume: clip.volume, ...(trim ? { trim } : {}), ...await measured.get(key) };
+    item.levels = measured.get(key);
+  }
+  const fresh = jobs.length;
+  if (fresh) {
+    try {
+      await knowAudioChannels(jobs.flatMap((job) => job.inputs), signal);
+      const plainJobs = [], loose = [];
+      for (const job of jobs) {
+        const clips = job.inputs.filter(({ file, stream }) => audioChannels(file, stream) > 0);
+        if (clips.length && plain(clips)) plainJobs.push({ ...job, clip: clips[0] });
+        else loose.push([job]);
+      }
+      const tasks = [];
+      const size = Math.min(TOGETHER, Math.ceil(plainJobs.length / 4));
+      for (let i = 0; i < plainJobs.length; i += size) tasks.push(plainJobs.slice(i, i + size));
+      tasks.push(...loose);
+      const pendingKeys = new Set(jobs.map(job => job.key));
+      const ready = prepared.filter(item => !pendingKeys.has(item.key)).length;
+      let started = 0;
+      await inTurn(tasks, 4, async (task) => {
+        started += task.length;
+        onStep(sources.length <= 3 ? `Checking ${task.map((job) => job.name).join(', ')}` : `${Math.min(sources.length, ready + started)} of ${sources.length} clips`);
+        const levels = await measureTogether(task.map(({ clip, row, voice }) => ({ clip, length: row.length, voice })));
+        // Keep the four-worker ceiling even on ffmpeg versions without named meters.
+        for (const [i, job] of task.entries()) {
+          signal?.throwIfAborted();
+          if (levels[i]) job.resolve(levels[i]);
+          else await measure(job.inputs, job.row.length, job.voice).then(job.resolve, job.reject);
+        }
+      }, signal);
+    } finally {
+      /* none left waiting (a stop part way): asked again next time */
+      const stopped = signal?.aborted ? signal.reason : new Error('not measured');
+      for (const job of jobs) job.reject(stopped);
+    }
   }
   const rows = [];
-  for (let i = 0; i < sources.length; i += 4) {
-    signal?.throwIfAborted();
-    const batch = await Promise.allSettled(sources.slice(i, i + 4).map(row));
-    for (const item of batch) {
-      if (item.status === 'fulfilled' && item.value) rows.push(item.value);
-      else if (item.status === 'rejected') throw item.reason;
-    }
+  for (const item of prepared) rows.push({ ...item.row, ...await item.levels });
+  if (typeof options?.onMeasurements === 'function') {
+    const measuredNow = new Set(jobs.map((job) => job.key));
+    options.onMeasurements(rows.map((row, i) => ({ id: row.id, name: prepared[i].name, role: row.role, heard: heard.has(row.id),
+      fixed: Boolean(row.fixed), at: row.at, length: row.length, volume: row.volume ?? 1, lufs: row.lufs ?? null, peak: row.peak ?? null,
+      ...(row.speech ? { speech: row.speech.map(([a, b]) => [a, b]) } : {}), ...(row.trim ? { trim: row.trim } : {}),
+      fresh: measuredNow.has(prepared[i].key) })), prepared.map(item => item.disk));
   }
   if (fresh || store.dirty) await keep(root).catch(() => {});
   signal?.throwIfAborted();

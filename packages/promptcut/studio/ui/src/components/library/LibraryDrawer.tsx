@@ -744,24 +744,11 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   }, [isShown, items, drawn]);
 
   const takeIn = addWhenHere;
-  /* a piece of music tried in the film: the film plays from the playhead with the music under the voice, the picture
-     left as it is (ProjectView plays and pauses it on promptcut:music-trial) */
+  /* Keep the current frame visible while the drawer plays the song on its own. */
   const musicTry = Boolean(isShown && projectId && previewBar && player.item?.cat === 'music');
-  const musicPlaying = musicTry && player.playing;
-  const toldMusic = React.useRef(false);
-  /* before the trial plays, so its first moment is not at full volume over the voice */
   React.useLayoutEffect(() => {
     player.setVolume(musicTry ? 0.4 : 1);
   }, [musicTry, player.setVolume]);
-  React.useEffect(() => {
-    if (toldMusic.current === musicPlaying) return;
-    toldMusic.current = musicPlaying;
-    window.dispatchEvent(new CustomEvent('promptcut:music-trial', { detail: { projectId, playing: musicPlaying } }));
-  }, [musicPlaying, projectId]);
-  React.useEffect(() => () => {
-    if (toldMusic.current) window.dispatchEvent(new CustomEvent('promptcut:music-trial', { detail: { projectId, playing: false } }));
-    toldMusic.current = false;
-  }, [projectId]);
   const presetsLine = head.find((l) => l.kind === 'presets');
   /* 一级: each pack, a line of the side (pressed, all of it); its 二级 (the parts it names, if it names any) under it in
      the side, as CapCut's filter library has them: no 全部 among them, the pack's own line is all of it (River, 2026-11-25) */

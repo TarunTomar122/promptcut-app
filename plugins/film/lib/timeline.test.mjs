@@ -2337,3 +2337,39 @@ test('an authored HTML and CSS page follows clip time without a script and seeks
     }
   } finally { await s.close(); }
 });
+
+test('default portrait captions wrap inside the stage with a background behind every line', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-portrait-cue-'));
+  writeFileSync(join(dir,'bg.html'), page('bg',6));
+  writeFileSync(join(dir,'words.vtt'), `WEBVTT
+
+00:00:00.000 --> 00:00:02.000
+By <00:00:00.200>positioning <00:00:00.800>my <00:00:01.000>app as something
+
+00:00:02.000 --> 00:00:04.000
+a_really_long_unbroken_name_that_needs_to_wrap
+`);
+  writeFileSync(join(dir,'film.html'), `<!doctype html>
+<meta name="viewport" content="width=540, height=960">
+<section><track kind="captions" src="words.vtt"></section>
+<section><iframe id="bg" src="bg.html"></iframe></section>`);
+  const s = await open(dir);
+  try {
+    for (const t of [1,3]) {
+      await s.film.seek(t);
+      const bounds = await s.film.page.evaluate(() => {
+        const box = document.querySelector('.cue-auto .cue-text');
+        const r = box.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(box.querySelector('.cue-words'));
+        return { lines:[...range.getClientRects()].filter(b => b.width > 0).map(b => [b.left,b.top,b.right,b.bottom]),
+          box:[r.left,r.top,r.right,r.bottom] };
+      });
+      const [x,y,right,bottom] = bounds.box;
+      assert.ok(x >= 25 && right <= 515 && y > 0 && bottom < 960, JSON.stringify(bounds));
+      assert.ok(new Set(bounds.lines.map(b => b[1])).size >= 2);
+      for (const [l,t,r,b] of bounds.lines)
+        assert.ok(l >= x - 1 && t >= y - 1 && r <= right + 1 && b <= bottom + 1, JSON.stringify(bounds));
+    }
+  } finally { await s.close(); rmSync(dir,{ recursive:true,force:true }); }
+});

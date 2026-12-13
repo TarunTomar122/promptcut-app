@@ -14,6 +14,7 @@ test('local footage commands and moments are available to the CLI and chat actio
   const root = await mkdtemp(join(tmpdir(), 'pc-recording-actions-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const table = await actionTable({ home: root });
+  assert.equal(actionNamed(table, ['footage', 'overview']).action.id, 'autocut.footage-overview');
   assert.equal(actionNamed(table, ['footage', 'index']).action.id, 'autocut.footage-index');
   assert.equal(actionNamed(table, ['footage', 'find', 'wide street']).action.id, 'autocut.footage-find');
   assert.equal(actionNamed(table, ['archive-footage', 'street']).action.id, 'autocut.footage');
@@ -75,6 +76,21 @@ test('the public CLI runs lazy footage search inside a generated project', async
   assert.equal(indexed.pid, background.pid);
   assert.equal(indexed.undescribed, 1);
   assert.equal(indexed.files[0].undescribed, 1);
+
+  // The agent can inspect a silent recording without a speech model or a timeline mutation.
+  const original = '<main><section></section></main>';
+  await writeFile(join(root, 'film.html'), original);
+  const study = run('footage', 'overview', 'assets/dark.mp4', '--speech');
+  assert.equal(study.files[0].speech, 'no-audio');
+  assert.deepEqual(study.sheets[0].numbers, [1, 2]);
+  assert.deepEqual(study.files[0].samples.map(s => s.number), [1, 2]);
+  assert.equal((await readFile(join(root, study.sheets[0].image))).readUInt16BE(0), 0xffd8);
+  assert.match(await readFile(join(root, study.speech.transcript), 'utf8'), /dark\.mp4.*no-audio/);
+  assert.deepEqual(JSON.parse(await readFile(join(root, study.speech.details), 'utf8')).takes, []);
+  const again = run('footage', 'overview', 'assets/dark.mp4');
+  assert.equal(again.sheets[0].cached, true);
+  assert.equal(again.speech, undefined);
+  assert.equal(await readFile(join(root, 'film.html'), 'utf8'), original);
 
   const bin = join(root, 'bin');
   await mkdir(bin);

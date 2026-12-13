@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readVtt, writeVtt, editModelOf, planEdges, planRippleTrim } from '@promptcut/film/page';
+import { readVtt, writeVtt, editModelOf, planCutRange, planEdges, planRippleTrim } from '@promptcut/film/page';
 import type { Op } from '@promptcut/film/page';
 import { withIds, type Vtt } from '@promptcut/film/page';
 import { cueClipId, cueEditOf, cueOf, cueStandIn, withCueBlocks } from './caption-blocks.ts';
@@ -128,4 +128,19 @@ test('only changes to the Auto Cut picture with an unlocked caption track ask fo
   assert.deepEqual(JSON.parse(JSON.stringify(trim('v'))), [{ src: A, clips: [{ at: 0, time: [0, 4], speed: 1 }] }]);
   captions.locked = true;
   assert.equal(trim('v'), undefined);
+});
+
+test('a dialogue cut removes the middle word inside a caption and ripples all following cues', () => {
+  const vtt = withIds(readVtt('WEBVTT\n\nc1\n00:00:01.000 --> 00:00:04.000\n<00:00:01.000>We <00:00:02.000>actually <00:00:03.000>left.\n\nc2\n00:00:05.000 --> 00:00:06.000\n<00:00:05.000>Later\n'));
+  const get = (path: string) => path === A ? vtt : null;
+  const rows = withCueBlocks([{ lane: 'doc-0', role: 'mg', index: 1, name: null, kind: 'visual', docIndex: 0, captions: { src: A }, blocks: [] }] as TimelineTrack[], get);
+  const model = editModelOf(rows);
+  model.push({ index: 2, role: 'video', clips: [{ id: 'v', startMs: 0, endMs: 8000, inMs: 0, speed: 1, sourceMs: 8000 }] });
+  const plan = planCutRange(model, { startMs: 1900, endMs: 2900 });
+  const split = cueEditOf(film, plan.ops, get)!;
+  assert.deepEqual(split.files[0]!.next.cues.map(c => [c.start, c.end, c.text]), [
+    [1, 3, '<00:00:01.000>We <00:00:02.000>left.'], [4, 5, '<00:00:04.000>Later'],
+  ]);
+  assert.ok(split.ops.some(op => op.op === 'split' && op.clip === 'v'));
+  assert.equal(JSON.stringify(split.ops).includes('timedText'), false);
 });

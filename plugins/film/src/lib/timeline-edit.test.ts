@@ -898,3 +898,14 @@ test('batch speed limits match one-at-a-time limits on unsorted tracks and ignor
   assert.equal(slowestSpeed(m, ids), Math.max(...ids.map(id => slowestSpeed(m, [id]))));
   assert.equal(slowestSpeed(m, ids), 0.43);
 });
+
+test('speech cuts preserve music continuity while splitting the picture and voice', () => {
+  const m = model([['speaker',0,9]], [['song',0,9]], [['audio',1,6]]);
+  m[1]!.clips[0]!.music = true;
+  const range = { startMs: 2000, endMs: 3000 };
+  const rows = after(m,planCutRange(m,range,{continuousMusic:true}));
+  assert.deepEqual(rows[1], [['song',0,8]]);
+  assert.equal(rows[0]!.length, 2);
+  assert.equal(rows[2]!.length, 2);
+  assert.equal(after(m,planCutRange(m,range))[1]!.length, 2);
+});

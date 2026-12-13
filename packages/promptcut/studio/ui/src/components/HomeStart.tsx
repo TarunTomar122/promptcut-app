@@ -1,17 +1,15 @@
 /**
  * Promptcut's home: one prompt to start from (words, footage, or both) under a serif headline, quick starts under it
  * (HomeStart); then the person's own videos (ProjectsView draws them), and under those the library of videos to copy
- * (HomeLibrary). The first time, with no video yet, the start is the page's own: the beaver and "Start your first
- * video" at the left over the prompt, and beside the prompt a place to drop footage. Once there are videos it is a
- * short centred line over the prompt, so they come up into view.
+ * (HomeLibrary). The same composer handles files and words, including on a return visit.
  *
  * - Words (with or without footage): a project is made (named from the words), the footage brought into its assets,
  *   and the project opens on a new conversation whose first message is the words (as the home chat does).
- * - Footage alone: the cut starts as on a drop (DropStart's useFootageStart).
+ * - One clip can go straight to Auto cut. For a group, offer to make an editable first cut together.
  * - A library video: it plays in the platform's own player; "Copy this style" opens Make it like that with its link.
  */
 import * as React from 'react';
-import { ArrowUp, Clapperboard, Copy, Loader2, Mic, Paperclip, Play, Plus, Scissors, Upload, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Clapperboard, Copy, Image as ImageIcon, Loader2, Mic, Play, Plus, Scissors, Upload, X } from 'lucide-react';
 import mark from './promptcut-mark.png';
 import { api } from '@/api';
 import { handOffEdit } from '@/lib/edit-request';
@@ -19,9 +17,9 @@ import { SettingsModal } from './settings/SettingsModal';
 import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { VIDEO_LIBRARY as bundled } from '@/lib/video-library';
-import { LITE_EDIT, importFootage, useFootageStart } from './DropStart';
+import { LITE_EDIT, projectNameOf, useFootageStart } from './DropStart';
 import { LaunchDialog } from './LaunchStart';
-import { ReelDialog } from './ReelStart';
+import { bringIn, ReelDialog } from './ReelStart';
 import styles from './HomeStart.module.css';
 
 type LibraryItem = { id: string; url: string; cover: string; length: string; title: string; embed?: string; via?: string; wide?: boolean };
@@ -71,48 +69,190 @@ async function getSample(signal: AbortSignal, progress: (percent: number | null)
 }
 
 const VIDEO = /\.(mp4|mov|m4v|mkv|webm|avi|mts|m2ts|hevc|3gp)$/i;
-const isVideo = (f: File) => (f.type.startsWith('video/') || VIDEO.test(f.name)) && f.size > 0;
+const PICTURE = /\.(jpe?g|png|webp|heic|heif|gif|tiff?|bmp|avif)$/i;
+const AUDIO = /\.(mp3|m4a|wav|aac|aiff?|flac|ogg|opus)$/i;
+type Kind = 'video' | 'picture' | 'sound';
+/** What a file is, by its type or else its ending. Videos first: an .mp4 song is still offered as a video. */
+const kindOf = (f: File): Kind | null => f.size === 0 ? null
+  : f.type.startsWith('video/') || VIDEO.test(f.name) ? 'video'
+    : f.type.startsWith('image/') || PICTURE.test(f.name) ? 'picture'
+      : f.type.startsWith('audio/') || AUDIO.test(f.name) ? 'sound' : null;
+const isVideo = (f: File) => kindOf(f) === 'video';
+const KIND_LABEL: Record<Kind, string> = { video: 'Video', picture: 'Photo', sound: 'Audio' };
+/** "2 videos, 1 photo, 1 audio file", in the order the kinds first appear. */
+function countOf(files: File[]): string {
+  const counts = new Map<Kind, number>();
+  for (const f of files) { const k = kindOf(f); if (k) counts.set(k, (counts.get(k) ?? 0) + 1); }
+  const word: Record<Kind, [string, string]> = { video: ['video', 'videos'], picture: ['photo', 'photos'], sound: ['audio file', 'audio files'] };
+  return [...counts].map(([k, n]) => `${n} ${word[k][n === 1 ? 0 : 1]}`).join(', ');
+}
+const mmss = (seconds: number) => { const sec = Math.round(seconds); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
 /** A project's name from what was asked: its first words, as the home chat names one. */
 const nameFrom = (text: string) => text.replace(/\s+/g, ' ').trim().split(' ').slice(0, 6).join(' ').replace(/[^\p{L}\p{N} '&-]/gu, '').slice(0, 60) || 'New video';
 
 const fileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
 export type HomeSelection = { files: File[]; busy: boolean; brief?: string };
 
-/** Decode just the chosen take, without importing it or holding URLs for the rest of the folder. */
-function SelectedTake({ file }: { file: File }) {
-  const player = React.useRef<HTMLVideoElement>(null);
-  const [decoded, setDecoded] = React.useState(false);
-  const [seconds, setSeconds] = React.useState<number | null>(null);
-  const [failed, setFailed] = React.useState(false);
+/** Only read frames for visible attachments. Keep one small still per clip, never a row of live players. */
+function TakePoster({ file }: { file: File }) {
+  const canvas = React.useRef<HTMLCanvasElement>(null);
+  const [state, setState] = React.useState<'waiting' | 'ready' | 'failed'>('waiting');
+  const [duration, setDuration] = React.useState('');
   React.useEffect(() => {
-    const el = player.current!;
-    const src = URL.createObjectURL(file);
-    setFailed(false); setDecoded(false); setSeconds(null);
-    el.src = src;
-    return () => { el.removeAttribute('src'); el.load(); URL.revokeObjectURL(src); };
+    const target = canvas.current!;
+    let release: (() => void) | undefined;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      const video = document.createElement('video');
+      const url = URL.createObjectURL(file);
+      const fail = () => { setState('failed'); release?.(); };
+      const timer = window.setTimeout(fail, 8000);
+      release = () => {
+        clearTimeout(timer);
+        video.onloadedmetadata = video.onseeked = video.onerror = null;
+        video.removeAttribute('src');
+        video.load();
+        URL.revokeObjectURL(url);
+        release = undefined;
+      };
+      video.muted = true;
+      video.playsInline = true;
+      video.onloadedmetadata = () => {
+        // Chromium can report loadeddata for a detached video before a frame is drawable.
+        video.currentTime = video.duration > 0 ? Math.min(.4, video.duration / 3) : 0;
+        if (Number.isFinite(video.duration)) setDuration(mmss(video.duration));
+      };
+      video.onseeked = () => {
+        const ctx = target.getContext('2d');
+        if (!ctx || !video.videoWidth || !video.videoHeight) { fail(); return; }
+        const scale = Math.max(target.width / video.videoWidth, target.height / video.videoHeight);
+        const w = video.videoWidth * scale, h = video.videoHeight * scale;
+        try {
+          ctx.drawImage(video, (target.width - w) / 2, (target.height - h) / 2, w, h);
+          setState('ready');
+        } catch { setState('failed'); }
+        release?.();
+      };
+      video.onerror = fail;
+      video.src = url;
+    });
+    observer.observe(target);
+    return () => { observer.disconnect(); release?.(); };
+  }, [file]);
+  return <span className={styles.poster} data-poster={state}>
+    <canvas width={144} height={96} ref={canvas} aria-hidden />
+    {state !== 'ready' && <Clapperboard size={17} />}
+    {duration && <time>{duration}</time>}
+    <span className={styles.playTake}><Play size={14} fill="currentColor" /></span>
+  </span>;
+}
+
+/** Runs `read` once the target scrolls into view. */
+function whenSeen(target: Element, read: () => () => void) {
+  let release: (() => void) | undefined;
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    release = read();
+  });
+  observer.observe(target);
+  return () => { observer.disconnect(); release?.(); };
+}
+
+/** A photo as one small still: decoded at thumbnail size, drawn once, nothing large kept. */
+function PhotoPoster({ file }: { file: File }) {
+  const canvas = React.useRef<HTMLCanvasElement>(null);
+  const [state, setState] = React.useState<'waiting' | 'ready' | 'failed'>('waiting');
+  React.useEffect(() => whenSeen(canvas.current!, () => {
+    let live = true;
+    const target = canvas.current!;
+    void createImageBitmap(file, { resizeWidth: target.width * 2, resizeQuality: 'low' }).then(bitmap => {
+      const ctx = target.getContext('2d');
+      if (live && ctx && bitmap.width && bitmap.height) {
+        const scale = Math.max(target.width / bitmap.width, target.height / bitmap.height);
+        const w = bitmap.width * scale, h = bitmap.height * scale;
+        ctx.drawImage(bitmap, (target.width - w) / 2, (target.height - h) / 2, w, h);
+        setState('ready');
+      } else if (live) setState('failed');
+      bitmap.close();
+    }, () => { if (live) setState('failed'); });
+    return () => { live = false; };
+  }), [file]);
+  return <span className={styles.poster} data-poster={state} data-kind="picture">
+    <canvas width={144} height={96} ref={canvas} aria-hidden />
+    {state !== 'ready' && <ImageIcon size={17} />}
+    <span className={styles.playTake}><ImageIcon size={14} /></span>
+  </span>;
+}
+
+/** A recording or a track: an audio mark and its length, read from its header only. */
+function SoundPoster({ file }: { file: File }) {
+  const mark = React.useRef<HTMLSpanElement>(null);
+  const [duration, setDuration] = React.useState('');
+  React.useEffect(() => whenSeen(mark.current!, () => {
+    const audio = document.createElement('audio');
+    const url = URL.createObjectURL(file);
+    audio.preload = 'metadata';
+    const release = () => {
+      audio.onloadedmetadata = audio.onerror = null;
+      audio.removeAttribute('src');
+      audio.load();
+      URL.revokeObjectURL(url);
+    };
+    audio.onloadedmetadata = () => { if (Number.isFinite(audio.duration)) setDuration(mmss(audio.duration)); release(); };
+    audio.onerror = release;
+    audio.src = url;
+    return release;
+  }), [file]);
+  return <span ref={mark} className={styles.poster} data-poster="ready" data-kind="sound">
+    <AudioLines size={18} />
+    {duration && <time>{duration}</time>}
+    <span className={styles.playTake}><Play size={14} fill="currentColor" /></span>
+  </span>;
+}
+
+function Poster({ file }: { file: File }) {
+  const kind = kindOf(file);
+  return kind === 'picture' ? <PhotoPoster file={file} /> : kind === 'sound' ? <SoundPoster file={file} /> : <TakePoster file={file} />;
+}
+
+function TakePreview({ file, close }: { file: File; close: () => void }) {
+  const ref = React.useRef<HTMLDialogElement>(null);
+  const [failed, setFailed] = React.useState(false);
+  const kind = kindOf(file) ?? 'video';
+  React.useLayoutEffect(() => {
+    const dialog = ref.current!;
+    const media = dialog.querySelector<HTMLMediaElement | HTMLImageElement>('[data-preview-media]')!;
+    const url = URL.createObjectURL(file);
+    media.src = url;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (media instanceof HTMLMediaElement) { media.pause(); media.removeAttribute('src'); media.load(); }
+      else media.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    };
   }, [file]);
   return (
-    <>
-      <video ref={player} muted playsInline preload="auto" onLoadedData={()=>setDecoded(true)} aria-hidden="true"
-        onLoadedMetadata={e => {
-          const el = e.currentTarget;
-          if (Number.isFinite(el.duration) && el.duration > 0) {
-            setSeconds(Math.round(el.duration));
-            el.currentTime = Math.min(.5, el.duration / 3);
-          }
-        }}
-        onError={() => setFailed(true)} />
-      {!decoded || failed ? <span className={styles.unavailable}>{failed ? 'Preview unavailable' : 'Loading preview…'}</span> : null}
-      <span className={styles.fileInfo}>
-        <span>{file.name}</span>
-        {seconds !== null ? <time>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</time> : null}
-      </span>
-      <span className={styles.more}><Plus size={13} />Add footage</span>
-    </>
+    <dialog ref={ref} className={styles.player} aria-label={file.name}
+      onKeyDown={e => {
+        if (e.key === 'Escape' && !document.fullscreenElement) { e.preventDefault(); e.stopPropagation(); close(); }
+      }}
+      onCancel={e => { e.preventDefault(); close(); }}
+      onClick={e => { if (e.target === e.currentTarget) close(); }}>
+      <div className={styles.takePreview}>
+        <header><span>{file.name}</span><button type="button" aria-label="Close preview" onClick={close}><X size={18} /></button></header>
+        {kind === 'picture' ? <img data-preview-media="" alt={file.name} hidden={failed} onError={() => setFailed(true)} />
+          : kind === 'sound' ? <div className={styles.soundPreview}><AudioLines size={34} aria-hidden />
+            <audio data-preview-media="" controls preload="metadata" aria-label={file.name} hidden={failed} onError={() => setFailed(true)} /></div>
+            : <video data-preview-media="" playsInline controls preload="auto" aria-label={file.name} hidden={failed} onError={() => setFailed(true)} />}
+        {failed && <p role="status">Preview unavailable. You can still try importing this {kind === 'picture' ? 'photo' : kind === 'sound' ? 'audio file' : 'clip'}.</p>}
+      </div>
+    </dialog>
   );
 }
 
-/** The start. `returning`: the person has videos already, so it is short and centred; else the first video's own start. */
 function ConnectionHelp() {
   const host = studioHost?.agents;
   const [state, setState] = React.useState<'checking'|'ready'|'setup'|'unknown'>('checking');
@@ -151,10 +291,21 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
   const { start: startCut, busy: cutBusy, error: cutError, clearError, openSaved, starter } = useFootageStart();
   const [text, setText] = React.useState('');
   const [files, setFiles] = React.useState<File[]>([]);
+  const [oneClip, setOneClip] = React.useState(false);
+  const [frame, setFrame] = React.useState('');
+  const [lengthGoal, setLengthGoal] = React.useState('');
+  React.useEffect(() => {
+    if (files.length < 2) { setFrame(''); setLengthGoal(''); }
+  }, [files.length]);
+  const [preview, setPreview] = React.useState<File | null>(null);
   const [over, setOver] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [savedEdit, setSavedEdit] = React.useState<string | null>(null);
+  /* a project made for an AI brief whose files did not all land: Start again finishes it, never a second project */
+  const [partial, setPartial] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
+  const draft = React.useRef<{ id: string; landed: Map<string, string> } | null>(null);
   /* a cut started: what went wrong with an earlier try goes */
   const cutFrom = async (videos: File[]) => {
     if (lock.current) return;
@@ -202,57 +353,122 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
   const addFiles = (got: File[]) => {
     if (lock.current) return;
     clearError();
+    setNotice(null);
     /* a Lite edit with its video: it goes on where Lite left it, as a drop on the cut does */
     if (got.some((f) => LITE_EDIT.test(f.name))) { cutFrom(got); return; }
-    const videos = got.filter(isVideo);
-    if (!videos.length) { setError(got.some((f) => f.size === 0) ? 'That file is empty.' : 'Drop a video file.'); return; }
+    const usable = got.filter(f => kindOf(f));
+    if (!usable.length) { setError(got.some((f) => f.size === 0) ? 'That file is empty.' : 'Add a video, photo or audio file.'); return; }
     const next = new Map(files.map(file => [fileKey(file), file]));
-    for (const file of videos) if (!next.has(fileKey(file))) next.set(fileKey(file), file);
-    setError(next.size > 20 ? 'Only the first 20 videos were added. Remove a clip to make room.' :
-      next.size === files.length ? 'That footage is already attached.' :
-        got.length !== videos.length ? 'Only non-empty videos were added.' : null);
+    for (const file of usable) if (!next.has(fileKey(file))) next.set(fileKey(file), file);
+    const skipped = got.length - usable.length;
+    setError(next.size > 20 ? 'Only the first 20 files were added. Remove one to make room.' :
+      next.size === files.length ? 'That file is already attached.' :
+        skipped ? `${skipped} ${skipped === 1 ? 'file was' : 'files were'} skipped. Add videos, photos or audio.` : null);
+    if (files.length < 2 || usable.some(f => !isVideo(f))) setOneClip(false);
     setFiles([...next.values()].slice(0, 20));
     box.current?.focus();
   };
+  const removeFile = (f: File) => {
+    clearError(); setError(null); setNotice(null);
+    setFiles(now => now.filter(n => n !== f));
+    box.current?.focus();
+  };
+  /* nothing attached and nothing being finished: a later Start makes a fresh project */
+  React.useEffect(() => { if (!files.length && !busy) { draft.current = null; setPartial(null); } }, [files.length, busy]);
 
+  const videoCount = files.filter(isVideo).length;
+  /* photos or audio attached: only an AI brief takes them; Auto cut stays for video alone */
+  const mixed = videoCount < files.length;
+  const multi = canEdit && files.length > 1;
+  const together = multi && !text.trim() && (!oneClip || mixed) && videoCount > 0;
+  /* photos and audio with no video: say what to make of them first */
+  const needsBrief = !text.trim() && files.length > 0 && !videoCount;
   const submit = async () => {
     const said = text.trim();
     if (lock.current || (!said && !files.length)) return;
-    /* footage alone: the cut, as on a drop */
-    if (!said) { cutFrom(files); return; }
+    if (needsBrief) { setError('Describe the video to make from these files.'); box.current?.focus(); return; }
+    if (!said && !together) {
+      if (mixed) { setError('Auto cut works on videos only. Describe your edit to use photos and audio too.'); return; }
+      cutFrom(files); return;
+    }
     const open = studioHost?.conversations?.startEdit;
     if (said.length > 80000) { setError('Shorten the request before sending it to chat.'); return; }
     if (!open) { setError('Open Promptcut to ask for an edit.'); return; }
     lock.current = true;
-    setError(null);
+    setError(null); setNotice(null);
     clearError();
-    let made: string | null = null;
+    const sending = files;
     try {
-      setBusy('Making the project…');
-      const project = await api.newProject(nameFrom(said));
-      made = project.id;
-      const names = files.length ? await importFootage(project.id, files, setBusy) : [];
-      const message = names.length ? `${said}\n\nMy footage: ${names.map(name => JSON.stringify(name)).join(', ')}` : said;
+      if (!draft.current) {
+        setBusy('Making the project…');
+        const first = sending.find(isVideo) ?? sending[0];
+        const project = await api.newProject(together && first ? projectNameOf(first) : nameFrom(said));
+        draft.current = { id: project.id, landed: new Map() };
+      }
+      const made = draft.current;
+      /* one file at a time, in order: what landed is known if the next one fails, and not brought in twice */
+      const base = `projects/${encodeURIComponent(made.id)}`;
+      for (const [i, file] of sending.entries()) {
+        if (made.landed.has(fileKey(file))) continue;
+        setBusy(`Bringing in ${file.name} (${i + 1}/${sending.length})…`);
+        // eslint-disable-next-line no-await-in-loop
+        const [path] = await bringIn(base, [file], 'assets');
+        if (!path) throw new Error(`${file.name} could not be imported.`);
+        made.landed.set(fileKey(file), path);
+      }
+      const names = sending.map(file => made.landed.get(fileKey(file))!);
+      const request = together
+        ? (mixed
+          ? 'Make one editable first cut from my material. Look through the videos and photos and listen to the audio. Choose the strongest material for the story.'
+          : 'Make one editable first cut from these clips. Look through all of them and listen to the audio. Choose the strongest material for the story.')
+        : said;
+      const direction = multi && videoCount > 0 && (!oneClip || mixed) ? [
+        frame && 'Frame it for ' + frame + '.',
+        lengthGoal && 'Aim for about ' + lengthGoal + '.',
+      ].filter(Boolean).join(' ') : '';
+      const brief = [request, direction, together &&
+        'Put the first cut directly on my blank timeline so I can play it. Keep the clips editable. Give me a one-line summary.'].filter(Boolean).join(' ');
+      const list = mixed
+        ? `My files, in this order: ${sending.map((file, i) => `${JSON.stringify(names[i])} (${KIND_LABEL[kindOf(file)!].toLowerCase()})`).join(', ')}`
+        : `My footage: ${names.map(name => JSON.stringify(name)).join(', ')}`;
+      const message = names.length ? `${brief}\n\n${list}` : said;
       setBusy('Opening…');
-      made = null;
-      if (!await handOffEdit(open, { projectId: project.id, message, firstSource: names[0] })) {
-        setSavedEdit(project.id);
+      setPartial(null);
+      if (!await handOffEdit(open, { projectId: made.id, message, firstSource: names[sending.findIndex(isVideo)] ?? names[0] })) {
+        setSavedEdit(made.id);
         return;
       }
+      draft.current = null;
       setSavedEdit(null);
       setText(''); setFiles([]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      if (made) await api.deleteProject(made).catch(() => {});
+      const reason = e instanceof Error ? e.message : String(e);
+      const made = draft.current;
+      if (made && !made.landed.size) {
+        /* nothing landed: no empty project left in the list */
+        draft.current = null;
+        setPartial(null);
+        setError(reason);
+        await api.deleteProject(made.id).catch(() => {});
+      } else if (made) {
+        setPartial(made.id);
+        setError(`${reason} ${made.landed.size} of ${sending.length} files ${made.landed.size === 1 ? 'is' : 'are'} saved in the project. Press Start to bring in the rest, or open the project.`);
+      } else setError(reason);
     } finally {
       setBusy(null);
       lock.current = false;
     }
   };
 
-  const auto = !text.trim() && files.length > 0;
-  const action = auto ? (starter ? 'Auto cut' : 'Import') : 'Start';
+  const auto = !text.trim() && files.length > 0 && !together && !mixed;
+  const action = together ? 'Make first cut' : auto ? (starter ? 'Auto cut' : 'Import') : 'Start';
   const shownError = error ?? cutError;
+  const openLaunch = () => {
+    /* Launch takes videos and one picture as the logo: what it leaves out stays here, and is said */
+    const left = files.filter(f => kindOf(f) === 'sound').length + Math.max(0, files.filter(f => kindOf(f) === 'picture').length - 1);
+    setNotice(left ? `Launch video uses your videos and one photo as the logo. The other ${left === 1 ? 'file stays' : `${left} files stay`} here.` : null);
+    setLaunch(files);
+  };
 
   return (
     <div
@@ -270,70 +486,92 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
           </div>
         )}
         <div className={styles.start}>
-        <div className={styles.startMain}>
         {canEdit && <ConnectionHelp />}
         <form className={styles.prompt} onSubmit={(e) => { e.preventDefault(); void submit(); }} data-busy={shownBusy ? '' : undefined}>
           {files.length ? (
-            <div className={styles.files}>
+            <div className={styles.files} data-home-files="">
               {files.map((f) => (
-                <span key={fileKey(f)} className={styles.file} data-first={auto && starter && files.length > 1 && files[0] === f || undefined}>
-                  {auto && starter && files.length > 1 ? (
-                    <button type="button" className={styles.mainClip} disabled={working} title={f.name}
+                <div key={fileKey(f)} className={styles.file} data-kind={kindOf(f)} data-first={auto && starter && files.length > 1 && files[0] === f || undefined}>
+                  <button type="button" disabled={working} className={styles.previewTake} title={f.name}
+                    aria-label={`Preview ${f.name}`} onClick={() => setPreview(f)}>
+                    <Poster file={f} />
+                    <span className={styles.fileText}>
+                      <span className={styles.filename}>{f.name}</span>
+                      <span className={styles.fileKind}>{KIND_LABEL[kindOf(f) ?? 'video']}</span>
+                    </span>
+                  </button>
+                  {auto && starter && files.length > 1 && (
+                    <button type="button" className={styles.mainClip} disabled={working}
                       aria-label={`Use ${f.name} for Auto cut`} aria-pressed={files[0] === f}
                       onClick={() => setFiles([f, ...files.filter(file => file !== f)])}>
-                      {files[0] === f ? <Scissors size={13} /> : <Clapperboard size={12} />}
-                      <span>{f.name}</span>
+                      <Scissors size={12} />{files[0] === f ? 'Main clip' : 'Set as main'}
                     </button>
-                  ) : <><Clapperboard size={12} /><span title={f.name}>{f.name}</span></>}
-                  <button type="button" disabled={working} aria-label={`Remove ${f.name}`} onClick={() => { clearError(); setError(null); setFiles((now) => now.filter((n) => n !== f)); box.current?.focus(); }}><X size={11} /></button>
-                </span>
+                  )}
+                  <button type="button" className={styles.remove} disabled={working} aria-label={`Remove ${f.name}`}
+                    onClick={() => removeFile(f)}>
+                    <X size={13} />
+                  </button>
+                </div>
               ))}
             </div>
           ) : null}
+          {multi && videoCount > 0 && <div className={styles.draftOptions}>
+          {multi && starter && !mixed && (
+            <div role="group" className={styles.cutMode} aria-label="How to use your footage">
+              <button type="button" disabled={working} aria-pressed={!oneClip} onClick={() => setOneClip(false)}>Edit together with AI</button>
+              <button type="button" disabled={working || Boolean(text.trim())}
+                title={text.trim() ? 'Clear your edit request to use Auto cut' : undefined}
+                aria-pressed={oneClip} onClick={() => setOneClip(true)}>Auto cut one clip</button>
+            </div>
+          )}
+          {(!oneClip || mixed) && <div className={styles.goals}>
+            <select disabled={working} aria-label="Video format" value={frame} onChange={e => setFrame(e.target.value)}>
+              <option value="">Auto format</option>
+              <option value="vertical 9:16">Vertical 9:16</option>
+              <option value="wide 16:9">Wide 16:9</option>
+              <option value="square 1:1">Square 1:1</option>
+            </select>
+            <select disabled={working} aria-label="Target length" value={lengthGoal} onChange={e => setLengthGoal(e.target.value)}>
+              <option value="">Auto length</option>
+              {['15 seconds','30 seconds','1 minute','3 minutes','5 minutes','10 minutes'].map(t => <option key={t}>{t}</option>)}
+            </select>
+          </div>}
+          </div>}
           <textarea
             ref={box} rows={2} value={text} disabled={Boolean(shownBusy)}
-            placeholder={files.length ? 'Describe your edit, or press Enter to ' + (starter ? 'auto cut' : 'import') + '…' : returning ? 'Describe your video, or drop your footage…' : 'Describe your video…'}
-            onChange={(e) => setText(e.target.value)}
+            placeholder={needsBrief ? 'Describe the video to make from these files…' : together || (multi && !oneClip) ? 'What’s the story? Leave this blank to let AI choose the best moments.' : files.length ? 'Describe your edit, or press Enter to ' + (starter ? 'auto cut' : 'import') + '…' : 'Drop footage, photos or audio here, or describe your edit…'}
+            onChange={(e) => { setText(e.target.value); if (e.target.value.trim()) setOneClip(false); }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }}
             aria-label="Describe your video"
           />
           <div className={styles.promptBar}>
-            <button type="button" className={styles.attach} disabled={working} aria-label="Add footage" title="Add footage" onClick={() => filePicker.current?.click()}><Paperclip size={15} /></button>
-            <span className={styles.promptNote} role="status">{shownBusy ?? (auto && starter ? (files.length === 1 ? 'Cut this video' : 'Cut the marked clip · Keep the rest in Media') : files.length && text.trim() ? 'Edit with AI · ' + files.length + (files.length === 1 ? ' clip' : ' clips') : files.length ? `${files.length} ${files.length === 1 ? 'video' : 'videos'} added` : '')}</span>
+            <button type="button" className={styles.attach} disabled={working} aria-label="Add footage" title="Add videos, photos or audio" onClick={() => filePicker.current?.click()}><Plus size={16} />Add footage</button>
+            <span className={styles.promptNote} role="status">{shownBusy ?? (together ? (mixed ? `All ${files.length} files · ${countOf(files)}` : `All ${files.length} clips`) : auto && starter ? (files.length === 1 ? 'Cut this video' : 'Cut the main clip only') : files.length && text.trim() ? 'Edit with AI · ' + (mixed ? countOf(files) : files.length + (files.length === 1 ? ' clip' : ' clips')) : needsBrief ? `${countOf(files)} · describe your video` : files.length ? `${countOf(files)} added` : '')}</span>
             {download && busy ? <button type="button" className={styles.cancel} onClick={() => download.abort()}>Cancel</button> : null}
-            <button type="submit" className={styles.send} aria-label={action} data-action={auto && !working || undefined} disabled={Boolean(shownBusy) || (!text.trim() && !files.length)}>
-              {shownBusy ? <Loader2 size={16} className={styles.spin} /> : auto ? <>{starter ? <Scissors size={14} /> : <Upload size={14} />}{action}</> : <ArrowUp size={16} strokeWidth={2.4} />}
+            <button type="submit" className={styles.send} aria-label={action} data-action={(auto || together) && !working || undefined} disabled={Boolean(shownBusy) || (!text.trim() && !files.length) || needsBrief}>
+              {shownBusy ? <Loader2 size={16} className={styles.spin} /> : together ? <>{action}<ArrowUp size={15} /></> : auto ? <>{starter ? <Scissors size={14} /> : <Upload size={14} />}{action}</> : <ArrowUp size={16} strokeWidth={2.4} />}
             </button>
           </div>
-          {auto && starter && files.length > 1 ? <p className={styles.hint}>Select a clip to cut. The others go to Media.</p> : null}
+          {auto && starter && files.length > 1 ? <p className={styles.hint}>Auto cut uses the main clip. The other clips stay in Media.</p> : null}
         </form>
         {savedEdit && <p role="alert" className={styles.error}>We couldn’t confirm that chat opened. Check the project before sending again.
-          <button className={styles.recover} type="button" disabled={working} onClick={() => { openProject(savedEdit); setSavedEdit(null); }}>Open project</button>
+          <button className={styles.recover} type="button" disabled={working} onClick={() => { openProject(savedEdit); setSavedEdit(null); draft.current = null; }}>Open project</button>
         </p>}
         {shownError ? <p className={styles.error} role="alert">{shownError}
           {!error && openSaved ? <button className={styles.recover} type="button" disabled={working} onClick={openSaved}>Open project</button> : null}
+          {error && partial ? <button className={styles.recover} type="button" disabled={working} onClick={() => { openProject(partial); }}>Open project</button> : null}
         </p> : null}
+        {notice ? <p className={styles.hint} role="status">{notice}</p> : null}
         <div className={styles.chips}>
           <button type="button" onClick={() => void trySample()} disabled={Boolean(shownBusy)} data-try-sample=""><Play size={14} /> Try a sample video</button>
           {starter && !files.length ? <button type="button" disabled={working} onClick={() => cutPicker.current?.click()}><Scissors size={14} /> Cut a talking head</button> : null}
           {canEdit ? <button type="button" disabled={working} onClick={() => setReel({ link: text.match(/https?:\/\/[^\s]+/i)?.[0] ?? '', files })}><Copy size={14} /> Copy video style</button> : null}
-          {canEdit ? <button type="button" disabled={working} onClick={() => setLaunch(files)}><Clapperboard size={14} /> Launch video</button> : null}
+          {canEdit ? <button type="button" disabled={working} onClick={openLaunch}><Clapperboard size={14} /> Launch video</button> : null}
           <button type="button" disabled={working} onClick={() => { setText(current => [current.trim(), 'Turn this podcast into three short clips with captions'].filter(Boolean).join('\n')); box.current?.focus(); }}><Mic size={14} /> Podcast clips</button>
         </div>
         </div>
-        {/* the first time: where footage goes, beside the prompt (a drop anywhere on the page does the same); after
-            that the prompt is enough (a video with its Lite .promptcut file goes on from where Lite left it) */}
-        {returning ? null : (
-          <button type="button" className={styles.drop} data-home-drop="" data-selected={files.length > 0 || undefined}
-            aria-label={files.length ? 'Add more footage' : 'Choose a video'} disabled={Boolean(shownBusy)} onClick={() => filePicker.current?.click()}>
-            {files[0] ? <SelectedTake key={fileKey(files[0])} file={files[0]} /> : <>
-            <span className={styles.dropMark}><Upload size={18} strokeWidth={1.8} aria-hidden /></span>
-            <b>Drop a video here</b>
-            <span>or choose one</span></>}
-          </button>
-        )}
-        </div>
-        <input ref={filePicker} type="file" accept="video/*,.promptcut" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) addFiles(f); }} />
+        {preview && <TakePreview file={preview} close={() => setPreview(null)} />}
+        <input ref={filePicker} type="file" accept="video/*,image/*,audio/*,.promptcut" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) addFiles(f); }} />
         <input ref={cutPicker} type="file" accept="video/*,.promptcut" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) cutFrom(f); }} />
       </section>
       {reel ? <ReelDialog initialBrief={text} initial={reel.files} initialLink={reel.link} onClose={() => setReel(null)} /> : null}

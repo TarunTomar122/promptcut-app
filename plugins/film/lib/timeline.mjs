@@ -2415,10 +2415,14 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
     /* the clips with a part in this frame: those on at t, those in sight (going off) or said to be shown, and the
        videos that hold a file (coming up, or to be stopped). One that is off, out of sight and holds nothing has none,
        and in a film of a thousand clips that is all but a few: each still cost its own turn of the frame */
+    // A full-frame overlay can keep the video underneath it out of the
+    // compositor even though that clip is still mounted and marked visible.
+    // Treat newly uncovered videos like newly shown ones for exact seeks.
+    const uncover = !live && clips.some(c => c.seen && c.kind !== 'sound' && !activeAt(c, t));
     const parts = [];
     for (const c of clips) {
       if (c.kind === 'sound' || !(c.seen || c.shown || (c.kind === 'video' && c.awake) || activeAt(c, t))) continue;
-      parts.push(drawClip(c, t, live, playing ? play : null, turn, coming, going, scrub, live ? PREVIEW : sampling));
+      parts.push(drawClip(c, t, live, playing ? play : null, turn, coming, going, scrub, live ? PREVIEW : sampling, uncover));
     }
     const drawn = await Promise.all(parts);
     complete = live && turn === watched && drawn.every((ready) => ready !== false);
@@ -2457,7 +2461,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
 const LEFT_OUT = 'left out';
 
 /** One clip's part of a frame (see draw): a page coming on while watched is put in `coming`, a picture going off in `going`. */
-async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sampling = PREVIEW) {
+async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sampling = PREVIEW, uncover = false) {
   if (c.kind === 'sound') return;
   const on = activeAt(c, t);
   if (on && c.kind === 'video') mountVideo(c);
@@ -2533,7 +2537,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     /* a video coming on: shown before it is sought. A frame made current in the moment it turns visible is said to
        be presented, yet the picture keeps the frame it had for a second or so (Chromium, its frames sent apart from
        the page's): the same t drew two pictures */
-    if (appears) await frames(2);
+    if (appears || uncover) await frames(2);
     /* one without a picture (a sound in a video clip) has no frame to show */
     if (await showVideoAt(c, want, await frameOf(c))) videoSeen.shown++;
     else if (c.el.videoWidth > 0) videoSeen.unshown++;
@@ -2698,6 +2702,7 @@ async function readCaptions(layer) {
   const vtt = readVtt(await res.text());
   layer.cues = vtt.cues;
   layer.regions = new Map(vtt.regions.map((r) => regionBox(r)).map((r) => [r.id, r]));
+  layer.el.toggleAttribute('data-default-captions', !vtt.styles.some(s => s.trim()));
   layer.css.textContent = cueCss(vtt.styles.join('\n'), `[data-film-captions="${layer.ti}"]`);
   scopeCaptionMotions(layer.css.sheet, `pc-caption-${layer.ti}-`, captionMotions);
   /* the fonts it names, loaded before a frame is drawn with them (they are shown only once loaded) */

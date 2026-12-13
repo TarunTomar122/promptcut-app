@@ -128,3 +128,8 @@ test('the timeline shows which sound of its file each clip plays, and a video wh
   assert.deepEqual(of('rec').streamsMissing, [3]);
   assert.deepEqual(of('old').streamsMissing, [2, 3]);
 });
+
+test('a muted voiceover picture does not add the source’s other microphones', () => {
+  const ops: Op[] = [{ op:'insert',track:{insert:0},at:0,clip:{src:'assets/demo.mp4',time:[0,2],volume:0} as never }];
+  assert.deepEqual(withStreams([],ops,()=>({sounds:3,durationMs:3000})), {ops,added:0});
+});

@@ -1,31 +1,59 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { hearTrims } from './caption-hearing.mjs';
 import { HttpError, readable } from 'promptcut/plugin-server';
 import { cuePlain, readVtt, vttTime, vttSeconds, writeVtt } from 'promptcut/kernel/webvtt';
 import { captionVtt, hash, writeProjectAsset } from './layers.mjs';
 import { cutPlan, PACES, round } from './planner.mjs';
-import { probeVideo, readSpeech, transcribe, withScratch } from './speech.mjs';
+import { probeVideo, readSpeech, speechModelKey, transcribe, withScratch } from './speech.mjs';
 
 const requireTrack = (test, message) => { if (!test) throw new HttpError(409, message); };
-async function span(root, film, clip, signal) {
+/* `heard: false`: a clip no one hears (switched off, at volume 0, on a muted or hidden track) needs only its length */
+async function span(root, film, clip, signal, { heard = true } = {}) {
   const duration = clip.time?.length === 2 ? undefined : (await probeVideo(readable(root, clip.src), signal)).duration;
-  requireTrack(!clip.reverse && (clip.speed ?? 1) === 1, 'Use normal-speed video for speech edits.');
+  if (heard) requireTrack(!clip.reverse && (clip.speed ?? 1) === 1, 'Use normal-speed video for speech edits.');
   return film.clipSpan(clip, duration);
 }
 const save = (root, text) => writeProjectAsset(root, 'captions/auto-' + hash(text) + '.vtt', text);
-export async function makeCaptions(root, film, clips, style, signal) {
-  const words = [];
+const listenAll = (signal) => (pcm, { quiet, key }) => withScratch(tmp => transcribe(pcm, tmp, signal, { quiet, key }));
+const readAll = (root, signal) => (src, from, length) => withScratch(tmp => readSpeech(readable(root, src), from, length, tmp, signal));
+/* the same name only for the same file, unchanged, the same stretch of it and the same speech model: in-memory reuse in transcribe */
+const nameAll = async (root, clips) => {
+  const seen = new Map();
+  const model = clips.length ? await speechModelKey() : '';
+  for (const { src } of clips) if (!seen.has(src)) {
+    const info = await stat(readable(root, src), { bigint: true }).catch(() => null);
+    seen.set(src, info ? `captions:${hash([root, src, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs, model].join('\0'))}` : null);
+  }
+  return ({ src, from, to }) => seen.get(src) && `${seen.get(src)}:${from}:${to}`;
+};
+
+/* ids of the clips given that sit on a muted or hidden track of the film on disk (the timeline being edited); film
+   captions hear nothing there either. A film that cannot be read changes nothing. */
+async function unheardTracks(root, film, clips) {
+  const ids = new Set(clips.map(c => c.id).filter(Boolean));
+  const unheard = new Set();
+  if (!ids.size || typeof film.readProjectFilm !== 'function') return unheard;
+  const value = await Promise.resolve().then(() => film.readProjectFilm(root)).then(r => r?.value, () => null);
+  for (const track of value?.tracks ?? []) if (track.muted || track.hidden)
+    for (const c of track.clips ?? []) if (ids.has(c.id)) unheard.add(c.id);
+  return unheard;
+}
+
+// Trims of one recording that sit close are heard together, in one model run per stretch (caption-hearing.mjs).
+export async function makeCaptions(root, film, clips, style, signal, { read = readAll(root, signal), listen = listenAll(signal) } = {}) {
+  const unheard = await unheardTracks(root, film, clips);
+  const items = [];
   let end = 0;
   for (const clip of clips) {
-    const { from, length } = await span(root, film, clip, signal);
+    const audible = !clip.disabled && clip.volume !== 0 && !unheard.has(clip.id);
+    const { from, length } = await span(root, film, clip, signal, { heard: audible });
     const at = clip.at ?? 0;
     end = Math.max(end, at + length);
-    if (clip.disabled || clip.volume === 0) continue;
-    const said = await withScratch(async tmp => {
-      const { pcm, quiet } = await readSpeech(readable(root, clip.src), from, length, tmp, signal);
-      return transcribe(pcm, tmp, signal, { quiet });
-    });
-    for (const w of said) words.push({ ...w, start: at + w.start, end: at + w.end });
+    if (!audible) continue;
+    items.push({ src: clip.src, from, length, at });
   }
+  const { words: heard } = await hearTrims(items, { read, listen, signal, keyOf: await nameAll(root, items) });
+  const words = items.flatMap(({ at }, i) => heard[i].map(w => ({ ...w, start: at + w.start, end: at + w.end })));
   requireTrack(words.length, 'No speech was found on the main track.');
   return save(root, captionVtt(words.sort((a,b) => a.start - b.start), cutPlan(end, []), style, 0));
 }

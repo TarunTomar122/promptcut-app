@@ -1,12 +1,12 @@
 import { nativeWhisper, whisperPcm } from 'promptcut/kernel/whisper-cli';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ffmpeg, sourceAudioClock } from 'promptcut/kernel/media-tools';
-import { localSpeech } from 'promptcut/kernel/server/providers/local';
+import localProvider, { localSpeech } from 'promptcut/kernel/server/providers/local';
 import { measureSpeech, round, spanIndex, wordKey } from './planner.mjs';
 
 const exec = promisify(execFile);
@@ -56,6 +56,22 @@ export async function readSpeech(file, from, duration, tmp, signal) {
 
 export { whisperWords } from 'promptcut/kernel/whisper-cli';
 
+/**
+ * Which speech model `hear` would use now, as a short name for cache keys: the native model's path and its file facts
+ * (a model swapped in at the same path counts as another), else the Studio model's id. Nothing is read, hashed or loaded.
+ */
+export async function speechModelKey() {
+  const cli = await nativeWhisper();
+  if (cli) {
+    const info = await stat(cli.model, { bigint: true }).catch(() => null);
+    // Project caches may travel with the footage. Keep the local model path private.
+    return 'native:' + createHash('sha256').update(['language-auto-v1', resolve(cli.model), info?.dev, info?.ino, info?.size, info?.mtimeNs].join(':')).digest('hex');
+  }
+  let id;
+  try { id = (localProvider.models?.asr ?? []).filter((m) => m.id !== 'whisper-cli').at(-1)?.id; } catch { /* no Studio models */ }
+  return 'local:' + (id ?? 'none');
+}
+
 /** The first piece heard, and then each, in seconds (about: each ends in the quiet nearest). */
 const FIRST_PIECE = 60;
 const PIECE = 180;
@@ -89,6 +105,9 @@ const heardPieces = new Map();
 export async function transcribe(pcm, tmp, signal, { preserveFillers = true, quick = false, quiet = [], key = null, keep = null, onPiece = () => {} } = {}) {
   const duration = pcm.length / SAMPLE_RATE;
   const pieces = pieceEdges(duration, quiet);
+  // An English-only transcript, filler-preserving cut and clean dialogue map
+  // are not interchangeable, even when they came from the same source.
+  const mode = key ? [await speechModelKey(), preserveFillers, quick].join(':') : '';
   const words = [];
   /* each piece's `onPiece` runs while the next piece is heard, one after another; a failed one stops the run as soon
      as it is seen, and a run that stops waits for the one still going (its draft never lands after the put-back) */
@@ -99,7 +118,7 @@ export async function transcribe(pcm, tmp, signal, { preserveFillers = true, qui
       const [a, b] = pieces[idx];
       signal?.throwIfAborted();
       if (pieceFailed) throw pieceFailed.error;
-      const id = key ? `${key}:${a}:${b}` : null;
+      const id = key ? `${mode}:${key}:${a}:${b}` : null;
       /* kept in memory, and in `keep` (a folder of the project) so a stopped edit picks up after a restart too */
       const file = id && keep ? join(keep, `${createHash('sha1').update(id).digest('hex').slice(0, 20)}.json`) : null;
       let got = id ? heardPieces.get(id) ?? (file ? await readFile(file, 'utf8').then((t) => JSON.parse(t).words, () => null) : null) : null;
@@ -140,7 +159,10 @@ async function hear(pcm, tmp, signal, preserveFillers, quick = false) {
   const cli = await nativeWhisper();
   let words;
   if (cli) {
-    words = await whisperPcm(cli, pcm, path, signal, { prompt: preserveFillers ? DISFLUENT_PROMPT : '', quick });
+    // The shipped multilingual model otherwise assumes English. That can translate
+    // the recording, changing meaning and the words the editor can select.
+    const detectLanguage = /large-v3-turbo/i.test(cli.model);
+    words = await whisperPcm(cli, pcm, path, signal, { prompt: preserveFillers ? DISFLUENT_PROMPT : '', quick, detectLanguage });
   } else {
     const floats = Float32Array.from(pcm, (sample) => sample / 32768);
     await writeFile(path + '.f32', Buffer.from(floats.buffer));

@@ -513,15 +513,16 @@ const FILM_WARM_MS = 8000;
  */
 async function drawnBehind(id) {
   const v = views.get(id);
+  const page = v?.webContents;
   const front = () => pagePresentation?.currentId() === id || pagePresentation?.wantedId() === id;
-  if (!v || !win || v.webContents.isDestroyed() || front()) return;
+  if (!v || !page || !win || quitting || page.isDestroyed() || front()) return;
   win.contentView.addChildView(v, 0);
   v.setVisible(true);
-  v.webContents.setBackgroundThrottling(false);
+  page.setBackgroundThrottling(false);
   let timer;
   try {
     await Promise.race([
-      v.webContents.executeJavaScript(`new Promise((done) => {
+      page.executeJavaScript(`new Promise((done) => {
         const drawn = () => document.querySelector('[data-film-drawn]') !== null;
         if (drawn()) return done(true);
         const seen = new MutationObserver(() => { if (drawn()) { seen.disconnect(); done(true); } });
@@ -531,9 +532,10 @@ async function drawnBehind(id) {
       new Promise((done) => { timer = setTimeout(done, FILM_WARM_MS + 500); }),
     ]);
   } catch { /* put out of sight below */ } finally { clearTimeout(timer); }
-  if (v.webContents.isDestroyed() || views.get(id) !== v || front()) return;
+  // Closing a tab or quitting can detach webContents while the frame is being drawn.
+  if (quitting || views.get(id) !== v || page.isDestroyed() || v.webContents !== page || front()) return;
   v.setVisible(false);
-  v.webContents.setBackgroundThrottling(true);
+  page.setBackgroundThrottling(true);
 }
 
 /** The projects the chat's agents work in, and wait for an answer in, by Studio's ids (from their folders), on each tab. */

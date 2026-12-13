@@ -319,6 +319,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
       listing={only(kinds, scopedListing)}
       sources={mediaSources}
       usedSrcs={library?.usedSrcs}
+      onFindLine={!filesTo && !kinds ? library?.findLine : undefined}
       selectedPath={asked ?? (library && !library.pickedSaved ? library.pickedPath : null)}
       onSelectFile={pickFile}
       onImport={onImport}

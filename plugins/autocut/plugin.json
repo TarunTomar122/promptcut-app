@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "autocut",
-  "description": "One-button talking-head edits in Promptcut.",
+  "description": "Build editable first cuts from multiple recordings and tighten talking-head videos in Promptcut.",
   "license": "MIT",
   "extensions": {
     "dev.promptcut": {
@@ -9,9 +9,9 @@
         "en": "Auto Cut"
       },
       "summary": {
-        "en": "Clean up a talking-head clip locally and check the joins."
+        "en": "Review a first cut across recordings or clean up a talking-head clip."
       },
-      "about": "Clean up a talking-head clip and verify its joins locally.",
+      "about": "Study your footage, assemble editable drafts and check speech and timing locally.",
       "category": "edit",
       "on": true,
       "requires": [
@@ -603,7 +603,7 @@
           "title": {
             "en": "Add timed B-roll"
           },
-          "description": "Overlay B-roll without moving the footage or sound. For each shot use one project asset, a public fetch, or a page you design. A direct video is silent and can use sourceStart in seconds. Images and videos fit intact by default. Use fit=cover to crop. Templates are optional. cue and emphasis are spoken words in the range. Choose timing to suit the edit. Templates and emphasis need two seconds. Use distinct sourceStart excerpts to revisit footage. Returns a contact sheet, which you must inspect before reporting success. Read the media skill for the shot schema and sourcing rules.",
+          "description": "Overlay B-roll without moving the footage or sound. For each shot use one project asset, a public fetch, or a page you design. A direct video is muted. Choose sourceStart and optionally sourceEnd in source seconds. Over silent footage place it at a timeline start. Images and videos fit intact by default. Use fit=cover to crop. Templates are optional. cue and emphasis are spoken words in the range. Choose timing to suit the edit. Templates and emphasis need two seconds. Use distinct sourceStart excerpts to revisit footage. Returns a contact sheet, which you must inspect before reporting success. Read the media skill for the shot schema and sourcing rules.",
           "effects": "write",
           "input": {
             "type": "object",
@@ -679,6 +679,7 @@
                       },
                       "maxItems": 3
                     },
+                    "sourceEnd": { "type": "number", "minimum": 0 },
                     "sourceStart": {
                       "type": "number",
                       "minimum": 0
@@ -907,6 +908,7 @@
                       },
                       "maxItems": 3
                     },
+                    "sourceEnd": { "type": "number", "minimum": 0 },
                     "sourceStart": {
                       "type": "number",
                       "minimum": 0
@@ -1394,6 +1396,114 @@
           "args": ["query"],
           "command": "archive-footage",
           "run": "actions.mjs#footage"
+        },
+        "footage-dialogue": {
+          "title": { "en": "Read the timeline transcript" },
+          "description": "Map spoken words on the current edit to clip IDs, timeline and original recording times. Returns the revision, timed transcript and detailed word file with gaps and warnings. Reads speech locally, without editing the timeline.",
+          "effects": "write",
+          "input": { "type": "object", "properties": {}, "additionalProperties": false },
+          "command": "footage dialogue",
+          "run": "actions.mjs#dialogue"
+        },
+        "footage-suggest-cuts": {
+          "title": { "en": "Suggest transcript cuts" },
+          "description": "Leave a reviewable set of removals in Transcript. No edit. Replaces the earlier suggestions. Give the revision from footage dialogue, first and last word IDs inclusive, verbatim text and reason for each cut using --json.",
+          "effects": "write",
+          "input": {
+            "type": "object", "required": ["revision","cuts"], "additionalProperties": false,
+            "properties": {
+              "revision": { "type": "string", "minLength": 1 },
+              "cuts": { "type": "array", "minItems": 1, "maxItems": 100, "items": {
+                "type": "object", "required": ["from","through","text","reason"], "additionalProperties": false,
+                "properties": {
+                  "from": { "type": "string", "minLength": 1 },
+                  "through": { "type": "string", "minLength": 1 },
+                  "text": { "type": "string", "minLength": 1 },
+                  "reason": { "type": "string", "minLength": 1, "maxLength": 240 }
+                }
+              }}
+            }
+          },
+          "command": "footage suggest-cuts",
+          "run": "actions.mjs#suggestCuts"
+        },
+        "footage-assemble": {
+          "title": { "en": "Assemble a first cut" },
+          "description": "Build editable clips from your own ordered selections of original recordings. Use apply=true to start a blank timeline. Omitting apply only checks the sequence in the project cache. No existing tracks are replaced. Use --json for the selections. Use picture to cover an audio excerpt with video or a still photo. For photos start at zero.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "selections": {
+                "type": "array", "minItems": 1, "maxItems": 500,
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": ["file"],
+                  "properties": {
+                    "file": { "type": "string", "minLength": 1, "maxLength": 4096 },
+                    "words": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0 }, "description": "Inclusive source word indices from footage overview" },
+                    "expect": { "type": "string", "description": "Check the exact source quote before using its word indices" },
+                    "picture": {
+                      "type": "object", "additionalProperties": false, "required": ["file", "start"],
+                      "description": "On an audio recording, show a photo (start 0) or play a muted video from this source second for the exact length of the selected narration. Use instead of cutaway.",
+                      "properties": {
+                        "file": { "type": "string", "minLength": 1, "maxLength": 4096 },
+                        "start": { "type": "number", "minimum": 0 }
+                      }
+                    },
+                    "cutaway": {
+                      "type": "object", "additionalProperties": false, "required": ["file", "start", "end"],
+                      "description": "Optional photo (start 0) or muted video above this excerpt. Source seconds and an offset from this excerpt’s start. For a shot spanning the preceding join, use lead instead of offset. End inside this selection.",
+                      "properties": {
+                        "file": { "type": "string", "minLength": 1, "maxLength": 4096 },
+                        "start": { "type": "number", "minimum": 0 },
+                        "end": { "type": "number", "minimum": 0 },
+                        "offset": { "type": "number", "minimum": 0 },
+                        "lead": { "type": "number", "exclusiveMinimum": 0, "description": "Seconds before this selection starts, inside the previous video. The shot must cross the join and cannot overlap another cutaway." }
+                      }
+                    },
+                    "start": { "type": "number", "minimum": 0 },
+                    "end": { "type": "number", "minimum": 0 }
+                  }
+                }
+              },
+              "inventory": {
+                "type": "array", "maxItems": 200,
+                "description": "All original files considered for this cut, with a short explanation for each unused file.",
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": ["file"],
+                  "properties": {
+                    "file": { "type": "string", "minLength": 1, "maxLength": 500 },
+                    "reason": { "type": "string", "minLength": 1, "maxLength": 240 }
+                  }
+                }
+              },
+              "captions": { "type": "boolean", "description": "Include a word-timed caption track" },
+              "width": { "type": "integer", "minimum": 16, "maximum": 8192 },
+              "height": { "type": "integer", "minimum": 16, "maximum": 8192 },
+              "fps": { "type": "number", "minimum": 1, "maximum": 240, "description": "Snap source trims to this frame grid" },
+              "apply": { "type": "boolean", "description": "Put the cut on a blank timeline" }
+            },
+            "required": ["selections"], "additionalProperties": false
+          },
+          "command": "footage assemble",
+          "run": "actions.mjs#assembleCut"
+        },
+        "footage-overview": {
+          "title": { "en": "Review recordings together" },
+          "description": "See a batch of originals before choosing cuts. Numbered contact sheets, sample times in source seconds, dimensions, recording dates when present and audio availability. Add --detailed to find visually different moments on selected videos, including brief inserts between regular samples. Add --speech for a local timed script, words and possible alternate takes across recordings. Read the returned files. No edit or remote request.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "files": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 4096 }, "minItems": 1, "maxItems": 200, "description": "Video, photo and audio paths in the desired order. Defaults to project media except references, music and sound effects folders." },
+              "speech": { "type": "boolean", "description": "Include local speech analysis and possible alternate takes" },
+              "detailed": { "type": "boolean", "description": "Scan each video locally for distinct pictures and movement. More work than regular samples, cached per source." }
+            },
+            "additionalProperties": false
+          },
+          "args": ["files"],
+          "command": "footage overview",
+          "run": "actions.mjs#overview"
         },
         "footage-index": {
           "title": { "en": "Index project footage" },

@@ -9,7 +9,7 @@
  * clip dragged there does); anywhere else it is put down, never cutting what is there — a taken spot opens a track
  * beside it.
  */
-import { assetClipElement, assetClipKindOf, dropDurMsOf, insertPointOn, magnetOn, newTrackSide, planRoom, snapToFrame, soundTrackFor, TOUCH_MS, type EditMode, type EditModel, type StageSize, type Switches, type TrackDest } from '@promptcut/film/page';
+import { assetClipElement, assetClipKindOf, dropDurMsOf, insertPointOn, magnetOn, mainTrackOf, newTrackSide, planRoom, snapToFrame, soundTrackFor, TOUCH_MS, type EditMode, type EditModel, type StageSize, type Switches, type TrackDest } from '@promptcut/film/page';
 import { type Op } from '@promptcut/film/page';
 import type { ResourceDragItem } from 'promptcut/studio';
 
@@ -31,7 +31,7 @@ export interface PlaceSpec extends Partial<Switches> {
   stage?: StageSize | null;
 }
 
-export type PlacePlan = { ops: Op[]; track: TrackDest; startMs: number; durMs: number } | { error: 'not-clip' | 'locked' };
+export type PlacePlan = { ops: Op[]; track: TrackDest; startMs: number; durMs: number; /** mixed excerpts: the new sound track (film.html index once applied) */ soundTrack?: number } | { error: 'not-clip' | 'locked' };
 
 const isSoundTrack = (role: string | undefined) => role === 'audio';
 
@@ -96,4 +96,79 @@ export function placeMedia(model: EditModel, spec: PlaceSpec): PlacePlan {
   const after = clips.some((c) => c.endMs > startMs + TOUCH_MS);
   const room = after && !roomy && mode !== 'place' ? planRoom(model, [{ track, startMs, endMs: startMs + made.durMs }], { mode, ...switches }).ops : [];
   return { ops: [insert, ...room], track, startMs, durMs: made.durMs };
+}
+
+// Splitting a picture inside a caption leaves the entire old cue over the
+// inserted dialogue. Offer the first clear caption boundary instead. Do not
+// round that boundary back onto a frame inside the caption.
+export function afterCaption(model: EditModel, playhead: number): number | undefined {
+  let at = Math.round(snapToFrame(playhead));
+  const cues = model.filter(t => t.captions).flatMap(t => t.clips).sort((a,b) => a.startMs - b.startMs);
+  let moved = false;
+  for (const c of cues) {
+    if (c.startMs >= at) break;
+    if (c.endMs > at) { at = c.endMs; moved = true; }
+  }
+  return moved ? Math.round(at) : undefined;
+}
+
+/** A paper edit is one insertion on the main picture track. Reserve the whole interval
+ * once, even if two selected passages use different parts of the same recording.
+ * Mixed (camera and voiceover): every passage keeps its place in the run; a sound passage goes on one new sound
+ * track, under a blank stretch of the main track, and the pictures after it start where it ends. The edit after
+ * the playhead moves on once, by the whole run. All voiceover: a new sound track, the picture left alone. */
+export function placeExcerpts(model: EditModel, items: readonly { file: PlaceFile; range: SourceRange; picture?: {file:string; start:number; end:number; fill?:boolean; still?:boolean} }[],
+  at: number | 'end', switches: Switches, stage?: StageSize | null): PlacePlan {
+  const kinds = items.map(({ file }) => assetClipKindOf(file));
+  if (!items.length || kinds.some((k) => k !== 'audio' && k !== 'video')) return { error: 'not-clip' };
+  const narration = kinds.every((k,i) => k === 'audio' && !items[i]?.picture);
+  const mixed = !narration && kinds.includes('audio');
+  const index = narration ? null : mainTrackOf(model);
+  if (model.find(t => t.index === index)?.locked) return { error: 'locked' };
+  // A voiceover is a new lane. Never split or ripple the picture for a spoken overlay.
+  // Mixed with no picture track yet: the picture track comes first (index 0), so every film.html index moves down one.
+  const shift = !narration && index === null ? 1 : 0;
+  const soundAt = model.length + shift;
+  const track: TrackDest = narration ? { insert: model.length } : index ?? { insert: 0 };
+  // An undo can shorten the film before the player has refreshed its clock.
+  // Inserting at that old playhead must not create a stretch of black frames.
+  let filmEnd = 0;
+  for (const t of model) for (const clip of t.clips) filmEnd = Math.max(filmEnd, clip.endMs);
+  const startMs = at === 'end'
+    ? Math.round(model.find(t => t.index === index)?.clips.reduce((end, c) => Math.max(end, c.endMs), 0) ?? 0)
+    : Math.min(Math.round(filmEnd), Math.max(0, (!narration && afterCaption(model, at)) || Math.round(snapToFrame(at))));
+  if (!narration && model.some(t => t.captions && t.locked && t.clips.some(c => c.endMs > startMs)))
+    return { error:'locked' };
+  const pictures: Op[] = [];
+  const sounds: Op[] = [];
+  let cursor = startMs;
+  for (const [i, { file, range, picture }] of items.entries()) {
+    const { inMs, outMs } = range;
+    if (!Number.isSafeInteger(inMs) || !Number.isSafeInteger(outMs) || inMs < 0 || outMs <= inMs) return { error: 'not-clip' };
+    const part = elementOf(file, range, stage);
+    if (!part || part.durMs !== outMs - inMs) return { error: 'not-clip' };
+    if (picture) {
+      if (kinds[i] !== 'audio' || !Number.isSafeInteger(picture.start) || picture.start < 0 ||
+          picture.end - picture.start !== part.durMs) return { error: 'not-clip' };
+      // A narrated shot occupies the main picture track. Make room once for
+      // the entire run and leave all existing pictures and their sound intact.
+      pictures.push({ op:'insert', at: cursor / 1000, track: pictures.length ? index ?? 0 : track,
+        clip:{ src:picture.file, time:[picture.start/1000, picture.end/1000], ...(picture.still ? {} : {volume:0}),
+          style:'object-fit: ' + (picture.fill ? 'cover' : 'contain') + '; background-color: black' } as never });
+    }
+    if (kinds[i] === 'audio') {
+      sounds.push({ op: 'insert', clip: part.element as never, at: cursor / 1000, track: sounds.length ? soundAt : { insert: soundAt } });
+    } else {
+      pictures.push({ op: 'insert', clip: part.element as never, at: cursor / 1000, track: pictures.length ? index ?? 0 : track });
+    }
+    cursor += part.durMs;
+  }
+  // The picture track (made, if need be) before the sound track below it.
+  const ops: Op[] = [...pictures, ...sounds];
+  if (index !== null) {
+    const room = planRoom(model, [{ track: index, startMs, endMs: cursor }], { mode: 'insert', ...switches });
+    if (room.shortMs) return { error: 'locked' };
+    ops.push(...room.ops);
+  }
+  return { ops, track, startMs, durMs: cursor - startMs, ...(mixed ? { soundTrack: soundAt } : {}) };
 }

@@ -332,7 +332,7 @@ export function useAssetPlaybackKey(active: boolean, toggle: () => void) {
 /** Sounds, music and voice samples take over the transport under the viewer. */
 export function MiniPlayer<T extends Playable>({ target, player, name, trying = false, onAdd, onDone }: {
   target: HTMLDivElement | null; player: Player<T>; name: string;
-  /** a piece of music tried under the film: said as a try, with Add and Done (LibraryTrial's bar) */
+  /** music preview in the editor, with Add and Done */
   trying?: boolean; onAdd?: () => void; onDone?: () => void;
 }) {
   const t = useT();

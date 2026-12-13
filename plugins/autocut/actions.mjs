@@ -126,6 +126,22 @@ function recordingAction(run) {
   });
 }
 
+export const suggestCuts = recordingAction(async (root, input, options) =>
+  (await import('./dialogue-review.mjs')).suggestCuts(root, input, options));
+
+export const assembleCut = (input, context) => action(async () => {
+  if (!context.project) throw new HttpError(400, 'Run this from the film project.');
+  const { firstCut } = await import('./first-cut.mjs');
+  const run = signal => firstCut(context.project, input, {
+    signal, progress: progressTo(context.say), onCommit: context.studio?.onCommit, onHistory: context.studio?.onHistory,
+  });
+  return context.studio && input.apply ? context.studio.edit(run) : run();
+});
+
+export const dialogue = recordingAction(async (root, _input, options) => (await import('./rushes.mjs')).editedDialogue(root, options));
+
+export const overview = recordingAction(async (root, input, options) => (await import('./rushes.mjs')).rushes(root, input, options));
+
 export const localFootage = recordingAction(async (root, { background, status, stop, job, ...input }, options) => {
   if ([background, status, stop].filter(Boolean).length > 1 || (job && !status && !stop))
     throw new HttpError(400, 'Use one of --background, --status or --stop. --job limits status or stop to one job.');

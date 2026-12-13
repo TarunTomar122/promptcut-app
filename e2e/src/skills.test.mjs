@@ -392,7 +392,7 @@ test("Promptcut's own skills: in order, each listed after the system prompt, pri
   const manual = promptSkills(mkdtempSync(join(tmpdir(), 'pc-prompt-skills-')));
   const core = coreSkills();
   assert.deepEqual(core.map((s) => s.uid), [
-    'promptcut/film', 'promptcut/media', 'promptcut/canvas', 'promptcut/autocut', 'promptcut/best-moments', 'promptcut/footage-search',
+    'promptcut/film', 'promptcut/media', 'promptcut/canvas', 'promptcut/autocut', 'promptcut/best-moments', 'promptcut/broll-animation', 'promptcut/first-cut', 'promptcut/footage-search',
     'promptcut/punch-in', 'promptcut/screen-zoom', 'promptcut/speed-loading',
   ], 'in the order they are listed');
   for (const s of core) {

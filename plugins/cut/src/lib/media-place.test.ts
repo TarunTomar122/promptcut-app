@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyOps } from '@promptcut/film';
 import { filmHtml } from '@promptcut/film';
 import type { Op } from '@promptcut/film/page';
-import { placeMedia } from './media-place.ts';
+import { afterCaption, placeMedia, placeExcerpts } from './media-place.ts';
 import { factsOfProbe, mediaListingOf, resourceKindOf } from 'promptcut/studio';
 import type { EditTrack } from '@promptcut/film/page';
 
@@ -84,4 +84,115 @@ test('a still keeps its own length; a film with no picture track gets one', () =
   assert.ok(!('error' in plan));
   assert.deepEqual(plan.track, { insert: 0 });
   assert.deepEqual(run(m, plan.ops)[0], ['assets/p.png@1#0,4']);
+});
+
+test('a sequence of lines is one ripple insertion with no rounding gaps or copied originals', () => {
+  const m = model();
+  const items = [3125, 100].map(inMs => ({ file: video, range: { inMs, outMs: inMs + 1551 } }));
+  const switches = { magnet: true, linkage: false };
+  const plan = placeExcerpts(m, items, 2000, switches);
+  assert.ok(!('error' in plan));
+  assert.equal(plan.durMs, 3102);
+  assert.deepEqual(run(m, plan.ops)[1], [
+    'v1.mp4@0#0,2', 'assets/shot.mp4@2#3.125,4.676', 'assets/shot.mp4@3.551#0.1,1.651',
+    'v1.mp4@5.102#2,4', 'v2.mp4@7.102#0,4',
+  ]);
+  const beyond = placeExcerpts(m, items, 11000, switches);
+  assert.ok(!('error' in beyond));
+  assert.equal(beyond.startMs,8000);
+  const blank = placeExcerpts([], items, 0, switches);
+  assert.ok(!('error' in blank));
+  assert.deepEqual(run([], blank.ops), [['assets/shot.mp4@0#3.125,4.676', 'assets/shot.mp4@1.551#0.1,1.651']]);
+  m[1]!.locked = true;
+  assert.deepEqual(placeExcerpts(m, items, 0, switches), { error: 'locked' });
+  items[1]!.range.outMs = 0;
+  assert.deepEqual(placeExcerpts([], items, 0, switches), { error: 'not-clip' });
+});
+
+test('voiceover excerpts follow one another on a new audio track and leave the picture untouched', () => {
+  const m = model();
+  const slices = [1100, 4000].map(inMs => ({ file:{path:'assets/talk.wav',kind:'audio' as const}, range:{inMs,outMs:inMs+1500} }));
+  const switches = { magnet:true, linkage:true };
+  const plan = placeExcerpts(m,slices,1000,switches);
+  assert.ok(!('error' in plan));
+  const after = run(m, plan.ops);
+  assert.deepEqual(after.slice(0,3),[['title.mp4@0#0,2'],['v1.mp4@0#0,4','v2.mp4@4#0,4'],['vo.mp3@0#0,3']]);
+  assert.deepEqual(after[3],['assets/talk.wav@1#1.1,2.6','assets/talk.wav@2.5#4,5.5']);
+  assert.equal(plan.soundTrack, undefined, 'all voiceover: not the mixed path');
+  const odd = placeExcerpts(m,[...slices,{file:{path:'assets/p.png',kind:'image' as const},range:{inMs:0,outMs:500}}],1000,switches);
+  assert.deepEqual(odd,{error:'not-clip'}, 'a still is no excerpt');
+});
+
+test('camera and voiceover mixed: one insertion, sound on its own track under a blank, pictures resume after it', () => {
+  const m = model();
+  const talk = { path: 'assets/talk.wav', kind: 'audio' as const };
+  const items = [
+    { file: video, range: { inMs: 0, outMs: 1000 } },
+    { file: talk, range: { inMs: 1100, outMs: 2600 } },
+    { file: video, range: { inMs: 2000, outMs: 2750 } },
+  ];
+  const plan = placeExcerpts(m, items, 2000, { magnet: true, linkage: false });
+  assert.ok(!('error' in plan));
+  assert.equal(plan.startMs, 2000);
+  assert.equal(plan.durMs, 3250);
+  assert.equal(plan.track, 1);
+  assert.equal(plan.soundTrack, 3);
+  const after = run(m, plan.ops);
+  /* V1: the first picture, a blank 1.5 s (the voiceover), the second picture, then the edit pushed by 3.25 s */
+  assert.deepEqual(after[1], ['v1.mp4@0#0,2', 'assets/shot.mp4@2#0,1', 'assets/shot.mp4@4.5#2,2.75', 'v1.mp4@5.25#2,4', 'v2.mp4@7.25#0,4']);
+  assert.deepEqual(after[3], ['assets/talk.wav@3#1.1,2.6']);
+  assert.deepEqual(after[0], ['title.mp4@0#0,2'], 'no linkage: other tracks stay');
+  assert.deepEqual(after[2], ['vo.mp3@0#0,3']);
+  /* two sound passages share the one new track */
+  const two = placeExcerpts(m, [items[1]!, items[0]!, items[1]!], 'end', { magnet: true, linkage: false });
+  assert.ok(!('error' in two));
+  assert.equal(two.startMs, 8000);
+  const out = run(m, two.ops);
+  assert.equal(out.length, 4);
+  assert.deepEqual(out[1]!.slice(2), ['assets/shot.mp4@9.5#0,1']);
+  assert.deepEqual(out[3], ['assets/talk.wav@8#1.1,2.6', 'assets/talk.wav@10.5#1.1,2.6']);
+  /* locks */
+  const locked = model();
+  locked[1]!.locked = true;
+  assert.deepEqual(placeExcerpts(locked, items, 2000, { magnet: true, linkage: false }), { error: 'locked' });
+  /* no picture track yet: picture track made first, sound track under the existing ones */
+  const bare: EditTrack[] = [{ index: 0, role: 'audio', clips: [clip('vo', 0, 3)] }];
+  const fresh = placeExcerpts(bare, items, 0, { magnet: true, linkage: false });
+  assert.ok(!('error' in fresh));
+  assert.equal(fresh.soundTrack, 2);
+  assert.deepEqual(run(bare, fresh.ops), [['assets/shot.mp4@0#0,1', 'assets/shot.mp4@2.5#2,2.75'], ['vo.mp3@0#0,3'], ['assets/talk.wav@1#1.1,2.6']]);
+  /* a bad range anywhere refuses the whole run */
+  assert.deepEqual(placeExcerpts(m, [...items, { file: talk, range: { inMs: 5, outMs: 5 } }], 0, { magnet: true, linkage: false }), { error: 'not-clip' });
+});
+
+test('a narration with its own picture inserts at end or ripples video, never covering the original', () => {
+  const m=model(), switches={magnet:true,linkage:true};
+  const items=[{file:{path:'assets/voice.wav',kind:'audio' as const},range:{inMs:100,outMs:1600},
+    picture:{file:'assets/demo.mp4',start:200,end:1700}}];
+  const plan=placeExcerpts(m,items,'end',switches);
+  assert.ok(!('error' in plan));
+  const after=run(m,plan.ops);
+  assert.deepEqual(after[1],['v1.mp4@0#0,4','v2.mp4@4#0,4','assets/demo.mp4@8#0.2,1.7']);
+  assert.deepEqual(after[3],['assets/voice.wav@8#0.1,1.6']);
+  const middle=placeExcerpts(m,items,4000,switches);
+  assert.ok(!('error' in middle));
+  assert.deepEqual(run(m,middle.ops)[1],['v1.mp4@0#0,4','assets/demo.mp4@4#0.2,1.7','v2.mp4@5.5#0,4']);
+  m[1]!.locked=true;
+  assert.deepEqual(placeExcerpts(m,items,0,switches),{error:'locked'});
+});
+
+test('inserting inside a cue follows the exact caption edge through overlapping translations', () => {
+  const m = model();
+  m.push({index:3,role:'video',captions:true,clips:[clip('cue1',0,1.93),clip('cue2',1.93,3.39)]});
+  assert.equal(afterCaption(m,0),undefined);
+  assert.equal(afterCaption(m,792),1930);
+  const items = [{file:video,range:{inMs:0,outMs:1000}}];
+  const switches={magnet:true,linkage:true};
+  const plan=placeExcerpts(m,items,792,switches);
+  assert.ok(!('error' in plan));
+  assert.equal(plan.startMs,1930);
+  m.push({index:4,role:'video',captions:true,clips:[clip('cue3',1.1,2.2)]});
+  assert.equal(afterCaption(m,792),3390);
+  m[3]!.locked=true;
+  assert.deepEqual(placeExcerpts(m,items,0,switches),{error:'locked'});
 });

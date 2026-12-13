@@ -249,6 +249,7 @@ export interface MediaPoolProps {
    * picked; dragging it there is the usual way).
    */
   onAdd?: (file: WorkspaceResource) => void;
+  onFindLine?: () => void;
   /** A tile's words of its own (the chat's Assets: "Library" on the film's files that came from it), else its kind. */
   badgeOf?: (file: WorkspaceResource) => string | undefined;
   /** The full library uses this same browser, with its own navigation and organization actions. */
@@ -334,6 +335,7 @@ export function MediaPool({
   shown = true,
   litPath,
   onAdd,
+  onFindLine,
   browser,
   badgeOf,
 }: MediaPoolProps) {
@@ -1308,6 +1310,11 @@ export function MediaPool({
           </button>
         ) : null}
       </div> : null}
+
+      {projectBar && onFindLine && <button type="button" onClick={onFindLine} data-find-line=""
+        className="mx-2.5 my-1 flex shrink-0 items-center gap-2 rounded-lg bg-[var(--bg-hover)] px-2.5 py-2 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--bg-pressed)]">
+        <Search size={14}/><span>Find a line</span><span className="ml-auto text-[11px] font-normal text-[var(--text-muted)]">Compare takes</span>
+      </button>}
 
       {missing > 0 && onFindMissing ? (
         <div data-media-missing="" className="mx-2.5 mb-2 flex shrink-0 items-center gap-2 rounded-md bg-[var(--bg-hover)] px-2 py-1.5 text-[12px] text-[var(--text-muted)]">

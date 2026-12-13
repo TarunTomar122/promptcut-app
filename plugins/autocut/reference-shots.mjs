@@ -9,6 +9,7 @@ import { runTool, WHOLE } from './like-video/reference.mjs';
 import { ffmpegBytes, mediaFacts, writeJpeg } from './reel/media.mjs';
 import { sceneCuts, sheetOf } from './reel/reference.mjs';
 import { pickFrames, sceneStudy, segmentFrames } from './reference-frames.mjs';
+import { EVIDENCE_VERSION, evidenceMarkdown, keyframePass, readSound, referenceEvidence } from './reference-evidence.mjs';
 
 const detect = `
 import json,sys
@@ -94,7 +95,9 @@ async function storyboard(file, dir, facts, rows, signal, index = null) {
   if (!frames.length) throw new HttpError(422, 'No reference pictures could be decoded.');
   await writeJpeg(sheetOf(frames, Math.min(4, frames.length)), join(dir, 'storyboard.jpg'), signal);
   // A gap can merge two selections into a single frame. Never guess its label.
-  return frames.length === targets.length ? targets.map((t, i) => `#${i + 1} ≥ ${t.toFixed(3)}s`).join(', ') : 'In order. Frame times could not be aligned.';
+  const aligned = frames.length === targets.length;
+  const pictures = aligned ? targets.map((t, i) => `#${i + 1} ≥ ${t.toFixed(3)}s`).join(', ') : 'In order. Frame times could not be aligned.';
+  return { pictures, story: { frames, targets, aligned } };
 }
 
 // One pass over the whole film: the reference behaviour, and the fallback.
@@ -107,7 +110,7 @@ async function wholeFilm(file, targets, chain, w, h, signal) {
     ({ w, h, data: bytes.subarray(i * size, (i + 1) * size) }));
 }
 
-async function writeMap(dir, file, facts, detector, rows, pictures, signal) {
+async function writeMap(dir, file, facts, detector, rows, pictures, signal, more = []) {
   const folder = join(dir, 'video/shots');
   await mkdir(folder, { recursive: true });
   const timeline = [];
@@ -153,11 +156,11 @@ Storyboard numbers identify samples, not shot numbers. ${pictures}
 video/timeline.md | ${tokens} | Estimated cuts and visual changes
 video/shots/*.md | - | Individual shots
 storyboard.jpg | - | Opening and selected frames in playback order
-\`\`\`
+${more.join('\n')}\`\`\`
 `);
 }
 
-export async function referenceShots(project, source, { signal: stop, python = process.env.PROMPTCUT_REA_PYTHON ?? devPython } = {}) {
+export async function referenceShots(project, source, { signal: stop, python = process.env.PROMPTCUT_REA_PYTHON ?? devPython, evidence = true } = {}) {
   const timeout = AbortSignal.timeout(120000);
   const active = stop ? AbortSignal.any([timeout, stop]) : timeout;
   active.throwIfAborted();
@@ -180,9 +183,10 @@ export async function referenceShots(project, source, { signal: stop, python = p
     if (!(await lstat(parent)).isDirectory()) throw new HttpError(400, 'The reference cache must use local directories.');
   }
   active.throwIfAborted();
-  const key = createHash('sha256').update(JSON.stringify([3, source, info.ino, info.size, info.mtimeMs, info.ctimeMs, python])).digest('hex').slice(0, 24);
+  const key = createHash('sha256').update(JSON.stringify([4, evidence ? EVIDENCE_VERSION : 0, source, info.ino, info.size, info.mtimeMs, info.ctimeMs, python])).digest('hex').slice(0, 24);
   const dest = join(parent, key);
   const result = { card: rel(root, join(dest, 'VIDEO.md')), timeline: rel(root, join(dest, 'video/timeline.md')), storyboard: rel(root, join(dest, 'storyboard.jpg')) };
+  if (evidence) result.evidence = rel(root, join(dest, 'video/evidence.md'));
   const complete = async () => {
     try {
       for (const path of Object.values(result)) {
@@ -198,10 +202,30 @@ export async function referenceShots(project, source, { signal: stop, python = p
     throw new HttpError(400, 'Choose a video or an excerpt up to ' + WHOLE / 60 + ' minutes long.');
   }
   const dir = await mkdtemp(join(parent, 'study-'));
+  // Evidence is extra: its own deadline, and a failure is written down instead of failing the study.
+  // The keyframe pass and the sound read run alongside the scene pass.
+  const done = new AbortController();
+  const quick = evidence ? AbortSignal.any([active, done.signal, AbortSignal.timeout(45000)]) : null;
+  const keys = evidence ? keyframePass(file, facts, quick) : null;
+  const pcm = evidence ? readSound(file, facts, quick) : null;
+  keys?.catch(() => {}); pcm?.catch(() => {});
   try {
     const { detector, rows, index } = await measure(file, facts, python, active);
-    const pictures = await storyboard(file, dir, facts, rows, active, index);
-    await writeMap(dir, file, facts, detector, rows, pictures, active);
+    const { pictures, story } = await storyboard(file, dir, facts, rows, active, index);
+    let more = [], body = null;
+    if (evidence) {
+      let text;
+      try { text = evidenceMarkdown(await referenceEvidence({ file, facts, rows, index, story, keys, pcm, signal: quick })); }
+      catch (e) {
+        active.throwIfAborted();
+        text = evidenceMarkdown({ failed: quick.aborted ? 'the measurement ran out of time.' : 'the measurement failed.' });
+      }
+      const tokens = Math.ceil(text.length / 4);
+      body = `---\nvideomd: 1\npart: evidence\nversion: ${EVIDENCE_VERSION}\ntokens: ${tokens}\n---\n\n${text}`;
+      more = [`video/evidence.md | ${tokens} | Measured per-shot light, contrast and colour, pace and sound, with limits\n`];
+    }
+    await writeMap(dir, file, facts, detector, rows, pictures, active, more);
+    if (body) await writeFile(join(dir, 'video/evidence.md'), body);
     active.throwIfAborted();
     const after = await stat(file);
     if (after.ino !== info.ino || after.ctimeMs !== info.ctimeMs || after.size !== info.size || after.mtimeMs !== info.mtimeMs) {
@@ -209,5 +233,8 @@ export async function referenceShots(project, source, { signal: stop, python = p
     }
     try { await rename(dir, dest); } catch (e) { if (!(await complete())) throw e; }
     return result;
-  } finally { await rm(dir, { force: true, recursive: true }); }
+  } finally {
+    done.abort();
+    await rm(dir, { force: true, recursive: true });
+  }
 }

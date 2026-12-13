@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipFade, clipIdFor, clipKind, clipSpan, fadeGain, filmHtml, kindOf, lutsOf, parseFilm, pictureRect, readFilm, readFilmFile, soundOnly, soundRole, sourceAt, srcHref } from './film-doc.mjs';
+import { clipFade, clipIdFor, clipKind, clipSpan, fadeGain, filmHtml, kindOf, lutsOf, parseFilm, pictureRect, placementWarnings, readFilm, readFilmFile, soundOnly, soundRole, sourceAt, srcHref } from './film-doc.mjs';
 
 const film = (clip) => ({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: [clip] }] });
 const problems = (value) => readFilm(value).problems.join('\n');
@@ -509,4 +509,68 @@ test('#track= is a sound\'s: a video\'s own sound is its file\'s first, and a tr
   assert.match(problems(film({ src: 'a.mp4', sound: true, stream: 1.5 })), /stream is which of its file's sounds it plays, a whole number from 1 to 64/);
   assert.match(problems(film({ src: 'a.mp4', stream: 2 })), /unrecognised field: stream/);
   assert.deepEqual(readFilm(film({ src: 'a.mp4', id: 'a', sound: true, stream: 1 })).doc.tracks[0].clips[0], { src: 'a.mp4', id: 'a', sound: true }, 'the first sound is no stream');
+});
+
+/* ── a picture placed by the film's <style>: never placed so (the player writes each clip's place on it), said as a
+   warning with the style to write, never a problem (ux48: a cutaway in .inset played full frame over the face) ── */
+const styled = (css, clips, more = []) => page([clips, ...more], `<meta name="viewport" content="width=540, height=960">\n<style>${css}</style>`);
+const INSET = '.inset {left:0; top:656px; width:540px; height:304px; object-fit:contain}';
+
+test('a cutaway placed only by a class in the film\'s <style> is warned about, with its line and the style to write; the film still reads', () => {
+  const text = styled(INSET, ['<video id="audience" class="inset" muted src="assets/audience.mp4#t=0,3.958" at="2.375"></video>'],
+    [['<video id="by" src="assets/talk.mp4#t=0,8"></video>']]);
+  assert.equal(said(text), '');
+  assert.ok(readFilmFile(text).doc);
+  const w = placementWarnings(text);
+  assert.equal(w.length, 1, w.join('\n'));
+  assert.match(w[0], /^film\.html:9 <video id="audience">: left, top, width, height in the film's <style> \(\.inset\)/);
+  assert.match(w[0], /whole frame \(0, 0, 540×960\)/);
+  assert.match(w[0], /style="left: 0px; top: 656px; width: 540px; height: 304px"/);
+  /* the clip with the class nowhere else: nothing said of the talking head under it */
+  assert.doesNotMatch(w[0], /id="by"/);
+});
+
+test('a clip whose own style places it is not warned about: its own style wins, as it plays', () => {
+  assert.deepEqual(placementWarnings(styled(INSET, ['<video class="inset" src="a.mp4" style="left:0px;top:656px;width:540px;height:304px;object-fit:contain"></video>'])), []);
+  /* a rule no clip takes, and a rule of looks only */
+  assert.deepEqual(placementWarnings(styled(INSET, ['<video src="a.mp4"></video>'])), []);
+  assert.deepEqual(placementWarnings(styled('.round { border-radius: 24px; object-fit: cover; opacity: .9; z-index: 3 }', ['<video class="round" src="a.mp4"></video>'])), []);
+  /* the film's own placing-free CSS: no film says anything */
+  assert.deepEqual(placementWarnings(page([['<video src="a.mp4"></video>']])), []);
+});
+
+test('only what the clip\'s own style leaves to the class is said, and the style to write keeps its own', () => {
+  const w = placementWarnings(styled('.wide { width: 300px; height: 200px; left: 10px }', ['<img class="wide" src="p.png" style="left: 40px; top: 50px">']));
+  assert.equal(w.length, 1);
+  assert.match(w[0], /<img src="p\.png">: width, height in the film's <style> \(\.wide\)/);
+  assert.match(w[0], /plays at its own style's box/);
+  assert.match(w[0], /style="left: 40px; top: 50px; width: 300px; height: 200px"/);
+});
+
+test('an id, a tag, a rule in @media, and a transform or margin are said; a state, an attribute, comments and keyframes are not', () => {
+  const w = placementWarnings(styled(
+    '/* .x { left: 9px } */ @keyframes rise { from { translate: 0 40px } to { translate: 0 } } @media (min-width: 1px) { #pip { top: 20px } } iframe { transform: translateX(10px); margin-left: 4px } video:hover, video[muted] { left: 3px }',
+    ['<video id="pip" src="a.mp4" muted></video>', '<iframe src="t.html" at="9"></iframe>', '<audio class="x" src="m.mp3"></audio>']));
+  assert.equal(w.length, 2, w.join('\n'));
+  assert.match(w[0], /id="pip">: top in the film's <style> \(#pip\)/);
+  assert.match(w[0], /style="top: 20px"/);
+  assert.match(w[1], /<iframe src="t\.html">: transform, margin-left in the film's <style> \(iframe\)/);
+  assert.match(w[1], /own size, centered/);
+  assert.match(w[1], /transform, margin-left: a clip is placed by left, top/);
+});
+
+test('a class placing a clip !important is said even over the clip\'s own style; a size not in px says how to write it', () => {
+  const w = placementWarnings(styled('.big { width: 100% !important; top: 5px !important }', ['<video class="big" src="a.mp4" style="left: 0px; top: 0px; width: 540px"></video>']));
+  assert.equal(w.length, 1);
+  assert.match(w[0], /is !important, so the browser takes it over the film's own placing/);
+  assert.match(w[0], /style="left: 0px; top: 5px; width: 540px"/);
+  assert.match(w[0], /\(width: a clip is placed by left, top, width, height in stage px/);
+});
+
+test('a film with problems has no placement warnings (its problems are said first)', () => {
+  assert.deepEqual(placementWarnings(styled(INSET, ['<video class="inset" src="a.mp4" bogus="1"></video>'])), []);
+});
+
+test('an id the reader gave a clip (none in the file) is not one a rule names', () => {
+  assert.deepEqual(placementWarnings(styled('#p { left: 20px }', ['<img src="p.png">'])), []);
 });

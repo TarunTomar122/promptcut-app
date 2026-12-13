@@ -1257,6 +1257,111 @@ export function readFilmFile(text) {
   return { value: read.doc ? value : null, doc: read.doc, problems: said, layout: read.doc ? layout : null };
 }
 
+/* ── place written in the film's <style>: a warning, not a problem ───────────────────────────────────────────── */
+
+/** What the player writes on every picture clip itself (timeline.mjs place()), so a rule in the film's <style> never
+    moves it: its box (left, top, width, height, rotate) and the rest of PLACING it would fight. z-index, visibility
+    and display are left out: they say whether and over what a clip shows, which is not where. */
+const PLACED_BY_PLAYER = (/** @type {string} */ prop) => Boolean(BOX_OF_PROP[prop])
+  || (PLACING.has(prop) && !['z-index', 'visibility', 'display'].includes(prop))
+  || /^(margin|inset)-/.test(prop);
+
+/** The style rules of a film's CSS, `@media`/`@supports`/`@layer`/`@container` opened, keyframes and other at-rules passed over. */
+function styleRules(/** @type {string} */ css) {
+  /** @type {{ selectors: string[], body: string }[]} */
+  const out = [];
+  let i = 0;
+  while (i < css.length) {
+    const open = css.indexOf('{', i);
+    if (open < 0) break;
+    let depth = 1, j = open + 1;
+    for (; j < css.length && depth > 0; j++) { if (css[j] === '{') depth++; else if (css[j] === '}') depth--; }
+    /* a prelude after the last `;` or `}` (an @import before it ends with ;) */
+    const prelude = css.slice(i, open).split(/[;}]/).pop().trim();
+    const body = css.slice(open + 1, j - 1);
+    if (prelude.startsWith('@')) {
+      if (/^@(media|supports|layer|container)\b/i.test(prelude)) out.push(...styleRules(body));
+    } else if (prelude) out.push({ selectors: prelude.split(',').map((s) => s.trim()).filter(Boolean), body });
+    i = j;
+  }
+  return out;
+}
+
+/** Whether a selector's last part names this clip: by its tag, id and classes alone. One that also asks for a state,
+    an attribute or anything else is not answered (taken as not matching: a warning is better missed than false). */
+function selects(/** @type {string} */ selector, /** @type {{ tag: string, id?: string, classes: Set<string> }} */ clip) {
+  const last = selector.split(/\s*[>+~]\s*|\s+/).pop() ?? '';
+  const m = /^(\*|[a-z][a-z0-9-]*)?((?:[#.][A-Za-z_-][\w-]*)*)$/i.exec(last);
+  if (!m || !last) return false;
+  if (m[1] && m[1] !== '*' && m[1].toLowerCase() !== clip.tag) return false;
+  for (const part of m[2].match(/[#.][\w-]+/g) ?? []) {
+    if (part[0] === '#' ? part.slice(1) !== clip.id : !clip.classes.has(part.slice(1))) return false;
+  }
+  return Boolean(m[1] || m[2]);
+}
+
+/**
+ * Picture clips the film's own <style> tries to place (a class, an id or a tag rule setting left, top, width, height,
+ * rotate, or what else would move it): the player writes each clip's place on the clip itself, so those never apply
+ * and the clip plays where its own style puts it — the whole frame without one, over whatever is under it. Said as
+ * warnings, each with the line and the style to write instead: films made so still open and play as they always
+ * did. A property the clip's own style already sets is its own (that one wins, as it plays), so it is not said; one
+ * written `!important` does take over in the browser, against what Studio and edits read from the clip, so it is.
+ * @param {string} text a film.html @returns {string[]}
+ */
+export function placementWarnings(text) {
+  const { value, layout } = readFilmFile(text);
+  if (!value || !layout) return [];
+  const css = withoutComments(layout.styles.map((s) => text.slice(s.start, s.end)).join('\n'));
+  const rules = styleRules(css).map((r) => ({ ...r, decls: declarations(r.body).filter(([prop]) => PLACED_BY_PLAYER(prop)) })).filter((r) => r.decls.length);
+  if (!rules.length) return [];
+  const lineAt = lineFinder(text);
+  const stage = value.stage;
+  const out = [];
+  value.tracks.forEach((track, ti) => track.clips.forEach((clip, ci) => {
+    const kind = kindOf(clip);
+    if (kind === 'sound') return;
+    const at = layout.tracks[ti].clips[ci];
+    /* the id it was written with: one the reader gave it is not in the file for a rule to name */
+    const id = at.named ? clip.id : undefined;
+    const who = { tag: TAG_OF_KIND[kind], id, classes: new Set(String(clip.class ?? '').split(/\s+/).filter(Boolean)) };
+    /** @type {Map<string, { value: string, by: string, important: boolean }>} the last rule's says, as the cascade reads (order, not specificity) */
+    const said = new Map();
+    for (const r of rules) {
+      const by = r.selectors.find((s) => selects(s, who));
+      if (!by) continue;
+      for (const [prop, v] of r.decls) {
+        const important = /!\s*important\s*$/i.test(v);
+        const own = BOX_OF_PROP[prop] && clip.box?.[BOX_OF_PROP[prop]] != null;
+        if (own && !important) continue;
+        said.set(prop, { value: v.replace(/!\s*important\s*$/i, '').trim(), by, important });
+      }
+    }
+    if (!said.size) return;
+    const where = `${FILM_FILE}:${lineAt(at.start)} <${who.tag}${id ? ` id="${id}"` : ` src="${srcHref(clip.src)}"`}>`;
+    const by = [...new Set([...said.values()].map((s) => s.by))].join(', ');
+    const props = [...said.keys()].join(', ');
+    const now = clip.box ? 'its own style\'s box'
+      : kind === 'page' ? 'its own size, centered in the frame'
+        : `the whole frame (0, 0, ${stage.w}×${stage.h}), over what is under it`;
+    /* the style to write: its own box with what the rule meant added, each in stage px (degrees for rotate) */
+    const box = { left: clip.box?.x, top: clip.box?.y, width: clip.box?.w, height: clip.box?.h, rotate: clip.box?.r || undefined };
+    const unsaid = [];
+    for (const [prop, s] of said) {
+      if (!BOX_OF_PROP[prop]) { unsaid.push(prop); continue; }
+      const n = amount(s.value, prop === 'rotate' ? 'deg' : 'px');
+      if (Number.isFinite(n)) box[prop] = n; else unsaid.push(prop);
+    }
+    const write = Object.entries(box).filter(([, n]) => n != null).map(([p, n]) => `${p}: ${n}${p === 'rotate' ? 'deg' : 'px'}`).join('; ');
+    const important = [...said.values()].some((s) => s.important);
+    out.push(`${where}: ${props} in the film's <style> (${by}) ${important ? 'is !important, so the browser takes it over the film\'s own placing while Studio, the timeline and edits read the clip\'s style' : `never place${said.size === 1 ? 's' : ''} a clip — it plays at ${now}`}. `
+      + (write ? `Write its place on the clip: style="${write}"` : 'Write its place on the clip, in its own style')
+      + (unsaid.length ? ` (${unsaid.join(', ')}: a clip is placed by left, top, width, height in stage px and rotate in degrees, nothing else)` : '')
+      + '; a look of it (object-fit, a radius) can stay in the class.');
+  }));
+  return out;
+}
+
 /**
  * The part of a film.html that is not its tracks (its head: the stage, the styles, the fonts), as text: a player
  * changes the film in place when only the tracks changed, and loads it again when this did.

@@ -58,13 +58,14 @@ import {
   Blend,
   Plus,
   Scissors,
-  Images, Mic, Music, LayoutGrid, Type, AudioLines, Captions as CaptionsGlyph,
+  FileText, Images, Mic, Music, LayoutGrid, Type, AudioLines, Captions as CaptionsGlyph,
 } from 'lucide-react';
 import { useKeyHint, useLanguage, useLibraryIndex, useT } from 'promptcut/studio/react';
 import { assetClipKindOf, assetDropPreview, assetDropSpot, assetDropTargetOf, blockTitleOf, canvasTimeMs, compoundFolder, cutNear, DRAG_THRESHOLD_PX, dragReachMs, editModelOf, filmSrcIsStill, filmZoomThumb, formatRulerLabel, formatTimecode, frameAt, frameMs, gapAt, gapsOf, insertPointOn, laneOfBlock, libraryOverlay, linkedIds, liveCanvasMs, magnetOn, mainTrackOf, marqueeHits, MIN_BLOCK_MS, newTrackSpot, parseFilmDocLoc, pasteLane, planCloseGap, planCloseMainGaps, planCloseTrackGaps, planFillGaps, planLink, planMove, planRemove, planRippleTrimTo, planRoom, planUnlink, rulerCoverMs, rulerMarks, rulerSteps, secondFrames, sliderToZoom, snapMs, snapTargetsFor, snapToFrame, speedText, stepFrames, timeAtPx, TOUCH_MS, trackByLane, transitionSpan, useTimecodeFps, VIEW_SPAN_EMPTY_MS, VIEW_SPAN_MIN_MS, ZOOM_DEFAULT, ZOOM_STEP, zoomedPxPerMs, zoomForPxPerMs, zoomMaxOf, zoomMinOf, zoomToSlider, type AssetDropPreview, type AssetDropSpot, type AssetDropTarget, type AssetLaneHit, type CutRef, type DropBand, type EditMode, type EditPlan, type FilmTransition, type SnapTarget, type TimelineBlock, type TimelineBlockKind, type TimelineTrack, type TrackDrop, type TransitionAsk, type TransitionKind } from '@promptcut/film/page';
 import { filmReference, isFilterLayer, isLibraryEffect, isLibraryTransition, isLibrarySticker, orderedRange, rangeLabel, type FilmRange, type FilmRef, type Op } from '@promptcut/film/page';
 import { fillTrackHeights, MAIN_TRACK_MIN_H, ownTrackHeight, TRACK_FILL_MAX } from '../lib/track-heights';
 import { fitZoomOf, openingFit } from '../lib/timeline-fit';
+import { restoreView, type ResumeView } from '../lib/timeline-resume';
 import { popupOpen } from '../lib/popup-open';
 import type { ClipEdit } from '../lib/film-clip-edits';
 import { canReplace } from '../lib/clip-replace';
@@ -742,7 +743,13 @@ export interface TimelineProps {
   /** Point a clip whose media is missing at another file: one of the candidates, or null to pick a file to import. */
   onRelink?: (block: TimelineBlock, path: string | null) => void;
   /** What is in view and at what density: thumbnail shooting only shoots what can be seen (the zoom is ours). */
-  onViewChange?: (view: { fromMs: number; toMs: number; pxPerMs: number }) => void;
+  onViewChange?: (view: { fromMs: number; toMs: number; pxPerMs: number; scrollMs: number; laneMs: number }) => void;
+  /**
+   * Where the project was left (lib/timeline-resume), for the opening: undefined or null, the film fitted as always;
+   * 'wait', the opening fit held until it is decided; a view, the zoom and scroll taken back there instead of the fit
+   * (once, on the opening; a zoom of the person's first wins, as it does over the fit).
+   */
+  resumeView?: ResumeView | null | 'wait';
   /** A clip's waveform address, from its src (and which of the file's sounds, film.html's #track=). Without it no waveforms are drawn. */
   waveUrl?: (src: string, stream?: number) => string;
   /** Copy clips (the clipboard lives outside, so it survives across tracks and projects). */
@@ -789,6 +796,8 @@ export interface TimelineProps {
   onAddMarker?: () => void;
   /** 字幕 in the toolbar (the captions are made from the edit, not the chat's Assets): the panel opened under it, or
       put away; `captionsOpen` while it is shown */
+  onTranscript?: () => void;
+  suggestionCount?: number;
   onCaptions?: (anchor: HTMLElement) => void;
   captionsOpen?: boolean;
   /** The ruler's own right-click menu, at a moment (film ms): adding a marker there. */
@@ -1129,6 +1138,8 @@ export const Timeline = React.memo(function Timeline({
   solo,
   markerLane,
   onAddMarker,
+  onTranscript,
+  suggestionCount,
   onCaptions,
   captionsOpen,
   rulerMenu,
@@ -1144,6 +1155,7 @@ export const Timeline = React.memo(function Timeline({
   onTransition,
   pickedTransition = null,
   onPickTransition,
+  resumeView,
 }: TimelineProps) {
   /* rows under the picked clip's track that others draw (clipLanes), the track that much taller */
   const laneTracks = React.useMemo(() => {
@@ -1242,6 +1254,10 @@ export const Timeline = React.memo(function Timeline({
   const [zoom, setZoom] = React.useState(ZOOM_DEFAULT);
   /* until the view has a width and the person has not zoomed: the film is fitted to the view once it has (see below) */
   const fitPendingRef = React.useRef(true);
+  /** The scroll a zoom just laid out goes to, before paint (see the layout effect below); the opening's too. */
+  const zoomScrollRef = React.useRef<number | null>(null);
+  /** The playhead a taken-back place seeks to: that seek does not page the view away from the scroll taken back. */
+  const resumeSeekRef = React.useRef<number | null>(null);
   /* the switches (the main-track magnet, snapping and linkage); kept on this machine */
   const prefs = useTimelinePrefs();
   const snap = prefs.snap;
@@ -1405,13 +1421,22 @@ export const Timeline = React.memo(function Timeline({
   /* Opened: the whole film across the view (lib/timeline-fit), once the view has a width, unless the person zoomed
      first. After that the zoom is theirs (and the length-change rule above keeps it). An empty timeline keeps its own
      view, so the first clip let go on it stays where it was put. */
-  const opening = openingFit({ pending: fitPendingRef.current, width: laneW, spanMs });
+  /* Where the project was left (resumeView): its zoom and scroll instead of the fit, as density and time across, so a
+     window of another width shows the same stretch; held ('wait') until that is decided. */
+  const opening = openingFit({ pending: fitPendingRef.current && resumeView !== 'wait', width: laneW, spanMs });
   if (opening !== 'wait') {
     fitPendingRef.current = false;
     prevTotalMs.current = spanMs;
     if (opening === 'fit') {
-      const fit = fitZoomOf(laneW);
-      if (Math.abs(fit - viewZoom) > 1e-9) { viewZoom = fit; setZoom(fit); }
+      const back = resumeView && resumeView !== 'wait'
+        ? restoreView(resumeView, laneW, (px) => zoomedPxPerMs(spanMs, laneW, zoomForPxPerMs(spanMs, laneW, px)))
+        : null;
+      const target = back ? zoomForPxPerMs(spanMs, laneW, back.pxPerMs) : fitZoomOf(laneW);
+      if (back && resumeView && resumeView !== 'wait') {
+        zoomScrollRef.current = back.scroll;
+        resumeSeekRef.current = resumeView.ms > 0 ? resumeView.ms : null;
+      }
+      if (Math.abs(target - viewZoom) > 1e-9) { viewZoom = target; setZoom(target); }
     }
   }
   const pxPerMs = zoomedPxPerMs(spanMs, laneW, viewZoom);
@@ -1426,6 +1451,9 @@ export const Timeline = React.memo(function Timeline({
         fromMs: Math.max(0, view.left - coverInset) / pxPerMs,
         toMs: (view.left + laneW) / pxPerMs,
         pxPerMs,
+        /* as lib/timeline-resume keeps it: the scroll and the width across, in time */
+        scrollMs: view.left / pxPerMs,
+        laneMs: laneW / pxPerMs,
       });
     }, 150);
     return () => clearTimeout(timer);
@@ -1470,8 +1498,6 @@ export const Timeline = React.memo(function Timeline({
   /** A gesture is drawn by transforms: the ruler draws on past the canvas. */
   const [zooming, setZooming] = React.useState(false);
   const zoomingRef = React.useRef(false);
-  /** The scroll a zoom just laid out goes to, before paint (see the layout effect below). */
-  const zoomScrollRef = React.useRef<number | null>(null);
   /** Waits for the gesture to stop (0: none). */
   const settleTimer = React.useRef(0);
   /** The density laid out (what the page has drawn), and the scroll taken in (read here instead of the page's, which
@@ -3293,6 +3319,10 @@ export const Timeline = React.memo(function Timeline({
    */
   React.useEffect(() => {
     const el = scrollRef.current;
+    /* the playhead of a place taken back: the scroll taken back with it stays (it is where the person left the view) */
+    const resumed = resumeSeekRef.current;
+    resumeSeekRef.current = null;
+    if (resumed != null && Math.abs(resumed - timeMs) < 1) return;
     if (playing || scrubMs != null || markerDragMs != null || !el || !(pxPerMs > 0)) return;
     const x = coverInset + timeMs * pxPerMs;
     /* Checked first against the scroll and width already taken in (onScroll, the ResizeObserver): reading the
@@ -5213,6 +5243,12 @@ export const Timeline = React.memo(function Timeline({
           </>
         ) : null}
 
+        {onTranscript && !layers && <button type="button" data-open-transcript="" aria-label={suggestionCount ? 'Edit transcript · ' + suggestionCount + ' suggested cuts' : 'Edit transcript'}
+          onClick={onTranscript} title="Edit transcript" className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium hover:bg-[var(--bg-hover)] focus-visible:ring-1 focus-visible:ring-[var(--accent)]">
+          <FileText size={15}/><span className="hidden @lg:inline">Transcript</span>
+          {!!suggestionCount && <span data-suggested-count="" title="Suggested cuts to review"
+            className="rounded-full bg-[var(--accent)] px-1.5 text-[11px] leading-[18px] text-[var(--on-accent)]">{suggestionCount}</span>}
+        </button>}
         {onAddMarker && !APP ? (
           <ToolButton onClick={onAddMarker} disabled={!playable} label={t('plugin.cut.editorTools.markerAdd')} hint={keyHint('add-marker')}>
             <MarkerGlyph size={16} />

@@ -9,6 +9,7 @@ import { hasAlpha } from 'promptcut/kernel/seekable';
 import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, parseTarget, SAME_LIMIT, shown, shuffled, soundIndex, spread, UsageError } from './shared.mjs';
 import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
 import { watch } from './watch.mjs';
+import { FILM_FILE, placementWarnings } from './film-doc.mjs';
 
 const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|png|jpe?g|webp|gif|mp3|wav|m4a|qta|aac|ogg|flac|aiff?|caf)$/i;
 const CELL_WIDTH = 480;
@@ -58,6 +59,13 @@ export async function look(args, opts = {}) {
     for (const clip of m.sounds) if (!existsSync(fileOf(s.root, s.entry, clip.src))) errors.push(`sound not found: ${clip.src}`);
     /* a page plays no sound of its own: what it still lists in `audio` is heard nowhere until it is a clip */
     for (const page of await pagesWithAudio()) warnings.push(`${page}: window.film.audio is not played: a sound is a clip in film.html`);
+    /* a clip placed by the film's <style> plays where its own style says (the whole frame without one): said, not
+       refused, so films made so still open and play as they did */
+    if (s.isFilm) {
+      let text = s.entry === FILM_FILE && typeof opts.timeline === 'string' ? opts.timeline : null;
+      try { text ??= readFileSync(join(s.dir, FILM_FILE), 'utf8'); } catch { text = ''; }
+      warnings.push(...placementWarnings(text));
+    }
     const gpu = await film.gpu();
     if (SOFTWARE_GL.test(gpu)) warnings.push(`WebGL runs in software (${gpu}): slow, and pictures may differ from a GPU`);
     if (errors.length) return finish();

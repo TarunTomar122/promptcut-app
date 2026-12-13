@@ -925,7 +925,8 @@ function requestCard(prompt: string) {
   const copy = lines[0] === 'Adapt this reference to my footage. Keep the timeline editable.';
   const launch = lines[0] === 'Edit a launch film from my product story and keep it editable on the timeline.';
   const footage = lines.at(-1)?.startsWith('My footage: "') && lines.at(-2) === '';
-  if (!copy && !launch && !footage) return null;
+  const mixed = lines.at(-1)?.startsWith('My files, in this order: "') && lines.at(-2) === '';
+  if (!copy && !launch && !footage && !mixed) return null;
   try {
     const value = (line: string) => line.slice(line.indexOf(': ') + 2);
     const names = (line: string) => (JSON.parse('['+value(line)+']') as string[]).map(n=>n.split('/').pop());
@@ -951,7 +952,17 @@ function requestCard(prompt: string) {
       if (lines[i]?.startsWith('Logo: ')) files.push(...names(lines[i++]!));
       brief=lines.slice(i).join('\n');
     } else {
-      files=names(lines.at(-1)!);
+      if (mixed) {
+        const raw = value(lines.at(-1)!);
+        const item = /("(?:[^"\\]|\\.)*") \((?:audio|photo|video)\)(?:, |$)/gy;
+        let at = 0;
+        while (at < raw.length) {
+          const match = item.exec(raw);
+          if (!match) return null;
+          files.push(JSON.parse(match[1]!).split('/').pop());
+          at = item.lastIndex;
+        }
+      } else files=names(lines.at(-1)!);
       brief=lines.slice(0,-2).join('\n');
     }
     return <div data-edit-brief="" className="flex flex-col gap-2 py-1 text-[13px] leading-5">

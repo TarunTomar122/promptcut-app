@@ -1,0 +1,5 @@
+{
+  "requires": ["film"],
+  "title": { "en": "First Cut" },
+  "summary": { "en": "Turn recordings into a playable, editable timeline." }
+}

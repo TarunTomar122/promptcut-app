@@ -62,6 +62,21 @@ test('the offline Library lists and previews bundled music, LUT looks and B-roll
   const sample = await page.request.get(`${studio.origin}/api/library/file?path=music%2Fpreviews%2Fmta.m4a`);
   assert.ok(sample.ok());
   assert.equal(sample.headers()['content-type'], 'audio/mp4');
+  // Listen to the sample in the editor, without starting or moving the film.
+  const playhead = page.locator('[role="slider"][aria-label="Drag the playhead"]');
+  await playhead.waitFor();
+  const parked = await playhead.getAttribute('aria-valuenow');
+  const filmBefore = await readFile(join(root, 'film.html'), 'utf8');
+  await mta.locator('[data-audio-play]').click();
+  const preview = page.locator('[data-audio-player="playing"]');
+  await preview.waitFor();
+  await preview.locator('[role="slider"]:not([aria-valuenow="0"])').waitFor();
+  assert.equal(await playhead.getAttribute('aria-valuenow'), parked, 'music plays independently of the timeline');
+  await preview.locator('button').first().click();
+  await page.locator('[data-audio-player="paused"]').waitFor();
+  assert.equal(await playhead.getAttribute('aria-valuenow'), parked);
+  assert.equal(await readFile(join(root, 'film.html'), 'utf8'), filmBefore);
+  await page.locator('[data-audio-player] [data-library-trial-done]').click();
   const taken = page.waitForResponse((res) => res.url().endsWith('/saved/take'));
   await mta.getByRole('button', { name: 'Add at the playhead' }).press('Enter');
   const response = await taken;

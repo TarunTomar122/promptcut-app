@@ -25,7 +25,7 @@ import type { TimelineTrack } from './timeline-layout';
 import { MIN_BLOCK_MS, newTrackSide } from './timeline-drag.ts';
 import { frameMs } from './timecode.ts';
 import { filmClipKind } from './film.ts';
-import { trimSpokenCue } from './caption-edits.ts';
+import { shifted, trimSpokenCue } from './caption-edits.ts';
 
 /** Clips closer than this are touching: film.html rounds each time alone, to the millisecond. */
 export const TOUCH_MS = 1;
@@ -60,6 +60,7 @@ export interface EditClip {
   cue?: boolean;
   timedText?: string;
   generatedBroll?: boolean;
+  music?: boolean;
 }
 
 export interface EditTrack {
@@ -179,6 +180,7 @@ export function editModelOf(tracks: readonly TimelineTrack[], links?: ReadonlyMa
         ...(link ? { link } : {}),
         ...(b.cue ? { cue: true } : {}),
         ...(b.timedText ? { timedText: b.timedText } : {}),
+        ...(b.kind === 'music' ? { music: true } : {}),
         ...(b.generatedBroll ? { generatedBroll: true } : {}),
       });
     }
@@ -775,17 +777,58 @@ function planOf(d: Draft): EditPlan {
  * picture and sound with them): what lies in it goes, what crosses its edges is trimmed to them (a clip across the
  * whole of it is cut in two), and every clip after it moves back by its length, on every track but a locked one.
  */
-export function planCutRange(model: EditModel, range: { startMs: number; endMs: number }): EditPlan {
+export function planCutRange(model: EditModel, range: { startMs: number; endMs: number }, { continuousMusic = false } = {}): EditPlan {
+  return planCutRanges(model, [range], { continuousMusic });
+}
+
+/** Apply non-overlapping cuts on the same original clock as one undoable operation.
+ * Working back from the end keeps each earlier range valid. Reject the whole set if one is invalid. */
+export function planCutRanges(model: EditModel, ranges: readonly { startMs: number; endMs: number }[],
+  { continuousMusic = false, drop = [] }: { continuousMusic?: boolean; drop?: readonly string[] } = {}): EditPlan {
+  const sorted = [...ranges].sort((a,b) => b.startMs - a.startMs);
+  if (!sorted.length || sorted.some(({ startMs, endMs }, i) => !Number.isFinite(startMs) || !Number.isFinite(endMs)
+    || startMs < 0 || endMs - startMs <= TOUCH_MS || (i > 0 && endMs > sorted[i-1]!.startMs))) return emptyPlan();
   const d = draftOf(model);
+  if (drop.length) {
+    const remove = new Set(drop);
+    for (const t of d.tracks) if (!t.locked) t.clips = t.clips.filter(c => !remove.has(c.id));
+  }
+  for (const range of sorted) cutOne(d, range, continuousMusic);
+  return planOf(d);
+}
+
+function cutOne(d: Draft, range: { startMs: number; endMs: number }, continuousMusic: boolean) {
   const { startMs: a, endMs: b } = range;
   const len = b - a;
-  if (!(len > TOUCH_MS)) return emptyPlan();
   for (const t of d.tracks) {
     if (t.locked) continue;
     for (const c of [...t.clips]) {
       if (c.endMs <= a + TOUCH_MS) continue;
-      if (c.startMs >= b - TOUCH_MS) { shiftClip(c, -len); continue; }
+      if (c.startMs >= b - TOUCH_MS) {
+        // cueEditOf moves unchanged words. A cue rewritten by a later cut already
+        // has explicit film-clock stamps, so its pending replacement must move too.
+        if (c.cue && c.timedText && c.timedText !== d.before.get(c.id)?.clip.timedText)
+          c.timedText = shifted(c.timedText, -len / 1000);
+        shiftClip(c, -len);
+        continue;
+      }
       if (c.startMs >= a - TOUCH_MS && c.endMs <= b + TOUCH_MS) { t.clips.splice(t.clips.indexOf(c), 1); continue; }
+      // Speech edits can close a gap without jumping ahead in the underlying song.
+      // Keep the in point and shorten the tail of a bed spanning the whole cut.
+      if (continuousMusic && c.music && c.startMs <= a && c.endMs >= b) {
+        setEnd(c, c.endMs - len);
+        continue;
+      }
+      // A split by character position would put the removed speech back into the right half.
+      // Keep the remaining timed words together, with their new clock, in the existing cue.
+      if (c.cue && c.timedText) {
+        const line = trimSpokenCue(c.timedText, c.startMs, c.endMs, a, b, true);
+        if (line !== undefined) {
+          if (line) Object.assign(c, line);
+          else t.clips.splice(t.clips.indexOf(c), 1);
+          continue;
+        }
+      }
       if (c.startMs < a && c.endMs > b) {
         const right = cutAt(d, t, c, b);
         setEnd(c, a);
@@ -797,7 +840,6 @@ export function planCutRange(model: EditModel, range: { startMs: number; endMs: 
       shiftClip(c, -len);
     }
   }
-  return planOf(d);
 }
 
 /* the draft's own steps, for edits planned elsewhere (lib/transitions) */

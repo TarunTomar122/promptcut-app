@@ -101,6 +101,8 @@ import { chatTurns, dropChatTurns, putChatTurn, setProjectPlanFirst, useProjectC
 import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { switchesNote } from './lib/plugin-switches';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
+import { blockOpensSettings, blockWords, sendBlock, type SendBlock } from './lib/send-blocker';
+import { draftKeeper, pageDraftStorage, readDraft, keepDraft } from './lib/composer-draft-store';
 
 const NO_ITEMS: TranscriptItem[] = [];
 const EMPTY_STORE: LocalTranscriptStore = { get: () => NO_ITEMS, subscribe: () => () => {} };
@@ -241,6 +243,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     return last && list.some((s) => s.id === last) ? last : list[0]?.id ?? newSession().id;
   });
   const shownSession = React.useRef(sessionId);
+  /* the conversation shown when the chat was last open (before a reload): a new chat's unsent draft is kept under it */
+  const shownBefore = React.useRef(loadLastSession(projectKey));
   // Each conversation owns its unsent choice. Studio owns the project preference.
   type Style = NonNullable<Turn['broll']>['style'];
   const [projectStyle, setProjectStyle] = React.useState<Style>();
@@ -472,6 +476,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     return () => { window.removeEventListener('online', changed); window.removeEventListener('offline', changed); };
   }, []);
   const [followUpError, setFollowUpError] = React.useState<string | null>(null);
+  /* Send pressed (or Enter) while it could not go: the reason under the composer is made plain */
+  const [blockedTries, setBlockedTries] = React.useState(0);
+  /* the unsent words kept on this computer for a reload (lib/composer-draft-store: plain text only, per project and
+     conversation); `restoredDraft` is the conversation whose composer holds words brought back that way */
+  const draftStore = React.useMemo(() => draftKeeper(pageDraftStorage), []);
+  const [restoredDraft, setRestoredDraft] = React.useState<string | null>(null);
   /* the notices on the composer closed here (NoticeCard): each stays closed for what it said */
   const [closed, setClosed] = React.useState<ReadonlySet<string>>(() => new Set());
   const close = (key: string) => setClosed((set) => new Set(set).add(key));
@@ -1228,8 +1238,17 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     return `[${index}: ${ref.label}]${link ? `(${link})` : ''}`;
   }
 
+  /** Why a message cannot go now (null: it can), read live as the composer's send does. */
+  function blockNow(): SendBlock | null {
+    const listed = la.roster?.find((a) => a.id === agent);
+    return sendBlock({ restored: chatRestored, online: navigator.onLine, rosterLoaded: Boolean(la.roster),
+      agent: listed ? { shown: listed.shown, status: listed.status } : null });
+  }
+
   function submitFollowUp(): void {
-    if (!latestDraft.current.trim() || !agentReady || !chatRestored || !navigator.onLine) return;
+    if (!latestDraft.current.trim()) return;
+    /* the message stays in the composer, the reason under it (it is never sent later by itself) */
+    if (blockNow()) { setBlockedTries((n) => n + 1); return; }
     const attached = attachmentsInText(composerFiles.files, followUpRefs);
     const blocker = attachmentBlocker(attached, t);
     if (blocker) { setFollowUpError(blocker); return; }
@@ -1259,6 +1278,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     if (override !== undefined) setOverride(undefined);
     setFollowUpError(null);
     if (assetsOverlay) app.setAssetsOpen(false);
+    /* sent (or queued): the copy kept for a reload goes now, so a reload never brings the sent words back */
+    draftStore.clear({ project: projectKey, session: sessionId });
+    setRestoredDraft(null);
     latestDraft.current = '';
     composerRef.current?.clear();
     setFollowUp('');
@@ -1409,8 +1431,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
   /* the agent at work in this conversation: what is sent waits for its turn to end (the stop stays beside the send) */
   const queueing = active || resumeWaiting || running.has(sessionId);
-  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : queueing ? 'composer.queueMessage' : 'project.sendFollowUp');
   const canSend = followUpFilled && agentReady && chatRestored && online;
+  const rosterAgent = la.roster?.find((a) => a.id === agent);
+  const block = sendBlock({ restored: chatRestored, online, rosterLoaded: Boolean(la.roster),
+    agent: rosterAgent ? { shown: rosterAgent.shown, status: rosterAgent.status } : null });
+  /* written, and Send would be pressed (not Stop or Continue), but it cannot go: why, under the composer */
+  const blockShown = followUpFilled && !stopping && !continuing ? block : null;
+  React.useEffect(() => { if (!blockShown) setBlockedTries(0); }, [blockShown]);
+  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : blockShown ? blockWords(blockShown).label
+    : queueing ? 'composer.queueMessage' : 'project.sendFollowUp');
   const continueTask = () => {
     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
     const restart = () => {
@@ -1435,6 +1464,63 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     } else restart();
   };
 
+  /* Plain unsent words, kept on this computer as they are written (lib/composer-draft-store), and put back in the
+     composer of the same project and conversation after a reload: never sent by themselves, and said to be unsent. */
+  const draftsArmed = React.useRef(false);
+  React.useEffect(() => {
+    draftsArmed.current = false;
+    const store = pageDraftStorage();
+    const id = shownSession.current;
+    const scope = { project: projectKey, session: id };
+    let text = store ? readDraft(store, scope) : null;
+    /* a new chat not yet in the list gets a new id each time the chat opens: its words come back under the new one,
+       only from the exact conversation shown before, and only if that one is still not in the list (never sent) */
+    const before = shownBefore.current;
+    if (!text && store && before && before !== id && !sessions.some((s) => s.id === id) && !sessions.some((s) => s.id === before)) {
+      const orphan = readDraft(store, { project: projectKey, session: before });
+      if (orphan) {
+        keepDraft(store, { project: projectKey, session: before }, '', true);
+        keepDraft(store, scope, orphan, true);
+        text = orphan;
+      }
+    }
+    if (!text) { draftsArmed.current = true; return undefined; }
+    const recovered = text;
+    const frame = requestAnimationFrame(() => {
+      /* only into an empty composer of the conversation still shown (a first message or an undo may have filled it) */
+      if (shownSession.current === id && !latestDraft.current.trim()) {
+        latestDraft.current = recovered;
+        setFollowUp(recovered);
+        composerRef.current?.setText(recovered);
+        setRestoredDraft(id);
+      }
+      draftsArmed.current = true;
+    });
+    return () => { cancelAnimationFrame(frame); draftsArmed.current = true; };
+    // once, as the chat opens: its sessions are those it opened with
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  React.useEffect(() => {
+    if (!draftsArmed.current) return;
+    const plain = followUpRefs.length === 0 && !splitPromptReferenceText(followUp).some((segment) => segment.kind === 'reference');
+    draftStore.update({ project: projectKey, session: sessionId }, followUp, plain);
+  }, [followUp, followUpRefs, sessionId, projectKey, draftStore]);
+  /* written at once when the page goes (a reload, the window closing) or the chat closes (another project) */
+  React.useEffect(() => {
+    const flush = () => draftStore.flush();
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    return () => { window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', flush); flush(); };
+  }, [draftStore]);
+  const discardRestored = () => {
+    draftStore.clear({ project: projectKey, session: sessionId });
+    setRestoredDraft(null);
+    latestDraft.current = '';
+    composerRef.current?.clear();
+    setFollowUp('');
+    composerRef.current?.focus();
+  };
+
   const drafts = React.useRef(new Map<string, { text: string; references: PromptReference[]; studio: Map<string, Reference>; files: PromptReference[]; skills: PromptReference[] }>());
   const switchSession = (id: string) => {
     if (id === shownSession.current) return;
@@ -1442,16 +1528,20 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     if (text || followUpRefs.length || studioRefs.size || fileRefs.length || skillRefs.length) {
       drafts.current.set(shownSession.current, { text, references: [...followUpRefs], studio: studioRefs, files: fileRefs, skills: skillRefs });
     }
+    /* the words written there before, as they were (pills too); else, plain words kept for a reload of that one */
     const draft = drafts.current.get(id);
     drafts.current.delete(id);
+    const kept = draft ? null : (() => { const store = pageDraftStorage(); return store ? readDraft(store, { project: projectKey, session: id }) : null; })();
     shownSession.current = id;
-    latestDraft.current = draft?.text ?? '';
+    setRestoredDraft(kept ? id : null);
+    latestDraft.current = draft?.text ?? kept ?? '';
     setFollowUp(latestDraft.current);
     setFollowUpRefs(draft?.references ?? []);
     setStudioRefs(draft?.studio ?? new Map());
     setFileRefs(draft?.files ?? []);
     setSkillRefs(draft?.skills ?? []);
     setFollowUpError(null);
+    setBlockedTries(0);
     setUndoAsk(null);
     composerRef.current?.setText(latestDraft.current, draft?.references);
     setSessionId(id);
@@ -1504,6 +1594,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     if (running.has(id)) return false;
     const deleting = app.chat.deleteSession(projectKey, id);
     drafts.current.delete(id);
+    draftStore.clear({ project: projectKey, session: id });
     setUnsentAsks((items) => items.filter((item) => item.projectKey !== projectKey || item.sessionId !== id));
     messageQueue.clear(projectKey, id);
     dropChatTurns(projectKey, id);
@@ -1657,6 +1748,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
   /* the send button: grey with nothing to send, the accent with something, the text colour with a square while it
      works (stop); round, the one filled thing in the composer */
   const sendReady = stopping || (continuing ? canContinue : canSend);
+  const sendStatusId = React.useId();
   const sendTone = stopping ? 'bg-[var(--text)] text-[var(--bg-panel)] hover:opacity-90'
     : sendReady ? 'bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--primary-hover)] active:bg-[var(--primary-pressed)]'
       : 'bg-[var(--bg-pressed)] text-[var(--text-faint)]';
@@ -1765,20 +1857,37 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
               </button>
             </Tooltip>
           ) : null}
-          <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'}>
+          <Tooltip label={sendLabel} shortcut={stopping ? 'Esc' : continuing || blockShown ? undefined : 'Enter'}>
             <button
               type="button"
               onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
-              disabled={!stopping && (continuing ? !canContinue : !canSend)}
+              /* written but blocked: still pressable (it says why, under the composer), so the reason is never silent */
+              disabled={!stopping && (continuing ? !canContinue : !canSend && !blockShown)}
+              aria-disabled={blockShown ? true : undefined}
+              aria-describedby={blockShown ? sendStatusId : undefined}
               data-composer-action
-              data-send-state={stopping ? 'stop' : sendReady ? 'ready' : 'empty'}
-              className={`ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-100 ${sendTone}`}
+              data-send-state={stopping ? 'stop' : sendReady ? 'ready' : blockShown ? 'blocked' : 'empty'}
+              className={`ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-100 aria-disabled:cursor-not-allowed ${sendTone}`}
               aria-label={sendLabel}
             >
               {stopping ? <Square size={10} fill="currentColor" /> : continuing ? <Play size={12} fill="currentColor" /> : queueing ? <ListPlus size={15} /> : <ArrowUp size={16} strokeWidth={2.2} />}
             </button>
           </Tooltip>
         </div>
+      </div>
+      {/* why what is written cannot be sent now, and what to do; a live region kept in place so a reader hears it */}
+      <div id={sendStatusId} role="status" aria-live="polite" data-send-blocked={blockShown ?? undefined}
+        data-send-tried={blockShown && blockedTries ? '' : undefined}
+        className={`flex min-w-0 items-center gap-2 px-2 text-xs ${blockedTries ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'} ${blockShown ? '' : 'sr-only'}`}>
+        {blockShown ? <>
+          <span className="min-w-0 flex-1">{t(blockWords(blockShown).status).replace('{agent}', agentName)}</span>
+          {blockOpensSettings(blockShown) && desktopBridge()?.openSettings ? (
+            <button type="button" onClick={() => desktopBridge()?.openSettings?.('agents')}
+              className="shrink-0 rounded px-1 font-medium text-[var(--accent)] underline-offset-2 hover:underline">
+              {t('composer.openSettings')}
+            </button>
+          ) : null}
+        </> : null}
       </div>
       <input
         ref={attachInputRef}
@@ -2030,6 +2139,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                       </div>
                     </Notice>
                   )}
+                  {restoredDraft === sessionId && followUpFilled ? (
+                    <Notice onClose={() => setRestoredDraft(null)}
+                      actions={<CardButton weight="quiet" onClick={discardRestored}>{t('composer.draftDiscard')}</CardButton>}>
+                      <span data-draft-restored="">{t('composer.draftRestored')}</span>
+                    </Notice>
+                  ) : null}
                   {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
                   {contextFull ? (
                     <Notice onClose={() => setContextNoticeOff(sessionId)}

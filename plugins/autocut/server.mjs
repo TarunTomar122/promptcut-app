@@ -876,6 +876,33 @@ export default function routes(studio) {
        and the music laid under the voice. Answers when it is made; the steps (reference, clips, edit with Auto Cut's own
        steps inside, voice, spots, arrange, music) are told as `progress` events meanwhile. The last one made: GET. */
     'GET /projects/:id/like-video': async ({ params }) => readLikeVideo((await studio.project(params.id)).path),
+    'GET /projects/:id/dialogue-proposal': async ({ params }) => {
+      const { path } = await studio.project(params.id);
+      const { suggestionSummary } = await import('./dialogue-review.mjs');
+      return { suggestion: await suggestionSummary(path) };
+    },
+    'POST /projects/:id/review-shots': async ({ params, req, res }) => {
+      const { path } = await studio.project(params.id);
+      const input = await readJson(req, 1 << 20);
+      const ctrl = new AbortController();
+      const stop = () => ctrl.abort();
+      res.once('close', stop);
+      try {
+        const { reviewShots, checkShots } = await import('./review-shots.mjs');
+        if (input?.shots !== undefined) {
+          await checkShots(path, input.shots, { signal:ctrl.signal });
+          return { checked:true };
+        }
+        return await reviewShots(path, input?.file, { signal:ctrl.signal });
+      } catch (error) {
+        if (ctrl.signal.aborted) return;
+        throw error;
+      } finally { res.off('close', stop); }
+    },
+    'POST /projects/:id/review-lines': async ({ req, res, params }) => {
+      const { path } = await studio.project(params.id);
+      return (await import('./review-lines.mjs')).reviewLines(path, req, res);
+    },
     'POST /projects/:id/check-reference': async ({ req, res, params }) => {
       const project = await studio.project(params.id);
       const reference = (await readJson(req))?.reference;

@@ -1,11 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.17',
-  title: 'Smoother editing',
+  version: '0.5.18',
+  title: 'From recordings to a first cut',
   features: [
-    { name: 'Smoother timeline', detail: 'Playback and scrubbing do less work, so moving the playhead feels smoother.' },
-    { name: 'Faster history', detail: 'Reopened projects load their chat history faster without holding up the editor.' },
-    { name: 'Faster reel study', detail: 'Finding cuts in a reference reel is quicker. A 45-second reel took 2.4 s instead of 3.7 s in our tests.' },
+    { name: 'Edit multiple recordings', detail: 'Start with videos, photos and voiceovers together. Ask for a first cut you can play and change on the timeline.' },
+    { name: 'Cut by line', detail: 'Find a take across recordings, trim pauses and balance voices.' },
+    { name: 'Preview music', detail: 'Listen to a song without starting the timeline or moving the playhead.' },
   ],
 };
 

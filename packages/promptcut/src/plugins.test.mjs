@@ -11,7 +11,7 @@ import { CATEGORIES, PLUGINS, inPersonsOrder, pluginOfSkill, pluginSkillDir, plu
 import { offeredSkills, promptSkills, setSkillOn } from './skills.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 
-const AUTOCUT_SKILLS = ['autocut', 'best-moments', 'broll-animation', 'footage-search', 'punch-in', 'screen-zoom', 'speed-loading'];
+const AUTOCUT_SKILLS = ['autocut', 'best-moments', 'broll-animation', 'first-cut', 'footage-search', 'punch-in', 'screen-zoom', 'speed-loading'];
 const home = () => mkdtempSync(join(tmpdir(), 'pc-plugins-'));
 const where = (h) => ({ home: h, mine: join(h, 'mine'), official: join(h, 'official') });
 

@@ -87,7 +87,7 @@ export function withStreams(model: EditModel, ops: readonly Op[], facts: FileSou
       : told?.durationMs != null ? (told.durationMs - fromMs) / speed : null;
     const video = isVideo(clip);
     const role: EditTrack['role'] = filmClipKind({ src: clip.src, ...(clip.sound ? { sound: true } : {}) });
-    const others = video ? otherStreams(told?.sounds) : [];
+    const others = video && clip.volume !== 0 ? otherStreams(told?.sounds) : [];
     const placedMs = { startMs, endMs: startMs + Math.max(1, Math.round(lengthMs ?? 1)) };
     const at = put({ id: `~placed${out.length}`, ...placedMs, inMs: fromMs, speed, sourceMs: Infinity }, op.after != null ? undefined : op.track, role);
     if (!others.length || lengthMs == null || !(lengthMs > 0)) { out.push(op); continue; }

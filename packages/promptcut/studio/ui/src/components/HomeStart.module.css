@@ -1,13 +1,10 @@
-/* Promptcut's home (HomeStart): a serif headline over one prompt and quick starts; the first time the page's own start
-   (the beaver, the headline at the left, a place to drop footage beside the prompt); with videos of one's own, short
-   and centred (data-returning). Under the person's videos, the
-   library of videos to copy (HomeLibrary). Calm like the editor: the morning sky's glow at the top, the theme's colours. */
+/* One Home composer, with the project list and reference library below it. */
 @font-face { font-family: 'Instrument Serif'; src: url('../assets/fonts/instrument-serif.ttf') format('truetype'); font-display: swap; }
 
 .home { position: relative; container-type: inline-size; padding: 0 var(--page-x, 24px) 0; }
 .home[data-over] .prompt { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent), 0 24px 60px rgb(0 0 0 / .25); }
 
-.hero { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 128px 0 144px; isolation: isolate; }
+.hero { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: clamp(38px, 7vh, 80px) 0 24px; isolation: isolate; }
 .glow {
   position: absolute; z-index: -1; left: 50%; top: -40px; width: min(1100px, 120%); height: 460px; transform: translateX(-50%); pointer-events: none;
   background: radial-gradient(closest-side, color-mix(in srgb, var(--blue-300) 22%, transparent), transparent 75%);
@@ -27,28 +24,62 @@
 @container (max-width: 620px) { .title { font-size: 34px; } }
 
 .prompt {
-  width: min(660px, 100%); text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 10px;
+  width: 100%; text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 10px;
   border-radius: var(--r-xl); border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
-  box-shadow: 0 24px 60px rgb(0 0 0 / .22); backdrop-filter: blur(10px); transition: border-color .15s, box-shadow .15s;
+  box-shadow: 0 12px 32px rgb(0 0 0 / .10); backdrop-filter: blur(10px); transition: border-color .15s, box-shadow .15s;
 }
-.prompt:focus-within { border-color: var(--accent-line); box-shadow: var(--focus-ring), 0 24px 60px rgb(0 0 0 / .22); }
+.prompt:focus-within { border-color: var(--accent-line); box-shadow: var(--focus-ring), 0 12px 32px rgb(0 0 0 / .10); }
 .prompt textarea {
   resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; line-height: 1.5;
-  padding: 4px 6px; min-height: 52px;
+  padding: 4px 6px; min-height: 62px;
 }
 .prompt textarea::placeholder { color: var(--text-faint); }
-.files { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px; }
+.files { display: flex; gap: 8px; overflow-x: auto; padding: 3px; scrollbar-width: thin; }
 .file {
-  display: inline-flex; align-items: center; gap: 6px; max-width: 240px; height: 26px; padding: 0 6px 0 9px; border-radius: 8px; font-size: 12px;
-  color: var(--text); background: var(--bg-field); border: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  position: relative; flex: none; display: grid; grid-template-columns: 1fr auto;
+  width: 205px; padding: 5px; gap: 0 4px; align-items: center; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--bg-field);
 }
-.file svg { flex: none; color: var(--text-muted); }
-.file button { display: grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; }
-.file button:hover { background: var(--bg-hover); color: var(--text); }
+.file button, .takePreview button {
+  border: none; color: inherit; background: transparent; cursor: pointer; border-radius: 7px;
+  font: inherit; font-size: 12px; padding: 0;
+}
+.previewTake { display: flex; align-items: center; gap: 9px; min-width: 0; text-align: left; }
+.filename, .takePreview header span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.poster { position: relative; display: grid; place-items: center; width: 60px; height: 42px; border-radius: 7px;
+  overflow: hidden; flex: none; background: var(--bg-pressed); color: var(--text-muted); }
+.poster canvas { width: 100%; height: 100%; position: absolute; }
+.poster time { position: absolute; bottom: 2px; right: 2px; border-radius: 4px; padding: 0 4px;
+  background: rgb(0 0 0 / .72); color: white; font-size: 10px; line-height: 15px; }
+.playTake { position: absolute; inset: 0; display: grid; place-items:center; opacity: 0; background: #0007; color: #fff; }
+.previewTake:is(:hover,:focus-visible) .playTake { opacity: 1; }
+.previewTake:is(:hover,:focus-visible) time { opacity: 0; }
+.file .remove, .takePreview button { display: grid; place-items: center; width: 24px; height: 24px; color: var(--text-muted); }
+.file .mainClip { grid-row: 2; grid-column: 1 / -1; margin-top: 4px; display: flex; gap: 5px; align-items: center; justify-content: center;
+  height: 24px; color: var(--text-muted); }
+.file[data-first] { border-color: var(--accent-line); background: var(--accent-soft); }
+.file[data-first] .mainClip { font-weight: 600; color: var(--accent); }
+.remove:hover, .mainClip:hover, .takePreview button:hover { background: var(--bg-hover); color: var(--text); }
+.takePreview { width: min(740px, 80vw); }
+.takePreview header { display:flex; align-items:center; justify-content: space-between; gap: 12px; padding: 12px 16px; font-size: 14px; }
+.takePreview video { width: 100%; height: min(68vh, 660px); background: #101114; object-fit: contain; vertical-align: middle; }
+.takePreview p { padding: 32px; text-align: center; }
+.cutMode {
+  display: flex; width: fit-content; margin: 4px 3px; padding: 3px; gap: 2px;
+  background: var(--bg-field); border: 1px solid var(--border); border-radius: 11px;
+}
+.cutMode button {
+  padding: 6px 10px; border-radius: 8px; border: none; background: transparent;
+  font: inherit; color: var(--text-muted); font-size: 12.5px; font-weight: 500; cursor: pointer;
+}
+.cutMode button[aria-pressed=true] { background: var(--bg-raised); color: var(--text); box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
+.cutMode button:hover:enabled { color: var(--text); }
+.cutMode button:disabled { opacity: .6; cursor: default; }
 .promptBar { display: flex; align-items: center; gap: 8px; }
 .attach {
-  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--border); background: transparent;
-  color: var(--text-muted); cursor: pointer;
+  display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--bg-field); color: var(--text);
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; flex: none;
 }
 .attach:hover { color: var(--text); background: var(--bg-hover); }
 .promptNote { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -62,44 +93,24 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 .error { margin: 10px 0 0; font-size: 13px; color: var(--err); }
 
-.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 24px; }
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
 .chips button {
-  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 999px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: 12.5px; font-weight: 500; color: var(--text); background: color-mix(in srgb, var(--bg-raised) 80%, transparent);
   border: 1px solid var(--border); transition: background .15s, border-color .15s;
 }
 .chips button svg { color: var(--text-muted); }
 .chips button:hover { background: var(--bg-hover); border-color: var(--border-strong); }
-/* the prompt and what is beside it: alone and centred once there are videos */
-.start { display: flex; flex-direction: column; align-items: center; width: 100%; }
-.startMain { display: flex; flex-direction: column; align-items: center; width: 100%; min-width: 0; }
-
-/* the first time (no video yet): the page's own start, not a centred greeting. The beaver and the headline at the
-   left, the prompt under them, and beside the prompt a place to drop footage */
-.home:not([data-returning]) .hero { align-items: stretch; text-align: left; width: min(980px, 100%); margin: 0 auto; padding: 64px 0 20px; }
-.home:not([data-returning]) .glow { left: 30%; }
-.lead { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; }
-.lead .title { margin: 0; }
-.mark { flex: none; width: 44px; height: 44px; border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .28); }
-.home:not([data-returning]) .start { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); align-items: stretch; gap: 16px; }
-.home:not([data-returning]) .startMain { align-items: stretch; }
-.home:not([data-returning]) .prompt { width: 100%; flex: 1; }
-.home:not([data-returning]) .prompt textarea { flex: 1; min-height: 84px; }
-.home:not([data-returning]) .chips { justify-content: flex-start; margin-top: 16px; }
-.drop {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 196px; padding: 16px;
-  border: 1.5px dashed var(--border-strong); border-radius: var(--r-xl); background: color-mix(in srgb, var(--bg-raised) 55%, transparent);
-  color: var(--text-muted); font: inherit; font-size: 12.5px; cursor: pointer; transition: border-color .15s, background .15s, color .15s;
-}
-.drop b { font-size: 14px; font-weight: 550; color: var(--text); }
-.dropMark { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 8px; border-radius: 50%; background: var(--bg-field); color: var(--text); }
-.drop:hover:not(:disabled), .home[data-over] .drop { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-.drop:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
-.drop:disabled { cursor: default; opacity: .6; }
-@container (max-width: 720px) {
-  .home:not([data-returning]) .start { grid-template-columns: minmax(0, 1fr); }
-  .drop { min-height: 96px; flex-direction: row; gap: 10px; }
-  .dropMark { margin-bottom: 0; }
+.start { display: flex; flex-direction: column; align-items: center; width: min(720px, 100%); min-width: 0; }
+.lead { display: flex; align-items: center; justify-content: center; gap: 13px; margin-bottom: 26px; }
+.lead .title { margin: 0; font-size: clamp(32px, 6cqw, 46px); }
+.mark { flex: none; width: 40px; height: 40px; border-radius: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / .12); }
+@container (max-width: 550px) {
+  .mark { width: 30px; height: 30px; }
+  .lead { gap: 9px; }
+  .promptBar { flex-wrap: wrap; }
+  .promptBar .promptNote:not(:empty) { flex: 1 0 100%; order: 1; white-space: normal; }
+  .send { margin-inline-start: auto; }
 }
 
 .library { padding: 0; }
@@ -167,14 +178,6 @@
 }
 .copy:hover { background: var(--primary-hover); }
 
-/* Selected footage stays local until the user starts an edit. */
-.files { max-height: 140px; overflow-y: auto; }
-.file { min-width: 0; max-width: min(260px, 100%); height: 30px; padding-right: 4px; }
-.file > span, .mainClip span, .fileInfo > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file button { flex: none; width: 22px; height: 22px; }
-.file .mainClip { display: flex; flex: 1 1 auto; min-width: 0; width: auto; gap: 6px; font: inherit; color: inherit; }
-.file[data-first] { border-color: var(--accent-line); background: var(--accent-soft); }
-.file[data-first] svg { color: var(--accent); }
 .hint { font-size: 12.5px; margin: 2px 5px; color: var(--text-muted); }
 .promptNote { color: var(--text-muted); }
 .send[data-action] {
@@ -183,29 +186,6 @@
 }
 .cancel { background: none; color: var(--text); font: inherit; font-size: 13px; border: none; cursor: pointer; }
 .chips button:disabled, .attach:disabled { opacity: .55; cursor: default; }
-.drop[data-selected] {
-  position: relative; min-width: 0; min-height: 178px; overflow: hidden; padding: 0;
-  border: 1px solid var(--border-strong); color: #fff; background: #111317;
-}
-.drop[data-selected] video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.drop[data-selected]:hover { color: #fff; background: #111317; border-color: var(--accent); }
-.drop[data-selected]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.fileInfo {
-  position: absolute; bottom: 0; left: 0; right: 0; padding: 36px 14px 13px;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; background: linear-gradient(transparent, #000b);
-  color: #fff; text-shadow: 0 1px 3px #000;
-}
-.fileInfo time { font-variant-numeric: tabular-nums; }
-.more {
-  position: absolute; right: 10px; top: 10px; display: flex; align-items: center; gap: 4px;
-  padding: 6px 9px; background: #10151bc9; border: 1px solid #ffffff40; color: white; border-radius: 8px; font-size: 12px;
-}
-.unavailable { position: relative; color: #ddd; }
-@container (max-width: 720px) {
-  .drop[data-selected] { min-height: 160px; }
-  .home:not([data-returning]) .hero { padding-top: 28px; }
-  .home:not([data-returning]) .lead { margin-bottom: 20px; }
-}
 @media (prefers-reduced-motion: reduce) {
   .spin { animation: none; }
   .cover img, .play { transition: none; }
@@ -224,7 +204,24 @@
 }
 .recover { margin-inline-start: 8px; padding: 0; background: none; color: var(--text); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 
-.connection { display:flex; align-items:center; gap:14px; border-radius:14px; background:var(--bg-hover); padding:14px 16px; margin-bottom:12px; color:var(--text); font-size:13px }
+.connection { width: 100%; text-align: left; display:flex; align-items:center; gap:14px; border-radius:14px; background:var(--bg-hover); padding:14px 16px; margin-bottom:12px; color:var(--text); font-size:13px }
 .connection div { flex:1 }
 .connection span { margin-top:4px; display:block; font-size:12px; line-height:1.4; color:var(--text-muted) }
 .connection button { padding:8px 12px; background:var(--accent); border-radius:10px; color:var(--on-accent,white); font-weight:600; cursor:pointer; flex:none }
+
+/* attachments of every kind: a photo's still, an audio mark, and what each one is */
+.fileText { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.fileKind { font-size: 11px; color: var(--text-faint); }
+.poster[data-kind='sound'] { color: var(--accent); background: var(--accent-soft); }
+.takePreview img { display: block; max-width: 100%; max-height: min(68vh, 660px); margin: 0 auto; object-fit: contain; background: #101114; }
+.soundPreview { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 36px 24px 32px; color: var(--accent); }
+.soundPreview audio { width: 100%; }
+.draftOptions,.goals { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+.draftOptions { justify-content:space-between; padding:0 3px }
+.draftOptions .cutMode { margin-inline:0 }
+.goals select {
+  max-width:135px; border:1px solid var(--border); border-radius:10px; background:var(--bg-field);
+  color:var(--text-muted); font:inherit; font-size:12.5px; padding:6px 8px; cursor:pointer;
+}
+.goals select:hover { color:var(--text) }
+.goals select:focus-visible { outline:2px solid var(--accent) }

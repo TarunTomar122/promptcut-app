@@ -135,6 +135,7 @@ async function inspectAsset(root, path, motionAllowed, signal) {
 }
 
 function cueAt(words, phrase, cursor, to) {
+  if (!words.length) throw new HttpError(422, `There are no spoken words in the selected range to find “${phrase}”. Place the shot with start (film seconds) instead of cue.`);
   const query = key(phrase).split(/\s+/);
   const tokens = words.flatMap((word) => key(word.text).split(/\s+/).filter(Boolean).map((text) => ({ ...word, text })));
   const spot = tokens.findIndex((word, i) => word.start >= cursor && word.start < to
@@ -152,11 +153,25 @@ function templateOf(shot) {
   return shot.template ?? (decorated && shot.fetch?.length ? FETCH_TEMPLATE[shot.fetch[0].verb] : undefined);
 }
 
+// A source in/out selection (sourceStart + sourceEnd) on a direct video gives the shot its length at normal speed.
+function withSourceOut(shot, start) {
+  if (shot.sourceEnd == null) return shot;
+  const { sourceStart: from, sourceEnd: out } = shot;
+  if (!Number.isFinite(from) || !Number.isFinite(out)) throw new HttpError(400, 'A sourceEnd needs a sourceStart on the same video shot.');
+  if (round(out) <= round(from)) throw new HttpError(400, 'Set sourceEnd after sourceStart.');
+  const end = round(start + round(out) - round(from));
+  if (shot.end !== undefined && Math.abs(round(shot.end) - end) > .001) {
+    throw new HttpError(400, `The shot end must match its source selection (${seconds(round(out) - round(from))} long). Give end or sourceEnd, not both.`);
+  }
+  return { ...shot, end };
+}
+
 export function planShots(shots, from, to, words) {
   let cursor = from, defaultStart = from;
-  const plan = shots.map((shot) => {
-    if (shot.cue !== undefined && shot.start !== undefined) throw new HttpError(400, 'Use either cue or start for a shot.');
-    const start = shot.cue ? cueAt(words, shot.cue, cursor, to) : round(shot.start ?? defaultStart);
+  const plan = shots.map((given) => {
+    if (given.cue !== undefined && given.start !== undefined) throw new HttpError(400, 'Use either cue or start for a shot.');
+    const start = given.cue ? cueAt(words, given.cue, cursor, to) : round(given.start ?? defaultStart);
+    const shot = withSourceOut(given, start);
     if (!Number.isFinite(start) || start < cursor || start >= to) throw new HttpError(400, 'Shot starts must be ordered within the selected range.');
     cursor = round(shot.end ?? start + .001);
     defaultStart = round(shot.end ?? start + HOLD);

@@ -134,6 +134,7 @@ export interface Wiring {
     /** The file of the media pane in hand, shown in the workbench's viewer and inspector (null: none), and whether it is one of Saved. */
     pickedPath: string | null;
     pickedSaved: boolean;
+    findLine?: () => void;
     /** the project the file picked is of, when it is another's (the drawer's Projects) */
     pickedFrom?: string | null;
     /** Take a file of the media pane in hand (null: let go). `saved`: one of Saved. `quiet`: in hand only, what plays and the panes left as they are. */
