@@ -1,10 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.16',
-  title: 'Capture the rhythm of a reel',
+  version: '0.5.17',
+  title: 'Smoother editing',
   features: [
-    { name: 'Shot-by-shot timing', detail: 'Promptcut looks for cuts and measures how long each shot lasts.' },
-    { name: 'Titles, captions and B-roll', detail: 'Your AI can study frames from the reel to see where text sits and when cutaways appear.' },
+    { name: 'Smoother timeline', detail: 'Playback and scrubbing do less work, so moving the playhead feels smoother.' },
+    { name: 'Faster history', detail: 'Reopened projects load their chat history faster without holding up the editor.' },
+    { name: 'Faster reel study', detail: 'Finding cuts in a reference reel is quicker. A 45-second reel took 2.4 s instead of 3.7 s in our tests.' },
   ],
 };
 

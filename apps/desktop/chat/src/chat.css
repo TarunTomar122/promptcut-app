@@ -982,17 +982,16 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
     crosshair !important;
 }
 
-/*
- * The playhead's drag cursor.
- *
- * Blocks set their own inline cursor (pointer / grab), which a parent's cursor can't override, so both "over
- * the playhead (±4px)" and "dragging the playhead" hold the whole subtree with !important. Timeline adds and
- * removes the classes in pointermove / startScrub.
- */
-.tl-playhead-hot,
-.tl-playhead-hot *,
-body.tl-scrubbing,
-body.tl-scrubbing * {
+/* During a playhead drag the window listens for movement and release. One cursor surface
+   keeps the pointer over the editor even above video frames, without restyling every clip. */
+.tl-playhead-hot :hover {
+  cursor: col-resize !important;
+}
+body.tl-scrubbing::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
   cursor: col-resize !important;
 }
 

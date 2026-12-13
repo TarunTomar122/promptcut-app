@@ -43,11 +43,25 @@ test('a frame no longer wanted stops its ffmpeg, leaves its queue and keeps noth
     assert.equal(runsOn(abs), 0, 'no ffmpeg is left running');
     assert.deepEqual(existsSync(frames) ? await readdir(frames) : [], [], 'nothing is kept of them');
 
+    /* One timeline leaving must not cancel a second view of the same thumbnail. */
+    const first = new AbortController();
+    const read = (signal) => frame(root, 'long.mp4', 35_000, 320, null, signal);
+    const leaving = read(first.signal).then(() => 'made', (e) => e.status);
+    const remaining = Promise.all([read(), read(new AbortController().signal)]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(runsOn(abs), 1, 'the three readers share a single ffmpeg process');
+    first.abort();
+    assert.equal(await leaving, 499);
+    const [a, b] = await remaining;
+    assert.deepEqual(a, b);
+    assert.equal(a[0], 0xff);
+    assert.equal((await readdir(frames)).length, 1);
+
     /* the slots are free again: a frame asked for and waited on is cut and kept */
     const bytes = await frame(root, 'long.mp4', 1000, 320, null, new AbortController().signal);
     assert.equal(bytes[0], 0xff);
     assert.equal(bytes[1], 0xd8);
-    assert.equal((await readdir(frames)).length, 1);
+    assert.equal((await readdir(frames)).length, 2);
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }

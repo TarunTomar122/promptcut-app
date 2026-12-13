@@ -77,6 +77,7 @@ import { libraryItemOfClip } from '../lib/library-clip';
 import { clipThumbId, indexClipThumbs, thumbIntoOrigin } from '../lib/thumb-frame';
 import { THUMB_CELL_PX } from '../lib/thumb-cache';
 import { linkedTrackLocked } from '../lib/clip-retime';
+import { needsSeekPage } from '../lib/timeline-follow';
 import { readWheelSideways, switchesOf, useTimelinePrefs, writeTimelinePref } from '../lib/timeline-prefs';
 import { draftNumberLookup, sameClip, type ChatPoint, type DraftMarks } from '../lib/chat-marks';
 import { planNudge, planOverwriteTrack, sideTargets, splitAllTargets, splitTargets } from '../lib/timeline-nav';
@@ -2163,7 +2164,7 @@ export const Timeline = React.memo(function Timeline({
     setScrubbing(true);
     /* the line where the time is now, the scroll as it is now (an edge may be scrolling it) */
     movePlayheadAt(at);
-    /* the scrub cursor holds for the whole drag (an !important class), or clips under the line take it */
+    /* a temporary cursor surface keeps the drag over the editor, including above embedded video */
     document.body.classList.add('tl-scrubbing');
     /* once per frame: the pointer sends far more moves than the screen draws */
     let raf = 0;
@@ -3294,9 +3295,16 @@ export const Timeline = React.memo(function Timeline({
     const el = scrollRef.current;
     if (playing || scrubMs != null || markerDragMs != null || !el || !(pxPerMs > 0)) return;
     const x = coverInset + timeMs * pxPerMs;
+    /* Checked first against the scroll and width already taken in (onScroll, the ResizeObserver): reading the
+       element's own here, just after a render changed the page (a scrub's release with many clips), laid the whole
+       timeline out again at once (~40 ms). Only when that says the playhead is out of view is the page asked, so a
+       stale copy can never page wrongly. */
+    if (!needsSeekPage(x, scrollLeftRef.current, view.width)) return;
+    const left = el.scrollLeft;
+    const width = el.clientWidth;
     /* past the edge only: a click near it is in view, and the view must not jump under the pointer */
-    if (x > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.max(0, x - el.clientWidth * 0.1);
-    else if (x < el.scrollLeft) el.scrollLeft = Math.max(0, x - el.clientWidth * 0.9);
+    if (x > left + width) el.scrollLeft = Math.max(0, x - width * 0.1);
+    else if (x < left) el.scrollLeft = Math.max(0, x - width * 0.9);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeMs]);
 

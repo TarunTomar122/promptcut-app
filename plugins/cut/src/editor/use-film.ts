@@ -21,6 +21,7 @@ import { alike, applyOps, DEFAULT_STAGE, EditError, FILM, filmApi, filmHead } fr
 import { type Film, type Op, type ProjectFilm } from '@promptcut/film/page';
 import { historyOps, inverse } from './undo';
 import { styleOnly } from './style-only';
+import { copyFilm, sameJson } from './film-json';
 import { dropStep, historyWrites, moveStep, nextStep, pushStep, type Steps } from './steps';
 import { ApiError, pluginApi, projectEvents } from 'promptcut/studio';
 import { soundAfterEdit, soundEnabled } from '../lib/auto-sound';
@@ -292,7 +293,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       return Promise.resolve(editUnavailable);
     }
     let after: Film;
-    try { after = applyOps(structuredClone(current.value), ops) as Film; }
+    try { after = applyOps(copyFilm(current.value), ops) as Film; }
     catch (e) {
       const why = e instanceof EditError ? e.message : String(e);
       if (!quiet) setError(why);
@@ -352,7 +353,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       if (!here) return null;
       /* Every edit here written: the folder's film is the truth (another write came in under this one). */
       const theirs = pending.current === 0 ? done.value : null;
-      if (theirs && (done.rebased || JSON.stringify(theirs) !== JSON.stringify(here.value))) {
+      if (theirs && (done.rebased || !sameJson(theirs, here.value))) {
         const next = { value: theirs, rev: done.rev, autoSound: soundEnabled(done.text) };
         const head = filmHead(done.text);
         if (presentOnDraw) prepare({ ...next, head, before: here });

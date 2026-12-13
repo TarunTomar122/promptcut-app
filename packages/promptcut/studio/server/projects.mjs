@@ -88,8 +88,11 @@ export { libraryRoot };
 /* One change of the list at a time in this Studio: each reads the list and writes it back, so two at once (several
    projects deleted together, a project made while another is deleted) would each write over the other's change. */
 let stateTurn = Promise.resolve();
+/** How many turns were asked for so far: a list waiting its turn is shared only while it is still the last one asked. */
+let turnsAsked = 0;
 /** @template T @param {() => Promise<T>} change @returns {Promise<T>} */
 function exclusive(change) {
+  turnsAsked++;
   const run = stateTurn.then(change, change);
   stateTurn = run.then(() => {}, () => {});
   return run;
@@ -389,12 +392,13 @@ export async function duplicateProject(/** @type {string} */ id, /** @type {stri
  * once Studio drew it), else absent; `folderId` its folder in the list; `cover` when the person last set a cover of its
  * own (cover.mjs), else absent.
  */
-const describe = (/** @type {Recent} */ r) => {
+const describe = (/** @type {Recent} */ r, { lite = false } = {}) => {
   const created = statSync(r.path, { throwIfNoEntry: false });
   const gone = !created?.isDirectory();
-  const { duration: told } = readProjectFacts(r.path);
+  /* `lite`: what finds a project (its id, path, name, whether it is there), not what shows it: no facts, no cover */
+  const { duration: told } = lite || gone ? {} : readProjectFacts(r.path);
   const duration = typeof told === 'number' && Number.isFinite(told) ? told : null;
-  const cover = coverAt(r.path);
+  const cover = lite || gone ? null : coverAt(r.path);
   return {
     id: r.id, path: r.path, name: basename(r.path), openedAt: r.openedAt, missing: gone,
     ...(gone ? { missingReason: 'folder' } : {}),
@@ -452,10 +456,22 @@ async function followLibrary(state) {
   return changed;
 }
 
+/* Lists asked for while one is waiting its turn, with nothing asked since it (no change can come between), share that
+   one: it starts after each of them asked, so what it gives is as fresh as a list of their own. One already running,
+   or with a change queued after it, is never shared (it reads before that change). */
+/** @type {Map<string, { run: Promise<ReturnType<typeof describe>[]>, turn: number }>} */
+const waitingLists = new Map();
+
 /** Registered projects, most recent first, with missing folders marked. The project browser and recent places show
- * only listed projects. Internal callers still need the full set for media links, storage, and open editors. */
-export async function listProjects({ listedOnly = false } = {}) {
-  return exclusive(async () => {
+ * only listed projects. Internal callers still need the full set for media links, storage, and open editors.
+ * `lite`: only what finds a project (no duration, no cover), for callers that look one up. */
+export function listProjects({ listedOnly = false, lite = false } = {}) {
+  const key = `${listedOnly ? 1 : 0}${lite ? 1 : 0}`;
+  const waiting = waitingLists.get(key);
+  const copy = (/** @type {ReturnType<typeof describe>[]} */ list) => list.map((p) => ({ ...p }));
+  if (waiting && waiting.turn === turnsAsked) return waiting.run.then(copy);
+  const run = exclusive(async () => {
+    if (waitingLists.get(key)?.run === run) waitingLists.delete(key);
     const state = await readState();
     if (await followLibrary(state)) await writeState(state);
     const folders = new Set(state.folders.map((f) => f.id));
@@ -463,8 +479,34 @@ export async function listProjects({ listedOnly = false } = {}) {
        its project, not listed (parts.mjs) */
     /* a project of an earlier Promptcut: Studio's folder in it moved to where it is now, before it is described */
     for (const r of state.recent) settleEarlierDir(r.path);
-    return state.recent.filter((r) => !(listedOnly && r.unlisted) && outerProject(r.path) === resolve(r.path)).map((r) => describe(r.folderId && !folders.has(r.folderId) ? { ...r, folderId: undefined } : r));
+    return state.recent.filter((r) => !(listedOnly && r.unlisted) && outerProject(r.path) === resolve(r.path)).map((r) => describe(r.folderId && !folders.has(r.folderId) ? { ...r, folderId: undefined } : r, { lite }));
   });
+  waitingLists.set(key, { run, turn: turnsAsked });
+  run.catch(() => {}).finally(() => { if (waitingLists.get(key)?.run === run) waitingLists.delete(key); });
+  return run.then(copy);
+}
+
+/**
+ * One project as a lite listing gives it (see listProjects), by its id or its folder, without describing every other:
+ * the list's own row when its folder is there (a compound clip's film is none, as in the list); else, as it may have
+ * moved or come into the library outside Studio, the lite list. Null when none is, or when its folder is gone.
+ * @param {{ id?: string, path?: string, listedOnly?: boolean }} which
+ */
+export async function findProject({ id, path, listedOnly = false }) {
+  if (!id && !path) return null;
+  const at = path ? resolve(path) : null;
+  const matches = (/** @type {{ id: string, path: string }} */ r) => (id == null || r.id === id) && (at == null || resolve(r.path) === at);
+  const quick = await exclusive(async () => {
+    const { byId, state } = await registry();
+    const row = id ? byId.get(id) : state.recent.find((r) => r && typeof r.path === 'string' && resolve(r.path) === at);
+    if (!row || !matches(row) || (listedOnly && row.unlisted)) return null;
+    settleEarlierDir(row.path);
+    if (outerProject(row.path) !== resolve(row.path)) return null;
+    const found = describe(row.folderId && !state.folders.some((f) => f.id === row.folderId) ? { ...row, folderId: undefined } : row, { lite: true });
+    return found.missing ? null : found;
+  });
+  if (quick) return quick;
+  return (await listProjects({ listedOnly, lite: true })).find((p) => matches(p) && !p.missing) ?? null;
 }
 
 /* ── folders of the Projects list: only a way to group the list, kept in studio.json; nothing moves on disk ── */

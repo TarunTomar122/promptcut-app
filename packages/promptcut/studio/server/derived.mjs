@@ -99,9 +99,46 @@ async function source(/** @type {string} */ root, /** @type {string} */ rel) {
 }
 
 /** Concurrent views of one version of a file can share the same read or render.
- * Frame requests have their own abort signals, so keep those independent.
+ * Frames also track which callers still need the result (sharedFrame below).
  * @type {Map<string, Promise<Buffer>>} */
 const deriving = new Map();
+
+/** @typedef {{ controller: AbortController, result: Promise<Buffer>, readers: number }} FrameJob */
+/** @type {Map<string, FrameJob>} */
+const pendingFrames = new Map();
+
+/**
+ * Multiple views can need the same thumbnail. Cancel only the departing reader until the
+ * last reader leaves. A replacement request must never join a job already being stopped.
+ * @param {string} id @param {AbortSignal | undefined} signal
+ * @param {(shared: AbortSignal) => Promise<Buffer>} render
+ */
+function sharedFrame(id, signal, render) {
+  if (signal?.aborted) return Promise.reject(abortedError());
+  let pending = pendingFrames.get(id);
+  if (!pending) {
+    const controller = new AbortController();
+    const result = render(controller.signal).finally(() => {
+      if (pendingFrames.get(id)?.controller === controller) pendingFrames.delete(id);
+    });
+    pending = { controller, result, readers: 0 };
+    pendingFrames.set(id, pending);
+  }
+  const job = pending;
+  job.readers++;
+  if (!signal) return job.result;
+  return new Promise((resolve, reject) => {
+    const leave = () => {
+      reject(abortedError());
+      if (--job.readers === 0 && pendingFrames.get(id) === job) {
+        pendingFrames.delete(id);
+        job.controller.abort();
+      }
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    job.result.then(resolve, reject).finally(() => signal.removeEventListener('abort', leave));
+  });
+}
 
 /** Only share work until it settles. The file on disk stays the authority, including after a cache clear or a failure. */
 async function cached(/** @type {string} */ root, /** @type {string} */ kind, /** @type {string} */ name, /** @type {() => Promise<Buffer>} */ make) {
@@ -306,20 +343,24 @@ export async function frame(/** @type {string} */ root, /** @type {string} */ re
   if (!(Number.isFinite(ms) && ms >= 0)) throw new MediaError('which moment?', 400);
   const w = Math.max(32, Math.min(640, Math.round(width / 2) * 2 || 160));
   const { abs, key } = await source(root, rel);
-  const cut = (/** @type {string} */ from, /** @type {string[]} */ decoding = []) => tool('ffmpeg', [
-    '-v', 'error', ...decoding, '-ss', String(ms / 1000), '-i', from, '-frames:v', '1', '-vf', `scale=${w}:-2`, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', '-',
-  ], SLOTS, false, false, signal);
-  /* a frame no longer wanted is not tried again another way */
-  const unlessGone = (/** @type {unknown} */ e) => { if (signal?.aborted) throw e; };
-  /* from the file itself, on the graphics chip where that is the faster way (chipDecoding), else by the processor */
-  const own = async () => {
-    const chip = await chipDecoding(root, rel);
-    return chip.length ? cut(abs, chip).catch((e) => { unlessGone(e); return cut(abs); }) : cut(abs);
-  };
-  /* `lighter`: a copy of the file with the same frames at the same times, smaller and with key frames close together
-     (the preview's proxy): a frame is cut from it several times sooner (a seek decodes from the key frame before it),
-     and is the same picture at a thumbnail's size; from the file itself when that fails */
-  return cached(root, 'frames', `${key}-${Math.round(ms)}-${w}.jpg`, () => (lighter ? cut(lighter).catch((e) => { unlessGone(e); return own(); }) : own()));
+  const name = `${key}-${Math.round(ms)}-${w}.jpg`;
+  const id = JSON.stringify([root, name, ms, lighter]);
+  return sharedFrame(id, signal, (shared) => cached(root, 'frames', name, async () => {
+    const cut = (/** @type {string} */ from, /** @type {string[]} */ decoding = []) => tool('ffmpeg', [
+      '-v', 'error', ...decoding, '-ss', String(ms / 1000), '-i', from, '-frames:v', '1', '-vf', `scale=${w}:-2`, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', '-',
+    ], SLOTS, false, false, shared);
+    /* a frame no longer wanted is not tried again another way */
+    const unlessGone = (/** @type {unknown} */ e) => { if (shared?.aborted) throw e; };
+    /* from the file itself, on the graphics chip where that is the faster way (chipDecoding), else by the processor */
+    const own = async () => {
+      const chip = await chipDecoding(root, rel);
+      return chip.length ? cut(abs, chip).catch((e) => { unlessGone(e); return cut(abs); }) : cut(abs);
+    };
+    /* `lighter`: a copy of the file with the same frames at the same times, smaller and with key frames close together
+       (the preview's proxy): a frame is cut from it several times sooner (a seek decodes from the key frame before it),
+       and is the same picture at a thumbnail's size; from the file itself when that fails */
+    return lighter ? cut(lighter).catch((e) => { unlessGone(e); return own(); }) : own();
+  }));
 }
 
 /*

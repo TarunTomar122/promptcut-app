@@ -9,6 +9,8 @@ import { filmReference, filmSelection, type FilmRef } from '@promptcut/film/page
 type Stage = () => { w: number; h: number } | null;
 
 export function filmChat(stage: Stage) {
+  // Keep the timeline handler stable between clock ticks, but use the current host and stage on hover.
+  const onHover = (ref: FilmRef | null) => chat.hover?.(ref ? filmReference(ref, stage()) : null);
   return {
     get refer() {
       const refer = chat.refer;
@@ -19,8 +21,7 @@ export function filmChat(stage: Stage) {
       return unrefer && ((ref: FilmRef) => unrefer(filmReference(ref, stage())));
     },
     get hover() {
-      const hover = chat.hover;
-      return hover && ((ref: FilmRef | null) => hover(ref ? filmReference(ref, stage()) : null));
+      return chat.hover && onHover;
     },
     get select() {
       const select = chat.select;

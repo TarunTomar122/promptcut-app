@@ -43,6 +43,7 @@ import { currentConversation } from 'promptcut/kernel/brand-compat';
 import { createHash } from 'node:crypto';
 import { closeSync, createWriteStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { pictureProblem } from './attach-limits.mjs';
 import { PROJECT_DIR, settleEarlierDir } from 'promptcut/kernel/project-folder';
 
@@ -106,9 +107,76 @@ export function loadChat(project) {
     const entry = readJson(join(dir, 'turns', name), null);
     if (entry?.turn?.id && Array.isArray(entry.items)) turns.push(entry);
   }
-  turns.sort((a, b) => String(a.turn.createdAt).localeCompare(String(b.turn.createdAt)));
+  turns.sort(byCreated);
   return { ...readSessions(project), turns };
 }
+
+/** oldest first; the same `createdAt` by id, so the order never hangs on the order the folder lists its files */
+const byCreated = (a, b) => String(a.turn.createdAt).localeCompare(String(b.turn.createdAt)) || (a.turn.id < b.turn.id ? -1 : a.turn.id > b.turn.id ? 1 : 0);
+
+/** files read (and parsed) at once by loadChatAsync: enough to keep the disk busy, few enough that no one parse holds the main thread for long */
+const LOAD_AT_ONCE = 8;
+/** projects whose turns are kept parsed (the open one and a few before it) */
+const CACHE_PROJECTS = 4;
+/** Bound retained history even for a project containing years of chat. Limit in source JSON bytes per project. */
+const CACHE_BYTES = 32 * 1024 * 1024;
+/** project's turns folder → Map(file name → { key, entry, size }) — a file's `key` is its size and change times (ns), so a
+    write by anyone (the app, a sync, an editor) since it was read makes it read again; nothing is trusted unseen */
+const turnCache = new Map();
+
+const statKey = (info) => `${info.dev}:${info.size}:${info.mtimeNs}:${info.ctimeNs}:${info.ino}`;
+const validTurn = (entry) => (entry?.turn?.id && Array.isArray(entry.items) ? entry : null);
+
+/**
+ * loadChat without holding the main thread: the turns' files listed, looked at (stat) and read a few at a time, each
+ * one parsed between awaits; a file unchanged since the last load (same size, same change times) is not read again.
+ * The same answer as loadChat (every turn, every conversation, the same order); each entry is a new object, so a caller
+ * that annotates the turn (chat-ipc’s `undoable`) changes nothing kept. Treat nested items as read-only until IPC clones them.
+ */
+export async function loadChatAsync(project) {
+  const folder = join(chatDir(project), 'turns');
+  let names = [];
+  try { names = (await readdir(folder)).filter((n) => n.endsWith('.json')).sort(); } catch { /* none yet */ }
+  const before = turnCache.get(folder) ?? new Map();
+  const now = new Map();
+  let next = 0;
+  const work = async () => {
+    while (next < names.length) {
+      const name = names[next++];
+      const file = join(folder, name);
+      let info;
+      try { info = await stat(file, { bigint: true }); } catch { continue; /* gone since the listing */ }
+      const key = statKey(info);
+      const kept = before.get(name);
+      if (kept && kept.key === key) { now.set(name, kept); continue; }
+      let entry = null;
+      try {
+        const text = await readFile(file, 'utf8');
+        entry = validTurn(JSON.parse(text));
+      } catch { /* half written, or not a turn: left out, as loadChat does */ }
+      // Never remember a transient failure. A changed file will miss on the next stat.
+      if (entry) now.set(name, { key, entry, size: Number(info.size) });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LOAD_AT_ONCE, names.length) }, work));
+  const turns = [];
+  let bytes = 0;
+  for (const name of names) {
+    const row = now.get(name);
+    if (!row) continue;
+    turns.push({ ...row.entry, turn: { ...row.entry.turn } });
+    if (bytes + row.size <= CACHE_BYTES) bytes += row.size;
+    else now.delete(name);
+  }
+  turnCache.delete(folder);
+  turnCache.set(folder, now);
+  while (turnCache.size > CACHE_PROJECTS) turnCache.delete(turnCache.keys().next().value);
+  turns.sort(byCreated);
+  return { ...readSessions(project), turns };
+}
+
+/** forget what loadChatAsync keeps (tests; a project closed) */
+export const forgetLoadedChats = () => turnCache.clear();
 
 /** `planFirst` not given: the one kept stays (the app changes the list without knowing it); `big` takes it away. */
 export function saveSessions(project, { sessions, last, planFirst }) {

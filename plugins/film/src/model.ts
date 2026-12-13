@@ -76,6 +76,7 @@ export { ZOOM_MIN } from './lib/timeline-layout.ts';
 export * from './lib/export-spec.ts';
 
 /* the film's edits as ops (plugins/film/server/ops.mjs, as the server applies them; FilmValue the film they make) */
+export { copyValue as copyFilm } from '../server/value-copy.mjs';
 export { EditError, applyOps } from '../server/ops.mjs';
 export type { FilmValue } from '../server/ops.mjs';
 /* a clip's video effects (src/vision-config.mjs): its subject cut out, a face made up, as the picture is analysed */

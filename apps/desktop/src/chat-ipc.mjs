@@ -33,7 +33,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { PROJECT_DIR } from 'promptcut/kernel/project-folder';
 import { RECORDED_AGENTS, agentRecordCalls, compactCalls } from './agent-records.mjs';
-import { chatDir, deleteConversation, describePaths, loadChat, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
+import { chatDir, deleteConversation, describePaths, loadChatAsync, logFile, logPrompt, readLog, saveAttachment, saveRefImage, saveSessions, saveTurn, unsavedTurns, withoutPictures } from './chat-store.mjs';
 import { loginShellVariables } from './environment.mjs';
 import { stripPreferences } from 'promptcut/learnings';
 import { changes, dropHold, holdDir, snapshot, turnBefore } from './file-changes.mjs';
@@ -110,9 +110,12 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
 
   handle('desktop:chat:load', async ({ project: path }) => {
     const dir = await project(path);
-    const chat = loadChat(dir);
+    const loading = loadChatAsync(dir);
     /* the turns the project's history keeps can be undone, whenever: Studio says which (not waited on for long) */
-    const kept = await Promise.race([turns.list(dir).catch(() => null), new Promise((done) => setTimeout(() => done(null), TURNS_WAIT_MS))]);
+    const [chat, kept] = await Promise.all([
+      loading,
+      Promise.race([turns.list(dir).catch(() => null), new Promise((done) => setTimeout(() => done(null), TURNS_WAIT_MS))]),
+    ]);
     if (Array.isArray(kept)) {
       const open = new Set(kept.filter((t) => !t.undone).map((t) => t.turn));
       const undone = new Set(kept.filter((t) => t.undone).map((t) => t.turn));

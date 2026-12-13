@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { filmSnapshot } from './snapshot.mjs';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../lib/film-doc.mjs';
 import { EditError, applyOps } from './ops.mjs';
+import { copyValue } from './value-copy.mjs';
 import { filmMerged, filmReplaced, filmToMerge, filmWritten, keepAside, mergeFilmWrite, replaceIfStill } from './person-edits.mjs';
 
 export { EditError };
@@ -152,7 +153,7 @@ export function changeProjectFilm(root, change, edit = {}) {
   return serial(root, async () => {
     for (let tries = 0; ; tries++) {
       const current = await settle(root);
-      const made = change(/** @type {FilmValue} */ (structuredClone(current.value ?? EMPTY_FILM)), current);
+      const made = change(/** @type {FilmValue} */ (copyValue(current.value ?? EMPTY_FILM)), current);
       if (!made) return null;
       const html = filmHtml(made.value, current.text);
       const text = edit.format?.(html) ?? html;

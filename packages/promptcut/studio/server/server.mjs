@@ -37,7 +37,7 @@ import { transferLibraryEntries } from './library-transfer.mjs';
 import { HttpError, cookie, json, readJson } from './http.mjs';
 import { acceptWebSocket } from './websocket.mjs';
 import {
-  ProjectError, createFolder, createProject, deleteFolder, deleteProject, duplicateProject, libraryRoot, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary,
+  ProjectError, createFolder, createProject, deleteFolder, deleteProject, duplicateProject, findProject, libraryRoot, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary,
   agentKeyOf, moveProjectToFolder, openProject, projectById, registeredProject, renameFolder, renameProject, setOnSidebar, studioHome, studioKey, TOOL_DIR, unlistProject,
 } from './projects.mjs';
 import { FetchError, createFetches } from './fetch-repo.mjs';
@@ -1225,8 +1225,17 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* the list the person sees; `?all=1`, every project Studio knows, those taken off the list too: the desktop app's
          tabs, its sidebar's conversations and its agents still work in them */
       if (req.method === 'GET') {
+        const listedOnly = url.searchParams.get('all') !== '1';
+        /* `lite=1`: only what finds a project (its id, path, name, whether it is there), no duration, cover or cover
+           design: the desktop app looking a project up. With `id` or `path`, that project alone (none: an empty list) */
+        if (url.searchParams.get('lite') === '1') {
+          const id = url.searchParams.get('id');
+          const path = url.searchParams.get('path');
+          const listed = id || path ? [await findProject({ id: id || undefined, path: path || undefined, listedOnly })].filter((p) => p != null) : await listProjects({ listedOnly, lite: true });
+          return json(res, 200, { projects: listed.map((p) => ({ ...p, ...(agentIn(p.path) ? { working: true } : {}) })) });
+        }
         const readDesign = await projectCoverReader();
-        const listed = await listProjects({ listedOnly: url.searchParams.get('all') !== '1' });
+        const listed = await listProjects({ listedOnly });
         const projects = await Promise.all(listed.map(async (p) => {
           const cover = p.missing ? null : await readDesign(p.path).catch(() => null);
           return { ...p, ...(cover ? { coverVersion: cover.version } : {}), ...(agentIn(p.path) ? { working: true } : {}) };

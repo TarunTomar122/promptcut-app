@@ -8,6 +8,7 @@ import { HttpError, readable } from 'promptcut/plugin-server';
 import { runTool, WHOLE } from './like-video/reference.mjs';
 import { ffmpegBytes, mediaFacts, writeJpeg } from './reel/media.mjs';
 import { sceneCuts, sheetOf } from './reel/reference.mjs';
+import { pickFrames, sceneStudy, segmentFrames } from './reference-frames.mjs';
 
 const detect = `
 import json,sys
@@ -36,17 +37,23 @@ async function measure(file, facts, python, signal) {
   // A reference often has a constant foreground title over changing footage.
   // Look for smaller changes than the general montage picker. FFmpeg can also
   // flag the frame immediately after a hard cut as motion settles.
-  const candidates = await sceneCuts(file, { threshold: 0.12, signal });
+  // The same pass also lists every frame, so the storyboard can skip a second full decode.
+  const options = { threshold: 0.12, signal };
+  const { cuts: candidates, index } = await sceneStudy(file, options).catch(async () => {
+    // A build without showinfo or an oversized index must still be able to study the reference.
+    signal.throwIfAborted();
+    return { cuts: await sceneCuts(file, options), index: null };
+  });
   const cuts = [];
   for (const time of candidates) {
     if (!cuts.length || time - cuts.at(-1) > 1.5 / facts.fps) cuts.push(time);
   }
-  return { detector: 'ffmpeg', rows: [[0, 'start', []], ...cuts.filter(t => t > 0 && t < facts.duration).map(t => [t, 'cut', []])] };
+  return { detector: 'ffmpeg', index, rows: [[0, 'start', []], ...cuts.filter(t => t > 0 && t < facts.duration).map(t => [t, 'cut', []])] };
 }
 
 // Use presentation time, including variable-rate footage. Show the opening
 // before and after titles settle, then representative shots across the film.
-async function storyboard(file, dir, facts, rows, signal) {
+async function storyboard(file, dir, facts, rows, signal, index = null) {
   const targets = [0];
   const step = Math.max(1 / facts.fps, 0.08);
   const add = t => {
@@ -76,17 +83,28 @@ async function storyboard(file, dir, facts, rows, signal) {
   targets.sort((a, b) => a - b);
   const w = facts.w < facts.h ? 216 : 320;
   const h = Math.min(480, Math.max(2, 2 * Math.round(w * facts.h / facts.w / 2)));
-  const pick = targets.map(t => `gte(t,${t.toFixed(6)})*lt(if(isnan(prev_selected_t),-1,prev_selected_t),${t.toFixed(6)})`).join('+');
-  const bytes = await ffmpegBytes(['-i', file, '-an', '-vf',
-    `setpts=PTS-STARTPTS,select='${pick}',scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`,
-    '-fps_mode', 'passthrough', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { signal, max: 10 << 20 });
-  const size = w * h * 3;
-  const frames = Array.from({ length: Math.floor(bytes.length / size) }, (_, i) =>
-    ({ w, h, data: bytes.subarray(i * size, (i + 1) * size) }));
+  const chain = `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`;
+  const picked = index && pickFrames(index, targets);
+  // Four concurrent 1440p decoders already consume about 1 GB. Scale down for larger sources.
+  const pixels = facts.w * facts.h;
+  const maxDecoders = Math.max(1, Math.floor(4 * 1440 * 2560 / pixels));
+  let frames = picked?.length && maxDecoders > 1
+    ? await segmentFrames(file, index, picked, { chain, w, h, signal, maxDecoders }) : null;
+  if (!frames) frames = await wholeFilm(file, targets, chain, w, h, signal);
   if (!frames.length) throw new HttpError(422, 'No reference pictures could be decoded.');
   await writeJpeg(sheetOf(frames, Math.min(4, frames.length)), join(dir, 'storyboard.jpg'), signal);
   // A gap can merge two selections into a single frame. Never guess its label.
   return frames.length === targets.length ? targets.map((t, i) => `#${i + 1} ≥ ${t.toFixed(3)}s`).join(', ') : 'In order. Frame times could not be aligned.';
+}
+
+// One pass over the whole film: the reference behaviour, and the fallback.
+async function wholeFilm(file, targets, chain, w, h, signal) {
+  const pick = targets.map(t => `gte(t,${t.toFixed(6)})*lt(if(isnan(prev_selected_t),-1,prev_selected_t),${t.toFixed(6)})`).join('+');
+  const bytes = await ffmpegBytes(['-i', file, '-an', '-vf', `setpts=PTS-STARTPTS,select='${pick}',${chain}`,
+    '-fps_mode', 'passthrough', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { signal, max: 10 << 20 });
+  const size = w * h * 3;
+  return Array.from({ length: Math.floor(bytes.length / size) }, (_, i) =>
+    ({ w, h, data: bytes.subarray(i * size, (i + 1) * size) }));
 }
 
 async function writeMap(dir, file, facts, detector, rows, pictures, signal) {
@@ -181,8 +199,8 @@ export async function referenceShots(project, source, { signal: stop, python = p
   }
   const dir = await mkdtemp(join(parent, 'study-'));
   try {
-    const { detector, rows } = await measure(file, facts, python, active);
-    const pictures = await storyboard(file, dir, facts, rows, active);
+    const { detector, rows, index } = await measure(file, facts, python, active);
+    const pictures = await storyboard(file, dir, facts, rows, active, index);
     await writeMap(dir, file, facts, detector, rows, pictures, active);
     active.throwIfAborted();
     const after = await stat(file);

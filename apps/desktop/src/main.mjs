@@ -279,7 +279,11 @@ function makeView(tabId) {
  * Every project Studio knows, those the person took off the projects list too (`?all=1`): a tab, the sidebar's
  * conversations and an agent's folder are a project's whether or not it is listed. Taken off the list is not gone.
  */
-const ALL_PROJECTS = '/api/projects?all=1';
+const ALL_PROJECTS = '/api/projects?all=1&lite=1';
+/* `lite`: what finds a project (id, path, name, whether it is there), not its duration or cover. One project by its
+   id or folder: the list Studio gives holds it alone, or nothing when it is gone, so projectGone reads it the same */
+const projectWithId = (id) => `${ALL_PROJECTS}&id=${encodeURIComponent(id)}`;
+const projectAt = (dir) => `${ALL_PROJECTS}&path=${encodeURIComponent(dir)}`;
 
 /** The page shown when no tab is open: Studio's projects (`/` with tabs). */
 const HOME = 'home';
@@ -562,7 +566,7 @@ async function studioApi(path, method = 'GET', body = undefined, signal = undefi
 
 /** The API path of Studio's project in the folder `dir`. */
 async function projectApi(dir) {
-  const { projects } = await studioApi(ALL_PROJECTS);
+  const { projects } = await studioApi(projectAt(dir));
   const found = projects.find((p) => p.path === dir);
   if (!found) throw Object.assign(new Error('not a project of Studio\'s'), { code: 'gone' });
   return `/api/projects/${encodeURIComponent(found.id)}`;
@@ -1004,7 +1008,7 @@ async function start() {
     return fn(tabOf(event.sender), opts ?? {});
   });
   const navigationProject = async projectId => {
-    const { projects } = await studioApi(ALL_PROJECTS);
+    const { projects } = await studioApi(projectWithId(projectId));
     const project = projects.find(p => p.id === projectId);
     if (!project || projectGone(projects, projectId)) throw new Error('Project is unavailable.');
     return project;
@@ -1147,7 +1151,7 @@ async function start() {
     if (gone === true) {
       const tab = tabs.get(self);
       if (tab) {
-        void studioApi(ALL_PROJECTS).then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
+        void studioApi(projectWithId(tab.projectId)).then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
       }
       return { ok: true };
     }
@@ -1237,7 +1241,7 @@ async function start() {
     browser,
     driverOf,
     projectRoot: async (projectId) => {
-      const { projects } = await studioApi(ALL_PROJECTS);
+      const { projects } = await studioApi(projectWithId(projectId));
       return projects.find((p) => p.id === projectId && !p.missing)?.path ?? null;
     },
     /* an agent browses in the background: the person stays where they are (the cut, the canvas); the Browser
@@ -1276,7 +1280,7 @@ async function start() {
     projectOf: async (/** @type {import('electron').WebContents} */ sender) => {
       const projectId = tabs?.get(tabOf(sender) ?? '')?.projectId;
       if (!projectId) return null;
-      const { projects } = await studioApi(ALL_PROJECTS);
+      const { projects } = await studioApi(projectWithId(projectId));
       return projects.find((p) => p.id === projectId && !projectGone(projects, p.id))?.path ?? null;
     },
   });

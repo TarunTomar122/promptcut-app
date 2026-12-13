@@ -5832,11 +5832,13 @@ export function ProjectView({ projectId, onProject }: {
   /* the captions' panel of the edit's toolbar: where its button is while it is open */
   /* the timeline's 字幕: captions made in the inspector (components/CaptionsMaker); pressed again, the selection again */
   const makingCaptions = inspectorOpen && inspectorContent === 'make-captions';
-  const toggleCaptions = () => {
+  /* kept the same function while what it does stays the same: the timeline is memoized, and a new one each render
+     drew all of it again on every time tick */
+  const toggleCaptions = React.useCallback(() => {
     if (makingCaptions) { setInspectorContent('selection'); return; }
     setInspectorContent('make-captions');
     setInspectorOpen(true);
-  };
+  }, [makingCaptions, setInspectorOpen]);
   const libraryCaptions = useSteady<CaptionsActions>({
               heard: heardClips, making: captionsMaking || subs.transcribing, problem: subtitleProblem,
               picked: captionPicked, pick: pickCaptionClip, choosing: setCaptionChoosing,
@@ -5910,6 +5912,15 @@ export function ProjectView({ projectId, onProject }: {
   const frozenTimeRef = React.useRef(timeMs);
   if (!playing) frozenTimeRef.current = timeMs;
   const timelineTimeMs = playing ? frozenTimeRef.current : timeMs;
+  /* the timeline toolbar's status, the same element until what it shows changes (an inline one broke the timeline's
+     memo, so the whole timeline rendered again on every time tick, playing or scrubbing). runStatus is new each render
+     while a run is shown, as before; with none (most of the time) this stays put. */
+  const timelineStatusDrawing = Boolean(liveEdit) || liveRun;
+  const timelineStatusRanged = Boolean(markedRange);
+  const timelineStatus = React.useMemo(
+    () => <FirstHints projectId={projectId} drawing={timelineStatusDrawing} ranged={timelineStatusRanged}>{runStatus}</FirstHints>,
+    [projectId, timelineStatusDrawing, timelineStatusRanged, runStatus],
+  );
 
   const stageW = stage.w, stageH = stage.h, filmClips = filmSummary.clips;
   /* what the edit knows of the film, said on the project's card: its length, its picture's size, its rate, its clips */
@@ -6508,7 +6519,7 @@ export function ProjectView({ projectId, onProject }: {
                     waveUrl={waveUrl}
                     history={timelineHistory}
                     {...(pendingFootage.length ? { emptyHint: copyingStyle || agentWorking ? 'Creating your edit · The timeline will appear here.' : 'Your footage is ready · Your edit will appear here.' } : {})}
-                    status={<FirstHints projectId={projectId} drawing={Boolean(liveEdit) || liveRun} ranged={Boolean(markedRange)}>{runStatus}</FirstHints>}
+                    status={timelineStatus}
                     {...tools.timeline}
                     rulerMenu={timelineRulerMenu}
                     filmMenuItem={timelineFilmItem}

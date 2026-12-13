@@ -29,7 +29,8 @@ function harness() {
     setTheme() {}, setLanguage() {}, onFullScreen() {}, onToggleChat() {},
   };
   const context = vm.createContext({
-    window: { promptcutNative: native },
+    Event,
+    window: Object.assign(new EventTarget(), { promptcutNative: native }),
     location,
     history: Object.fromEntries(['pushState', 'replaceState'].map((method) => [method, (_state, _title, url) => { location.pathname = url; }])),
     document: { documentElement: element(), getElementById: () => column, createElement: element, head: { append() {} } },
