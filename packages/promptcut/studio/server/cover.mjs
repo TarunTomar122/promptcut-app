@@ -37,13 +37,37 @@ export function pictureType(/** @type {Buffer} */ bytes) {
 /* `.promptcut/` (projects.mjs TOOL_DIR, not imported: projects.mjs lists each project's cover with coverAt) */
 const coverPath = (/** @type {string} */ root, /** @type {string} */ ext) => join(root, '.promptcut', `cover.${ext}`);
 
+/* Which cover file a project's `.promptcut/` held when its folder last changed. Adding, renaming or removing a cover
+   changes the folder's time, so while the folder's stamp is the same only the cover found (if any) is checked again.
+   A folder changed within RACY_MS of the look is not remembered (a disk with coarse times could hide a change). */
+/** @type {Map<string, { stamp: string, ext: string | null }>} */
+const coverSeen = new Map();
+const COVERS_KEPT = 4096;
+const RACY_MS = 3000;
+
 /** When the project's cover was set (ms), for its card to ask for the new picture; null when it has none. */
 export function coverAt(/** @type {string} */ root) {
-  for (const ext of Object.keys(TYPES)) {
-    const info = statSync(coverPath(root, ext), { throwIfNoEntry: false });
+  const dir = join(root, '.promptcut');
+  const folder = statSync(dir, { bigint: true, throwIfNoEntry: false });
+  if (!folder) { coverSeen.delete(root); return null; }
+  const stamp = `${folder.dev}:${folder.ino}:${folder.mtimeNs}:${folder.ctimeNs}`;
+  const seen = coverSeen.get(root);
+  if (seen?.stamp === stamp) {
+    if (seen.ext === null) return null;
+    const info = statSync(coverPath(root, seen.ext), { throwIfNoEntry: false });
     if (info?.isFile()) return Math.round(info.mtimeMs);
   }
-  return null;
+  let found = /** @type {{ ext: string, at: number } | null} */ (null);
+  for (const ext of Object.keys(TYPES)) {
+    const info = statSync(coverPath(root, ext), { throwIfNoEntry: false });
+    if (info?.isFile()) { found = { ext, at: Math.round(info.mtimeMs) }; break; }
+  }
+  coverSeen.delete(root);
+  if (Date.now() - Number(folder.mtimeNs / 1_000_000n) > RACY_MS) {
+    if (coverSeen.size >= COVERS_KEPT) coverSeen.delete(/** @type {string} */ (coverSeen.keys().next().value));
+    coverSeen.set(root, { stamp, ext: found?.ext ?? null });
+  }
+  return found?.at ?? null;
 }
 
 /**

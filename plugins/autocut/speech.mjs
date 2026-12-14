@@ -1,6 +1,6 @@
 import { nativeWhisper, whisperPcm } from 'promptcut/kernel/whisper-cli';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -94,20 +94,59 @@ export function pieceEdges(duration, quiet = [], { first = FIRST_PIECE, each = P
   return edges.slice(1).map((b, i) => [edges[i], b]);
 }
 
-/** The words heard in each piece already, by the take and the piece: a run stopped and begun again hears only the rest. */
+/**
+ * The words already heard, by the audio itself: the speech mode (model, fillers kept, quick search) and a hash of the
+ * exact samples given to the model. The same samples heard the same way give the same words, whoever asks (Auto Cut,
+ * captions on the same stretch, the joins verify listens to, a hole listened to again): heard once. Any change to the
+ * audio, the model or its file, or the mode is another name, so nothing stale is reused.
+ */
 const heardPieces = new Map();
+const HEARD_LIMIT = 400;
+let keptSeq = 0;
+
+export function heardId(mode, pcm) {
+  return createHash('sha256').update(`heard-v1\0${SAMPLE_RATE}\0${mode}\0`)
+    .update(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)).digest('hex');
+}
+
+/** Words of `pcm` as `hear` gives them (timed from its start), from memory, then `keep`, else heard and kept in both. */
+async function hearOnce(pcm, tmp, signal, mode, keep, preserveFillers, quick) {
+  const id = heardId(mode, pcm);
+  const file = keep ? join(keep, `${id.slice(0, 40)}.json`) : null;
+  let got = heardPieces.get(id);
+  if (!got && file) {
+    /* a file cut short (a crash mid-write), damaged or foreign is not trusted: the piece is heard again */
+    got = await readFile(file, 'utf8').then((t) => {
+      const kept = JSON.parse(t);
+      return kept?.id === id && Array.isArray(kept.words)
+        && kept.words.every((w) => w && Number.isFinite(w.start) && Number.isFinite(w.end)) ? kept.words : null;
+    }).catch(() => null);
+  }
+  if (!got) {
+    got = await hear(pcm, tmp, signal, preserveFillers, quick);
+    /* written whole, then renamed into place: a reader never sees half a file */
+    const part = `${file}.${process.pid}-${++keptSeq}.part`;
+    if (file) mkdir(keep, { recursive: true }).then(() => writeFile(part, JSON.stringify({ id, words: got }))).then(() => rename(part, file))
+      .catch(() => rm(part, { force: true }).catch(() => {}));
+  }
+  heardPieces.delete(id);
+  heardPieces.set(id, got);
+  if (heardPieces.size > HEARD_LIMIT) heardPieces.delete(heardPieces.keys().next().value);
+  return got.map((w) => ({ ...w }));
+}
 
 /**
  * The take's words, heard a piece at a time (`pieceEdges` over its `quiet`): `onPiece({ heard, length, words })` after
- * each, with the seconds heard so far and every word so far. `key` names the take for `heardPieces` (and the files in
- * `keep`, when given).
+ * each, with the seconds heard so far and every word so far. A piece heard before (the same samples, the same way) is
+ * not heard again (`heardPieces`); `keep`, a folder of the project, keeps them past a restart. `key` is accepted for
+ * older callers and no longer needed: the audio names itself.
  */
 export async function transcribe(pcm, tmp, signal, { preserveFillers = true, quick = false, quiet = [], key = null, keep = null, onPiece = () => {} } = {}) {
   const duration = pcm.length / SAMPLE_RATE;
   const pieces = pieceEdges(duration, quiet);
   // An English-only transcript, filler-preserving cut and clean dialogue map
   // are not interchangeable, even when they came from the same source.
-  const mode = key ? [await speechModelKey(), preserveFillers, quick].join(':') : '';
+  const mode = [await speechModelKey(), preserveFillers, quick].join(':');
   const words = [];
   /* each piece's `onPiece` runs while the next piece is heard, one after another; a failed one stops the run as soon
      as it is seen, and a run that stops waits for the one still going (its draft never lands after the put-back) */
@@ -118,20 +157,9 @@ export async function transcribe(pcm, tmp, signal, { preserveFillers = true, qui
       const [a, b] = pieces[idx];
       signal?.throwIfAborted();
       if (pieceFailed) throw pieceFailed.error;
-      const id = key ? `${mode}:${key}:${a}:${b}` : null;
-      /* kept in memory, and in `keep` (a folder of the project) so a stopped edit picks up after a restart too */
-      const file = id && keep ? join(keep, `${createHash('sha1').update(id).digest('hex').slice(0, 20)}.json`) : null;
-      let got = id ? heardPieces.get(id) ?? (file ? await readFile(file, 'utf8').then((t) => JSON.parse(t).words, () => null) : null) : null;
-      if (!got) {
-        const part = pcm.subarray(Math.round(a * SAMPLE_RATE), Math.round(b * SAMPLE_RATE));
-        got = (await hear(part, tmp, signal, preserveFillers, quick)).map((w) => ({ ...w, start: w.start + a, end: w.end + a }))
-          .filter((w) => w.start < b);
-        if (file) mkdir(keep, { recursive: true }).then(() => writeFile(file, JSON.stringify({ id, words: got }))).catch(() => {});
-        if (id) {
-          heardPieces.set(id, got);
-          if (heardPieces.size > 400) heardPieces.delete(heardPieces.keys().next().value);
-        }
-      }
+      const part = pcm.subarray(Math.round(a * SAMPLE_RATE), Math.round(b * SAMPLE_RATE));
+      const got = (await hearOnce(part, tmp, signal, mode, keep, preserveFillers, quick))
+        .map((w) => ({ ...w, start: w.start + a, end: w.end + a })).filter((w) => w.start < b);
       words.push(...got);
       const snapshot = words.slice();
       const heard = round(b);

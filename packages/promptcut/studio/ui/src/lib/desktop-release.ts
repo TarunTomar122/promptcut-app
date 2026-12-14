@@ -1,11 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.20',
-  title: 'Creator styles and launch videos',
+  version: '0.5.21',
+  title: 'Faster editing and exports',
   features: [
-    { name: 'Creator styles', detail: 'Watch Shorts from eight creators, drop in your clips and add optional notes.' },
-    { name: 'Save a style', detail: 'Paste a YouTube channel, video or Instagram Reel link to study the edit and reuse its style.' },
-    { name: 'Launch videos', detail: 'Give your agent a product link and optional notes to make an editable launch video.' },
+    { name: 'Large projects', detail: 'Open busy timelines faster and drag groups of clips more smoothly.' },
+    { name: 'Captions', detail: 'Reuse speech recognition when Auto Cut and captions hear the same audio.' },
+    { name: 'Mac exports', detail: 'Start encoding sooner and save unchanged exports again in a fraction of a second.' },
   ],
 };
 

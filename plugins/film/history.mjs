@@ -13,6 +13,7 @@ import {
   STUDIO_STATE, unitsOf,
 } from './lib/film-core.mjs';
 import { TOOL_DIR } from 'promptcut/plugin-server';
+import { heldSnapshot } from './server/snapshot.mjs';
 
 /* what a page may draw with */
 const PICTURE = /\.(html?|css|[cm]?js|json|svg|woff2?|ttf|otf|png|jpe?g|gif|webp|avif|mp4|mov|m4v|webm|mp3|m4a|wav|aac|ogg|opus|flac)$/i;
@@ -21,7 +22,9 @@ const PICTURE = /\.(html?|css|[cm]?js|json|svg|woff2?|ttf|otf|png|jpe?g|gif|webp
 function clipsOf(/** @type {string} */ text) {
   /** @type {Map<string, { sound: boolean, file: string }>} */
   const clips = new Map();
-  const doc = text.trim() ? readFilmFile(text).doc : null;
+  /* status reads the folder's film for its files first (closure.mjs, filmSnapshot): the same text is not read again.
+     Only that exact text is reused, so a film written meanwhile, or a version's, is read on its own. */
+  const doc = text.trim() ? (heldSnapshot(text) ?? readFilmFile(text)).doc : null;
   for (const track of doc?.tracks ?? []) {
     for (const clip of track.clips) {
       const src = String(clip.src);
@@ -85,8 +88,10 @@ export const history = {
   },
   async summary({ before, after, paths, link }) {
     if (link && !paths.some(path => PICTURE.test(path) || /\.(vtt|cube|ctf|clf)$/i.test(path))) return null;
-    const was = clipsOf((await before(FILM_FILE)) ?? '');
-    const now = clipsOf((await after(FILM_FILE)) ?? '');
+    const [beforeText, afterText] = [(await before(FILM_FILE)) ?? '', (await after(FILM_FILE)) ?? ''];
+    const now = clipsOf(afterText);
+    /* film.html unchanged (only other files changed): one reading tells both sides */
+    const was = beforeText === afterText ? now : clipsOf(beforeText);
     const changed = new Set(paths);
     const counts = () => ({ added: 0, removed: 0, edited: 0 });
     /* by clip, as a merge and an undo tell it (plugins/film/lib/film-diff.mjs); a clip whose file changed is edited too */

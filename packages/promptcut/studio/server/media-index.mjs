@@ -151,16 +151,18 @@ export async function scanProject(root, { now = Date.now() } = {}) {
 
 /** Every place whose media is known: the listed projects that are there. */
 export async function mediaPlaces() {
-  return { projects: (await listProjects()).filter((p) => !p.missing).map((p) => p.path) };
+  /* `lite`: only where each project is (its cover and length are not needed here) */
+  return { projects: (await listProjects({ lite: true })).filter((p) => !p.missing).map((p) => p.path) };
 }
 
 /**
  * Every media file on record, where it really is: one line for each file in each place, a file that left its project
- * left out.
+ * left out. `places`: the projects to read, when the caller listed them already (mediaPlaces).
+ * @param {string[]} [places]
  * @returns {Promise<{ fp: string, abs: string, size: number, kind: MediaKind, place: string, path: string, project: boolean }[]>}
  */
-export async function knownMedia() {
-  const { projects } = await mediaPlaces();
+export async function knownMedia(places) {
+  const projects = places ?? (await mediaPlaces()).projects;
   const out = [];
   for (const root of projects) {
     for (const [path, e] of Object.entries(readRecord(projectRecordFile(root)).files)) {
@@ -201,7 +203,7 @@ export async function mediaSummary() {
   const { projects } = await mediaPlaces();
   /** @type {Map<string, { fp: string, size: number }>} */
   const files = new Map();
-  for (const m of await knownMedia()) if (!files.has(m.abs)) files.set(m.abs, { fp: m.fp, size: m.size });
+  for (const m of await knownMedia(projects)) if (!files.has(m.abs)) files.set(m.abs, { fp: m.fp, size: m.size });
   /** @type {Map<string, number>} */
   const different = new Map();
   let bytes = 0;

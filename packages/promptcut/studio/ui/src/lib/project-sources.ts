@@ -286,8 +286,10 @@ export const sourcesApi = {
     await call<object>(`skills/${encodeURIComponent(uid)}${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`, 'DELETE');
     window.dispatchEvent(new Event(SKILLS_CHANGED));
   },
-  /** asked as Studio opens, so a gallery opened later shows its examples and skills at once */
-  preload: () => { void sourcesApi.skills(null); },
+  /** asked as Studio opens, so a gallery opened later shows its examples and skills at once: not when a list was
+   *  already read (a project opened on start reads its own, and that answer brings the catalog too). Every gallery
+   *  still reads its list again as it opens, so nothing seen here stands in for a fresh read. */
+  preload: () => { if (!skillReads.size) void sourcesApi.skills(null); },
   locate: (id: string, path: string) => call<{ project: { id: string } }>(`projects/${encodeURIComponent(id)}/locate`, 'POST', { path }).then((r) => r.project),
 };
 

@@ -7,6 +7,8 @@
  * asked, with the browser).
  */
 export * from './lib/film-core.mjs';
+/* the film view status already read for exactly this film.html text, or null: never parses, never evicts (server/snapshot.mjs) */
+export { heldSnapshot } from './server/snapshot.mjs';
 
 /**
  * A video's or sound's facts as ffprobe tells them: its length, its picture's size, whether it has a sound.

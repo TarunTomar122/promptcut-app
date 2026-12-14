@@ -1,4 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { hearTrims } from './caption-hearing.mjs';
 import { HttpError, readable } from 'promptcut/plugin-server';
 import { cuePlain, readVtt, vttTime, vttSeconds, writeVtt } from 'promptcut/kernel/webvtt';
@@ -14,7 +15,8 @@ async function span(root, film, clip, signal, { heard = true } = {}) {
   return film.clipSpan(clip, duration);
 }
 const save = (root, text) => writeProjectAsset(root, 'captions/auto-' + hash(text) + '.vtt', text);
-const listenAll = (signal) => (pcm, { quiet, key }) => withScratch(tmp => transcribe(pcm, tmp, signal, { quiet, key }));
+/* kept where Auto Cut keeps what it heard: a stretch Auto Cut already heard (the same samples, the same way) is not heard again */
+const listenAll = (root, signal) => (pcm, { quiet, key }) => withScratch(tmp => transcribe(pcm, tmp, signal, { quiet, key, keep: join(root, '.promptcut', 'cache', 'heard') }));
 const readAll = (root, signal) => (src, from, length) => withScratch(tmp => readSpeech(readable(root, src), from, length, tmp, signal));
 /* the same name only for the same file, unchanged, the same stretch of it and the same speech model: in-memory reuse in transcribe */
 const nameAll = async (root, clips) => {
@@ -40,7 +42,7 @@ async function unheardTracks(root, film, clips) {
 }
 
 // Trims of one recording that sit close are heard together, in one model run per stretch (caption-hearing.mjs).
-export async function makeCaptions(root, film, clips, style, signal, { read = readAll(root, signal), listen = listenAll(signal) } = {}) {
+export async function makeCaptions(root, film, clips, style, signal, { read = readAll(root, signal), listen = listenAll(root, signal) } = {}) {
   const unheard = await unheardTracks(root, film, clips);
   const items = [];
   let end = 0;

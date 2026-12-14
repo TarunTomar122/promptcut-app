@@ -22,11 +22,13 @@ export const isAppEnv = (key) => APP_ENV.test(key);
 /** @template T @param {Record<string, T>} headers @param {string} name */
 export const readAppHeader = (headers, name) => headers[`x-promptcut-${name}`] ?? headers[`x-${OLD}-${name}`];
 
+const OLD_PROJECT_PATH = new RegExp(`^\\.(${OLD}|film)\\/`);
 /** @param {string} path */
-export const currentProjectPath = (path) => path.replace(new RegExp(`^\\.(${OLD}|film)\\/`), '.promptcut/');
+export const currentProjectPath = (path) => path.replace(OLD_PROJECT_PATH, '.promptcut/');
 
+const OLD_LIBRARY_PATH = new RegExp(`^(saved\\/)?${OLD}\\/`);
 /** @param {string} path */
-export const currentLibraryPath = (path) => path.replace(new RegExp(`^(saved\\/)?${OLD}\\/`), '$1promptcut/');
+export const currentLibraryPath = (path) => path.replace(OLD_LIBRARY_PATH, '$1promptcut/');
 
 /** @template T @param {T} id */
 export const currentBrandId = (id) => id === LEGACY_BRAND ? 'promptcut' : id;

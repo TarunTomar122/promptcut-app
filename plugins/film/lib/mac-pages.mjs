@@ -260,7 +260,8 @@ export function stretches(frames, first = FIRST, each = STRETCH) {
 
 /** How many pages of the film draw at once, by the machine: each is a tab that lays out and paints. @param {number} parts */
 function defaultWorkers(parts) {
-  return Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2), parts));
+  /* the encoder waits on animated pages: 6 pages drew them about 3 s sooner on a 10-core Mac (8 no sooner) */
+  return Math.max(1, Math.min(6, Math.max(Math.floor(availableParallelism() / 2), availableParallelism() - 4), parts));
 }
 
 /**

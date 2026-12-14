@@ -257,7 +257,11 @@ export async function macGrades({ root, chains, dir, signal }) {
       parts.add(part);
       const body = new Uint8Array(/** @type {SharedArrayBuffer} */ (job.out));
       job.out = undefined;
-      writing.push(writeFile(part, body, { signal }).then(() => { renameSync(part, job.file); parts.delete(part); }));
+      const write = writeFile(part, body, { signal }).then(() => { renameSync(part, job.file); parts.delete(part); });
+      // An abort can reject a write while runTasks is still stopping workers.
+      // Observe it immediately and keep the original promise for Promise.all below.
+      void write.catch(() => {});
+      writing.push(write);
     });
     await Promise.all(writing);
     signal?.throwIfAborted();

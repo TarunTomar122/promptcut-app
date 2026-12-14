@@ -383,6 +383,8 @@ type DropLanding =
   | { type: 'insert'; startMs: number; endMs: number; top: number; height: number }
   | { type: 'replace'; startMs: number; endMs: number; top: number; height: number };
 
+type SlotLanding = Extract<DropLanding, { type: 'slot' }>;
+
 /** Where a clip lies after release — the floating clip follows the hand, this is its slot. */
 function landingForClip(
   block: { title: string; kind: TimelineBlockKind },
@@ -422,7 +424,58 @@ function landingSlotsOverlap(a: DropLanding, b: DropLanding): boolean {
   return a.startMs < b.endMs && a.endMs > b.startMs;
 }
 
-function LandingMark({ landing, pxPerMs, assetDrop }: { landing: DropLanding; pxPerMs: number; assetDrop: boolean }) {
+/** Whether any two landing slots cover the same row at the same time. */
+function landingSlotsCollide(list: readonly DropLanding[]): boolean {
+  const slots = list.filter((l): l is SlotLanding => l.type === 'slot');
+  /* a few, or one with no length (which touches without overlapping): pair by pair */
+  if (slots.length <= 32 || slots.some((l) => !(l.endMs > l.startMs))) {
+    for (let i = 0; i < slots.length; i += 1) {
+      for (let j = i + 1; j < slots.length; j += 1) {
+        if (landingSlotsOverlap(slots[i]!, slots[j]!)) return true;
+      }
+    }
+    return false;
+  }
+  /* a large group: each row's slots in order, each against the furthest end before it */
+  const rows = new Map<number, SlotLanding[]>();
+  for (const l of slots) {
+    const row = rows.get(l.top);
+    if (row) row.push(l); else rows.set(l.top, [l]);
+  }
+  for (const row of rows.values()) {
+    row.sort((a, b) => a.startMs - b.startMs);
+    let end = -Infinity;
+    for (const l of row) {
+      if (end > l.startMs) return true;
+      if (l.endMs > end) end = l.endMs;
+    }
+  }
+  return false;
+}
+
+/** From how many clips in hand a group is drawn in a layer that moves (Timeline `carryMs`): fewer are drawn as one is. */
+const CARRIED_CLIPS = 16;
+/** From how many slots a group's landing is drawn as one layer that moves (see CarriedLanding). */
+const CARRIED_LANDINGS = 32;
+
+/**
+ * One slot of a large group's landing, placed from the group's first slot: the whole layer moves with the hand, so a
+ * slot whose place in the group has not changed is not drawn again.
+ */
+const CarriedLanding = React.memo(function CarriedLanding({ landing, baseMs, pxPerMs }: { landing: SlotLanding; baseMs: number; pxPerMs: number }) {
+  return <LandingMark landing={{ ...landing, startMs: landing.startMs - baseMs, endMs: landing.endMs - baseMs }} pxPerMs={pxPerMs} assetDrop={false} carried />;
+}, (a, b) => a.pxPerMs === b.pxPerMs && a.landing.type === b.landing.type && a.landing.top === b.landing.top
+  && a.landing.height === b.landing.height && a.landing.title === b.landing.title && a.landing.color === b.landing.color
+  && a.landing.refused === b.landing.refused
+  /* the same place in the group, to a thousandth of a millisecond (the sums differ in their last bits) */
+  && Math.abs((a.landing.startMs - a.baseMs) - (b.landing.startMs - b.baseMs)) < 1e-3
+  && Math.abs((a.landing.endMs - a.baseMs) - (b.landing.endMs - b.baseMs)) < 1e-3);
+
+function LandingMark({ landing, pxPerMs, assetDrop, carried = false }: {
+  landing: DropLanding; pxPerMs: number; assetDrop: boolean;
+  /** Placed from its group's first slot, in a layer that moves (CarriedLanding): its own time is not film time. */
+  carried?: boolean;
+}) {
   if (landing.type === 'replace') {
     const left = Math.round(landing.startMs * pxPerMs);
     return (
@@ -489,7 +542,7 @@ function LandingMark({ landing, pxPerMs, assetDrop }: { landing: DropLanding; px
   return (
     <div
       data-drop-slot=""
-      data-drop-start={Math.round(landing.startMs)}
+      data-drop-start={carried ? undefined : Math.round(landing.startMs)}
       className={`absolute overflow-hidden rounded-[4px] ${assetDrop ? 'z-[60]' : 'z-40'}`}
       style={{
         /* The slot for a clip already in the timeline sits behind the floating clip (z-50). */
@@ -1510,12 +1563,16 @@ export const Timeline = React.memo(function Timeline({
    * CSS variable on the scroller had every clip's style worked out again on each step.
    */
   const pinnedRef = React.useRef(new Set<HTMLElement>());
+  /** How far the clips in hand are carried, in pixels (0: none are). */
+  const carryPxRef = React.useRef(0);
   const pinLabels = React.useCallback((scrollLeft: number) => {
     const el = scrollRef.current;
     if (!el) return;
     const next = new Set<HTMLElement>();
     for (const label of el.querySelectorAll<HTMLElement>('[data-pin]')) {
-      const shift = Math.max(0, Math.min(scrollLeft - coverInset - Number(label.dataset.pin), Number(label.dataset.pinMax)));
+      /* a clip in hand is drawn where it was and carried (see carryMs): its label is pinned from where it is */
+      const carriedPx = carryPxRef.current && label.closest('[data-block-carried]') ? carryPxRef.current : 0;
+      const shift = Math.max(0, Math.min(scrollLeft - coverInset - Number(label.dataset.pin) - carriedPx, Number(label.dataset.pinMax)));
       if (!(shift > 0)) continue;
       label.style.translate = `${shift}px`;
       next.add(label);
@@ -3834,6 +3891,18 @@ export const Timeline = React.memo(function Timeline({
     drag.start, drag.can, withLinked, runSplit, startTimingDrag, startFade, startVolume, onEditOps,
   ]);
   const movingClips = drag.preview?.mode === 'move' && !drag.preview.landed;
+  /* How far the clips in hand have moved along the film. They all move by this much, so in a large group a clip that
+     has only moved is drawn once, where it was, in a layer of its row that moves with the hand (data-carried-layer).
+     Drawing every clip of the group again on every frame of the move made a frame take as long as the group is large.
+     The clip under the pointer stays where it is in the page (it holds the pointer), and a few clips are drawn as ever. */
+  const carryFromMs = React.useMemo(() => {
+    const id = drag.preview?.mode === 'move' ? drag.preview.id : null;
+    return id == null ? null : allBlocks.find((b) => b.id === id)?.startMs ?? null;
+  }, [allBlocks, drag.preview?.mode, drag.preview?.id]);
+  const carryMs = drag.preview?.mode === 'move' && carryFromMs != null ? drag.preview.startMs - carryFromMs : null;
+  const carryPx = carryMs == null ? 0 : Math.round(carryMs * pxPerMs);
+  const carryY = drag.preview?.mode === 'move' ? drag.preview.offsetY : 0;
+  carryPxRef.current = carryPx;
   const floatingScrollLeft = movingClips ? scrollLeft : 0;
   const floatingScrollTop = movingClips ? scrollTopRef.current : 0;
   const { rows, floatingClips } = React.useMemo(() => {
@@ -3881,6 +3950,8 @@ export const Timeline = React.memo(function Timeline({
       </div>;
     }
     const liftingHere = Boolean(liftingIds && track.blocks.some((b) => liftingIds.has(b.id)));
+    /* this row's clips of a large group in hand, drawn in the layer that moves (see carryMs) */
+    const carriedHere: React.ReactNode[] = [];
     /* a row far from the view keeps its place and its clips in hand, moving or selected (see rowsNear) */
     const near = laneIndex >= nearFirst && laneIndex <= nearLast;
     return (
@@ -3922,17 +3993,27 @@ export const Timeline = React.memo(function Timeline({
             const gone = Boolean(placed?.gone);
             const live = placed && !gone ? placed : null;
             const meet = live || !block.clipId ? undefined : meetOf.get(block.clipId);
-            const startMs = (live?.startMs ?? block.startMs) - (meet?.start ?? 0);
-            const endMs = (live?.endMs ?? block.endMs) - (meet?.end ?? 0);
+            const liveStartMs = (live?.startMs ?? block.startMs) - (meet?.start ?? 0);
+            const liveEndMs = (live?.endMs ?? block.endMs) - (meet?.end ?? 0);
             /* its length as it plays, whatever its drawing across a transition's cut */
             const lengthMs = (live?.endMs ?? block.endMs) - (live?.startMs ?? block.startMs);
             const lifting = Boolean(liftingIds?.has(block.id));
             const floating = lifting && drag.preview?.mode === 'move';
             const picked = ringed.has(block.id);
             /* the thumbnail window, cut to this clip: clips outside it get the same numbers and do not rebuild */
-            const blockLeft = startMs * pxPerMs;
-            const blockW = (endMs - startMs) * pxPerMs;
-            const overHeads = movingClips && (floating || drag.preview?.following?.has(block.id)) && blockLeft < floatingScrollLeft;
+            const blockLeft = liveStartMs * pxPerMs;
+            const blockW = (liveEndMs - liveStartMs) * pxPerMs;
+            /* over the track heads only what can be seen there: a clip wholly past them is not drawn a second time */
+            const overHeads = movingClips && (floating || drag.preview?.following?.has(block.id)) && blockLeft < floatingScrollLeft
+              && blockLeft + blockW > floatingScrollLeft - headW;
+            /* in hand in a large group and only moved, by as much as the others: drawn where it was, in the layer that
+               moves (see carryMs) */
+            const carried = floating && !overHeads && live != null && carryMs != null
+              && liftingIds!.size > CARRIED_CLIPS && block.id !== drag.preview?.id
+              && Math.abs(live.startMs - block.startMs - carryMs) < 1e-3
+              && Math.abs((live.endMs - live.startMs) - (block.endMs - block.startMs)) < 1e-3;
+            const startMs = carried ? block.startMs : liveStartMs;
+            const endMs = carried ? block.endMs : liveEndMs;
             const winFrom = overHeads ? 0 : Math.max(0, Math.min(blockW, thumbWindow.from - blockLeft));
             const winTo = Math.max(0, Math.min(blockW, thumbWindow.to - blockLeft));
             /* clips more than a screen out of view, or on a row far from it, are not drawn, except those in hand,
@@ -3962,13 +4043,16 @@ export const Timeline = React.memo(function Timeline({
             /* New captions open: whether the captions are made of it, and whether it is ticked */
             const captionMark = captionPick && block.clipId
               ? `${captionPick.lit.has(block.clipId) ? 'l' : ''}${captionPick.choosable.has(block.clipId) ? 'c' : ''}${captionPick.picked.has(block.clipId) ? 'p' : ''}` : '';
-            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${picked && ringed.size > 1}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}`;
+            const pose = `${startMs}:${endMs}:${!!live}:${gone}:${lifting}:${carried ? 'carried' : floating ? drag.preview?.offsetY : ''}:${overHeads}:${picked}:${picked && ringed.size > 1}:${Math.round(winFrom)}-${Math.round(winTo)}:${trouble ?? ''}:${chatLit}:${chatNumbers.join(',')}:${fade[0]}-${fade[1]}:${fadeTip}:${volume}:${volumeTip ? Math.round(volumeTip.x) : ''}:${speeding}:${pointed}:${block.words ?? ''}:${captionMark}:${!!block.reverse}`;
             /* on whole pixels: a fractional left and width blur the edges, and a cut between two clips is the key
                information. 1 px narrower: clips end to end must read as two; the gap is on the right so the start
                still lines up with the ruler */
             const left = Math.round(startMs * pxPerMs);
             const cached = clipElements.get(block.id);
-            if (cached?.pose === pose) return overHeads ? floatOverHeads(cached.node, left, laneIndex) : cached.node;
+            if (cached?.pose === pose) {
+              if (carried) { carriedHere.push(cached.node); return null; }
+              return overHeads ? floatOverHeads(cached.node, left, laneIndex) : cached.node;
+            }
             const width = Math.max(2, Math.round(endMs * pxPerMs) - left - 1);
             /* a line of the library's words (a row of them, or one among other clips): drawn as a caption track is, its
                words, no pictures */
@@ -4053,6 +4137,7 @@ export const Timeline = React.memo(function Timeline({
                 data-media-trouble={trouble}
                 data-chat-lit={chatLit ? '' : undefined}
                 data-block-compact={compact ? '' : undefined}
+                data-block-carried={carried ? '' : undefined}
                 /* overflow is clipped on the inner box so the selection and trim handles can extend past it */
                 className={`group/block absolute ${
                   lifting ? 'z-[12]' : picked || chatLit ? 'z-10' : live ? 'z-10' : ''
@@ -4066,7 +4151,7 @@ export const Timeline = React.memo(function Timeline({
                   /* drawn as one element: its own color, and under a video the shade of its audio band */
                   ...(compact ? { background: soundBand ? `linear-gradient(to top, rgba(0,0,0,0.22) ${audioBandH}px, transparent ${audioBandH}px), ${color}` : color } : null),
                   /* follows the pointer up and down: a lifted clip really leaves its row */
-                  transform: floating
+                  transform: floating && !carried
                     ? `translateY(${drag.preview?.offsetY ?? 0}px)`
                     : undefined,
                   /* always a pointer (a grab hand would promise a drag some clips cannot do); empty in split mode, where
@@ -4266,7 +4351,7 @@ export const Timeline = React.memo(function Timeline({
                     topOffset={stripTop}
                     height={previewH}
                     thumbWidthPx={THUMB_CELL_PX}
-                    visiblePx={{ from: overHeads ? 0 : thumbWindow.from - left, to: thumbWindow.to - left }}
+                    visiblePx={{ from: overHeads ? 0 : thumbWindow.from - Math.round(blockLeft), to: thumbWindow.to - Math.round(blockLeft) }}
                     zoom={overHeads ? undefined : thumbZoom}
                     reverse={block.reverse}
                   />
@@ -4440,8 +4525,16 @@ export const Timeline = React.memo(function Timeline({
               </div>
             );
             clipElements.set(block.id, { pose, node });
+            if (carried) { carriedHere.push(node); return null; }
             return overHeads ? floatOverHeads(node, left, laneIndex) : node;
           })}
+          {carriedHere.length ? (
+            /* no size of its own (it takes no clicks); above the row's other clips, as a clip in hand is */
+            <div key="carried-layer" data-carried-layer={carriedHere.length} className="absolute left-0 top-0 z-[12] size-0"
+              style={{ transform: `translate(${carryPx}px, ${carryY}px)` }}>
+              {carriedHere}
+            </div>
+          ) : null}
         {/* the transitions drawn on this row: a mark over each, picked by a click, resized by its edges */}
         {/* Promptcut's app: a join's own few-frame fade (Auto Cut's, against clicks) is no transition to show */}
         {near && (transitions ?? []).filter((tr) => track.blocks.some((b) => b.clipId === tr.on) && !(APP && tr.endMs - tr.startMs < 100)).map((tr) => {
@@ -4565,7 +4658,7 @@ export const Timeline = React.memo(function Timeline({
     chatClip, chatDraft, chatNumbersFor, placedOf, startTimingDrag, gap, withLinked, runSplit, trackOverlay, commitPlayhead,
     fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,
     nearFirst, nearLast, speedOn, hoveredBlock, clipLanes, layers, onEnterCompound, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
-    movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop, joins,
+    movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop, joins, carryMs, carryPx, carryY,
   ]);
 
   /* Auto Cut's joins in the ruler too: a short red tick at the bottom at each (one per moment, whatever the track), its
@@ -4666,9 +4759,14 @@ export const Timeline = React.memo(function Timeline({
     followById.set(p.id, { startMs: p.startMs, endMs: p.endMs });
     for (const m of p.moves) followById.set(m.id, { startMs: m.startMs, endMs: m.endMs });
     const out: DropLanding[] = [];
+    /* each clip's row and the clip itself, looked up once: a group can be every clip of the film */
+    const homeOf = new Map<string, number>();
+    tracks.forEach((tr, i) => { for (const b of tr.blocks) if (!homeOf.has(b.id)) homeOf.set(b.id, i); });
+    const blockOf = new Map<string, TimelineBlock>();
+    for (const b of allBlocks) if (!blockOf.has(b.id)) blockOf.set(b.id, b);
     for (const [id, land] of landById) {
-      const home = tracks.findIndex((tr) => tr.blocks.some((b) => b.id === id));
-      const block = allBlocks.find((b) => b.id === id);
+      const home = homeOf.get(id) ?? -1;
+      const block = blockOf.get(id);
       if (!block || home < 0) continue;
       /* a spot that is taken: the new track the move opens above it */
       const opens = p.opens.get(id);
@@ -4684,14 +4782,10 @@ export const Timeline = React.memo(function Timeline({
       out.push(landingForClip(block, land.startMs, land.endMs, at, tracks, padTop));
     }
     /* two slots on the same row and time = it cannot land here: none */
-    for (let i = 0; i < out.length; i += 1) {
-      for (let j = i + 1; j < out.length; j += 1) {
-        if (landingSlotsOverlap(out[i]!, out[j]!)) return [];
-      }
-    }
+    if (landingSlotsCollide(out)) return [];
     /* an insert: the point it goes in at, on the row it lands on */
     if (p.insertAtMs != null) {
-      const home = tracks.findIndex((tr) => tr.blocks.some((b) => b.id === p.id));
+      const home = homeOf.get(p.id) ?? -1;
       const at = moveLandingLane(p.laneDelta ? { action: 'stay' } : p.drop, tracks, home + p.laneDelta);
       const row = tracks[at.laneIndex];
       if (row && !at.newTrack) {
@@ -4700,6 +4794,14 @@ export const Timeline = React.memo(function Timeline({
     }
     return out;
   }, [allBlocks, assetHint, drag.preview, padTop, tracks, onEditOps]);
+
+  /* a large group in hand: its slots apart from the rest, placed from the first of them (see CarriedLanding) */
+  const carriedLandings = React.useMemo(() => {
+    if (assetHint) return null;
+    const slots = landings.filter((l): l is SlotLanding => l.type === 'slot');
+    if (slots.length <= CARRIED_LANDINGS) return null;
+    return { slots, rest: landings.filter((l) => l.type !== 'slot'), baseMs: slots[0]!.startMs };
+  }, [landings, assetHint]);
 
   /* the snap guide when snapped (to an edge, zero, a marker or the playhead) and landing right there (useBlockDrag
      landsFlush): over the playhead too, so the person sees it caught */
@@ -5568,7 +5670,16 @@ export const Timeline = React.memo(function Timeline({
                 {rows}
                 {landings.length ? (
                   <div className="pointer-events-none absolute inset-0" aria-hidden>
-                    {landings.map((landing, i) => (
+                    {carriedLandings ? (
+                      /* a large group's slots: one layer moved with the hand, each slot at its place in the group */
+                      <div className="absolute inset-0 z-40" data-drop-carried={Math.round(carriedLandings.baseMs)}
+                        style={{ transform: `translateX(${Math.round(carriedLandings.baseMs * pxPerMs)}px)` }}>
+                        {carriedLandings.slots.map((landing, i) => (
+                          <CarriedLanding key={i} landing={landing} baseMs={carriedLandings.baseMs} pxPerMs={pxPerMs} />
+                        ))}
+                      </div>
+                    ) : null}
+                    {(carriedLandings ? carriedLandings.rest : landings).map((landing, i) => (
                       <LandingMark
                         key={`${landing.type}:${Math.round(landing.startMs)}:${Math.round(landing.endMs)}:${Math.round(landing.top)}:${i}`}
                         landing={landing}

@@ -128,7 +128,21 @@ export async function macExport(probe,plan,work,parts,opts,used) {
     signal.throwIfAborted();
     const cache = parts.length>1 ? await partCache(root,signal).catch(()=>null) : null;
     signal.throwIfAborted();
-    const captions = macCaptions(inputs).then(rows=>{mark('captions ready');if(!rows)throw new Error('Unsupported captions');return rows;});
+    // A section starts once the captions up to its end are drawn. It need not wait for the
+    // rest of the film's. Cut to the section those rows are the complete list's (macCaptions
+    // progress), so its picture and its cache key are the same. Captions that turn out
+    // unsupported still fail the whole export, as before, whatever has started.
+    let drawnTo=0, drawnRows=()=>[];
+    const waiting=[];
+    const captions = macCaptions({...inputs,progress:(upto,rows)=>{
+      drawnTo=upto; drawnRows=rows;
+      for(let i=waiting.length;i--;) if(waiting[i]()) waiting.splice(i,1);
+    }}).then(rows=>{mark('captions ready');if(!rows)throw new Error('Unsupported captions');return rows;});
+    const titlesTo = end => new Promise((resolve,reject)=>{
+      captions.then(resolve,reject);
+      const drawn = () => drawnTo>=end && (resolve(drawnRows()),true);
+      if(!drawn()) waiting.push(drawn);
+    });
     const grades = macGrades({root,chains,dir,signal}).then(rows=>{mark('grades ready');return rows;});
     pending.push(captions,grades);
     const keyOf = cache && keyMaker(helper,used.get(file));
@@ -138,12 +152,14 @@ export async function macExport(probe,plan,work,parts,opts,used) {
     const available = parts.map(()=>Promise.withResolvers());
     const wake = () => available.forEach(item=>item.resolve());
     signal.addEventListener('abort',wake,{once:true});
+    const feeds = new Set();
     const emit = row => {
       signal.throwIfAborted();
       if (row.a!==cursor || !Number.isInteger(row.b) || row.b<=row.a || row.b>frames) throw new Error('Invalid overlay interval');
       if(!cursor) mark('first overlay');
       cursor=row.b;
       plates.push(row);
+      for (const feed of feeds) feed();
       while (ready<parts.length && cursor>=parts[ready].b) available[ready++].resolve();
     };
     const prior = cache && opts.priorParts?.length===parts.length ? opts.priorParts : null;
@@ -158,7 +174,7 @@ export async function macExport(probe,plan,work,parts,opts,used) {
     pending.push(pages);
     let hits=0;
     const worker = async () => {
-      const [titles,tables]=await Promise.all([captions,grades]);
+      const tables=await grades;
       const allClips=plan.clips.map((c,i)=>tables[i]?{...c,grade:tables[i]}:c);
       while (next<parts.length) {
         const index=next++;
@@ -169,6 +185,7 @@ export async function macExport(probe,plan,work,parts,opts,used) {
           progress[index]=n;
           opts.onProgress?.(progress.reduce((sum,k)=>sum+k,0),frames);
         };
+        const titles=await titlesTo(b);
         signal.throwIfAborted();
         const slice={...plan,chains:undefined,clips:partRows(allClips,a,b,den/num),
           frames:length,seek:a>0,captions:partRows(titles,a,b)};
@@ -180,7 +197,7 @@ export async function macExport(probe,plan,work,parts,opts,used) {
           report(length);
           continue;
         }
-        let overlays;
+        let overlays, streamed=false;
         if(prior) {
           // This section changed. Draw all of its pages, including animations
           // already in progress at its first frame.
@@ -188,19 +205,27 @@ export async function macExport(probe,plan,work,parts,opts,used) {
           const result=await macPages({...inputs,first:a,frames:length,workers:2,
             dir:mkdtempSync(join(dir,'redraw-')),emit:row=>{overlays.push(row);}});
           external ||= result.external;
+        } else if (cursor<b && !(cache && !cache.empty)) {
+          // A first export: no saved section can match, so encode while the
+          // section's pages are still being drawn instead of waiting for all of them.
+          // Not before the pages reach it: the helper's overlay wait covers one
+          // stretch of pages, not the drawing of every section ahead of this one.
+          if(index) { await available[index-1].promise; signal.throwIfAborted(); }
+          streamed=true;
         } else {
           await available[index].promise;
           signal.throwIfAborted();
           overlays=partRows(plates,a,b);
         }
-        const key=keyOf?.(slice,overlays);
+        let key=streamed ? null : keyOf?.(slice,overlays);
         receipts[index]={base,key};
-        if (cache && await cache.restore(key,out)) {
+        if (!streamed && cache && await cache.restore(key,out)) {
           hits++;
           report(length);
           continue;
         }
         signal.throwIfAborted();
+        mark('encoding '+index);
         const manifest=join(dir,'part-'+index+'.json');
         writeFileSync(manifest,JSON.stringify(slice));
         const child=spawn(helper,[manifest,out],{stdio:['pipe','pipe','pipe']});
@@ -216,8 +241,32 @@ export async function macExport(probe,plan,work,parts,opts,used) {
           child.once('error',reject);
           child.once('close',code=>code===0?resolve():reject(new Error(stderr||'Metal encoder stopped')));
         });
-        child.stdin.end(overlays.map(row=>JSON.stringify(row)+'\n').join(''));
-        try { await closed; } finally { clearTimeout(stalled); }
+        let feed=null, waitingPages=null;
+        if(streamed) {
+          // Rows go to the helper in order as they are drawn, cut to the section
+          // exactly as partRows cuts the complete list.
+          let sent=0;
+          feed=()=>{
+            const rows=[];
+            for(;sent<plates.length;sent++){
+              const row=plates[sent];
+              if(row.b>a && row.a<b) rows.push(...partRows([row],a,b));
+            }
+            if(rows.length) child.stdin.write(rows.map(row=>JSON.stringify(row)+'\n').join(''));
+            if(cursor>=b){ feeds.delete(feed); clearInterval(waitingPages); child.stdin.end(); }
+          };
+          // Slow pages are not a stalled encoder. The helper has its own overlay wait.
+          waitingPages=setInterval(()=>stalled.refresh(),5000);
+          waitingPages.unref();
+          feeds.add(feed);
+          feed();
+        } else child.stdin.end(overlays.map(row=>JSON.stringify(row)+'\n').join(''));
+        try { await closed; } finally { clearTimeout(stalled); clearInterval(waitingPages); if(feed) feeds.delete(feed); }
+        if(streamed) {
+          overlays=partRows(plates,a,b);
+          key=keyOf?.(slice,overlays);
+          receipts[index]={base,key};
+        }
         if(cache && signature(file)===used.get(file)) await cache.save(key,out);
         mark('encoded '+index);
       }

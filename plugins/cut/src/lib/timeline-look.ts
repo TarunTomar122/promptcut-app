@@ -171,12 +171,27 @@ export function soundElsewhere(tracks: readonly Pick<TimelineTrack, 'kind' | 'bl
   }
   const ids = new Set<string>();
   if (!heard.size) return ids;
+  /* each file's spans by where they start, with the latest end among those up to each: a clip is over one of them when
+     the latest end among the spans that start before its own end is past its start. Looked at one by one for every
+     clip, a long film of one take (every clip the same file) was its clips times its clips, each time it was drawn */
+  const sorted = new Map<string, { starts: number[]; ends: number[] }>();
+  for (const [file, spans] of heard) {
+    /* a span without a number for an edge is over nothing (it never was), and would leave the rest out of order */
+    const real = spans.filter(([s, e]) => !Number.isNaN(s) && !Number.isNaN(e));
+    real.sort((a, b) => a[0] - b[0]);
+    let latest = -Infinity;
+    sorted.set(file, { starts: real.map(([s]) => s), ends: real.map(([, e]) => (latest = Math.max(latest, e))) });
+  }
   for (const track of tracks) {
     if (track.kind === 'audio') continue;
     for (const b of track.blocks) {
       if (b.kind !== 'video' || !b.silent) continue;
-      const spans = heard.get(fileOf(b.src));
-      if (spans?.some(([s, e]) => s < b.endMs - 1 && e > b.startMs + 1)) ids.add(b.id);
+      const spans = sorted.get(fileOf(b.src));
+      if (!spans) continue;
+      /* how many spans start before the clip's end (less the millisecond two clips side by side may share) */
+      let lo = 0, hi = spans.starts.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (spans.starts[mid] < b.endMs - 1) lo = mid + 1; else hi = mid; }
+      if (lo > 0 && spans.ends[lo - 1] > b.startMs + 1) ids.add(b.id);
     }
   }
   return ids;

@@ -437,7 +437,8 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
       progress({ step: 'transcribe', status: 'running', length: duration, fraction: 0, message: `0:00 of ${clock(duration)} heard`, ...live });
       let told = 0;
       /* heard a piece at a time: the person sees how far it has got and what it heard last */
-      const heard = await transcribe(speech.pcm, tmp, signal, { quiet: speech.quiet, key: signature, keep: join(root, '.promptcut', 'cache', 'heard'),
+      const keep = join(root, '.promptcut', 'cache', 'heard');
+      const heard = await transcribe(speech.pcm, tmp, signal, { quiet: speech.quiet, key: signature, keep,
         onPiece: async ({ heard: at, length, words: so }) => {
           /* the cut of what is heard so far on the timeline, while the rest is heard */
           const drafted = at < length && onHeard ? await onHeard({ words: so, heard: at, length, from, media, quiet: speech.quiet }) : null;
@@ -449,7 +450,7 @@ async function analyze(selection, modules, { verify, force, preview, progress, s
             ...(so.length ? { said: so.slice(-8).map((w) => w.text).join(' ') } : {}), ...live, heard: r2(at), words: liveWords(fresh), fromWord: told - fresh.length });
         } });
       progress({ step: 'transcribe', status: 'running', length: duration, fraction: 1, message: 'Listening again where words were missed' });
-      return recoverSkipped(speech.pcm, heard, speech.quiet, tmp, signal);
+      return recoverSkipped(speech.pcm, heard, speech.quiet, tmp, signal, (pcm, at, stop) => transcribe(pcm, at, stop, { keep }));
     }) : cache?.words;
     let retakeRanges = cache?.retakeVersion === RETAKES_VERSION ? cache?.retakeRanges : undefined;
     if (canCut && retakesOn && !retakeRanges && !reuse && !(force && cachedPlan)) {

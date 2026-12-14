@@ -7,7 +7,7 @@ import { inflateSync } from 'node:zlib';
 import { captionsAlone } from './direct.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage } from './host.mjs';
-import { frameAt, macCaptions } from './mac-captions.mjs';
+import { frameAt, joinedPictures, macCaptions } from './mac-captions.mjs';
 import { open } from './shared.mjs';
 
 /** A PNG's pixels, RGBA (8 bits a channel, not interlaced: what the browser writes). @param {Buffer} png */
@@ -179,6 +179,49 @@ test('words styled as said or not yet said are a picture for each stretch betwee
     assert.deepEqual(empty.got, [], 'a track with no cue');
   } finally {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('told as drawn, in order: what is told, cut before where it is told to, is the whole list cut the same; moving captions late still make none', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pc-mac-captions-'));
+  const t = (/** @type {number} */ s) => `00:00:0${Math.floor(s)}.${String(Math.round((s % 1) * 1000)).padStart(3, '0')}`;
+  /* some forty stretches (pages draw side by side), the same line again back to back (joined across stretches) */
+  const cues = Array.from({ length: 40 }, (_, i) => `${t(0.1 + i * 0.07)} --> ${t(0.1 + (i + 1) * 0.07)} ${PLACE}\nline ${Math.floor(i / 3)}\n`);
+  const still = `WEBVTT\n\nSTYLE\n${STYLE}\n@keyframes rise { from { opacity: 0; } to { opacity: 1; } }\n::cue(.m) { animation: rise 1s both; }\n\n${cues.join('\n')}`;
+  filmOf(dir, still);
+  const probe = await open(dir);
+  try {
+    /** @type {[number, import('./mac-captions.mjs').CaptionPicture[]][]} */
+    const told = [];
+    const got = await macCaptions({ film: probe.film, fps: 30, frames: 90, size: { w: 640, h: 360 }, dir: join(dir, 'out'),
+      progress: (upto, rows) => told.push([upto, structuredClone(rows())]) });
+    assert.ok(got && got.length > 5);
+    assert.ok(got.some((g) => g.b - g.a > 3), 'a line on across stretches is one picture');
+    assert.ok(told.length > 1 && told.at(-1)[0] === 90, 'told as it goes, and last of the end');
+    const cut = (/** @type {any[]} */ rows, /** @type {number} */ end) => rows.filter((r) => r.a < end).map((r) => ({ ...r, b: Math.min(r.b, end) }));
+    for (let i = 0; i < told.length; i++) {
+      const [upto, rows] = told[i];
+      if (i) assert.ok(upto > told[i - 1][0], 'further each time');
+      assert.deepEqual(cut(rows, upto), cut(got, upto), `told to ${upto}`);
+    }
+    /* joining leaves the stretches as they were */
+    const stretches = [[{ a: 0, b: 2, file: 'f', x: 1, y: 1 }], [{ a: 2, b: 5, file: 'f', x: 1, y: 1 }]];
+    assert.deepEqual(joinedPictures(stretches), [{ a: 0, b: 5, file: 'f', x: 1, y: 1 }]);
+    assert.equal(stretches[0][0].b, 2);
+  } finally { await probe.close(); }
+  /* the same film with its last cue moving: told of what came before, and still none */
+  const late = mkdtempSync(join(tmpdir(), 'pc-mac-captions-'));
+  filmOf(late, `${still}\n${t(2.9)} --> ${t(2.95)} ${PLACE}\n<c.m>moving</c>\n`);
+  const lateProbe = await open(late);
+  try {
+    let toldLate = 0;
+    const got = await macCaptions({ film: lateProbe.film, fps: 30, frames: 90, size: { w: 640, h: 360 }, dir: join(late, 'out'), progress: () => { toldLate++; } });
+    assert.equal(got, null);
+    assert.ok(toldLate > 0, 'told before the moving cue was found');
+  } finally {
+    await lateProbe.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(late, { recursive: true, force: true });
   }
 });
 

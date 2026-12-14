@@ -1039,20 +1039,33 @@ const FRAMES_PER_WORKER = 60;
 /** Default limit for machines without separately reported performance and efficiency cores. */
 const MAX_WORKERS = 4;
 
+/** Hardware facts sysctl answered (core counts do not change while the process runs); a failed or timed-out read is asked again. */
+const hardware = new Map();
+
 /**
  * What a render may use of this machine: its performance cores, any separately reported efficiency cores, and the
  * memory free now. On a Mac `os.freemem()` counts only memory never
  * used, a fraction of what is free: the system's own share of free memory is read instead.
  */
 export function machine() {
-  const sysctl = (/** @type {string} */ name) => Number(spawnSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: 2000 }).stdout?.trim());
+  const read = (/** @type {string} */ name) => {
+    const r = spawnSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: 2000 });
+    return { value: Number(r.stdout?.trim()), settled: !r.error && r.status != null };
+  };
+  const sysctl = (/** @type {string} */ name) => read(name).value;
+  const fixed = (/** @type {string} */ name) => {
+    if (hardware.has(name)) return hardware.get(name);
+    const { value, settled } = read(name);
+    if (settled) hardware.set(name, value);
+    return value;
+  };
   let cores = Math.max(1, Math.floor(availableParallelism() / 2));
   let efficiencyCores = 0;
   let available = freemem();
   if (process.platform === 'darwin') {
-    const performance = sysctl('hw.perflevel0.physicalcpu');
+    const performance = fixed('hw.perflevel0.physicalcpu');
     if (performance > 0) cores = performance;
-    if (process.arch === 'arm64') efficiencyCores = sysctl('hw.perflevel1.physicalcpu') || 0;
+    if (process.arch === 'arm64') efficiencyCores = fixed('hw.perflevel1.physicalcpu') || 0;
     const free = sysctl('kern.memorystatus_level');
     if (free > 0 && free <= 100) available = (totalmem() * free) / 100;
   }

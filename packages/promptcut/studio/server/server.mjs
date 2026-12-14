@@ -801,7 +801,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     if (parts[0] === 'storage' && parts.length === 1 && req.method === 'GET') return json(res, 200, await storage());
     if (parts[0] === 'storage' && parts[1] === 'clear' && parts.length === 2 && req.method === 'POST') {
       const { id } = /** @type {{ id?: unknown }} */ (await readJson(req));
-      const listed = (await listProjects()).filter((p) => !p.missing && (id == null || p.id === id));
+      const listed = (await listProjects({ lite: true })).filter((p) => !p.missing && (id == null || p.id === id));
       let freed = 0;
       for (const p of listed) {
         const busy = agentIn(p.path) || Boolean(await busyInPlugins(p.id));
@@ -944,8 +944,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const offered = catalogSkills(catalog).filter((k) => !had.has(k.uid));
       const origins = skillOrigins();
       const off = new Set(skillsOff());
-      const given = new Set(ownSkills().skills.map((k) => k.name));
-      const agentsCall = new Map(offeredSkills({ project: project?.path ?? null }).named.map((k) => [k.uid, k.as]));
+      /* every skill folder read once for this answer (listSkills, coreSkills), never kept for the next */
+      const core = coreSkills();
+      const given = new Set(ownSkills(undefined, [], core).skills.map((k) => k.name));
+      const agentsCall = new Map(offeredSkills({ project: project?.path ?? null, listed: skills, core }).named.map((k) => [k.uid, k.as]));
       const media = (/** @type {string} */ uid, /** @type {'cover' | 'preview' | 'icon'} */ which) => `/api/skills/${encodeURIComponent(uid)}/${which}${id ? `?project=${encodeURIComponent(id)}` : ''}`;
       /* a project's own the person has not allowed in it (src/skills.mjs projectSkillAllowed): listed, waiting, with
          nothing of it shown or run (no page, element, program, tab or commands) until it is allowed */
@@ -963,7 +965,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       };
       /* what Promptcut trusts (its index's `trusted`), read once for the list */
       const trusting = trustedNow();
-      const all = [...coreSkills().map((k) => ({ ...k, core: true, installed: true })), ...skills.map((k) => ({ ...withheld(k), core: false, installed: true })),
+      const all = [...core.map((k) => ({ ...k, core: true, installed: true })), ...skills.map((k) => ({ ...withheld(k), core: false, installed: true })),
         ...offered.map((k) => ({ ...k, core: false, installed: false }))];
       return json(res, 200, {
         catalog: catalog ? { read: catalog.read } : null,
@@ -1952,7 +1954,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /* the services plugins someone made bring are run by their programs, for the project a run is in */
   useServicePrograms({
     ensure: (plugin, project) => pluginPrograms.ensure(plugin, project),
-    projectOf: async (root) => (await listProjects()).find((p) => p.path === root && !p.missing) ?? null,
+    projectOf: async (root) => (await listProjects({ lite: true })).find((p) => p.path === root && !p.missing) ?? null,
   });
   /**
    * What a plugin someone made answers under `/api/plugins/<uid>/…` (promptcut/studio `pluginApi`): its program's, as an

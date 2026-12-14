@@ -34,6 +34,14 @@ import { addTo } from '@/studio/hub';
 import type { useProjectFrame } from './ProjectFrame';
 import { usePublishShown, wiringStore } from './frame';
 
+/** Whether the page's import map names a module of its own by this name. */
+const own = (name: string): boolean => {
+  try {
+    const map = JSON.parse(document.querySelector('script[type="importmap"]')?.textContent ?? '{}') as { imports?: Record<string, unknown> };
+    return typeof map.imports?.[name] === 'string';
+  } catch { return false; }
+};
+
 type NewWorkbenchTab = 'active' | 'inactive' | null;
 /* the workbench a project shows, and the plugin's surface it was left on, kept on this computer by project
    (lib/workbench-start) */
@@ -84,16 +92,20 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     }));
     openOn(projectId, name, conversation);
   }, [projectId, conversation, rearranging]);
-  const openNewWorkbenchTab = () => {
+  /* the same three for as long as the project and its conversation are: they are part of the frame told to the
+     workbench, which was drawn again with every drawing of the shell while they were made anew each time */
+  const nowShownRef = React.useRef(nowShown);
+  nowShownRef.current = nowShown;
+  const openNewWorkbenchTab = React.useCallback(() => {
     if (rearranging.current) return;
     wiringStore.get()?.pause?.();
-    setChoice(previous => ({ ...previous, name: nowShown, newTab: 'active' }));
-  };
-  const closeNewWorkbenchTab = () => setChoice(previous => ({ ...previous, newTab: null }));
-  const pickNewWorkbench = (name: string) => {
+    setChoice(previous => ({ ...previous, name: nowShownRef.current, newTab: 'active' }));
+  }, [rearranging]);
+  const closeNewWorkbenchTab = React.useCallback(() => setChoice(previous => ({ ...previous, newTab: null })), []);
+  const pickNewWorkbench = React.useCallback((name: string) => {
     showWorkbench(name);
     closeNewWorkbenchTab();
-  };
+  }, [showWorkbench, closeNewWorkbenchTab]);
   const specs = arrangementSpecs(plugins);
   /* the arrangement laid out among the page's panels: the plugin's picked, when it has one of its own; else that of the
      workbench shown when its element is put in the page with it (the edit's, Motion's, Color's: each its own); else the
@@ -131,6 +143,16 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     }
     return out;
   }, [plugins, pluginsRead]);
+  /* the workbench put in the page with it is one of Promptcut's own, built with the page and named in its import map
+     (`promptcut/workbench/<name>`, studio/ui/workbenches.ts): its code is run while Studio is still answering where
+     its plugin's module is, which only names it again. One the page has no such module for is left to its own. */
+  const withPageOn = JSON.stringify([...held].flatMap(([head, h]) => (h.on && !h.kept ? [head] : [])));
+  React.useEffect(() => {
+    for (const head of JSON.parse(withPageOn) as string[]) {
+      if (!/^[a-z][a-z0-9-]{0,31}$/.test(head) || !own(`promptcut/workbench/${head}`)) continue;
+      void import(/* @vite-ignore */ `promptcut/workbench/${head}`).catch(() => {});
+    }
+  }, [withPageOn]);
   /* the elements of other plugins laid out among the page's panels (an arrangement of their own): put in the page once
      shown, and kept there for the project while their plugins are on, drawing their blocks where the layout puts them */
   const [shownAmong, setShownAmong] = React.useState<{ of: string; names: readonly string[] }>({ of: projectId, names: [] });

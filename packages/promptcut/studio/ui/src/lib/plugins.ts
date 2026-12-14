@@ -8,6 +8,7 @@
  * Studio (the ways of working, kept in this browser) is carried over once.
  */
 import { readKeptValue } from '../../../../src/brand-compat.mjs';
+import { earlyPlugins } from './early-read.ts';
 import React, { useSyncExternalStore } from 'react';
 import type { BlockDecl } from '../../../../src/plugin-blocks.mjs';
 
@@ -127,7 +128,8 @@ function take(next: readonly Plugin[], nextOrder?: unknown, nextStart?: unknown)
 const put = (id: string, on: boolean | null) => fetch(`/api/plugins/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) });
 
 async function read(): Promise<void> {
-  const body = await fetch('/api/plugins', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null), () => null) as { plugins?: unknown; order?: unknown; start?: unknown } | null;
+  /* asked already as the page opened (lib/early-read), the first time; asked here every time after */
+  const body = await Promise.resolve((await earlyPlugins()) ?? fetch('/api/plugins', { cache: 'no-store' })).then((r) => (r.ok ? r.json() : null), () => null) as { plugins?: unknown; order?: unknown; start?: unknown } | null;
   if (!valid(body?.plugins)) return;
   let plugins = body.plugins;
   /* the choice this browser kept before: told to Studio once */

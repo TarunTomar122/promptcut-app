@@ -68,7 +68,7 @@ export async function myMediaGet(flags, folder) {
       + 'It finds a file by its name, folders and prompt, not by what is in the picture: try other words, or fewer. Then Promptcut\'s library (`promptcut get`), or make it.'] };
   }
   /* which projects have each, and the prompt of what a service made: what tells a file from its neighbours */
-  const projects = (await listProjects()).filter((p) => !p.missing);
+  const projects = (await listProjects({ lite: true })).filter((p) => !p.missing);
   const records = projects.map((p) => ({ name: p.name || basename(p.path), fps: new Set(Object.values(readRecord(projectRecordFile(p.path)).files).filter((e) => !e.gone).map((e) => e.fp)) }));
   const asked = await wordsByFingerprint();
   const lines = [`${files.length}${total > files.length ? ` of ${total}` : ''} in the person's media library${q ? ` for “${q}”` : ''}${what ? ` (${what})` : ''}, what is kept in Saved first, then the newest:`, ''];

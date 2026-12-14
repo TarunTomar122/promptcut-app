@@ -73,7 +73,8 @@ function summary(changes: Change[]): string {
 
 export function EditShowLayer({ rows, pxPerMs, seq, quiet }: { rows: readonly LiveRow[]; pxPerMs: number; seq: number; quiet: boolean }) {
   const spots = React.useMemo(() => spotsOf(rows), [rows]);
-  const shape = shapeOf(spots);
+  /* said of the spots alone: worked out when they change, not each time this is drawn (every clip's name, sorted) */
+  const shape = React.useMemo(() => shapeOf(spots), [spots]);
   /* the rows as they were before the change: kept while nothing outside is waiting to be shown */
   const before = React.useRef<Map<string, Spot>>(spots);
   const beforeShape = React.useRef(shape);

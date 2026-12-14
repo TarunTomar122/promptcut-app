@@ -100,7 +100,7 @@ export async function clearProjectCache(root, { busy = false, now = Date.now() }
  */
 export async function sweepProjectCopies(options) {
   let bytes = 0;
-  for (const p of (await listProjects()).filter((p) => !p.missing)) {
+  for (const p of (await listProjects({ lite: true })).filter((p) => !p.missing)) {
     bytes += (await sweepSeek(p.path, options)).bytes + (await sweepProxies(p.path, options)).bytes;
   }
   return bytes;
@@ -128,7 +128,7 @@ const inside = (/** @type {string} */ root, /** @type {string} */ path) => { con
  */
 async function measure(root, savedPath) {
   const projects = [];
-  for (const p of (await listProjects()).filter((p) => !p.missing)) projects.push({ id: p.id, name: p.name || basename(p.path), path: p.path, linked: !inside(root, p.path), ...await projectUsage(p.path) });
+  for (const p of (await listProjects({ lite: true })).filter((p) => !p.missing)) projects.push({ id: p.id, name: p.name || basename(p.path), path: p.path, linked: !inside(root, p.path), ...await projectUsage(p.path) });
   projects.sort((a, b) => b.total - a.total);
   const homes = [...new Set([studioHomeDir(), sharedHome()])];
   const [saved, skills, ...app] = await Promise.all([folderSize(savedPath), folderSize(mySkillsDir()), ...homes.map(folderSize)]);

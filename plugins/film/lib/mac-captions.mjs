@@ -111,6 +111,22 @@ export async function inked(png) {
 }
 
 /**
+ * The pictures of stretches in order as one list: a picture that goes on into the next stretch unchanged is one.
+ * @param {(CaptionPicture[] | null | undefined)[]} stretches @returns {CaptionPicture[]}
+ */
+export function joinedPictures(stretches) {
+  /** @type {CaptionPicture[]} */
+  const out = [];
+  for (const piece of stretches.flat()) {
+    if (!piece) continue;
+    const last = out.at(-1);
+    if (last && last.b === piece.a && last.file === piece.file && last.x === piece.x && last.y === piece.y) last.b = piece.b;
+    else out.push({ ...piece });
+  }
+  return out;
+}
+
+/**
  * The film's caption tracks as it stands in the page: which are drawn, whether one is under a clip, when the cues on
  * can change, and whether a word said or not yet said looks any different. Run in the page.
  */
@@ -180,10 +196,16 @@ async function drawnCaptions([t, classes]) {
  *
  * `film` is left as it is: the pictures are drawn in pages of their own (up to four, side by side), in its browser,
  * opened and closed here. The same words in the same place again are the same file.
- * @param {{ film: FilmPage, fps: number, frames: number, size: { w: number, h: number }, dir: string, signal?: AbortSignal }} opts
+ *
+ * `progress(upto, rows)`: told as the pictures are drawn, in the film's order: every picture that starts before frame
+ * `upto` is made, and `rows()` are those, joined as the whole list is. Cut to frames before `upto` they are what the
+ * whole list cut the same way will be (its last may go on further once more is drawn). Not told when nothing is
+ * drawn (no captions), and what was told counts for nothing when the answer is null.
+ * @param {{ film: FilmPage, fps: number, frames: number, size: { w: number, h: number }, dir: string, signal?: AbortSignal,
+ *   progress?: (upto: number, rows: () => CaptionPicture[]) => void }} opts
  * @returns {Promise<CaptionPicture[] | null>}
  */
-export async function macCaptions({ film, fps, frames, size, dir, signal }) {
+export async function macCaptions({ film, fps, frames, size, dir, signal, progress }) {
   const meta = film?.meta;
   if (!meta || !(meta.width > 0) || !(meta.height > 0) || !(fps > 0) || !Number.isInteger(frames) || frames < 0 || !(size?.w > 0) || !(size?.h > 0)) return null;
   const scale = size.w / meta.width;
@@ -268,26 +290,24 @@ export async function macCaptions({ film, fps, frames, size, dir, signal }) {
     };
     /** @type {(CaptionPicture[] | null)[]} */
     const drawnStretches = new Array(cuts.length - 1);
-    let next = 0, unfit = false;
+    let next = 0, unfit = false, told = 0;
     await Promise.all(open.map(async (page) => {
       try {
         while (!unfit && next < cuts.length - 1) {
           const i = next++;
           drawnStretches[i] = await stretch(page, cuts[i], cuts[i + 1], true);
           if (!drawnStretches[i]) unfit = true;
+          else if (progress && i === told) {
+            /* the pages draw side by side: only what is drawn with nothing missing before it is told */
+            while (told < cuts.length - 1 && drawnStretches[told]) told++;
+            const upto = told;
+            progress(cuts[upto], () => joinedPictures(drawnStretches.slice(0, upto)));
+          }
         }
       } catch (e) { stop.abort(e); throw e; }
     }));
     if (unfit) return null;
-    /** @type {CaptionPicture[]} */
-    const out = [];
-    for (const piece of drawnStretches.flat()) {
-      if (!piece) continue;
-      const last = out.at(-1);
-      if (last && last.b === piece.a && last.file === piece.file && last.x === piece.x && last.y === piece.y) last.b = piece.b;
-      else out.push(piece);
-    }
-    return out;
+    return joinedPictures(drawnStretches);
   } finally {
     signal?.removeEventListener('abort', halt);
     await Promise.all(pages.map((p) => (p instanceof Error ? null : p.close().catch(() => {}))));

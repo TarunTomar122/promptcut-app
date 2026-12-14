@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createExports, diskFull, exportCapabilities, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
+import { createExports as createQueue, diskFull, exportCapabilities, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
 import { encoders, hardwareEncoder } from 'promptcut/kernel/encoders';
 import { allocateLanes, containMotion, fadeKeyframes, frameSpan, nleRate, ownLook, planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
@@ -67,6 +67,8 @@ before(() => {
   ] }));
 });
 
+/* each queue here is a Studio of its own, as before receipts were kept: one test's export is never another's copy */
+const createExports = (/** @type {Parameters<typeof createQueue>[0]} */ options = {}) => createQueue({ receiptsFile: null, ...options });
 const project = (name = 'Tiny', path = root) => ({ id: 'p', name, path });
 const CUES = [{ startMs: 0, durMs: 900, text: 'Hello there', speaker: 'Ann' }, { startMs: 800, durMs: 800, text: 'And welcome' }];
 /* the person turned subtitles off in the editor: an export asked to burn them still does */
@@ -2286,4 +2288,75 @@ test('剪映: the library\'s lines of words are the app\'s own text (its look, i
   assert.ok(Math.abs(segment.clip.transform.y - (1 - 180 / 180)) < 0.02, `y ${segment.clip.transform.y}`);
   assert.ok(segment.target_timerange.start > 0 && segment.target_timerange.start <= 40_000, 'from its first frame that shows');
   assert.equal(keys.KFTypeAlpha.at(-1).values[0], 1);
+});
+
+test('a reopened Studio copies an unchanged export and renders after an edit, a setting, a deleted file or a retry', ffmpeg, async () => {
+  const dir = join(scratch, 'Reopened');
+  cpSync(root, dir, { recursive: true, filter: path => basename(path) !== '.promptcut' });
+  const target = project('Reopened', dir), ask = { kind: 'video', fps: 5, shortEdge: 360 };
+  const page = join(dir, 'title.html'), before = readFileSync(page, 'utf8');
+  const receiptsFile = join(scratch, 'Reopened home', 'export-receipts.json');
+  const run = async (extra = {}, exports = createExports({ captions: subtitles, receiptsBuild: 'queue-test', receiptsFile })) => {
+    const done = await ended(exports, exports.start(target, { ...ask, ...extra }));
+    assert.equal(done.status, 'done', done.error);
+    return done;
+  };
+  const first = await run();
+  assert.equal(first.reusedFrom, undefined);
+  const bytes = readFileSync(first.out);
+  const copy = await run({ name: 'Another copy' });
+  assert.equal(copy.reusedFrom, basename(first.out));
+  assert.notEqual(copy.out, first.out);
+  assert.deepEqual(readFileSync(copy.out), bytes);
+  writeFileSync(page, before.replace('Hi', 'Ho'));
+  const edited = await run();
+  assert.equal(edited.reusedFrom, undefined, 'an edit is drawn');
+  assert.notDeepEqual(firstFrame(edited.out), firstFrame(first.out));
+  writeFileSync(page + '.tmp', before);
+  renameSync(page + '.tmp', page);
+  const undone = await run();
+  assert.equal(undone.reusedFrom, basename(first.out), 'an undo is the first export again, not the edited one');
+  assert.deepEqual(readFileSync(undone.out), bytes);
+  assert.equal((await run({ fps: 6 })).reusedFrom, undefined, 'another setting is drawn');
+  const exports = createExports({ captions: subtitles, receiptsBuild: 'queue-test', receiptsFile });
+  const again = await run({}, exports);
+  assert.equal(again.reusedFrom, basename(first.out));
+  const retried = await ended(exports, exports.retry(target, again.id, again.filmRev));
+  assert.equal(retried.status, 'done', retried.error);
+  assert.equal(retried.reusedFrom, undefined, 'a retry of a copy is drawn');
+  /* the retry is now the newest export of this edit; without it, and with the first one altered, nothing is copied */
+  rmSync(retried.out);
+  writeFileSync(first.out, bytes);
+  assert.equal((await run()).reusedFrom, undefined, 'a deleted or rewritten export is never the source of a copy');
+});
+
+test('an edit undone while an export renders is not copied later; a cancelled one keeps nothing; a clean one is copied', ffmpeg, async () => {
+  const dir = join(scratch, 'Transient');
+  cpSync(root, dir, { recursive: true, filter: path => basename(path) !== '.promptcut' });
+  const target = project('Transient', dir), ask = { kind: 'video', fps: 5, shortEdge: 360 };
+  const page = join(dir, 'title.html'), before = readFileSync(page, 'utf8');
+  const receiptsFile = join(scratch, 'Transient home', 'export-receipts.json');
+  /** @type {((job: any) => void) | null} */
+  let during = null;
+  const exports = createExports({ captions: subtitles, receiptsBuild: 'queue-test', receiptsFile, onChange: (job) => { if (job.phase === 'rendering' && during) { const act = during; during = null; act(job); } } });
+  const run = async (extra = {}) => ended(exports, exports.start(target, { ...ask, ...extra }));
+  /* an edit and its undo while the frames are drawn: the same bytes at the start and at the end */
+  during = () => { writeFileSync(page, before.replace('Hi', 'Ho')); writeFileSync(page, before); };
+  const mixed = await run();
+  assert.equal(mixed.status, 'done', mixed.error);
+  assert.equal(during, null, 'the edit happened during the render');
+  assert.equal((await run({ name: 'After' })).reusedFrom, undefined, 'never the source of a copy');
+  /* cancelled: nothing kept, the next is drawn */
+  const reopened = createExports({ captions: subtitles, receiptsBuild: 'queue-test', receiptsFile, onChange: (job) => { if (job.phase === 'rendering' && during) { const act = during; during = null; act(job); } } });
+  writeFileSync(page, before.replace('Hi', 'Hey'));
+  during = (job) => reopened.cancel(job.id);
+  const cancelled = await ended(reopened, reopened.start(target, ask));
+  assert.equal(cancelled.status, 'cancelled');
+  const drawn = await ended(reopened, reopened.start(target, ask));
+  assert.equal(drawn.reusedFrom, undefined);
+  const copy = await ended(reopened, reopened.start(target, { ...ask, name: 'Copy' }));
+  assert.equal(copy.reusedFrom, basename(drawn.out), 'a clean render is copied');
+  /* the undo, between runs: the clean render 'After' of the original bytes is copied */
+  writeFileSync(page, before);
+  assert.ok((await ended(reopened, reopened.start(target, ask))).reusedFrom, 'an undo between exports is a copy');
 });

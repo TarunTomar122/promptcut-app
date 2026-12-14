@@ -41,6 +41,8 @@ export async function partCache(root,signal) {
   }
   const names = (await readdir(dir)).filter(name=>match.test(name));
   return {
+    /** No section saved for this project: a lookup cannot hit. */
+    get empty() { return !names.length; },
     async restore(key,out) {
       const name=names.find(n=>n.startsWith(key+'-'));
       if (!name) return false;

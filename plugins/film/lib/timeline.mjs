@@ -325,6 +325,7 @@ function forget() { animationsNow = null; }
  * `anew` when the clip's look is (moving) and as it comes on; frame after frame, the ones it has are held.
  */
 function hold(c, t, anew = false) {
+  if (undressed.size) movesNow();
   if (!c.moves) return;
   const kept = c.anims ??= new Set();
   if (anew || !kept.size) for (const a of animationsOf(c.el)) kept.add(a);
@@ -342,6 +343,24 @@ function hold(c, t, anew = false) {
 function moving(c) {
   c.moves = animationsOf(c.el).length > 0 || Boolean(c.anims?.size);
   if (c.moves) hold(c, shownT ?? c.at, true);
+}
+/*
+ * The clips dressed in this turn whose animations are still to be read. A film's clips are dressed one after another
+ * as it loads (and as an edit lands), and each one's styles, once written, have the page's animations read anew: read
+ * after each clip, the page's styles were worked out once per clip, most of the time a long film took to come up.
+ * They are read once for all of them, before anything asks whether one moves (hold, fadeAt, draw) and at the latest
+ * as this turn ends: what a clip's own styles animate does not depend on the clips dressed after it.
+ */
+const undressed = new Set();
+function movingSoon(c) {
+  if (!undressed.size) queueMicrotask(movesNow);
+  undressed.add(c);
+}
+function movesNow() {
+  if (!undressed.size) return;
+  const list = [...undressed];
+  undressed.clear();
+  for (const c of list) if (c.el) moving(c);
 }
 
 /**
@@ -384,7 +403,7 @@ function dress(c, row) {
     const length = `${Math.round(c.span.length * 1000) / 1000}s`;
     if (c.el.style.getPropertyValue('--clip-length') !== length) { c.el.style.setProperty('--clip-length', length); forget(); }
   }
-  moving(c);
+  movingSoon(c);
   if (c.kind === 'page' && !c.el.style.border) c.el.style.border = '0';
   /* its grade's filter, before its own CSS filter (which wear has just put back) */
   if (c.gradeEl) showPictureGrade(c);
@@ -399,6 +418,7 @@ function dress(c, row) {
  * the fade off), set on its element with priority so no rule of the film's CSS hides it. Worked out from t alone.
  */
 function fadeAt(c, t) {
+  if (undressed.size) movesNow();
   c.fadeT = t;
   const k = c.fade ? fadeGain(t - c.at, c.span.length, c.fade) : 1;
   if (k >= 1) { unfade(c); return; }
@@ -2385,6 +2405,7 @@ let draws = 0;
  * `sampling`: which picture of the frame its pages draw (see PREVIEW): a preview while a person watches.
  */
 async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
+  if (undressed.size) movesNow();
   shownT = t;
   draws++;
   const playing = live && play != null;
@@ -3116,6 +3137,7 @@ window.__filmEditor = {
       if (!c?.el) return;
       wear(c, css ?? c.row.style ?? '');
       /* an animation this look names is held at once, on screen or not (see hold) */
+      if (undressed.size) movesNow();
       moving(c);
       place(c, c.row.box);
       if (c.kind === 'video' && c.shown) void drawVideoEffects(c, c.lastWant ?? c.el.currentTime);

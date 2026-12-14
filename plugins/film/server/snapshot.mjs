@@ -34,3 +34,12 @@ export function filmSnapshot(text) {
   if (doc && text.length <= 1024 * 1024) last = { text, parsed };
   return parsed;
 }
+
+/**
+ * The view filmSnapshot already holds for exactly `text`, or null. It never parses and never replaces what is held,
+ * so a reader of some other film.html (a version's, history's summary) reuses the folder's view without evicting it.
+ * @param {string} text @returns {Parsed | null}
+ */
+export function heldSnapshot(text) {
+  return last?.text === text ? last.parsed : null;
+}

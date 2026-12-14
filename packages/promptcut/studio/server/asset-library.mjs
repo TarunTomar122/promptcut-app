@@ -283,7 +283,7 @@ let usedMemo = null;
 async function usedAssetIds() {
   if (usedMemo && Date.now() - usedMemo.at < 10_000) return usedMemo.ids;
   const ids = new Set();
-  for (const project of await listProjects()) {
+  for (const project of await listProjects({ lite: true })) {
     if (project.missing) continue;
     for (const binding of await bindingsOf(project.path)) ids.add(binding.assetId);
   }
@@ -404,7 +404,7 @@ async function bindingsOf(root) {
 export async function refreshLibraryReferences(to, from = to) {
   return editBindings(async () => {
     const lib = await libraryRoot();
-    for (const project of await listProjects()) {
+    for (const project of await listProjects({ lite: true })) {
       if (project.missing) continue;
       const bindings = await bindingsOf(project.path);
       let changed = false;
@@ -516,7 +516,7 @@ export async function assetUsage(/** @type {unknown} */ source) {
   const meta = typeof source === 'string' ? (await readCatalog()).items[source] : null;
   if (!meta) return { projects: [] };
   const projects = [];
-  for (const project of await listProjects()) {
+  for (const project of await listProjects({ lite: true })) {
     if (project.missing) continue;
     const binding = (await bindingsOf(project.path)).find((b) => b.assetId === meta.id);
     if (!binding) continue;

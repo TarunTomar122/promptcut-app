@@ -72,7 +72,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
-import { recentExports, inputStamp, captionReceipts } from './repeat-export.mjs';
+import { recentExports, inputState, steady, captionReceipts, receiptFile } from './repeat-export.mjs';
 import { constants as fsConstants, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir, setPriority, tmpdir } from 'node:os';
@@ -110,7 +110,7 @@ import { compoundFolder, srcOutOf } from './compound.mjs';
 import { mediaReferences, referenceSource } from 'promptcut/kernel/media-links';
 import { PROJECT_PARTS, TOOL_DIR } from 'promptcut/kernel/server/projects';
 import { filesOf, projectShares } from 'promptcut/kernel/project-folder';
-import { exportsRoot } from 'promptcut/kernel/locations';
+import { exportsRoot, studioHomeDir } from 'promptcut/kernel/locations';
 import { recordProblem } from 'promptcut/problems';
 import { compactDraftPng, cropDraftPng, draftCache, draftEngineVersion, draftPartPath, draftRgbProfile, draftRleProfile, draftVideoCodec, premultiplyDraftPng, premultiplyFilter, splitDraftPng } from './draft-media.mjs';
 import { staticCaptionFrames } from './draft-captions.mjs';
@@ -1093,13 +1093,18 @@ const STOP_WAIT_MS = 8000;
  * (captions.mjs by default).
  * `drafts(app)`: 剪映's or CapCut's drafts folder, where its draft goes (null: the exports folder); this computer's by default.
  * @param {{ onChange?: (job: ExportJob) => void, captions?: (root: string, options?: { timelineOnly?: boolean, timeline?: string }) => Promise<{ cues: Cue[], style: SubtitleStyle, tracks?: boolean }>,
- *   drafts?: (app: 'jianying' | 'capcut') => string | null }} [options]
+ *   drafts?: (app: 'jianying' | 'capcut') => string | null,
+ *   receiptsFile?: string | null, receiptsBuild?: string | null | (() => Promise<string | null>) }} [options] `receiptsFile`: where repeat-export.mjs keeps its receipts; null keeps them in memory only.
+ *   `receiptsBuild`: what the receipts are bound to (repeat-export.mjs buildStamp, checked at each use; tests name one)
  */
-export function createExports({ onChange = () => {}, captions = subtitlesForExport, drafts = defaultDrafts } = {}) {
+export function createExports({ onChange = () => {}, captions = subtitlesForExport, drafts = defaultDrafts, receiptsFile = join(studioHomeDir(), 'export-receipts.json'), receiptsBuild = undefined } = {}) {
   /** @type {ExportJob[]} */
   const jobs = [];
-  const recent = recentExports();
-  const sections = captionReceipts();
+  /* which finished exports and drawn sections came from which inputs, kept in Studio's home so an unchanged edit is
+     also a copy after Studio is opened again (repeat-export.mjs: every use is checked again) */
+  const receipts = receiptsBuild === undefined ? receiptFile(receiptsFile) : receiptFile(receiptsFile, receiptsBuild);
+  const recent = recentExports(receipts);
+  const sections = captionReceipts(receipts);
   /** @type {WeakMap<ExportJob, [string,string][]>} */
   const dependenciesOf = new WeakMap();
   /* Keep only the destination for a possible retry. The original film text is released with the render. */
@@ -2360,13 +2365,16 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       abort.signal.throwIfAborted();
       const kind = job.ask.kind;
       /* the same export as one made just before it (asked together), but for its name: that one's files, cloned */
-      const reuseKey = !twin && kind === 'video' ? await inputStamp(root, job.ask, timeline) : null;
+      /* what the export is made of (bytes, across runs) and the files' generation now: a receipt is kept only if both
+         are the same when the render ends, so an edit undone while it ran is never taken for this export */
+      const measured = !twin && kind === 'video' ? await inputState(root, job.ask, timeline) : null;
+      const reuseKey = measured?.key ?? null;
       const made = twin ? jobs.find((j) => j.id === twin && j.status === 'done' && j.outputs.length) : job.retryOf ? undefined : await recent.get(reuseKey);
       abort.signal.throwIfAborted();
       if (made) {
         await cloneOf(job, made, folder);
         if (kind === "video") job.reusedFrom = basename(made.outputs[0]);
-        if (!twin && (!await recent.get(reuseKey) || await inputStamp(root, job.ask, timeline) !== reuseKey)) {
+        if (!twin && (!await recent.get(reuseKey) || (await inputState(root, job.ask, timeline))?.key !== reuseKey)) {
           throw new Error('The source or previous export changed while copying. Export again to render the current edit.');
         }
       }
@@ -2380,7 +2388,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       else await exportStills(job, root, folder, abort.signal, timeline);
       if (abort.signal.aborted) throw new Error('cancelled');
       const recorded = dependenciesOf.get(job);
-      if (reuseKey && recorded && await inputStamp(root, job.ask, timeline) === reuseKey) {
+      if (reuseKey && recorded && await steady(measured, root, job.ask, timeline, recorded)) {
         await recent.remember(reuseKey, job, recorded);
       }
       abort.signal.throwIfAborted();

@@ -206,3 +206,18 @@ test('simultaneous project panels share the initial skill list, while edits and 
   pending[3]!(new Response('{"skills":[]}'));
   assert.deepEqual(await next, []);
 });
+
+test('the start-up preload reads the person\'s skills only when nothing read a list before it', async (t) => {
+  const fresh = await import(`./project-sources.ts?preload-${Date.now()}`) as typeof import('./project-sources.ts');
+  const paths: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (path: string) => { paths.push(path); return new Response('{"skills":[]}'); });
+  await fresh.sourcesApi.skills('opened-project');
+  fresh.sourcesApi.preload();
+  assert.deepEqual(paths, ['/api/skills?project=opened-project']);
+  const cold = await import(`./project-sources.ts?cold-${Date.now()}`) as typeof import('./project-sources.ts');
+  cold.sourcesApi.preload();
+  assert.deepEqual(paths, ['/api/skills?project=opened-project', '/api/skills']);
+  /* a panel mounted later still asks again: no answer is held in place of a read */
+  await fresh.sourcesApi.initialSkills('opened-project');
+  assert.equal(paths.length, 3);
+});

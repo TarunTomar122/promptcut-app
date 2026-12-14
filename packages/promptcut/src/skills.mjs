@@ -80,16 +80,24 @@ export const SKILL_PAGE = 'index.html';
 export const COMMAND_NAME = NAME;
 
 /**
+ * A folder's package.json, parsed (undefined: none, or not JSON). Read once for what a skill brings (commandsIn,
+ * elementIn, programIn), each read from the file as it is now. @param {string} folder @returns {any}
+ */
+function packageJson(folder) {
+  try { return JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')); } catch { return undefined; }
+}
+
+/**
  * The commands a skill or a plugin brings: its package.json's `bin`, npm's own field, each a file in its folder. `promptcut <plugin>
  * <command>` runs one (src/plugin-commands.mjs), for an agent and for other plugins alike; a `bin` that is one file is
  * one command named after the plugin, run as `promptcut <plugin>`. A name that is none, or a file that is not there, is
  * left out. None: undefined.
- * @param {string} folder @param {string} name the plugin's
+ * @param {string} folder @param {string} name the plugin's @param {any} [pkg] its package.json, read already
  * @returns {Record<string, string> | undefined} command → its file, in the folder
  */
-export function commandsIn(folder, name) {
-  let bin;
-  try { bin = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))?.bin; } catch { return undefined; }
+export function commandsIn(folder, name, pkg = packageJson(folder)) {
+  if (pkg === undefined) return undefined;
+  const bin = pkg?.bin;
   const entries = typeof bin === 'string' ? [[name, bin]] : bin && typeof bin === 'object' && !Array.isArray(bin) ? Object.entries(bin) : [];
   /** @type {Record<string, string>} */
   const out = {};
@@ -114,11 +122,11 @@ export const isPlugin = (skill) => Boolean(skill.page || skill.program || skill.
  * into its own page and puts the element where the plugin's workbench is: in the app itself, not in a frame, so it
  * can do all that Promptcut's own workbenches do, which are loaded the same way. For that it runs only once the
  * person lets this plugin run (pluginRuns). A file that is not there: undefined.
- * @param {string} folder @returns {string | undefined} the module, in the folder
+ * @param {string} folder @param {any} [pkg] its package.json, read already @returns {string | undefined} the module, in the folder
  */
-export function elementIn(folder) {
+export function elementIn(folder, pkg = packageJson(folder)) {
   try {
-    const browser = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))?.browser;
+    const browser = pkg?.browser;
     return typeof browser === 'string' ? fileIn(folder, browser.replace(/^\.\//, '')) ?? undefined : undefined;
   } catch { return undefined; }
 }
@@ -126,11 +134,11 @@ export function elementIn(folder) {
 /**
  * The program a plugin brings: its package.json's `scripts.start`, npm's own field, a command line run in its folder
  * that stays running and serves the plugin's surface (studio/server/plugin-programs.mjs). None: undefined.
- * @param {string} folder @returns {string | undefined}
+ * @param {string} folder @param {any} [pkg] its package.json, read already @returns {string | undefined}
  */
-export function programIn(folder) {
+export function programIn(folder, pkg = packageJson(folder)) {
   try {
-    const start = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))?.scripts?.start;
+    const start = pkg?.scripts?.start;
     return typeof start === 'string' && start.trim() ? start.trim() : undefined;
   } catch { return undefined; }
 }
@@ -424,14 +432,6 @@ export const appIconIn = (folder) => APP_ICON_FILES.find((name) => existsSync(jo
 const fileIn = (folder, name) => (typeof name === 'string' && /^[\w./-]{1,200}$/.test(name) && !name.split('/').includes('..')
   && existsSync(join(folder, name)) ? name : undefined);
 
-/**
- * A skill's promptcut.json: how people see it and where an app shows it (anything missing or wrong left out).
- * @param {string} folder @returns {{ shown?: SkillShown, version?: string } & SkillLook}
- */
-function promptcutJson(folder) {
-  return lookOf(folder, rawPromptcutJson(folder));
-}
-
 /** A skill's promptcut.json as written, or undefined. @param {string} folder @returns {Record<string, any> | undefined} */
 function rawPromptcutJson(folder) {
   try { return JSON.parse(readFileSync(skillMetadataFile(folder), 'utf8')); } catch { return undefined; }
@@ -528,16 +528,19 @@ export function readSkill(folder, source) {
   try { text = readFileSync(file, 'utf8'); } catch { return null; }
   const { fields } = parseSkillFile(text);
   const name = (fields.name || basename(folder)).trim();
-  const extra = promptcutJson(folder);
+  /* promptcut.json and package.json read once each for this read of the folder */
+  const raw = rawPromptcutJson(folder), pkg = packageJson(folder);
+  const extra = lookOf(folder, raw);
   if (!extra.version && fields.version && VERSION.test(fields.version.trim())) extra.version = fields.version.trim();
   /* one of the person's is whose its origin says (kept beside it, skillOrigins) */
   const from = source === 'official' ? skillSource(folder) : null;
   const origin = source === 'mine' ? skillOrigins(dirname(folder))[basename(folder)] : from ? { from: /** @type {const} */ ('link'), address: from.repo } : undefined;
   const uid = skillUid(source, name, origin);
   /* what it does for others (src/actions.mjs), run apart as anyone's is */
-  const actions = actionsOf(rawPromptcutJson(folder)?.actions, uid, folder);
+  const actions = actionsOf(raw?.actions, uid, folder);
+  const commands = commandsIn(folder, name, pkg), program = programIn(folder, pkg), element = elementIn(folder, pkg);
   return { uid, name, description: (fields.description ?? '').trim(), folder, source, file, scripts: scriptsIn(folder), ...extra, ...(actions.length ? { actions } : {}),
-    ...(existsSync(join(folder, SKILL_PAGE)) ? { page: SKILL_PAGE } : {}), ...(commandsIn(folder, name) ? { commands: commandsIn(folder, name) } : {}), ...(programIn(folder) ? { program: programIn(folder) } : {}), ...(elementIn(folder) ? { element: elementIn(folder) } : {}) };
+    ...(existsSync(join(folder, SKILL_PAGE)) ? { page: SKILL_PAGE } : {}), ...(commands ? { commands } : {}), ...(program ? { program } : {}), ...(element ? { element } : {}) };
 }
 
 /**
@@ -559,7 +562,8 @@ function readPluginFolder(folder, source, manifest) {
   if (!extra.repository && manifest.repository && /^https:\/\/[^\s]{4,300}$/.test(manifest.repository)) extra.repository = manifest.repository;
   const from = source === 'official' ? skillSource(folder) : null;
   const origin = source === 'mine' ? skillOrigins(dirname(folder))[basename(folder)] : from ? { from: /** @type {const} */ ('link'), address: from.repo } : undefined;
-  const commands = commandsIn(folder, name), program = programIn(folder), element = elementIn(folder);
+  const pkg = packageJson(folder);
+  const commands = commandsIn(folder, name, pkg), program = programIn(folder, pkg), element = elementIn(folder, pkg);
   /* the service it brings, when what it declares is one */
   const declared = manifest.promptcut?.service === undefined ? null : serviceOf(manifest.promptcut.service);
   const uid = skillUid(source, name, origin);
@@ -808,12 +812,13 @@ export function revocationOf(skill, list = revokedNow()) {
 /**
  * The skills agents get for a project: listSkills's, less any turned off, less a project's own the person has not
  * allowed in it (projectSkillAllowed), and less any Promptcut withdrew (revocationOf).
- * @param {Parameters<typeof listSkills>[0] & { home?: string }} [where]
+ * `listed`: listSkills(where) already read for this same answer (it is not read again; never one kept from before).
+ * @param {Parameters<typeof listSkills>[0] & { home?: string, listed?: Skill[] }} [where]
  */
-export function usableSkills({ home, ...where } = {}) {
+export function usableSkills({ home, listed, ...where } = {}) {
   const off = new Set(skillsOff(home));
   const revoked = revokedNow();
-  return listSkills(where).filter((s) => !keeps(off, s) && projectSkillAllowed(s, where.project, home) && !revocationOf(s, revoked));
+  return (listed ?? listSkills(where)).filter((s) => !keeps(off, s) && projectSkillAllowed(s, where.project, home) && !revocationOf(s, revoked));
 }
 
 /**
@@ -857,15 +862,16 @@ export function requiredSkills(roots, pool) {
  * The skills an agent is given of Promptcut's own (requiredSkills): those the plugins on bring and require
  * (src/plugins.mjs), and those `also` require (the person's own and a project's, given too), and what these require.
  * With no plugin on and nothing else asking for them, none: the agent is a plain one, in a folder with the person.
- * @param {string} [home] @param {readonly { name: string, requires?: readonly string[] }[]} [also]
+ * `core`: coreSkills() already read for this same answer.
+ * @param {string} [home] @param {readonly { name: string, requires?: readonly string[] }[]} [also] @param {Skill[]} [core]
  */
-export function ownSkills(home, also = []) {
+export function ownSkills(home, also = [], core = coreSkills()) {
   /** @type {[string, string][]} */
   const roots = [];
   const states = pluginStates(home);
   const on = states.filter((p) => p.on);
   /* a library a plugin requires is no skill unless one has its name (the film's: its library and its skill are one name) */
-  const pool = new Map(coreSkills().map((s) => [s.name, s]));
+  const pool = new Map(core.map((s) => [s.name, s]));
   const library = new Set(states.filter((p) => p.library).map((p) => p.id));
   for (const p of on) for (const name of [...p.requires, ...p.skills]) if (pool.has(name) || !library.has(name)) roots.push([p.id, name]);
   for (const s of also) for (const name of s.requires ?? []) roots.push([s.name, name]);
@@ -980,19 +986,22 @@ export function agentSkillsOf(skills) {
  * Promptcut's skills as agents are offered them, each with the name it is given by (agentNames), in this order: its own
  * that the plugins on and the skills given require (ownSkills) (`core`), those installed and on (`usable`), then the rest
  * of the library but those off, which a message can still name (Try now). `given`: the first two, what a session has.
- * @param {Parameters<typeof usableSkills>[0]} [where]
+ * `listed`/`core`: listSkills(where)/coreSkills() already read for this same answer, so no folder is read twice.
+ * @param {Parameters<typeof usableSkills>[0] & { core?: Skill[] }} [where]
  */
-export function offeredSkills({ home, ...where } = {}) {
+export function offeredSkills({ home, listed: listedRead, core: coreRead, ...where } = {}) {
   const off = new Set(skillsOff(home));
   const known = (/** @type {Skill[]} */ list, /** @type {Skill} */ s) => list.some((k) => k.uid === s.uid);
-  const own = new Set(coreSkills().map((s) => s.uid));
-  const usableAll = usableSkills({ home, ...where }).filter((s) => !own.has(s.uid));
-  const core = ownSkills(home, usableAll).skills;
+  /* the folders read once for this answer: listSkills and coreSkills each read every skill folder */
+  const all = listedRead ?? listSkills(where), coreAll = coreRead ?? coreSkills();
+  const own = new Set(coreAll.map((s) => s.uid));
+  const usableAll = usableSkills({ home, ...where, listed: all }).filter((s) => !own.has(s.uid));
+  const core = ownSkills(home, usableAll, coreAll).skills;
   const usable = usableAll.filter((s) => !known(core, s));
   /* the rest a person may name in a conversation: those of a project or theirs turned off elsewhere, and Discover's not
      installed (tried before installing) */
   const revoked = revokedNow();
-  const listed = listSkills(where).filter((s) => projectSkillAllowed(s, where.project, home) && !revocationOf(s, revoked));
+  const listed = all.filter((s) => projectSkillAllowed(s, where.project, home) && !revocationOf(s, revoked));
   const rest = [...listed, ...discoverSkills().filter((s) => !known(listed, s))].filter((s) => !keeps(off, s) && !own.has(s.uid) && !known(usable, s));
   /* a plugin's folder is offered as its skills (agentSkillsOf) */
   const [coreTaught, usableTaught, restTaught] = [agentSkillsOf(core), agentSkillsOf(usable), agentSkillsOf(rest)];

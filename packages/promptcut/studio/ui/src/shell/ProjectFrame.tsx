@@ -35,7 +35,7 @@ import { BrandLoadingScreen } from '@/components/BrandLoadingScreen';
 import { NewWorkbenchPage } from '@/components/NewWorkbenchPage';
 import { completeReference, declareOpens, describeLinks, draftReferences, forgetAsked, frameOf, hoverReference, revealReference, setOpener, showIn, tellCommand, workbenchOpens } from '@/studio/hub';
 import { usePlugins } from '@/lib/plugins';
-import { usePublishFrame, wiringStore } from './frame';
+import { usePublishFrame, useSteady, wiringStore } from './frame';
 import { Arrangement } from './arrangement';
 import { LayoutOver, useLayout } from './layout';
 import { LibraryPlace, useLibraryShown } from './library';
@@ -338,7 +338,9 @@ export function useProjectFrame(projectId: string) {
   const shown = useWorkbenchShown(projectId, loaded?.project.id, toast.showError, rearranging, hideEditor);
 
   /* ── how the window is laid out: the app's panel, the library, the kept workbenches' boxes and the workbench's panes (shell/layout) ── */
-  const projectSidebar = useHoverOpen('project');
+  /* its handlers are made anew each time this is drawn: held the same while its state is (useSteady), so the frame
+     told to the workbench changes when the sidebar does, not with every drawing of the shell */
+  const projectSidebar = useSteady(useHoverOpen('project'));
   const kept = [...shown.held].flatMap(([name, own]) => (own.kept ? [name] : []));
   const layout = useLayout({ dockSidebar: projectSidebar.docked, keptOpen: shown.keptOpen, kept, noBench: shown.noBench, among: shown.among, specs: shown.specs, inPage: shown.inPage, rearranging, hideEditor });
   const chatOpen = layout.chat?.open;

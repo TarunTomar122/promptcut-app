@@ -139,7 +139,7 @@ export async function carryMade(root, path) {
     const fp = abs ? await fingerprint(abs) : null;
     const here = readMade(root);
     if (!fp || here[fp]) return false;
-    for (const p of (await listProjects()).filter((p) => !p.missing && p.path !== root)) {
+    for (const p of (await listProjects({ lite: true })).filter((p) => !p.missing && p.path !== root)) {
       const m = (await known(p.path, readRecord(projectRecordFile(p.path)).files))[fp];
       if (!m) continue;
       await keep(root, { ...here, [fp]: { ...m, path } });
@@ -316,7 +316,7 @@ export async function madeView(root) {
  * @param {string} fp @returns {Promise<Pick<MadeView, 'verb' | 'found' | 'words' | 'by' | 'model' | 'at' | 'args' | 'credit' | 'page'> | null>}
  */
 export async function madeAnywhere(fp) {
-  for (const p of (await listProjects()).filter((p) => !p.missing)) {
+  for (const p of (await listProjects({ lite: true })).filter((p) => !p.missing)) {
     const m = (await known(p.path, readRecord(projectRecordFile(p.path)).files))[fp];
     if (m) {
       return { verb: m.verb, found: FOUND.has(m.verb), words: wordsOf(m.args), by: m.by, ...(m.model ? { model: m.model } : {}), at: m.at, args: shown(m.args),
@@ -330,7 +330,7 @@ export async function madeAnywhere(fp) {
 export async function wordsByFingerprint() {
   /** @type {Map<string, string>} */
   const words = new Map();
-  for (const p of (await listProjects()).filter((p) => !p.missing)) {
+  for (const p of (await listProjects({ lite: true })).filter((p) => !p.missing)) {
     for (const [fp, m] of Object.entries(await known(p.path, readRecord(projectRecordFile(p.path)).files))) { const w = wordsOf(m.args); if (w && !words.has(fp)) words.set(fp, w); }
   }
   return words;

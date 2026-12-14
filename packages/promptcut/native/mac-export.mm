@@ -224,7 +224,8 @@ int main(int argc,char **argv) { @autoreleasepool {
         }
         if(!plate || f>=[plate[@"b"] intValue]){
             PageSlot &slot=pages->slots[pages->index++%pages->capacity];
-            require(!dispatch_semaphore_wait(slot.ready,dispatch_time(DISPATCH_TIME_NOW,60*NSEC_PER_SEC)),@"Overlay generation stalled");
+            // Pages may still be drawing (a first export streams them): allow three 30 s capture tries and the read.
+            require(!dispatch_semaphore_wait(slot.ready,dispatch_time(DISPATCH_TIME_NOW,150*NSEC_PER_SEC)),@"Overlay generation stalled");
             plate=slot.info;
             page=slot.pixels;
             slot.info=nil; slot.pixels=nil;

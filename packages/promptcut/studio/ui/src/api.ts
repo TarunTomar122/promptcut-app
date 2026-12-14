@@ -5,6 +5,7 @@
 import { partsAll } from './studio/parts.ts';
 import { studioHost, type HostWritingModel } from '@/lib/host';
 import { watchStudioVersion } from '@/lib/studio-version';
+import { earlyProject } from '@/lib/early-read';
 
 /** `working`: an agent of the app's chat is working in it right now (it cannot be deleted meanwhile). */
 /** GET /api/version: this Studio's, and npm's latest (null when never learnt; `checking` false: never asked). */
@@ -56,12 +57,13 @@ export class ApiError extends Error {
 let writing = 0;
 
 /** `/api/<path>`, its JSON answer; an ApiError when Studio refuses (lib/plugin-api calls a plugin's routes this way). */
-export async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
-  const { json, ...rest } = init;
+export async function call<T>(path: string, init: RequestInit & { json?: unknown; answer?: Promise<Response | null> | null } = {}): Promise<T> {
+  /* `answer`: the same read, asked already as the page opened (lib/early-read); one that did not come is asked here */
+  const { json, answer, ...rest } = init;
   const write = (rest.method ?? 'GET') !== 'GET';
   if (write) writing += 1;
   try {
-    const res = await fetch(`/api/${path}`, {
+    const res = (answer ? await answer : null) ?? await fetch(`/api/${path}`, {
       ...rest,
       headers: json === undefined ? rest.headers : { 'content-type': 'application/json', ...rest.headers },
       body: json === undefined ? rest.body : JSON.stringify(json),
@@ -178,7 +180,7 @@ export const api = {
   offSidebar: (id: string) => call<object>(`${p(id)}/sidebar`, { method: 'DELETE' }),
   /** the project as Studio reads it, with what its plugins add (the film library: its film) */
   read: async (id: string, signal?: AbortSignal) => {
-    const read = await call<ProjectRead>(p(id), { signal });
+    const read = await call<ProjectRead>(p(id), { signal, answer: earlyProject(id, signal) });
     if (typeof read?.rev !== 'string' || !read.project) throw new Error('Studio did not return the project.');
     return read;
   },

@@ -29,6 +29,13 @@ const pageCopy = (name: string): string => {
   return `export { default } from '${name}';\nexport { ${names.join(', ')} } from '${name}';\n`;
 };
 
+/**
+ * The page's first lines, before any module: Studio is asked for the plugins, and for the project the address names,
+ * while the editor's code is still on its way. The reads that would have asked the same take these answers, once
+ * each (src/lib/early-read.ts).
+ */
+const EARLY_READ = `(function(){try{var e=window.__promptcutEarly={},m=/^\\/projects\\/([\\w-]+)/.exec(location.pathname);e.plugins=fetch('/api/plugins',{cache:'no-store'});if(m)e.project={id:m[1],answer:fetch('/api/projects/'+encodeURIComponent(m[1]))};}catch(_){}})();`;
+
 /** What a plugin's `browser` module names of the page's own: `from 'promptcut/workbench/<name>'`. */
 const NAMED = /\bfrom\s*['"]promptcut\/workbench\/([a-z][a-z0-9-]{0,31})['"]/;
 
@@ -175,8 +182,36 @@ export function workbenchImportMap(): Plugin {
           const chunk = Object.values(bundle).find((c) => c.type === 'chunk' && c.isEntry && c.name === entry);
           if (chunk?.type === 'chunk') imports[named] = `/${chunk.fileName}`;
         }
-        /* before any module of the page: a map read after one has loaded is not used */
-        return [{ tag: 'script', attrs: { type: 'importmap' }, children: JSON.stringify({ imports }), injectTo: 'head-prepend' }, ...tags];
+        /* the modules a workbench put in the page with it, and each library's page side, import (and theirs): fetched
+           with the page's own. Named only by the entry, each was asked for once the one before it had arrived and
+           been read, one answer after another while the page waited to draw the project */
+        const importsOf = (fileName: string, seen: Set<string>): string[] => {
+          const chunk = bundle[fileName];
+          if (chunk?.type !== 'chunk' || seen.has(fileName)) return [];
+          seen.add(fileName);
+          return [...chunk.imports.flatMap((dep) => importsOf(dep, seen)), fileName];
+        };
+        const fetched = new Set<string>();
+        const withThePage = [
+          ...[...workbenches()].flatMap(([name, { withPage }]) => (withPage ? [`workbench-${name}`] : [])),
+          ...Object.values(libraries()).map(([entry]) => entry),
+        ];
+        for (const entry of withThePage) {
+          const chunk = Object.values(bundle).find((c) => c.type === 'chunk' && c.isEntry && c.name === entry);
+          if (chunk?.type !== 'chunk') continue;
+          for (const file of importsOf(chunk.fileName, new Set())) {
+            if (fetched.has(file) || html.includes(`/${file}"`) || tags.some((tag) => tag.attrs?.href === `/${file}`)) continue;
+            fetched.add(file);
+            tags.push({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `/${file}` }, injectTo: 'head' });
+          }
+        }
+        return [
+          /* asked before any module is fetched: the plugins, and the project the address names (lib/early-read) */
+          { tag: 'script', children: EARLY_READ, injectTo: 'head-prepend' },
+          /* before any module of the page: a map read after one has loaded is not used */
+          { tag: 'script', attrs: { type: 'importmap' }, children: JSON.stringify({ imports }), injectTo: 'head-prepend' },
+          ...tags,
+        ];
       },
     },
   };
