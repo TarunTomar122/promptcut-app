@@ -126,6 +126,9 @@ function recordingAction(run) {
   });
 }
 
+export const destockd = recordingAction(async (root, input, options) =>
+  (await import('./destockd.mjs')).destockd(root, input, options));
+
 export const suggestCuts = recordingAction(async (root, input, options) =>
   (await import('./dialogue-review.mjs')).suggestCuts(root, input, options));
 

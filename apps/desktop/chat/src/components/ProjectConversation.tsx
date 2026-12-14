@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { shortBrief } from '../lib/short-brief';
 import { AGENT_DEFINITIONS, isAgentId } from '../../../src/agent-definitions.mjs';
 import type { PublicProgressSnapshot, TurnAttachment } from '@promptcut/shared';
 import { BellRing, Check, ChevronRight, Copy, KeyRound, Undo2 } from 'lucide-react';
@@ -921,6 +922,17 @@ function TurnPictures({ changes, turnId, settledAt }: { changes?: FileChange[]; 
 // Presentation only. Preserve the original turn for resends, copy and audit.
 // Decline unrecognised formats so a creator's own words are never truncated.
 function requestCard(prompt: string) {
+  const short = shortBrief(prompt);
+  if (short) return (
+    <div data-edit-brief="" className="flex flex-col gap-2 py-1 text-[13px] leading-5">
+      <strong className="text-[14px] font-semibold">{short.title}</strong>
+      {short.notes && <div className="whitespace-pre-wrap break-words">{short.notes}</div>}
+      <details className="text-xs text-[var(--text-muted)]">
+        <summary className="cursor-pointer">Style and sources</summary>
+        <div className="mt-2 whitespace-pre-wrap break-words">{short.direction}</div>
+      </details>
+    </div>
+  );
   const lines = prompt.trim().split('\n');
   const copy = lines[0] === 'Adapt this reference to my footage. Keep the timeline editable.';
   const launch = lines[0] === 'Edit a launch film from my product story and keep it editable on the timeline.';

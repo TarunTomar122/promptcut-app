@@ -1,0 +1,190 @@
+.label {
+  position: absolute;
+  inset: auto 0 11%;
+  color: #fff7e6;
+  font: 400 clamp(23px, 2.6vw, 38px) var(--font-display);
+  text-align: center;
+  text-shadow: 0 2px 12px #10151d;
+}
+.dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  color: var(--text);
+  background: var(--bg-raised);
+  width: min(640px, 92vw);
+  max-height: 92vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 25px 100px #0005;
+}
+.dialog::backdrop {
+  background: #08090c94;
+}
+.dialog form {
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+.dialog header,
+.dialog footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted, var(--text));
+}
+.dialog strong {
+  font: 400 24px var(--font-display);
+  color: var(--text);
+}
+.dialog video {
+  width: 100%;
+  aspect-ratio: 16/9;
+  max-height: 36vh;
+  background: #10151d;
+  border-radius: 8px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.fields label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+.fields input,
+.fields textarea {
+  border: 1px solid var(--border);
+  background: var(--bg-field);
+  padding: 9px;
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  border-radius: 7px;
+}
+.dialog small {
+  color: var(--text-muted, var(--text));
+  font-size: 12px;
+  line-height: 1.45;
+}
+.dialog [role='alert'] {
+  color: var(--err);
+  font-size: 13px;
+}
+.dialog button {
+  border: 0;
+  color: var(--text);
+  background: var(--bg-field);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dialog button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.dialog button:last-child {
+  margin-left: auto;
+}
+.dialog button[type='submit'] {
+  background: var(--primary);
+  color: var(--on-primary);
+  padding: 10px 16px;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 520px) {
+  .fields {
+    grid-template-columns: 1fr;
+  }
+}
+.dialog footer {
+  flex-wrap: wrap;
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0;
+  background: var(--bg-raised);
+}
+.fields button {
+  justify-self: start;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  gap: 6px;
+}
+.fields textarea {
+  resize: vertical;
+}
+@media (max-height: 720px) {
+  .dialog video {
+    max-height: 25vh;
+  }
+  .dialog form {
+    gap: 9px;
+    padding: 12px;
+  }
+}
+.bottom { display: contents; }
+.dialog[data-creator] { width: min(820px, 94vw); max-height: 94vh; }
+.dialog[data-creator] form {
+  display: grid; padding: 20px; column-gap: 26px; row-gap: 16px;
+  grid-template-columns: clamp(236px, 32vh, 320px) minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas: "preview title" "preview inputs" "preview actions";
+}
+.dialog[data-creator] header { grid-area: title; align-items: flex-start; }
+.dialog[data-creator] header > div { min-width: 0; overflow-wrap: anywhere; }
+.dialog[data-creator] strong { display: block; font-size: 29px; line-height: 1.2; margin-bottom: 4px; }
+.dialog[data-creator] header button { padding: 7px; border-radius: 50%; }
+.examples { grid-area: preview; display: flex; flex-direction: column; align-self: center; gap: 10px; }
+.preview { aspect-ratio: 9 / 16; border-radius: 12px; background: #10151d; overflow: hidden; }
+.preview iframe, .preview img { display: block; width: 100%; height: 100%; border: 0; object-fit: contain; }
+.tabs { display: flex; align-items: center; gap: 4px; font-size: 12px; justify-content: center; flex-wrap: wrap; }
+.tabs button { padding: 7px 9px; }
+.tabs button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+.tabs a { margin-left: auto; color: var(--text-muted); text-underline-offset: 3px; }
+.tabs a:hover { color: var(--text); }
+.dialog[data-creator] .fields { grid-area: inputs; grid-template-rows: 1fr; }
+.dialog[data-creator] .fields label { font-weight: 500; }
+.dialog[data-creator] .fields textarea { padding: 12px; line-height: 1.5; font-weight: 400; border-radius: 10px; }
+.media {
+  display: flex; flex-direction: column; justify-content: center; gap: 6px; min-height: 132px; min-width: 0;
+  border: 1px dashed var(--border-strong); border-radius: 12px; background: color-mix(in srgb, var(--bg-field) 60%, transparent);
+}
+.media[data-over], .media:has(.drop:hover:enabled) { background: var(--accent-soft); border-color: var(--accent); }
+.media .drop { width: 100%; flex: 1; flex-direction: column; justify-content: center; gap: 7px; font-size: 14px; font-weight: 500; background: transparent; }
+.drop svg, .drop b { color: var(--accent); }
+.drop small { font-weight: 400; }
+.drop b { font-weight: 500; }
+.media:has(.attached) .drop { flex-direction: row; flex: 0 0 auto; font-size: 13px; }
+.attached { display: flex; flex-direction: column; gap: 4px; max-height: 142px; overflow-y: auto; padding: 0 10px 10px; }
+.attached button { width: 100%; justify-content: space-between; font-size: 12px; background: var(--bg-raised); }
+.attached button:hover { background: var(--bg-hover); }
+.attached span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.attached svg { flex: none; }
+.dialog[data-creator] .bottom { grid-area: actions; display: grid; gap: 10px; }
+.dialog[data-creator] footer { padding: 0; }
+.dialog[data-creator] button[type=submit] { width: 100%; justify-content: center; padding: 12px; font-size: 14px; font-weight: 500; }
+.dialog[data-creator] button[type=submit]:hover:enabled { background: var(--primary-hover); }
+@media (max-height: 640px) {
+  .dialog[data-creator] form { padding: 14px; row-gap: 10px; }
+  .media { min-height: 108px; }
+  .attached { max-height: 105px; }
+}
+@media (max-width: 660px) {
+  .dialog[data-creator] form { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "preview" "inputs" "actions"; padding: 14px; gap: 12px; }
+  .examples { width: min(100%, 250px); justify-self: center; }
+  .preview { width: min(100%, max(200px, 23vh)); align-self: center; }
+}

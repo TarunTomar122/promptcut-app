@@ -1,11 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.19',
-  title: 'Faster exports and easier clip controls',
+  version: '0.5.20',
+  title: 'Creator styles and launch videos',
   features: [
-    { name: 'Faster Mac exports', detail: 'Export supported 1080p H.264 edits faster on Apple Silicon. After a caption fix, reuse unchanged sections.' },
-    { name: 'Linked clip controls', detail: 'Resize, crop or adjust the color of a video while its audio stays linked.' },
-    { name: 'Preview your footage', detail: 'Browse your original clips while the first edit is being made.' },
+    { name: 'Creator styles', detail: 'Watch Shorts from eight creators, drop in your clips and add optional notes.' },
+    { name: 'Save a style', detail: 'Paste a YouTube channel, video or Instagram Reel link to study the edit and reuse its style.' },
+    { name: 'Launch videos', detail: 'Give your agent a product link and optional notes to make an editable launch video.' },
   ],
 };
 

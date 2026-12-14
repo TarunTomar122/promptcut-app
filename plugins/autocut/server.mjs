@@ -670,6 +670,22 @@ export default function routes(studio) {
       return transcriptOf(project.path, input);
     },
     'GET /projects/:id/clips': async ({ params }) => ({ clips: await videoClips((await studio.project(params.id)).path) }),
+    'GET /creator-styles': async () => (await import('./creator-styles.mjs')).savedCreators(),
+    'DELETE /creator-styles/:id': async ({ params }) => (await import('./creator-styles.mjs')).removeCreator(params.id),
+    'POST /creator-styles': async ({ req, res }) => {
+      const { studyCreator } = await import('./creator-styles.mjs');
+      const link = (await readJson(req, 8192))?.link;
+      const cancel = new AbortController();
+      const stop = () => cancel.abort();
+      res.once('close', stop);
+      const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(180000)]);
+      try { return await studyCreator(link, { signal }); }
+      catch (err) {
+        if (cancel.signal.aborted) return;
+        if (signal.aborted) throw new HttpError(504, 'Study took too long. Try a direct video link.');
+        throw err;
+      } finally { res.off('close', stop); }
+    },
     'GET /recipes': async () => ({ recipes: RECIPES, looks: LOOKS, lookNames: LOOK_NAMES }),
     /* a template's picture on the home page (templates/<name>.jpg beside this plugin) */
     'GET /templates/:file': async ({ req, params, res }) => {

@@ -1397,6 +1397,22 @@
           "command": "archive-footage",
           "run": "actions.mjs#footage"
         },
+        "destockd": {
+          "title": { "en": "Explore Destockd archive shots" },
+          "description": "Search Destockd with a generic visual description. View the numbered contactSheet, then run with a returned id as query and save true to import that one video and source record. Check archive rights. Leaves the timeline unchanged.",
+          "effects": "write",
+          "input": {
+            "type": "object", "additionalProperties": false, "required": ["query"],
+            "properties": {
+              "query": { "type": "string", "minLength": 1, "maxLength": 380 },
+              "count": { "type": "integer", "minimum": 1, "maximum": 16 },
+              "save": { "type": "boolean" }
+            }
+          },
+          "args": ["query"],
+          "command": "destockd",
+          "run": "actions.mjs#destockd"
+        },
         "footage-dialogue": {
           "title": { "en": "Read the timeline transcript" },
           "description": "Map spoken words on the current edit to clip IDs, timeline and original recording times. Returns the revision, timed transcript and detailed word file with gaps and warnings. Reads speech locally, without editing the timeline.",

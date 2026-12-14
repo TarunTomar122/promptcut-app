@@ -10,6 +10,7 @@
  */
 import * as React from 'react';
 import { ArrowUp, AudioLines, Clapperboard, Copy, Image as ImageIcon, Loader2, Mic, Play, Plus, Scissors, Upload, X } from 'lucide-react';
+import { kindOf, fileKey, type Kind } from '@/lib/home-media';
 import mark from './promptcut-mark.png';
 import { api } from '@/api';
 import { handOffEdit } from '@/lib/edit-request';
@@ -18,6 +19,8 @@ import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
 import { VIDEO_LIBRARY as bundled } from '@/lib/video-library';
 import { LITE_EDIT, projectNameOf, useFootageStart } from './DropStart';
+import { CreativeLaunchDialog } from './HorizonCard';
+import { ShortStyles } from './ShortStyles';
 import { LaunchDialog } from './LaunchStart';
 import { bringIn, ReelDialog } from './ReelStart';
 import styles from './HomeStart.module.css';
@@ -68,15 +71,6 @@ async function getSample(signal: AbortSignal, progress: (percent: number | null)
   return sample;
 }
 
-const VIDEO = /\.(mp4|mov|m4v|mkv|webm|avi|mts|m2ts|hevc|3gp)$/i;
-const PICTURE = /\.(jpe?g|png|webp|heic|heif|gif|tiff?|bmp|avif)$/i;
-const AUDIO = /\.(mp3|m4a|wav|aac|aiff?|flac|ogg|opus)$/i;
-type Kind = 'video' | 'picture' | 'sound';
-/** What a file is, by its type or else its ending. Videos first: an .mp4 song is still offered as a video. */
-const kindOf = (f: File): Kind | null => f.size === 0 ? null
-  : f.type.startsWith('video/') || VIDEO.test(f.name) ? 'video'
-    : f.type.startsWith('image/') || PICTURE.test(f.name) ? 'picture'
-      : f.type.startsWith('audio/') || AUDIO.test(f.name) ? 'sound' : null;
 const isVideo = (f: File) => kindOf(f) === 'video';
 const KIND_LABEL: Record<Kind, string> = { video: 'Video', picture: 'Photo', sound: 'Audio' };
 /** "2 videos, 1 photo, 1 audio file", in the order the kinds first appear. */
@@ -90,7 +84,6 @@ const mmss = (seconds: number) => { const sec = Math.round(seconds); return Math
 /** A project's name from what was asked: its first words, as the home chat names one. */
 const nameFrom = (text: string) => text.replace(/\s+/g, ' ').trim().split(' ').slice(0, 6).join(' ').replace(/[^\p{L}\p{N} '&-]/gu, '').slice(0, 60) || 'New video';
 
-const fileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
 export type HomeSelection = { files: File[]; busy: boolean; brief?: string };
 
 /** Only read frames for visible attachments. Keep one small still per clip, never a row of live players. */
@@ -340,7 +333,7 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
     }
   };
   const [reel, setReel] = React.useState<{ link: string; files: File[] } | null>(null);
-  const [launch, setLaunch] = React.useState<File[] | null>(null);
+  const [launch, setLaunch] = React.useState<{ files: File[]; brief: string; pitch?: boolean } | null>(null);
   const shownBusy = busy ?? cutBusy;
   const working = Boolean(shownBusy);
   React.useLayoutEffect(() => { onSelection({ files, busy: working, brief: text }); }, [files, working, text, onSelection]);
@@ -463,11 +456,11 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
   const auto = !text.trim() && files.length > 0 && !together && !mixed;
   const action = together ? 'Make first cut' : auto ? (starter ? 'Auto cut' : 'Import') : 'Start';
   const shownError = error ?? cutError;
-  const openLaunch = () => {
+  const openPitch = (files: File[], brief: string) => {
     /* Launch takes videos and one picture as the logo: what it leaves out stays here, and is said */
     const left = files.filter(f => kindOf(f) === 'sound').length + Math.max(0, files.filter(f => kindOf(f) === 'picture').length - 1);
     setNotice(left ? `Launch video uses your videos and one photo as the logo. The other ${left === 1 ? 'file stays' : `${left} files stay`} here.` : null);
-    setLaunch(files);
+    setLaunch({files, brief, pitch: true});
   };
 
   return (
@@ -566,7 +559,7 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
           <button type="button" onClick={() => void trySample()} disabled={Boolean(shownBusy)} data-try-sample=""><Play size={14} /> Try a sample video</button>
           {starter && !files.length ? <button type="button" disabled={working} onClick={() => cutPicker.current?.click()}><Scissors size={14} /> Cut a talking head</button> : null}
           {canEdit ? <button type="button" disabled={working} onClick={() => setReel({ link: text.match(/https?:\/\/[^\s]+/i)?.[0] ?? '', files })}><Copy size={14} /> Copy video style</button> : null}
-          {canEdit ? <button type="button" disabled={working} onClick={openLaunch}><Clapperboard size={14} /> Launch video</button> : null}
+          {canEdit ? <button type="button" disabled={working} onClick={() => setLaunch({ files, brief: text })}><Clapperboard size={14} /> Launch video</button> : null}
           <button type="button" disabled={working} onClick={() => { setText(current => [current.trim(), 'Turn this podcast into three short clips with captions'].filter(Boolean).join('\n')); box.current?.focus(); }}><Mic size={14} /> Podcast clips</button>
         </div>
         </div>
@@ -575,7 +568,8 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
         <input ref={cutPicker} type="file" accept="video/*,.promptcut" multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) cutFrom(f); }} />
       </section>
       {reel ? <ReelDialog initialBrief={text} initial={reel.files} initialLink={reel.link} onClose={() => setReel(null)} /> : null}
-      {launch ? <LaunchDialog initialBrief={text} initial={launch} onClose={() => setLaunch(null)} /> : null}
+      {launch?.pitch ? <LaunchDialog initialBrief={launch.brief} initial={launch.files} onClose={() => setLaunch(null)} /> :
+        launch ? <CreativeLaunchDialog initialBrief={launch.brief} initial={launch.files} pitch={openPitch} close={() => setLaunch(null)} /> : null}
     </div>
   );
 }
@@ -595,10 +589,20 @@ function LibraryCover({ item }: { item: LibraryItem }) {
   );
 }
 
-/** The library of videos to copy, under the person's own videos: a video plays in its platform's player, "Copy this style" starts from it. */
+// Keep the old gallery unmounted while Home features creator styles only.
+const showVideoGallery = false;
 export function HomeLibrary({ selection }: { selection: HomeSelection }) {
+  if (!studioHost?.conversations?.startEdit) return null;
+  return (
+    <div className={`${styles.home} ${styles.below}`} data-home-library="" inert={selection.busy}>
+      <ShortStyles initial={selection.files} initialBrief={selection.brief ?? ''} />
+      {showVideoGallery && <VideoGallery selection={selection} />}
+    </div>
+  );
+}
+
+function VideoGallery({ selection }: { selection: HomeSelection }) {
   const library = useLibrary();
-  const canEdit = Boolean(studioHost?.conversations?.startEdit);
   const [reel, setReel] = React.useState<{ link: string; files: File[] } | null>(null);
   const [playing, setPlaying] = React.useState<LibraryItem | null>(null);
   /* every video in one grid, each once; the last tile, a link of their own, fills what the last row leaves */
@@ -613,7 +617,7 @@ export function HomeLibrary({ selection }: { selection: HomeSelection }) {
     const watch = new ResizeObserver(read);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [items.length, canEdit]);
+  }, [items.length]);
   const [link, setLink] = React.useState('');
   const [linkError, setLinkError] = React.useState<string | null>(null);
   const copyLink = () => {
@@ -623,10 +627,9 @@ export function HomeLibrary({ selection }: { selection: HomeSelection }) {
     setLinkError(null);
     setReel({ link: got, files: selection.files });
   };
-  if (!canEdit || !items.length) return null;
   return (
-    <div className={`${styles.home} ${styles.below}`} data-home-library="" inert={selection.busy}>
-        <section className={styles.library} aria-label="Copy a video you love" data-video-library="">
+    <>
+        {(items.length > 0) && <section className={styles.library} aria-label="Copy a video you love" data-video-library="">
           <div className={styles.libHead}>
             <h2>Copy a video you love</h2>
           </div>
@@ -648,7 +651,7 @@ export function HomeLibrary({ selection }: { selection: HomeSelection }) {
               </span>
             </form>
           </div>
-        </section>
+        </section>}
 
       {playing ? (
         <LibraryPlayer
@@ -658,7 +661,7 @@ export function HomeLibrary({ selection }: { selection: HomeSelection }) {
         />
       ) : null}
       {reel ? <ReelDialog initialBrief={selection.brief} initial={reel.files} initialLink={reel.link} onClose={() => setReel(null)} /> : null}
-    </div>
+    </>
   );
 }
 

@@ -167,6 +167,7 @@ async function shot(verb, args, ctx) {
     /** @type {import('./asset-sources.mjs').Source} */
     const source = { provider: post ? 'x-oembed' : 'web', source_url: address, page_url: address, kind: verb };
     let bytes;
+    let pageInfo;
     if (post) {
       const oembed = await readPost(address, capture.signal);
       const postText = await page.evaluate((html) => {
@@ -211,10 +212,17 @@ async function shot(verb, args, ctx) {
       await page.waitForLoadState('load', { timeout: 5000 }).catch(() => {});
       /* pages that reveal their content with scripts (fade-ins on scroll, hydration): settled before the shot */
       await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
-      await page.evaluate(async () => {
+      // Don't scroll a viewport capture away from the product (or its URL fragment).
+      // Prime offscreen media for full-page captures only. Smooth scrolling can take
+      // longer than the capture itself, so explicitly restore the starting position.
+      if (args.full) await page.evaluate(async () => {
+        const top = window.scrollY, left = window.scrollX;
         const tall = Math.min(4000, document.documentElement.scrollHeight);
-        for (let y = 0; y < tall; y += 600) { window.scrollTo(0, y); await new Promise((done) => setTimeout(done, 120)); }
-        window.scrollTo(0, 0);
+        for (let y = 0; y < tall; y += 600) {
+          window.scrollTo({ top: y, behavior: 'instant' });
+          await new Promise((done) => setTimeout(done, 120));
+        }
+        window.scrollTo({ top, left, behavior: 'instant' });
       }).catch(() => {});
       await page.waitForTimeout(1500);
       /* any other cookie or consent popup, hidden (never answered): a fixed box that speaks of cookies or consent */
@@ -231,6 +239,12 @@ async function shot(verb, args, ctx) {
       await page.addStyleTag({ content: '#onetrust-banner-sdk, #onetrust-pc-sdk, .onetrust-pc-dark-filter, #CybotCookiebotDialog, #CybotCookiebotDialogBodyUnderlay, #didomi-host, .qc-cmp2-container { display: none !important }' }).catch(() => {});
       source.page_url = publicUrl(page.url()).href;
       source.title = await page.title();
+      // Keep untrusted page copy separate from the project and the user's instructions.
+      pageInfo = await page.evaluate(() => ({
+        title: document.title.slice(0, 180),
+        description: document.querySelector('meta[name="description"]')?.getAttribute('content')?.slice(0, 500),
+        visibleText: document.body.innerText.trim().slice(0, 2400),
+      }));
       if (typeof args['scroll-to'] === 'string') await page.getByText(args['scroll-to']).first().scrollIntoViewIfNeeded();
       const target = typeof args.selector === 'string' ? page.locator(args.selector).first() : null;
       const width = Number(args.width ?? 1440);
@@ -243,7 +257,7 @@ async function shot(verb, args, ctx) {
     const path = landing('image', args.out ?? freshAssetName(source.title || new URL(address).hostname), 'png');
     const size = imageSize(bytes);
     return { files: [{ path, bytes, source }], index: [{ src: path, kind: 'image', ...size }],
-      receipt: { provider: source.provider, images: [{ src: path, ...size, bytes: bytes.length, page: publicSourceUrl(source.page_url) }] } };
+      receipt: { provider: source.provider, ...(pageInfo ? { untrustedPageContent: pageInfo } : {}), images: [{ src: path, ...size, bytes: bytes.length, page: publicSourceUrl(source.page_url) }] } };
   } catch (error) {
     capture.signal.throwIfAborted();
     throw error;

@@ -5,6 +5,7 @@
  * Kept on this Mac: the sessions per project folder (lib/local-sessions), each turn and what the agent did in it
  * (lib/local-agent-run's saved turns).
  */
+import { shortBrief } from './lib/short-brief';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { navigationSessions } from '../../src/session-navigation.mjs';
@@ -1014,9 +1015,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     } as Turn;
     if (shown) setTurns((list) => mergeAssetLists([started], list));
     /* the conversation is named by the words: a reference reads as its name there, not as "[1: name]" */
-    const title = instruction.startsWith('Adapt this reference to my footage. Keep the timeline editable.\n') ? 'Copy style · ' + project.name
+    const title = shortBrief(instruction)?.title ?? (instruction.startsWith('Adapt this reference to my footage. Keep the timeline editable.\n') ? 'Copy style · ' + project.name
       : instruction.startsWith('Edit a launch film from my product story and keep it editable on the timeline.\n') ? 'Launch video · ' + project.name
-      : instruction.replace(/\[\d+: ([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80);
+      : instruction.replace(/\[\d+: ([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 80));
     /* the agent and the model and effort it ran on, kept on the conversation: it goes on with them when opened again.
        A turn the agent started by itself keeps no options: the person chose none there */
     /* one archived, talked in again, is back on the list */

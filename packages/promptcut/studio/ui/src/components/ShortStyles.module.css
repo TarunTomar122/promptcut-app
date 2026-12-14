@@ -1,0 +1,82 @@
+/* The creator grid lives in Home's inline-size container. */
+.shorts { margin-bottom: 40px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-bottom: 16px; }
+.head h2 { margin: 0; line-height: 28px; font-family: var(--font-display); font-weight: 400; font-size: 24px; letter-spacing: -0.005em; color: var(--text); }
+
+.row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px 16px; align-items: start; }
+@container (max-width: 1010px) { .row { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (max-width: 785px) { .row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 560px) { .row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 10px; } }
+@container (max-width: 395px) { .add { grid-column: 1 / -1; } }
+.card {
+  width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: transparent;
+  text-align: left; cursor: pointer; color: var(--text); font: inherit;  outline: none;
+}
+.cover {
+  position: relative; display: block; aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; isolation: isolate;
+  background: var(--bg-field); box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / .06);
+  transition: transform .25s cubic-bezier(.2, .7, .2, 1), box-shadow .25s;
+}
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.play { display: grid; place-items: center; position: absolute; right: 9px; top: 9px; border-radius: 50%; width: 24px; height: 24px; background: #111b; color: white; }
+.line { font-size: 12px; color: var(--text-muted); margin-top: -5px; padding: 0 2px; }
+.card:hover .cover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--border-strong), 0 10px 24px rgb(0 0 0 / .16); }
+.card:focus-visible .cover { box-shadow: 0 0 0 2px var(--bg-app, var(--bg-raised)), 0 0 0 4px var(--accent); }
+.name { max-width: 100%; padding: 0 2px; font-size: 13px; font-weight: 500; line-height: 1.3; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* no poster yet, or it failed: the style's own name on a quiet tint */
+.cover[data-missing] { display: flex; align-items: flex-end; background: #d2def2; color: #19263c; }
+.card:nth-child(3n+2) .cover[data-missing] { background: #f1d9c9; color: #492c20; }
+.card:nth-child(3n+3) .cover[data-missing] { background: #d7e5da; color: #1e3e33; }
+.fallback { padding: 0 10% 12%; font-family: var(--font-display); font-size: 22px; line-height: 1.05; text-wrap: balance; }
+
+@container (max-width: 520px) {
+  .shorts { margin-bottom: 32px; }
+
+}
+@media (prefers-reduced-motion: reduce) {
+  .cover { transition: none; }
+  .card:hover .cover { transform: none; }
+}
+.add {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  gap: 10px; align-self: stretch; margin-bottom: 42px; min-width: 0; padding: clamp(12px, 1.6cqw, 24px);
+  border-radius: 14px; border: 1px dashed var(--border-strong); background: var(--bg-field);
+  font-size: 12px; color: var(--text-muted); line-height: 1.45;
+}
+.add[data-over] { border-color: var(--accent); background: var(--accent-soft); }
+.add h3 { color: var(--text); font: 400 23px/1.1 var(--font-display); }
+.add p, .add h3 { margin: 0; }
+.add input { background: var(--bg-raised); color: var(--text); font: inherit; padding: 9px; width: 100%; min-width: 0; border-radius: 8px; border: 1px solid var(--border); }
+.add button, .confirm button { color: var(--on-primary); background: var(--primary); border: 0; border-radius: 8px; padding: 9px 12px; cursor: pointer; font-weight: 500; }
+.add button:disabled { opacity: .45; cursor: default; }
+.add [role=status] { display: flex; align-items: center; gap: 6px; }
+.add [role=status] svg { animation: spin 1s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.shorts [role=alert] { color: var(--err); overflow-wrap: anywhere; }
+.saved { position: relative; min-width: 0; }
+.remove { position: absolute; left: 9px; top: 9px; display: grid; place-items: center; width: 26px; height: 26px; background: #111b; border: none; border-radius: 50%; cursor: pointer; color: white; }
+.remove:hover { background: #111; }
+.confirm { position: absolute; inset: 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px; color: var(--text); background: var(--bg-raised); border: 1px solid var(--border); border-radius: 12px; padding: 12px; font-size: 13px; }
+.confirm span { width: 100%; }
+.confirm button:first-of-type { color: var(--text); background: var(--bg-field); }
+
+/* Let the link form use the remainder of the last row. */
+@container (width > 1010px) {
+  .add:nth-child(5n+4) { grid-column: span 2; }
+  .add:nth-child(5n+3) { grid-column: span 3; }
+  .add:nth-child(5n+2) { grid-column: span 4; }
+  .add:nth-child(5n+1) { grid-column: 1 / -1; }
+}
+@container (785px < width <= 1010px) {
+  .add:nth-child(4n+1) { grid-column: 1 / -1; }
+  .add:nth-child(4n+2) { grid-column: span 3; }
+  .add:nth-child(4n+3) { grid-column: span 2; }
+}
+@container (560px < width <= 785px) {
+  .add:nth-child(3n+1) { grid-column: 1 / -1; }
+  .add:nth-child(3n+2) { grid-column: span 2; }
+}
+@container (width <= 560px) {
+  .add:nth-child(odd) { grid-column: 1 / -1; }
+}
