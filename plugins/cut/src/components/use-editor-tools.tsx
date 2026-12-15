@@ -5,6 +5,7 @@
  * here; the edits go through the page's own edit, one write and one undo step each.
  */
 import * as React from 'react';
+import { brollContext } from '../lib/broll-request';
 import { AudioLines, HardDriveUpload, Replace, Snowflake } from 'lucide-react';
 
 import { useKeyHint, useT } from 'promptcut/studio/react';
@@ -168,7 +169,7 @@ export function useEditorTools({
       const details = savedPlan ? ` Saved plan: ${savedPlan}` : '';
       chat.ask?.({
         text: idea ? `Make B-roll for this section. ${idea}` : 'Make B-roll for this section.',
-        context: `Keep edits inside this section. Look at the surrounding edit and time it to the words. You can use my footage, search for images, videos or GIFs, capture public web pages, or create your own animation or explainer.${hint}${details}`,
+        context: `${brollContext} You can use my footage, search for images, videos or GIFs, capture public web pages, or create your own animation or explainer.${hint}${details}`,
         refs: [ref], send: true,
       });
     } : undefined,

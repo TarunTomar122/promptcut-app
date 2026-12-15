@@ -15,9 +15,9 @@ test('every included effect previews and can replace another at the same cue wit
   const file = join(root, 'film.html');
   await writeFile(file, filmHtml({ tracks: [{ clips: [{id:'screen', src:'still.png', at:0, time:[0,8]}] }] }));
   const catalog = (await soundChoices(root)).items.filter(i => i.id.startsWith('sfx/'));
-  assert.ok(catalog.length >= 23);
+  assert.ok(catalog.length >= 33);
   const ids = catalog.map(i=>i.id);
-  for (const id of ['mouse-click','typing','bubble','airy-whoosh']) assert.ok(ids.includes('sfx/'+id));
+  for (const id of ['mouse-click','typing','bubble','airy-whoosh','paper-rip','camera-shutter-snap','mechanical-latch-light','impact-medium-soft','foley-paper-slide']) assert.ok(ids.includes('sfx/'+id));
   const placed = await sfx(root, {id:'sfx/airy-whoosh', at:3});
   const peak = (await inspect(root,{track:2})).peak;
   assert.ok(Math.abs(peak + 16) < 0.6, String(peak));

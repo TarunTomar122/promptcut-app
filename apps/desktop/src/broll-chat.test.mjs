@@ -327,3 +327,44 @@ test('a group of cutaways stays editable in Chat after selecting, clearing and r
   assert.equal(await readFile(join(root, 'film.html'), 'utf8'), film);
   assert.deepEqual(errors, []);
 });
+
+test('a timeline clip sends a bounded B-roll request with the chosen sound policy', options, async t => {
+  const { page, open, root, errors } = await chatWindow(t);
+  const { execFileSync } = await import('node:child_process');
+  await mkdir(join(root,'assets'), { recursive:true });
+  execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','testsrc2=s=180x320:r=15:d=8','-c:v','libx264',join(root,'assets','test.mp4')]);
+  await writeFile(join(root,'film.html'), filmHtml({ stage:{w:720,h:1280}, tracks:[{clips:[
+    {id:'take',src:'assets/test.mp4',at:1,time:[2,7]}
+  ]}]}));
+  await open();
+  const clip = page.locator('[data-block-kind="video"]').first();
+  await clip.waitFor({state:'visible'});
+  for (const [i, label] of ['Picture only','With sound effects'].entries()) {
+    await page.locator('[data-chat-style]').waitFor(); await clip.click({ button:'right',position:{x:50,y:20} });
+    await page.getByText('Make B-roll',{exact:true}).last().hover();
+    await page.getByText(label,{exact:true}).last().click();
+    await page.waitForFunction(n=>window.sent.length === n, i+1);
+    const text = await page.evaluate(() => window.sent.at(-1).text);
+    assert.match(text, i === 0 ? /Picture only/ : /with subtle sound effects/);
+    assert.match(text, /broll-animation/);
+    assert.match(text, /Keep edits inside this section/);
+    assert.match(text, /film\.html#t=1,6.*keep edits inside this section/);
+  }
+  await page.waitForTimeout(450);
+  const ruler = page.locator('[role=slider][data-zoom-layer=content]').first();
+  const box = await ruler.boundingBox(), block = await clip.boundingBox();
+  const y = box.y + box.height/2;
+  await page.mouse.move(block.x+block.width*.2,y);
+  await page.mouse.down();
+  await page.mouse.move(block.x+block.width*.6,y,{steps:8});
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await page.mouse.click(block.x+block.width*.4, y, {button:'right'});
+  await page.getByText('Make B-roll for range',{exact:true}).last().hover();
+  await page.getByText('Picture only',{exact:true}).last().click();
+  await page.waitForFunction(()=>window.sent.length === 3);
+  const text = await page.evaluate(()=>window.sent.at(-1).text);
+  const [,start,end] = text.match(/film\.html#t=([\d.]+),([\d.]+)/);
+  assert.ok(Math.abs(Number(start)-2)<.1 && Math.abs(Number(end)-4)<.1, text);
+  assert.deepEqual(errors,[]);
+});

@@ -599,6 +599,73 @@
           "command": "broll-words",
           "run": "actions.mjs#brollWords"
         },
+        "broll-scene": {
+          "title": {
+            "en": "Prepare an original B-roll scene"
+          },
+          "description": "Create an editable HTML canvas page for a specific moment without modifying the timeline. Includes local word offsets, optional cropped or keyed project frames, and seekable drawing helpers. Design draw() for the story before placing the page with broll-add. Frame at is in source seconds. crop is [x,y,width,height] in percent. See broll-animation.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "number",
+                "minimum": 0
+              },
+              "to": {
+                "type": "number",
+                "minimum": 0
+              },
+              "frames": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "crop": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "minItems": 4,
+                      "maxItems": 4
+                    },
+                    "key": {
+                      "type": "string",
+                      "description": "Background RGB to make transparent, six hex digits"
+                    }
+                  },
+                  "required": [
+                    "file"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 12
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "args": [
+            "from",
+            "to"
+          ],
+          "command": "broll-scene",
+          "run": "actions.mjs#brollScene"
+        },
         "broll-add": {
           "title": {
             "en": "Add timed B-roll"

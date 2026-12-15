@@ -1,11 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.21',
-  title: 'Faster editing and exports',
+  version: '0.5.22',
+  title: 'B-roll for the moment',
   features: [
-    { name: 'Large projects', detail: 'Open busy timelines faster and drag groups of clips more smoothly.' },
-    { name: 'Captions', detail: 'Reuse speech recognition when Auto Cut and captions hear the same audio.' },
-    { name: 'Mac exports', detail: 'Start encoding sooner and save unchanged exports again in a fraction of a second.' },
+    { name: 'From the timeline', detail: 'Right-click a video clip or a marked range and choose Make B-roll.' },
+    { name: 'Made for your footage', detail: 'Your agent can use frames from your clips and time a reveal to speech or action.' },
+    { name: 'Sound effects', detail: 'Choose Picture only or With sound effects. Adjust the sound on its own track.' },
   ],
 };
 

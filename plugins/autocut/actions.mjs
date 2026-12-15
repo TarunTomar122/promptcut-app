@@ -5,6 +5,7 @@ import { projectAround } from 'promptcut/kernel/project-folder';
 import { applyModules, getModules, inspectPlan } from './edit.mjs';
 import { importLook } from './layers.mjs';
 import { selectedDirection, directionNote } from 'promptcut/kernel/broll-direction';
+import { prepareScene } from './broll-scene.mjs';
 import { changeBroll } from './broll.mjs';
 import { wordsForRange } from './broll-words.mjs';
 import { findSpots } from './spots.mjs';
@@ -74,6 +75,10 @@ function brollAction(run) {
   });
 }
 
+export const brollScene = (input, context) => action(() => {
+  if (!context.project) throw new HttpError(400, 'Run this from the film project.');
+  return prepareScene(context.project, input, { signal: context.signal ?? context.studio?.signal });
+});
 export const brollWords = brollAction((root, input) => wordsForRange(root, input));
 export const brollAdd = brollAction((root, input, options) => changeBroll(root, input, 'add', options));
 export const brollReplace = brollAction((root, input, options) => changeBroll(root, input, 'replace', options));

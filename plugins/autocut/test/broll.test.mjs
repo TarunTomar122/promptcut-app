@@ -59,7 +59,7 @@ test('word marks map trimmed, sped-up footage to film time and the MCP verb read
   const replies = stdout.trim().split('\n').map(JSON.parse);
   assert.deepEqual(JSON.parse(replies.find(({ id }) => id === 2).result.content[0].text), expected);
   assert.deepEqual(replies.find(({ id }) => id === 1).result.tools.filter(({ name }) => name.startsWith('autocut_broll-'))
-    .map(({ name }) => name).sort(), ['autocut_broll-add', 'autocut_broll-remove', 'autocut_broll-replace', 'autocut_broll-words']);
+    .map(({ name }) => name).sort(), ['autocut_broll-add', 'autocut_broll-remove', 'autocut_broll-replace', 'autocut_broll-scene', 'autocut_broll-words']);
 });
 
 test('acquire, compose, dedupe, replace and remove keep the video and source provenance', async (t) => {

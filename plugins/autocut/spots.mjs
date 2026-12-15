@@ -87,7 +87,7 @@ export function spotPrompt(sentences, duration, max, context = '') {
   const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
   return `Where would B-roll add something to this video? Read the whole transcript for context and suggest what the viewer could see. Leave the original picture alone wherever it works best.
 
-The editor can use project footage, search the web for images, video or GIFs, capture public pages and posts, or build original animations and visual explanations. Choose freely.
+The editor can use project footage, search the web for images, video or GIFs, capture public pages and posts, or build original animations and visual explanations. Choose freely. Find the part the camera leaves to the imagination. Give each idea a concrete shot, the word or action that changes it and a reason to return to the footage. For a comparison, describe how to put both events on the same clock. For an invisible process, bring the viewer inside it. Vary the approach. Skip generic noun illustrations and caption repeats. Never assume a particular asset exists. Keep each idea concise, in the speaker’s language.
 
 Video length ${mmss(duration)}. ${context ? context + '. ' : ''}Numbered sentences with start times:
 ${sentences.map((s, i) => `[${i}] (${mmss(s.start)}) ${s.text}`).join('\n')}

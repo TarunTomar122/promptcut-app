@@ -114,6 +114,7 @@ import { FilmInspector, type ManySpeed } from './FilmInspector';
 import { Timeline, timelineFitHeight, timelineMinimumHeight, type ClipLanes, type TimelineCommands, type TimelineHistory } from './Timeline';
 import { AddedTabs, InspectorAsk, type AddedTab } from './InspectorWorkspace';
 import { trackHeightsOf } from '../lib/track-heights';
+import { brollRequest } from '../lib/broll-request';
 import { useEditorTools } from './use-editor-tools';
 import { trackFlagStep, type SessionTimeline } from './OperationHistory';
 import { FilmFullscreenBar, useFullscreenKeys } from './FilmFullscreenBar';
@@ -3069,9 +3070,6 @@ export function ProjectView({ projectId, onProject }: {
     id: 'retime-film', label: t('plugin.cut.retime.open'), icon: <Gauge size={14} />, shortcut: keyHint('speed'), onSelect: openRetime,
   } : undefined), [filmHasClips, t, keyHint, openRetime]);
   const toolsRulerMenu = tools.timeline.rulerMenu;
-  const timelineRulerMenu = React.useCallback((atMs: number): ContextMenuEntry[] => (
-    timelineFilmItem ? [...toolsRulerMenu(atMs), { id: 'film-sep', separator: true }, timelineFilmItem] : toolsRulerMenu(atMs)
-  ), [toolsRulerMenu, timelineFilmItem]);
   /* the sound's meters beside the time: there until hidden, in Studio; in Promptcut's app not there until asked for
      (a right click on the time, or the timeline's own menu, shows them), so the bar is the time and the transport */
   const [showMeters, setShowMeters] = React.useState(() => {
@@ -4336,14 +4334,42 @@ export function ProjectView({ projectId, onProject }: {
     { id: 'copy-attrs', label: t('plugin.cut.clipAttrs.copy'), icon: <ClipboardCopy size={14} />, shortcut: keyHint('copy-attrs'), disabled: blocks.length !== 1, onSelect: () => copyAttrs(blocks) },
     { id: 'paste-attrs', label: t('plugin.cut.clipAttrs.pasteMenu'), icon: <ClipboardPaste size={14} />, shortcut: keyHint('paste-attrs'), disabled: !copiedAttrs, hint: t('plugin.cut.clipAttrs.nothing'), onSelect: () => askPasteAttrs(blocks) },
   ];
+  const askForBroll = studioChat.ask;
+  const brollMenu = React.useCallback((range: FilmRange, marked: boolean): ContextMenuEntry[] => {
+    if (!hasDirections || !askForBroll || range.endMs - range.startMs < 100) return [];
+    const make = (sound: boolean) => {
+      pauseRef.current();
+      const ref = rangeRef(projectId, range, blocksRef.current, true);
+      askForBroll({ ...brollRequest(sound), refs: [filmReference(ref, stageRef.current)] });
+    };
+    return [{
+      id: 'make-broll', label: marked ? 'Make B-roll for range' : 'Make B-roll', icon: <Layers size={14} />,
+      submenu: [
+        { id: 'make-broll-picture', label: 'Picture only', onSelect: () => make(false) },
+        { id: 'make-broll-sound', label: 'With sound effects', onSelect: () => make(true) },
+      ],
+    }];
+  }, [hasDirections, askForBroll, projectId]);
+  const timelineRulerMenu = React.useCallback((atMs: number): ContextMenuEntry[] => {
+    const items = toolsRulerMenu(atMs);
+    const extra = markedRange ? brollMenu(markedRange, true) : [];
+    return [...extra, ...items, ...(timelineFilmItem ? [{ id: 'film-sep', separator: true as const }, timelineFilmItem] : [])];
+  }, [toolsRulerMenu, timelineFilmItem, markedRange, brollMenu]);
   const timelineMenuExtra = React.useCallback((blocks: readonly TimelineBlock[], clicked?: TimelineBlock) => {
     if (!blocks.length) return [];
     const lead = referEntry(() => blocks.map(refOfBlock));
+    // Linked audio often comes along for the ride. Bound the request to the picture.
+    const pictures = blocks.filter(b => b.kind === 'video' && b.clipId && !b.cue);
+    if (pictures.length === 1) {
+      const picture = pictures[0]!;
+      const inside = markedRange && markedRange.startMs < picture.endMs && markedRange.endMs > picture.startMs;
+      lead.push(...brollMenu(inside ? markedRange : picture, Boolean(inside)));
+    }
     if (clicked && compoundFolder(clicked.src)) {
       lead.push({ id: 'enter-compound', label: t('plugin.cut.timeline.menuEnterCompound'), icon: <FolderOpen size={14} />, onSelect: () => enterCompound(clicked) });
     }
     return menuGroups(lead, menuGroups(menuGroups(saveEntry(blocks), tools.menuExtra(blocks)), attrsEntries(blocks)));
-  }, [t, keyHint, tools.menuExtra, copiedAttrs, copyAttrs, askPasteAttrs, saveBlocks, enterCompound, hasDirections]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [brollMenu, markedRange, t, keyHint, tools.menuExtra, copiedAttrs, copyAttrs, askPasteAttrs, saveBlocks, enterCompound, hasDirections]); // eslint-disable-line react-hooks/exhaustive-deps
   const trackMenuExtra = React.useCallback((track: TimelineTrack) => {
     const docIndex = track.docIndex;
     const refer = docIndex == null || !refChat.refer ? [] : referEntry(() => { const ref = trackRef(tracksRef.current, docIndex); return ref ? [ref] : []; }, false);

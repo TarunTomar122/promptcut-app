@@ -104,7 +104,7 @@ export function searchAhead(staged, { signal, get = runGet, limit = 8_000 } = {}
   };
 }
 
-async function inspectAsset(root, path, motionAllowed, signal) {
+export async function brollSource(root, path, motionAllowed) {
   if (!/^assets\/(?!\.)[^\\?#]+$/iu.test(path) || (!STILL.test(path) && !(motionAllowed && MOVING.test(path)))) {
     throw new HttpError(400, `Choose a compatible image or licensed MP4/MOV/WebM under assets/: ${path}`);
   }
@@ -122,6 +122,11 @@ async function inspectAsset(root, path, motionAllowed, signal) {
   if (source?.license === 'unknown' && !['web-shot', 'post-shot', 'screenshot', 'browser-screenshot'].includes(source.kind)) {
     throw new HttpError(400, 'The web asset needs a recorded licence before placing it.');
   }
+  return { file, source };
+}
+
+async function inspectAsset(root, path, motionAllowed, signal) {
+  const { file, source } = await brollSource(root, path, motionAllowed);
   const content = createHash('sha256');
   if (MOVING.test(path)) {
     for await (const chunk of createReadStream(file, { signal })) content.update(chunk);
@@ -330,7 +335,9 @@ export async function makeBrollClips(root, value, plan, { signal, get = runGet, 
       let viewport;
       try {
         const { buffer, bytesRead } = await handle.read(Buffer.alloc(64 * 1024));
-        viewport = (await library('film')).pageViewport(buffer.toString('utf8', 0, bytesRead));
+        const head = buffer.toString('utf8', 0, bytesRead);
+        if (head.includes('/* pc-unfinished-scene */')) throw new HttpError(400, 'Replace the scene contact sheet with your shot in draw() before inserting.');
+        viewport = (await library('film')).pageViewport(head);
       } finally { await handle.close(); }
       prepared.push({ shot, page: path, viewport, records: [], keys: addKeys([hash(`page ${path}`)]) });
       continue;

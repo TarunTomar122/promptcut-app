@@ -129,7 +129,25 @@ export async function sfxLibrary(root = null) {
     title: name.replaceAll('-', ' '), peak: -18,
     source: { provider: 'bundled', kind: 'audio', title: name, author: 'Promptcut', license: 'CC0-1.0', license_url: CC0 },
   }));
-  return [...local, ...(root ? await foundSounds(root) : []), ...bundled, ...original];
+  // Physical actions for editorial cutaways. Keep them independently placeable.
+  const foley = [
+    ['impact-deep-soft', 'sounds/sfx-kit/impacts/impact-deep-soft.wav', 'SFX Kit'],
+    ['impact-medium-soft', 'sounds/sfx-kit/impacts/impact-medium-soft.wav', 'SFX Kit'],
+    ['mechanical-latch-light', 'sounds/sfx-kit/mechanical/mechanical-latch-light.wav', 'SFX Kit'],
+    ['mechanical-lock-light', 'sounds/sfx-kit/mechanical/mechanical-lock-light.wav', 'SFX Kit'],
+    ['mechanical-slider-heavy', 'sounds/sfx-kit/mechanical/mechanical-slider-heavy.wav', 'SFX Kit'],
+    ['camera-shutter-snap', 'sounds/soundkit/sfx/camera-shutter-snap.wav', 'SoundKit'],
+    ['fast-cloth-whoosh', 'sounds/soundkit/sfx/fast-cloth-whoosh.wav', 'SoundKit'],
+    ['paper-rip', 'sounds/soundkit/sfx/paper-rip.wav', 'SoundKit'],
+    ['quick-air-whoosh', 'sounds/soundkit/sfx/quick-air-whoosh.wav', 'SoundKit'],
+    ['foley-paper-slide', 'sounds/sfx-kit/foley/foley-paper-slide.wav', 'SFX Kit'],
+  ].map(([name, path, author]) => ({
+    id: 'sfx/' + name, file: join(builtInRoot(), 'sfx', name + '.wav'),
+    title: name.replaceAll('-', ' '), shutter: name === 'camera-shutter-snap',
+    source: { provider: 'bundled', kind: 'audio', title: name, author, license: 'CC0-1.0', license_url: CC0,
+      source_url: 'https://github.com/Robj1925/free-sfx-library/blob/main/' + path },
+  }));
+  return [...local, ...(root ? await foundSounds(root) : []), ...bundled, ...original, ...foley];
 }
 
 export async function musicCandidates({ id, mood, energy, length, limit = 8 }) {
