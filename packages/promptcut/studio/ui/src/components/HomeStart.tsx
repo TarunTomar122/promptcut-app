@@ -307,6 +307,14 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
     try { if (await startCut(videos)) setFiles([]); }
     finally { lock.current = false; }
   };
+  /* the footage opened in the editor as it is: on the timeline, nothing cut and no agent asked */
+  const openFrom = async (videos: File[]) => {
+    if (lock.current) return;
+    lock.current = true;
+    setError(null); setNotice(null);
+    try { if (await startCut(videos, undefined, { open: true })) setFiles([]); }
+    finally { lock.current = false; }
+  };
   const [download, setDownload] = React.useState<AbortController | null>(null);
   React.useEffect(() => () => download?.abort(), [download]);
   /* no video of their own to hand: the sample, cut as a dropped one is */
@@ -455,6 +463,8 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
 
   const auto = !text.trim() && files.length > 0 && !together && !mixed;
   const action = together ? 'Make first cut' : auto ? (starter ? 'Auto cut' : 'Import') : 'Start';
+  /* videos alone and nothing asked: they can be opened as they are, to edit by hand */
+  const plain = Boolean(starter) && !text.trim() && videoCount > 0 && !mixed;
   const shownError = error ?? cutError;
   const openPitch = (files: File[], brief: string) => {
     /* Launch takes videos and one picture as the logo: what it leaves out stays here, and is said */
@@ -541,6 +551,9 @@ export function HomeStart({ returning = false, onSelection }: { returning?: bool
             <button type="button" className={styles.attach} disabled={working} aria-label="Add footage" title="Add videos, photos or audio" onClick={() => filePicker.current?.click()}><Plus size={16} />Add footage</button>
             <span className={styles.promptNote} role="status">{shownBusy ?? (together ? (mixed ? `All ${files.length} files · ${countOf(files)}` : `All ${files.length} clips`) : auto && starter ? (files.length === 1 ? 'Cut this video' : 'Cut the main clip only') : files.length && text.trim() ? 'Edit with AI · ' + (mixed ? countOf(files) : files.length + (files.length === 1 ? ' clip' : ' clips')) : needsBrief ? `${countOf(files)} · describe your video` : files.length ? `${countOf(files)} added` : '')}</span>
             {download && busy ? <button type="button" className={styles.cancel} onClick={() => download.abort()}>Cancel</button> : null}
+            {plain && !working ? <button type="button" className={styles.openPlain} data-open-plain=""
+              title={files.length > 1 ? 'Open in the editor without cutting. The first clip goes on the timeline, the others in Media.' : 'Open in the editor without cutting'}
+              onClick={() => void openFrom(files)}>Just open it</button> : null}
             <button type="submit" className={styles.send} aria-label={action} data-action={(auto || together) && !working || undefined} disabled={Boolean(shownBusy) || (!text.trim() && !files.length) || needsBrief}>
               {shownBusy ? <Loader2 size={16} className={styles.spin} /> : together ? <>{action}<ArrowUp size={15} /></> : auto ? <>{starter ? <Scissors size={14} /> : <Upload size={14} />}{action}</> : <ArrowUp size={16} strokeWidth={2.4} />}
             </button>

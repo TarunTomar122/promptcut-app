@@ -709,8 +709,15 @@ export default function routes(studio) {
       const project = await studio.project(params.id);
       const body = await readJson(req);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.');
-      const { requestId = randomUUID(), recipe, overrides, ...rest } = body;
+      const { requestId = randomUUID(), recipe, overrides, place, ...rest } = body;
       if (typeof requestId !== 'string' || !requestId || requestId.length > 120) throw new HttpError(400, 'Invalid requestId.');
+      /* opened without a cut (the start's "Just open it"): the footage on the empty timeline, whole, and nothing run.
+         `placed` false: the film had something on it already, left as it was */
+      if (place === true) {
+        if (typeof rest.source !== 'string' || !rest.source || rest.source.length > 4096) throw new HttpError(400, 'Expected the footage to place.');
+        rejectWhileRunning(project.path, 'placing footage');
+        return serialize(project.path, async () => ({ placed: Boolean(await placeSource(project.path, rest.source)) }));
+      }
       const known = typeof recipe === 'string' && Object.hasOwn(RECIPES, recipe) ? RECIPES[recipe] : null;
       let modules = rest.modules ?? (known ? structuredClone(known.modules) : undefined);
       /* an edit carried over (Lite's .promptcut file, DropStart): its choices over the recipe's, a module at a time */

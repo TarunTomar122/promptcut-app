@@ -67,7 +67,8 @@ export function useFootageStart() {
   /* one start at a time, whatever the person does meanwhile (a second drop, the picker again) */
   const lock = React.useRef(false);
 
-  const start = async (files: File[], template?: string) => {
+  /* `open`: the footage on the timeline as it is, nothing cut or run (the start's "Just open it") */
+  const start = async (files: File[], template?: string, how?: { open?: boolean }) => {
     if (lock.current) return;
     setSavedProject(null);
     const videos = files.filter((f) => (f.type.startsWith('video/') || VIDEO.test(f.name)) && f.size > 0);
@@ -78,7 +79,8 @@ export function useFootageStart() {
     }
     /* held from here: a second drop while the Lite file is read must not start a second project */
     lock.current = true;
-    const overrides = carried && !template ? await liteOverrides(carried) : null;
+    const open = how?.open === true;
+    const overrides = carried && !template && !open ? await liteOverrides(carried) : null;
     setError(null); setNote(null);
     const first = videos[0]!;
     const name = projectNameOf(first);
@@ -93,13 +95,17 @@ export function useFootageStart() {
       imported = true;
       const recipe = template ?? read(RECIPE_KEY) ?? 'x-edit';
       const startAt = starter?.footageStart ? route(starter.footageStart.start, project.id) : null;
-      if (startAt) {
+      if (startAt && open) {
+        setBusy('Opening…');
+        await call(startAt, { method: 'POST', json: { source: landed[0], place: true } });
+      } else if (startAt) {
         setBusy('Starting the cut…');
         const own = template ? undefined : ownRecipes()[recipe];
         await call(startAt, { method: 'POST', json: { source: landed[0], ...(own?.modules ? { modules: own.modules } : { recipe }), ...(overrides ? { overrides } : {}) } });
       }
-      if (landed.length > 1) setNote(`The first clip is being cut; the other ${landed.length - 1} are in the project's Media.`);
-      if (startAt) showModulesNext(project.id);
+      if (landed.length > 1) setNote(`The first clip is ${open ? 'on the timeline' : 'being cut'}; the other ${landed.length - 1} are in the project's Media.`);
+      /* cut, or one clip opened: its Auto panel (each step a click). Several opened: Media, where the others are */
+      if (startAt && !(open && landed.length > 1)) showModulesNext(project.id);
       openProject(project.id);
       return true;
     } catch (e) {

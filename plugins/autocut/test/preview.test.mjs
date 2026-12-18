@@ -402,3 +402,19 @@ test('a late Home request cannot start a cut over a populated timeline', async (
   assert.equal((await film.readProjectFilm(root)).rev, before.rev);
   assert.equal((await call('GET', 'modules')).running, null);
 });
+
+test('Start asked only to place puts the whole clip on an empty timeline and runs nothing; a populated one is left alone', async (t) => {
+  const root = await fixture(t, [], true);
+  const { call } = await api(root);
+  assert.deepEqual(await call('POST', 'start', { source, place: true }), { placed: true });
+  const placed = await film.readProjectFilm(root);
+  const clips = placed.value.tracks.flatMap((track) => track.clips);
+  assert.equal(clips.length, 1);
+  assert.equal(clips[0].src, source);
+  assert.equal(clips[0].time, undefined, 'no part of it picked');
+  assert.equal((await call('GET', 'modules')).running, null);
+  /* asked again (a second window, a retry): nothing changes */
+  assert.deepEqual(await call('POST', 'start', { source, place: true }), { placed: false });
+  assert.equal((await film.readProjectFilm(root)).rev, placed.rev);
+  await assert.rejects(call('POST', 'start', { place: true }), { status: 400 });
+});
