@@ -27,8 +27,10 @@ export function keyMaker(helper, source) {
   };
   return (manifest, plates) => hash(settingsOf({
     encoder, source, ...manifest,
-    clips:manifest.clips.map(c => c.grade ? {...c,grade:image(c.grade)} : c),
-    captions:manifest.captions.map(image), plates:plates.map(image),
+    clips:manifest.clips.map(c => ({...c,layers:c.layers.map(l => ({...l,...(l.grade?{grade:image(l.grade)}:{}),...(l.look?{look:image(l.look)}:{})}))})),
+    captions:manifest.captions.map(image),
+    /* a row of pages: the picture over the footage, and the ones over the captions (`top`) and under the footage */
+    plates:plates.map(row => ({...image(row),...(row.top?{top:image(row.top)}:{}),...(row.under?{under:image(row.under)}:{})})),
   }));
 }
 

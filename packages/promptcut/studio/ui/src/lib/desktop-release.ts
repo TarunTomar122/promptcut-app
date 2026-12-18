@@ -1,11 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.22',
-  title: 'B-roll for the moment',
+  version: '0.5.23',
+  title: 'Faster exports on Apple Silicon',
   features: [
-    { name: 'From the timeline', detail: 'Right-click a video clip or a marked range and choose Make B-roll.' },
-    { name: 'Made for your footage', detail: 'Your agent can use frames from your clips and time a reveal to speech or action.' },
-    { name: 'Sound effects', detail: 'Choose Picture only or With sound effects. Adjust the sound on its own track.' },
+    { name: 'More videos use Metal', detail: 'Reels, layered footage and picture-in-picture can now use hardware acceleration.' },
+    { name: 'Animated B-roll', detail: 'Export more scenes with motion, crops, fades and speed changes on the fast path.' },
+    { name: 'Clip entrances', detail: 'Entrance animations now start at the right time even when a video loads late.' },
   ],
 };
 

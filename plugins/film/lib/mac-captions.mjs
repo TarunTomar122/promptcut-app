@@ -205,7 +205,7 @@ async function drawnCaptions([t, classes]) {
  *   progress?: (upto: number, rows: () => CaptionPicture[]) => void }} opts
  * @returns {Promise<CaptionPicture[] | null>}
  */
-export async function macCaptions({ film, fps, frames, size, dir, signal, progress }) {
+export async function macCaptions({ film, fps, frames, size, dir, signal, progress, over = false }) {
   const meta = film?.meta;
   if (!meta || !(meta.width > 0) || !(meta.height > 0) || !(fps > 0) || !Number.isInteger(frames) || frames < 0 || !(size?.w > 0) || !(size?.h > 0)) return null;
   const scale = size.w / meta.width;
@@ -215,7 +215,8 @@ export async function macCaptions({ film, fps, frames, size, dir, signal, progre
   const before = await film.page.evaluate(captionFacts);
   if (!before) return null;
   if (!before.layers.length || !before.boundaries.length || !frames) return [];
-  if (before.under) return null;
+  /* captions with a clip over them: only for a caller that lays what is over them itself (`over`) */
+  if (before.under && !over) return null;
   const duration = meta.duration ?? null;
   const at = (/** @type {number} */ f) => (duration == null ? f / fps : Math.min(f / fps, duration - 1e-4));
   /* a picture costs the browser a frame of its own (some 30 ms): a few pages draw them side by side */

@@ -5,19 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { forwardCuts, macPlan } from './mac-export.mjs';
+import { banded, fitted, forwardCuts, frameFrom, macPlan, viewOf } from './mac-export.mjs';
 
 const view = { w: 1920, h: 1080 };
 function example() {
   const clips = [{ id: 'one', src: 'a.mp4', time: [3, 4.01] },
     { id: 'two', src: 'a.mp4', time: [7, 8] }];
   const layers = clips.map(({id},i) => ({
-    kind: 'video', id, track: 2, ...view, style: '--pc-flip-x:-1', flip: true,
-    native: 10, filter: 'none', rect: [0,0,1920,1080], why: [], busy: [], fit: 'contain',
+    kind: 'video', id, track: 2, order: i, ...view, style: '--pc-flip-x:-1', flip: true,
+    native: 10, filter: 'none', rect: [0,0,1920,1080], why: [], busy: [], fit: 'contain', position: '50% 50%', zoom: 1,
     at: i ? 1.01 : 0, end: i ? 2.01 : 1.01,
   }));
   const doc = { tracks: [{ clips: [], captions: 'sub.vtt' }, { clips: [] }, { clips }] };
-  return { clips, layers, plan: () => forwardCuts(layers, doc, view, 30, 60) };
+  return { clips, layers, doc, plan: () => forwardCuts(layers, doc, view, 30, 60) };
 }
 
 test('forward cuts use the first frame after a splice, including its sub-frame source offset', () => {
@@ -25,27 +25,219 @@ test('forward cuts use the first frame after a splice, including its sub-frame s
   layers[1].rect = [-200,-80,2304,1296];
   layers.unshift({ kind: 'page', track: 1 });
   const cut = plan();
-  assert.deepEqual(cut.clips.map(c => [c.a,c.b,c.scale,c.flip]), [[0,31,1,-1],[31,60,1.2,-1]]);
-  assert.ok(Math.abs(cut.clips[1].want - (7+31/30-1.01)) < 1e-8);
+  assert.deepEqual(cut.clips.map(c => [c.a,c.b,...c.layers.map(l => [l.s,l.rect,l.flip,l.filter])]), [[0,31,[0,[0,0,1920,1080],-1,'']],[31,60,[1,[-200,-80,2304,1296],-1,'']]]);
+  assert.ok(Math.abs(cut.clips[1].layers[0].want - (7+31/30-1.01)) < 1e-8);
 });
 
-test('unsupported layers, overlaps, effects and non-linear sources stay with the standard renderer', () => {
-  for (const patch of [{busy:[[0,.2]]},{style:'--pc-vignette:1'},{filter:'blur(2px)'},{kind:'still'},
-    {rect:[0,1,1920,1080]},{at:.5},{at:1.4},{end:1.99,at:1.5},{track:1},{why:['opacity']}]) {
+test('a clip this renderer does not draw is left to the browser, with the pages; the rest of the film is still read here', () => {
+  for (const [patch, why] of [[{busy:[[0,.2]]},/^moving/],[{filter:'blur(2px)'},/^filter/],[{kind:'still'},/photo/],
+    [{why:['opacity']},/opacity/],[{position:'left top'},/^position/],[{fit:'none'},/^box/],[{w:0},/^box/],[{rect:[0,0,0,1080]},/^box/],
+    [{view:'circle(40%)',why:['object-view-box']},/object-view-box/],[{view:'inset(60%)',why:['object-view-box']},/object-view-box/],
+    [{rect:[0,0,200,112.5]},/eighth/]]) {
     const { layers, plan } = example();
     Object.assign(layers[1],patch);
-    assert.equal(plan(),null,JSON.stringify(patch));
+    const cut = plan();
+    assert.equal(cut.drawn.length,1,JSON.stringify(patch));
+    assert.equal(cut.drawn[0][0],'two');
+    assert.match(cut.drawn[0][1],why,JSON.stringify(patch));
+    assert.deepEqual(cut.bands,{ top: [], under: [], clips: ['two'] });
+    /* its frames are the ground here: the browser's picture of it is laid over them */
+    assert.deepEqual(cut.clips.map(c => [c.a,c.b,c.layers.map(l => l.s)]),[[0,31,[0]],[31,60,[]]]);
+    assert.deepEqual(cut.ids,['one']);
   }
-  for (const patch of [{src:'other.mp4'},{time:[0,1]},{reverse:true},{speed:2}]) {
-    const { clips, plan } = example();
-    Object.assign(clips[1],patch);
-    assert.equal(plan(),null);
-  }
-  for (const track of [0,2,3]) {
+  /* played backwards, or a file the caller could not read */
+  const back = example();
+  back.clips[1].reverse = true;
+  assert.deepEqual(back.plan().drawn,[['two','reversed']]);
+  const { layers: some, doc: its } = example();
+  assert.deepEqual(forwardCuts(some,its,view,30,60,undefined,new Map([['one','footage (av1)']])).drawn,[['one','footage (av1)']]);
+  /* a clip left to the browser with one read here over it goes under the footage, with the pages there */
+  const stacked = example();
+  Object.assign(stacked.layers[0],{ why: ['clip-path'], track: 3 });
+  stacked.layers.push({ ...stacked.layers[1], id: 'two', track: 1, order: 7, at: 0.2, end: 0.8, rect: [0,0,400,225] });
+  assert.deepEqual(stacked.plan().bands,{ top: [], under: ['one'], clips: ['one'] });
+  /* played at another speed: each frame is that much further into the file */
+  const fast = example();
+  fast.clips[1].speed = 2;
+  fast.clips[1].time = [5,7];
+  const sped = fast.plan();
+  assert.deepEqual(sped.drawn,[]);
+  assert.equal(sped.clips[1].layers[0].speed,2);
+  assert.ok(Math.abs(sped.clips[1].layers[0].want - (5+(31/30-1.01)*2)) < 1e-8);
+  fast.clips[1].time = [8.5,10];
+  assert.match(fast.plan().drawn[0][1],/past its end/,'not past the end of its file');
+});
+
+test('films that are not put together from these pictures stay with the standard renderer', () => {
+  /* a clip on the captions track; a page between two clips that are on with it; a clip that blends */
+  {
     const { layers, plan } = example();
-    layers.push({kind:'page',track});
-    assert.equal(plan(),null);
+    layers[1].track = 0;
+    assert.equal(plan(),null,'a clip on the captions track');
+    const stack = example();
+    stack.layers.push({...stack.layers[0],id:'one',track:1,order:9,at:0,end:2,rect:[0,0,400,225]},{kind:'page',id:'page',track:1,order:3,at:0.5,end:1});
+    assert.equal(stack.plan(),null,'a page between clips');
+    const blend = example();
+    blend.layers[1].why = ['blend'];
+    assert.equal(blend.plan(),null,'a clip that blends with what is under it');
+    const none = example();
+    for (const l of none.layers) l.why = ['clip-path'];
+    assert.equal(none.plan(),null,'no clip read here');
+    /* a clip the browser would draw that has an effect of its own, by its style or by any rule, or a grade's LUT:
+       the browser shows those from copies made by the standard renderer */
+    const styled = example();
+    styled.layers[1].style = '--pc-vignette:1';
+    assert.equal(styled.plan(),null,'an effect in its style');
+    const classed = example();
+    classed.layers[1].why = ['effect'];
+    assert.equal(classed.plan(),null,'an effect by a rule');
+    const graded = example();
+    graded.clips[1].style = '--pc-lut: url(looks/warm.cube)';
+    assert.notEqual(graded.plan(),null,'a graded clip read here');
+    graded.layers[1].why = ['clip-path'];
+    assert.equal(graded.plan(),null,'a graded clip left to the browser');
   }
+  /* four clips at once, none hiding another */
+  const { layers: four, doc: film } = example();
+  const small = (i) => ({...four[0],id:'one',track:1,order:i,at:0,end:2,rect:[i*400,0,400,225]});
+  assert.equal(forwardCuts([four[0],small(0),small(1),small(2)],film,view,30,60),null);
+  const { layers, doc } = example();
+  const said = [];
+  assert.equal(forwardCuts([...layers,{kind:'sound',id:'hum',track:1}],doc,view,30,60,why => { said.push(why); return null; }),null);
+  assert.match(said[0],/sound hum/);
+});
+
+test('pages over the captions and pages under a clip are pictures of their own', () => {
+  const { layers, plan } = example();
+  /* captions on track 0 here, so the film gets a captions track lower down to have a page over it */
+  const film = example();
+  film.doc.tracks = [{ clips: [] }, { clips: [], captions: 'sub.vtt' }, { clips: film.clips }];
+  const page = (id, track, at, end, order = 0) => ({ kind: 'page', id, track, order, at, end });
+  const cut = forwardCuts([...film.layers, page('vignette',0,0,2), page('card',1.5,0,2), page('panel',3,0,2), page('late',3,2.5,3)],film.doc,view,30,60);
+  assert.deepEqual(cut.bands,{ top: ['vignette'], under: ['panel'], clips: [] },'a page under no clip while it is on is laid over the footage');
+  /* a page that ends as a clip over it starts, to the last digit of a second or not, is not under it */
+  layers.push(page('before',2,0,1.0100000000000002,0.5));
+  assert.deepEqual(plan().bands,{ top: [], under: [], clips: [] });
+  /* on the same track as a clip and before it in the page, while both are on: under it */
+  layers.push(page('behind',2,0.5,1.5,-1));
+  assert.deepEqual(plan().bands,{ top: [], under: ['behind'], clips: [] });
+  /* a page under a clip may not also be over a page that is laid over the footage */
+  layers.push(page('low',3,1.2,1.4));
+  layers.push({ ...layers[0], id: 'one', track: 1, order: 5, at: 1.1, end: 1.3, rect: [0,0,400,225] });
+  assert.deepEqual(plan().bands.under.sort(),['behind','low']);
+});
+
+test('several streams of pages are told as one', () => {
+  const rows = [];
+  const [over, top, under] = banded(['over','top','under'],row => rows.push(row));
+  over({ a: 0, b: 10, file: 'o1', x: 1, y: 2 });
+  top({ a: 0, b: 30, file: 't1', x: 0, y: 0 });
+  assert.deepEqual(rows,[],'not before every stream has reached a frame');
+  under({ a: 0, b: 4, file: null, x: 0, y: 0 });
+  assert.deepEqual(rows,[{ a: 0, b: 4, file: 'o1', x: 1, y: 2, top: { file: 't1', x: 0, y: 0 } }]);
+  under({ a: 4, b: 30, file: 'u1', x: 5, y: 6 });
+  over({ a: 10, b: 30, file: null, x: 0, y: 0 });
+  assert.deepEqual(rows.slice(1),[
+    { a: 4, b: 10, file: 'o1', x: 1, y: 2, top: { file: 't1', x: 0, y: 0 }, under: { file: 'u1', x: 5, y: 6 } },
+    { a: 10, b: 30, file: null, x: 0, y: 0, top: { file: 't1', x: 0, y: 0 }, under: { file: 'u1', x: 5, y: 6 } }]);
+  /* a film with no page laid over the footage still has rows that say so */
+  const only = [];
+  const [a, b] = banded(['top','under'],row => only.push(row));
+  a({ a: 0, b: 5, file: 't', x: 0, y: 0 }); b({ a: 0, b: 5, file: null, x: 0, y: 0 });
+  assert.deepEqual(only,[{ a: 0, b: 5, file: null, x: 0, y: 0, top: { file: 't', x: 0, y: 0 } }]);
+});
+
+test('a clip that moves or fades is drawn a frame at a time, as the page reads it there', () => {
+  const { layers, plan } = example();
+  /* the second clip (frames 31 to 60) comes in over 3 frames: smaller and clearer each frame, then as it stands */
+  layers[1].busy = [[0,0.1]];
+  assert.deepEqual(plan().drawn,[['two','moving 0,0.1']],'the browser\'s when the page did not read it there');
+  layers[1].opacity = 1;
+  layers[1].moves = [[31,96,54,1728,972,0,0.9,1],[32,48,27,1824,1026,0.5,0.95,1],[33,0,0,1920,1080,1,1,1]];
+  const cut = plan();
+  assert.deepEqual(cut.clips.map(c => [c.a,c.b,...c.layers.map(l => [l.s,l.rect,l.alpha])]),
+    [[0,31,[0,[0,0,1920,1080],undefined]],[31,32],[32,33,[1,[48,27,1824,1026],0.5]],[33,60,[1,[0,0,1920,1080],undefined]]],
+    'nothing is read while it is clear; the frame read as it stands joins the rest');
+  assert.ok(Math.abs(cut.clips[2].layers[0].want - (7+32/30-1.01)) < 1e-8,'each frame goes on from where the clip is');
+  /* a fade the timeline makes: the first and last third of a second here, over its own opacity */
+  const faded = example();
+  Object.assign(faded.layers[0],{ opacity: 0.8, why: ['opacity'], fade: [0.1,0], length: 1.01, busy: [[0,0.1]], moves: [0,1,2,3].map(f => [f,0,0,1920,1080,0.8,1,1]) });
+  const rows = faded.plan().clips;
+  assert.deepEqual(rows.map(c => [c.a,c.b,c.layers.map(l => Math.round((l.alpha ?? 1)*1000)/1000)]),[[0,1,[]],[1,2,[0.267]],[2,3,[0.533]],[3,31,[0.8]],[31,60,[1]]]);
+  /* a clip that is clear all along is not in the film's pictures */
+  const clear = example();
+  Object.assign(clear.layers[1],{ opacity: 0, why: ['opacity'] });
+  assert.deepEqual(clear.plan().clips.map(c => [c.a,c.b,c.layers.length]),[[0,31,1],[31,60,0]]);
+});
+
+test('other files, earlier moments, gaps, filters, boxes and crops are drawn', () => {
+  const cut = (layer, clip = {}) => {
+    const { layers, clips, plan } = example();
+    Object.assign(layers[1],layer);
+    Object.assign(clips[1],clip);
+    return plan();
+  };
+  const second = (plan) => plan.clips.find(row => row.layers[0]?.s === 1).layers[0];
+  assert.deepEqual(cut({},{src:'other.mp4'}).clips.map(c => c.layers[0].src),['a.mp4','other.mp4']);
+  assert.ok(Math.abs(second(cut({},{time:[0,1]})).want - (31/30-1.01)) < 1e-8,'a cut back to an earlier moment');
+  /* nothing on from 1.01 to 1.4, and after 1.9: the ground, a row with no clip */
+  assert.deepEqual(cut({at:1.4,end:1.9}).clips.map(c => [c.a,c.b,...c.layers.map(l => l.src)]),[[0,31,'a.mp4'],[31,42],[42,57,'a.mp4'],[57,60]]);
+  assert.equal(second(cut({filter:'sepia(0.05) contrast(1.04)'})).filter,'sepia(0.05) contrast(1.04)');
+  assert.deepEqual(second(cut({rect:[0,1,1920,1080]})).rect,[0,1,1920,1080]);
+  /* a 13% inset shown in the whole box: the picture grows by 1/0.74 around the box's middle */
+  const crop = second(cut({view:'inset(13%)',why:['object-view-box']}));
+  assert.deepEqual(crop.rect,[-338,-190,2595,1459],"mirrored in its box: 338 past the left edge");
+  assert.deepEqual(crop.box,[0,0,1920,1080]);
+});
+
+test('clips on at once are stacked, the lowest first; one that fills the stage hides those under it', () => {
+  const { layers, doc } = example();
+  const [one, two] = layers;
+  /* a small picture on the track above, from 0.5 s to 1.5 s: over the first clip, then over the second */
+  const inset = { ...one, id: 'one', track: 1, at: 0.5, end: 1.5, rect: [1280,60,560,315] };
+  const plan = forwardCuts([one,two,inset],doc,view,30,60);
+  assert.deepEqual(plan.clips.map(c => [c.a,c.b,c.layers.map(l => l.s)]),[[0,15,[0]],[15,31,[0,2]],[31,45,[1,2]],[45,60,[1]]]);
+  /* each goes on from where it was: the small one is a second in at frame 45, half a second in at 31 */
+  assert.ok(Math.abs(plan.clips[2].layers[1].want - (3+16/30)) < 1e-8);
+  assert.ok(Math.abs(plan.clips[1].layers[0].want - (3+15/30)) < 1e-8);
+  assert.equal(plan.clips[1].layers[0].track,undefined);
+  /* the same clip filling the stage: what is under it is not read while it is on */
+  const whole = forwardCuts([one,two,{ ...inset, rect: [0,0,1920,1080] }],doc,view,30,60);
+  assert.deepEqual(whole.clips.map(c => [c.a,c.b,c.layers.map(l => l.s)]),[[0,15,[0]],[15,45,[2]],[45,60,[1]]]);
+  /* two clips over one another on one track: the later in the page is on top */
+  const same = forwardCuts([one,{ ...two, at: 0.5, order: 1 }],doc,view,30,60);
+  assert.deepEqual(same.clips.map(c => [c.a,c.b,c.layers.map(l => l.s)]),[[0,15,[0]],[15,60,[1]]]);
+});
+
+test('a clip is on from the frame the page shows it, with no rounding of its own', () => {
+  assert.deepEqual([0,1.01,1,2/3,0.1+0.2,0.3].map(t => frameFrom(t,30)),[0,31,30,20,10,9]);
+  /* 0.1 + 0.2 is a hair past 0.3: frame 9 (t = 0.3) is still before it, so a gap after a clip ending there starts at 10 */
+  const { layers, plan } = example();
+  Object.assign(layers[0],{at:0.1,end:0.1+0.2});
+  Object.assign(layers[1],{at:1.01,end:2});
+  assert.deepEqual(plan().clips.map(c => [c.a,c.b]),[[0,3],[3,10],[10,31],[31,60]]);
+});
+
+test('a picture is fitted to its box as CSS fits it', () => {
+  const shot = { rect:[100,200,800,900], w:2160, h:3840, fit:'contain', zoom:1, flip:false };
+  const half = [{kind:'pct',v:.5},{kind:'pct',v:.5}];
+  /* at whole pixels, as the browser draws a video: its corner and its size each to the nearest */
+  assert.deepEqual(fitted(shot,half),{rect:[247,200,506,900],box:[100,200,800,900],flip:1});
+  assert.deepEqual(fitted({...shot,zoom:1.5},half).rect,[100+(800-506.25)/2,200,506.25,900],'not a box that is scaled');
+  assert.deepEqual(fitted({...shot,fit:'cover'},half).rect,[100,-61,800,1422]);
+  assert.deepEqual(fitted({...shot,fit:'fill'},half).rect,[100,200,800,900]);
+  /* object-position: a share of the room left, or pixels (scaled with the clip) */
+  assert.deepEqual(fitted(shot,[{kind:'pct',v:0},{kind:'pct',v:.5}]).rect[0],100);
+  assert.deepEqual(fitted({...shot,zoom:2},[{kind:'px',v:10},{kind:'pct',v:.5}]).rect[0],120);
+  /* mirrored inside its box: what sat at the left now sits as far from the right */
+  assert.deepEqual(fitted({...shot,flip:true},[{kind:'pct',v:0},{kind:'pct',v:.5}]),{rect:[394,200,506,900],box:[100,200,800,900],flip:-1});
+  /* a view of the picture's middle half is what is fitted: the whole picture is twice the size around it */
+  const view = viewOf('inset(25%)',2160,3840);
+  assert.deepEqual(view,[540,960,1080,1920]);
+  assert.deepEqual(fitted(shot,half,view).rect,[-6,-250,1013,1800]);
+  assert.deepEqual(viewOf('inset(10% 20% 30% 5%)',1000,500),[50,50,750,300]);
+  assert.deepEqual(viewOf('inset(10px 20%)',1000,500),[200,10,600,480]);
+  for (const bad of ['inset(50%)','inset(-1%)','xywh(0 0 10px 10px)','inset(1em)','']) assert.equal(viewOf(bad,1000,500),null,bad);
 });
 
 test('opt out before opening media for other quality settings and partial exports', async () => {
@@ -69,8 +261,8 @@ test('native encoder receives ordered plates, renders a gapless video and refuse
     run('ffmpeg',['-v','error','-f','lavfi','-i','color=blue:s=320x180','-frames:v','1',cover]);
     const manifest = join(root,'test.json');
     const {writeFileSync} = await import('node:fs');
-    writeFileSync(manifest,JSON.stringify({w:320,h:180,file:source,frames:30,num:30,den:1,gop:60,quality:.72,
-      full:false,clips:[{a:0,b:30,scale:1,x:0,y:0,flip:1,want:0}],captions:[]}));
+    writeFileSync(manifest,JSON.stringify({w:320,h:180,frames:30,num:30,den:1,gop:60,quality:.72,ground:[0,0,0],
+      clips:[{a:0,b:30,layers:[{file:source,size:[320,180],full:false,depth:8,matrix:'bt709',rect:[0,0,320,180],box:[0,0,320,180],flip:1,want:0}]}],captions:[]}));
     const plates = Array.from({length:30},(_,a)=>JSON.stringify({a,b:a+1,file:a%2?cover:null,x:0,y:0})+'\n');
     run(helper,[manifest,out],plates.join(''));
     const rgb = run('ffmpeg',['-v','error','-i',out,'-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','-']);
@@ -136,8 +328,8 @@ async function simSetup(t) {
     sim.macCaptions = captions;
     const work = mkdtempSync(join(root,'work-'));
     const parts = [0,30,60].map(a => ({a,b:a+30,out:join(work,'part-'+a+'.mp4')}));
-    const plan = {w:320,h:180,file,frames:90,num:30,den:1,gop:60,quality:.7,full:false,
-      clips:[{a:0,b:90,want:0,x:0,y:0,scale:1,flip:1}],chains:[[]]};
+    const plan = {w:320,h:180,files:[file],frames:90,num:30,den:1,gop:60,quality:.7,ground:[0,0,0],
+      clips:[{a:0,b:90,layers:[{s:0,want:0,file,full:false,depth:8,matrix:'bt709',rect:[0,0,320,180],box:[0,0,320,180],flip:1}]}],chains:[[]]};
     const probe = {root:root2,film:{meta:{duration:3}},browser:{},site:{},entry:'film.html'};
     return mod.macExport(probe,plan,work,parts,opts,new Map());
   };
@@ -358,7 +550,7 @@ test('a first export stopped partway leaves sections the next export reuses, wit
   const again = await deadline(run(mod, async () => fullRows(p), {}, part));
   assert.deepEqual(again,whole,'the same keys');
   assert.equal(state.spawned.length,3-kept,'saved sections were not encoded again');
-  const firstFrames = state.spawned.map(m => m.clips[0].want*30);
+  const firstFrames = state.spawned.map(m => m.clips[0].layers[0].want*30);
   drawnAtSpawn.forEach((n,i) => assert.ok(n*10 >= firstFrames[i]+30,'a section that could be in the cache started only with all its pages'));
 });
 
@@ -371,8 +563,44 @@ test('a streamed section starts once the pages reach it, not a section or more a
   state.onSpawn = () => drawnAtSpawn.push(emitted.length*10);
   const first = await deadline(run(mod, async () => fullRows(p)));
   assert.equal(first.length,3);
-  const starts = state.spawned.map(m => Math.round(m.clips[0].want*30));
+  const starts = state.spawned.map(m => Math.round(m.clips[0].layers[0].want*30));
   assert.deepEqual(starts,[0,30,60]);
   starts.forEach((a,i) => assert.ok(drawnAtSpawn[i] >= a,'section at '+a+' started with pages drawn to '+drawnAtSpawn[i]));
   assert.ok(drawnAtSpawn[0] < 30,'and before all of its own pages');
+});
+
+test('a picture told once stays on disk until every section it shows in is written, and is gone after', simSkip, async t => {
+  const mod = await simExport();
+  const { root, state, run } = await simSetup(t);
+  const { writeFileSync, readFileSync } = await import('node:fs');
+  const shot = name => { const p = join(root,name+'.png'); writeFileSync(p,name); return p; };
+  /* one picture a stretch of frames, each told once; the third lies over the first two sections (0-30, 30-60), and
+     one picture of a page that stands still is told twice (kept: nothing says it is not told again) */
+  const still = shot('still');
+  const rows = [[0,12],[12,25],[25,35],[35,50],[50,60],[60,75],[75,90]].map(([a,b],i) => ({a,b,file:shot('once-'+i),x:0,y:0,once:true}));
+  rows[3] = {a:35,b:50,file:still,x:0,y:0}; rows[5] = {a:60,b:75,file:still,x:0,y:0};
+  sim.macPages = async ({emit}) => { for (const row of rows) { await new Promise(r => setTimeout(r,1)); await emit({...row}); } return { external:false }; };
+  /* each encoder ends by itself here: the second section's long after the first's, looking for its pictures then */
+  state.hold = true;
+  const missing = [], seen = [];
+  const close = (child,code = 0) => { child.exitCode = code; child.stdout.end(); child.stderr.end(); setImmediate(() => child.emit('close',code,null)); };
+  /* the simulated encoder writes what it was sent to its output as its stdin ends: read there which pictures it had */
+  const spawn = sim.spawn;
+  sim.spawn = (cmd,args) => {
+    const child = spawn(cmd,args), index = state.children.length-1;
+    child.stdin.on('finish',() => setTimeout(() => {
+      const files = [...readFileSync(args[1],'utf8').matchAll(/"file":"([^"]+\.png)"/g)].map(m => m[1]);
+      seen.push(...files);
+      for (const file of files) if (!existsSync(file)) missing.push([index,file]);
+      close(child);
+    }, index===1 ? 60 : 5));
+    return child;
+  };
+  state.onSpawn = () => {};
+  const keys = await deadline(run(mod, async () => []));
+  assert.equal(keys.length,3);
+  assert.ok(seen.includes(rows[2].file),'the picture over two sections was sent');
+  assert.equal(seen.filter(file => file===rows[2].file).length,2,'to both of them');
+  assert.deepEqual(missing,[],'every picture was there when its section ended');
+  for (const row of rows) assert.equal(existsSync(row.file),row.file===still,row.file===still ? 'a picture that may be told again is kept' : 'a picture told once is removed');
 });

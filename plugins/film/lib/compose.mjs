@@ -59,8 +59,18 @@ const WORTH = 0.8;
 /** Changing how a way is composed or checked forgets the ways found alike before. */
 const CHECKS = 5;
 
-/** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
-export const pageLayers = (allowTranslation = false) => {
+/**
+ * The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does.
+ * `how`: true, or `{ translate: true }`, takes a held translate as a held scale is taken; `{ fps }` also reads a
+ * video where it moves or fades, at each frame of that rate (`moves`: [frame, x, y, w, h, opacity, zoom, flip], or
+ * null when more of it changes there than its box and how clear it is). `how.effects`: the properties that switch a
+ * video's own effects on ([name, the least value that does]): a clip one computes on says `effect` in its `why`.
+ */
+export const pageLayers = (/** @type {any} */ how = false) => {
+  const allowTranslation = how === true || Boolean(how?.translate);
+  const fps = Number(how?.fps) || 0;
+  /** @type {[string, number][]} the properties that switch a video's own effects on, each with the least that does */
+  const effects = Array.isArray(how?.effects) ? how.effects : [];
   const E = /** @type {any} */ (window).__filmEditor;
   const spans = new Map(/** @type {any} */ (window).__filmSpans().map((/** @type {any} */ s) => [s.id, s]));
   const flat = (/** @type {string} */ v) => !v || v === 'none' || v === 'normal' || v === 'auto';
@@ -69,7 +79,11 @@ export const pageLayers = (allowTranslation = false) => {
   const layers = [];
   E.stage.clips().forEach((/** @type {any} */ c, /** @type {number} */ order) => {
     if (c.kind === 'sound' || !c.el || c.hidden || c.disabled || c.missing) return;
-    const el = /** @type {HTMLElement} */ (c.el);
+    /* a video not mounted yet is a <pc-frame> in its place (host.mjs folderFiles), which CSS written for `video` does
+       not reach (the host's own object-fit: contain, for one): it is read as the video it becomes, without its file */
+    const held = c.el.localName === 'pc-frame' ? /** @type {HTMLElement} */ (c.el) : null;
+    const el = /** @type {HTMLElement} */ (held ? document.createElement('video') : c.el);
+    if (held) { for (const attr of held.attributes) if (attr.name !== 'src') el.setAttributeNode(/** @type {Attr} */ (attr.cloneNode())); held.replaceWith(el); }
     /* a clip not on draws no filter (the host's rule, host.mjs): it is read as it is when on */
     const was = el.style.visibility;
     el.style.visibility = 'visible';
@@ -133,8 +147,14 @@ export const pageLayers = (allowTranslation = false) => {
     gaps.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]));
     const times = live.map((a) => a.currentTime);
     const at = (/** @type {number} */ local) => { for (const a of live) a.currentTime = local * 1000; };
+    /* an effect of its own switched on by any rule (a class, not only its own style), its settings as they compute:
+       at any moment it is read, or by an animation of its own that names one (on later, where it is not read) */
+    const settings = effects.flatMap(([name]) => [name, name.replace(/^--pc-/, '--of-')]);
+    const effectNow = () => effects.some(([name, least]) => Math.abs(parseFloat(css.getPropertyValue(name) || css.getPropertyValue(name.replace(/^--pc-/, '--of-')))) >= least);
+    let effect = settings.length > 0 && live.some((a) => (a.effect?.getKeyframes?.() ?? []).some((/** @type {any} */ f) => settings.some((name) => name in f)));
     /* all of it ffmpeg goes by, at a moment of its clock */
     const read = () => {
+      if (!effect && settings.length) effect = effectNow();
       const k = getComputedStyle(el), b = el.getBoundingClientRect();
       return { rect: [b.x, b.y, b.width, b.height], transform: k.transform, scale: k.scale, translate: k.translate, rotate: k.rotate,
         opacity: c.faded && c.base != null ? Number(c.base) : Number(k.opacity), blend: k.mixBlendMode, clip: k.clipPath, mask: k.maskImage,
@@ -151,13 +171,36 @@ export const pageLayers = (allowTranslation = false) => {
       const kept = JSON.stringify(now);
       for (const g of gaps.slice(1)) { at((g[0] + g[1]) / 2); if (JSON.stringify(read()) !== kept) busy.push(g); }
     }
-    live.forEach((a, i) => { if (times[i] != null) a.currentTime = times[i]; });
     /* placed and sized alike on both axes, mirrored or not, never turned: the box it lands in is its rect */
-    const m = now.transform === 'none' ? null : new DOMMatrix(now.transform);
-    const square = !m || (m.is2D && Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6 && m.d > 0 && Math.abs(Math.abs(m.a) - m.d) < 1e-6);
-    const [sx = 1, sy = sx, sz = 1] = flat(now.scale) ? [] : now.scale.split(/\s+/).map(Number);
-    const even = sy > 0 && Math.abs(Math.abs(sx) - sy) < 1e-6 && sz === 1;
-    const lifted = !flat(now.translate) && Number.parseFloat(now.translate.split(/\s+/)[2] ?? '0') !== 0;
+    const shape = (/** @type {ReturnType<typeof read>} */ r) => {
+      const m = r.transform === 'none' ? null : new DOMMatrix(r.transform);
+      const square = !m || (m.is2D && Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6 && m.d > 0 && Math.abs(Math.abs(m.a) - m.d) < 1e-6);
+      const [sx = 1, sy = sx, sz = 1] = flat(r.scale) ? [] : r.scale.split(/\s+/).map(Number);
+      const even = sy > 0 && Math.abs(Math.abs(sx) - sy) < 1e-6 && sz === 1;
+      const lifted = !flat(r.translate) && Number.parseFloat(r.translate.split(/\s+/)[2] ?? '0') !== 0;
+      return { m, square, sx, even, lifted, flip: (!!m && m.a < 0) !== (sx < 0), zoom: (m ? m.d : 1) * Math.abs(sx) };
+    };
+    /* where it moves or fades, what it is at each of the output's frames there (its animations held at that frame's
+       own time, as hold() in timeline.mjs holds them): told when its box and how clear it is are all that change */
+    /** @type {number[][] | null} */
+    let moves = null;
+    if (fps > 0 && c.kind === 'video' && busy.length && span && !(c.faded && live.length)) {
+      const rest = (/** @type {ReturnType<typeof read>} */ r) => JSON.stringify({ ...r, rect: 0, transform: 0, scale: 0, translate: 0, opacity: 0 });
+      const kept = rest(now), seen = new Set();
+      moves = [];
+      sampling: for (const [x, y] of busy) {
+        for (let f = Math.max(0, Math.ceil((span.at + x) * fps - 1e-6)); f / fps <= span.at + y + 1e-6; f++) {
+          if (seen.has(f) || f / fps < span.at || f / fps >= span.end) continue;
+          seen.add(f);
+          at(f / fps - span.at);
+          const r = read(), k = shape(r);
+          if (rest(r) !== kept || !k.square || !k.even || k.lifted || !flat(r.rotate)) { moves = null; break sampling; }
+          moves.push([f, ...r.rect, r.opacity, k.zoom, k.flip ? 1 : 0]);
+        }
+      }
+    }
+    live.forEach((a, i) => { if (times[i] != null) a.currentTime = times[i]; });
+    const { m, square, sx, even, lifted } = shape(now);
     /* a background shows where the picture leaves room in its box: none for a video covering or filling it from a
        position in its own box (a share of 0 to 100%) */
     const fills = c.kind === 'video' && ['cover', 'fill'].includes(now.fit)
@@ -173,12 +216,15 @@ export const pageLayers = (allowTranslation = false) => {
       /* hidden where nothing runs (an animation of its visibility): drawn */
       now.visibility !== 'visible' && 'visibility',
       c.anim && 'moving picture',
+      effect && 'effect',
     ].filter(Boolean);
     const r = { x: now.rect[0], y: now.rect[1], width: now.rect[2], height: now.rect[3] };
     layers.push({ id: c.id, kind: c.kind, track: c.track, order, src: c.src, at: span?.at, end: span?.end, native: span?.native ?? null, w: span?.w ?? 0, h: span?.h ?? 0,
-      rect: [r.x, r.y, r.width, r.height], fit: now.fit, position: now.position, filter: now.filter, style: String(c.row?.style ?? ''), why,
-      flip: (!!m && m.a < 0) !== (sx < 0), zoom: (m ? m.d : 1) * Math.abs(sx), busy });
+      rect: [r.x, r.y, r.width, r.height], fit: now.fit, position: now.position, view: flat(now.view) ? '' : now.view, filter: now.filter, style: String(c.row?.style ?? ''), why,
+      flip: (!!m && m.a < 0) !== (sx < 0), zoom: (m ? m.d : 1) * Math.abs(sx), busy,
+      opacity: now.opacity, fade: c.fade ?? null, length, ...(fps > 0 ? { moves } : {}) });
     el.style.visibility = was;
+    if (held) el.replaceWith(held);
   });
   return { ground: body.backgroundColor, picture: body.backgroundImage, depth: body.perspective, layers };
 };

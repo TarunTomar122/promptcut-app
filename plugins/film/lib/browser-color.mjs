@@ -28,11 +28,15 @@ const VERSION = 2;
     a filter, 0.49 levels apart on average instead of 0.67, 1% of pixels two or more apart instead of 12%). */
 const SIDE = 33;
 /** A patch's side in pixels: whole blocks of 4:2:0's color and of the codecs' transforms, so no patch's color bleeds
-    into another's; its middle half is read. */
-const PATCH = 8;
+    into another's; its middle half is read. Then twice that, its middle quarter read, for a kind the browser smooths
+    the colors of further than that (a full-range HEVC file, which Chrome on a Mac also shows brighter than its own
+    values: its 8-pixel patches came out 4 or 5 levels uneven, and the kind was never learned). */
+const PATCHES = [8, 16];
 const COLUMNS = 192;
 /** Pixels apart within one patch's middle past which the browser is not showing each color as one (dither, noise). */
 const SPREAD = 2;
+
+const trace = (/** @type {unknown[]} */ ...args) => { if (process.env.PROMPTCUT_EXPORT_TRACE) console.error(...args); };
 
 /** The CSS filter functions that change each pixel by its color alone. */
 const PER_PIXEL = new Set(['brightness', 'contrast', 'saturate', 'grayscale', 'sepia', 'hue-rotate', 'invert']);
@@ -87,9 +91,9 @@ export const looksDir = () => join(sharedHome(), 'cache', 'looks');
 
 /**
  * The patches of a kind as the frame of a file the browser plays (a video's frames, or a PNG for a still), in `dir`.
- * @param {Kind} kind @param {string} dir @returns {Promise<{ name: string, w: number, h: number }>}
+ * @param {Kind} kind @param {string} dir @param {number} PATCH a patch's side @returns {Promise<{ name: string, w: number, h: number }>}
  */
-async function patches(kind, dir) {
+async function patches(kind, dir, PATCH) {
   const rows = Math.ceil(SIDE ** 3 / COLUMNS);
   const w = COLUMNS * PATCH, h = rows * PATCH;
   const level = (/** @type {number} */ i) => i / (SIDE - 1);
@@ -170,46 +174,57 @@ export async function learnedLook(browser, kind, filter, { renderer = '' } = {})
   const learning = (learn[key] ??= (async () => {
     const work = mkdtempSync(join(tmpdir(), 'promptcut-look-'));
     try {
-      const { name: media, w, h } = await patches(kind, work);
-      const tag = kind.source === 'image' ? `<img id="p" src="${media}"` : `<video id="p" src="${media}" muted preload="auto"`;
-      writeFileSync(join(work, 'page.html'), `<!doctype html><html><body style="margin:0;background:#000">${tag} style="display:block;width:${w}px;height:${h}px;object-fit:fill;filter:${filter || 'none'}">
+      /** @type {string[] | null} */
+      let lines = null;
+      const { FilmPage, serve } = await import('./host.mjs');
+      for (const PATCH of PATCHES) {
+        const { name: media, w, h } = await patches(kind, work, PATCH);
+        const tag = kind.source === 'image' ? `<img id="p" src="${media}"` : `<video id="p" src="${media}" muted preload="auto"`;
+        writeFileSync(join(work, 'page.html'), `<!doctype html><html><body style="margin:0;background:#000">${tag} style="display:block;width:${w}px;height:${h}px;object-fit:fill;filter:${filter || 'none'}">
 <script>
 const p = document.getElementById('p');
 window.film = { duration: 1, width: ${w}, height: ${h},
   ready: p.tagName === 'IMG' ? p.decode() : new Promise((r) => (p.readyState >= 2 ? r() : p.addEventListener('loadeddata', r, { once: true }))),
   frame(t) { if (p.tagName === 'VIDEO') p.currentTime = t; } };
 </script></body></html>`);
-      const { FilmPage, serve } = await import('./host.mjs');
-      const site = await serve(work);
-      let shot;
-      try {
-        const page = await FilmPage.open(browser, site.url, 'page.html', { scale: 1 });
+        const site = await serve(work);
+        let shot;
         try {
-          /* a page's first picture comes out a little off the rest (render.mjs): one is taken and thrown away */
-          await page.seek(0.5); await page.capture();
-          await page.seek(1);
-          shot = await page.capture({ format: 'png' });
-        } finally { await page.close(); }
-      } finally { await site.close(); }
-      const rgb = await run(['-f', 'image2pipe', '-c:v', 'png', '-i', 'pipe:0', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], shot);
-      if (rgb.length !== w * h * 3) return null;
-      const lines = [`LUT_3D_SIZE ${SIDE}`];
-      for (let i = 0; i < SIDE ** 3; i++) {
-        const px = (i % COLUMNS) * PATCH, py = Math.floor(i / COLUMNS) * PATCH;
-        const sum = [0, 0, 0], low = [255, 255, 255], high = [0, 0, 0];
-        for (let y = PATCH / 4; y < (PATCH * 3) / 4; y++) for (let x = PATCH / 4; x < (PATCH * 3) / 4; x++) {
-          const o = ((py + y) * w + px + x) * 3;
-          for (let c = 0; c < 3; c++) { const v = rgb[o + c]; sum[c] += v; if (v < low[c]) low[c] = v; if (v > high[c]) high[c] = v; }
+          const page = await FilmPage.open(browser, site.url, 'page.html', { scale: 1 });
+          try {
+            /* a page's first picture comes out a little off the rest (render.mjs): one is taken and thrown away */
+            await page.seek(0.5); await page.capture();
+            await page.seek(1);
+            shot = await page.capture({ format: 'png' });
+          } finally { await page.close(); }
+        } finally { await site.close(); }
+        const rgb = await run(['-f', 'image2pipe', '-c:v', 'png', '-i', 'pipe:0', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], shot);
+        if (rgb.length !== w * h * 3) return null;
+        /* a patch's middle: half of an 8-pixel one, a quarter of a larger one */
+        const from = PATCH === PATCHES[0] ? PATCH / 4 : (PATCH * 3) / 8, to = PATCH - from;
+        lines = [`LUT_3D_SIZE ${SIDE}`];
+        for (let i = 0; i < SIDE ** 3 && lines; i++) {
+          const px = (i % COLUMNS) * PATCH, py = Math.floor(i / COLUMNS) * PATCH;
+          const sum = [0, 0, 0], low = [255, 255, 255], high = [0, 0, 0];
+          for (let y = from; y < to; y++) for (let x = from; x < to; x++) {
+            const o = ((py + y) * w + px + x) * 3;
+            for (let c = 0; c < 3; c++) { const v = rgb[o + c]; sum[c] += v; if (v < low[c]) low[c] = v; if (v > high[c]) high[c] = v; }
+          }
+          if ([0, 1, 2].some((c) => high[c] - low[c] > SPREAD)) { trace('look not flat', kind, 'patch', PATCH, i, low, high); lines = null; } else lines.push(sum.map((s) => (s / (to - from) ** 2 / 255).toFixed(6)).join(' '));
         }
-        if ([0, 1, 2].some((c) => high[c] - low[c] > SPREAD)) return null;
-        lines.push(sum.map((s) => (s / (PATCH / 2) ** 2 / 255).toFixed(6)).join(' '));
+        if (lines) break;
       }
+      if (!lines) return null;
+      /* a capture that failed is flat too: with no filter on, black must come out dark and white bright */
+      const ends = [lines[1], lines[SIDE ** 3]].map((row) => row.split(' ').map(Number));
+      if (!filter && (ends[0].some((v) => v > 0.25) || ends[1].some((v) => v < 0.75))) { trace('look not learned: a blank capture', kind); return null; }
       mkdirSync(dir, { recursive: true });
       const part = join(dir, `${key}.${process.pid}.part`);
       writeFileSync(part, `${lines.join('\n')}\n`);
       renameSync(part, join(dir, name));
       return name;
-    } catch {
+    } catch (e) {
+      trace('look not learned', kind, e);
       return null;
     } finally {
       rmSync(work, { recursive: true, force: true });

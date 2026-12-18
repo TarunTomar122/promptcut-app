@@ -23,8 +23,11 @@ test('the final short tail stays in the previous part, and slices meet at whole 
   assert.equal(parts.length,12);
   assert.equal(parts.at(-1).b,config.frames);
   assert.deepEqual(macParts({...config,frames:1810}),[{a:0,b:900},{a:900,b:1810}]);
-  for(const change of [{frames:30},{num:30000,den:1001},{w:3840,h:2160}])
+  for(const change of [{frames:30},{frames:239},{num:30000,den:1001},{w:3840,h:2160}])
     assert.equal(macParts({...config,...change}).length,1);
+  /* a short film is cut in two on a whole second */
+  assert.deepEqual(macParts({...config,frames:1364}),[{a:0,b:690},{a:690,b:1364}]);
+  assert.deepEqual(macParts({...config,frames:240}),[{a:0,b:120},{a:120,b:240}]);
   const shots=[{a:0,b:999,want:1},{a:999,b:10200,want:40}];
   const flat=parts.flatMap(({a,b})=>partRows(shots,a,b,1/30).flatMap(c=>
     Array.from({length:c.b-c.a},(_,i)=>c.want+i/30)));
@@ -38,7 +41,8 @@ test('the final short tail stays in the previous part, and slices meet at whole 
 test('keys depend on the inputs, including rendered words and effects, independent of temporary filenames',t=>{
   const {file}=setup(t);
   const helper=file('helper');
-  const clip={a:0,b:90,want:10,grade:{file:file('lut')}};
+  const shot={want:10,file:'a.mp4',grade:{file:file('lut')}};
+  const clip={a:0,b:90,layers:[shot]};
   const title={a:1,b:4,x:3,y:4,file:file('words')};
   const manifest={quality:.72,clips:[clip],captions:[title]};
   const plates=[{a:0,b:90,file:file('effect')}];
@@ -46,7 +50,8 @@ test('keys depend on the inputs, including rendered words and effects, independe
   const base=key(manifest,plates);
   assert.equal(key({...manifest,captions:[{...title,file:file('other','words')}]},plates),base);
   for(const change of [{quality:.8},{captions:[]},{captions:[{...title,x:4}]},
-    {clips:[{...clip,want:9}]},{clips:[{...clip,grade:{file:file('different')}}]}])
+    {clips:[{...clip,layers:[{...shot,want:9}]}]},{clips:[{...clip,layers:[{...shot,grade:{file:file('different')}}]}]},
+    {clips:[{...clip,layers:[shot,shot]}]},{clips:[{...clip,layers:[]}]}])
     assert.notEqual(key({...manifest,...change},plates),base);
   assert.notEqual(key(manifest,[]),base);
   assert.notEqual(keyMaker(helper,'new source')(manifest,plates),base);

@@ -1166,6 +1166,9 @@ function mountVideo(c) {
   c.deferred = true;
   c.el = c.node = video;
   forget();
+  /* the video's own animations are other ones than its stand-in's: read again, or its way in was left to the
+     document's clock and never played at the clip's own time */
+  movingSoon(c);
 }
 
 function wake(c, from = null) {

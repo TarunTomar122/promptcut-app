@@ -163,18 +163,83 @@ test('twice the stage: drawn at that scale, a part in the output\'s pixels', { t
   await assert.rejects(draw({ size: { w: 640, h: 400 } }), MacPagesUnsupported);
 });
 
+test('a scene a script draws on a canvas is taken a picture of at every frame, the same picture kept once', { timeout: 180_000 }, async (t) => {
+  /* a bar that grows for the scene's first half second (frames 10 to 14 of the film), then stands */
+  const scene = `<!doctype html><html><head><style>html, body { margin: 0; background: transparent; } canvas { display: block; }</style></head><body>
+<canvas id="c" width="320" height="180"></canvas><script>
+const g = document.getElementById('c').getContext('2d');
+const frame = (t) => { g.clearRect(0, 0, 320, 180); g.fillStyle = '#f00'; g.fillRect(0, 0, 20 + 40 * Math.round(Math.min(t, 0.4) * 10), 90); };
+window.film = { width: 320, height: 180, duration: 2, frame, ready: Promise.resolve().then(() => frame(0)) };
+</script></body></html>`;
+  const { draw } = await stage(t, { 'page.html': scene, 'film.html': FILM('<section><iframe id="page" src="page.html#t=0,2" at="1"></iframe></section>') });
+  for (const workers of [1, 2]) {
+    const { parts } = await draw({ workers });
+    whole(parts, 30);
+    const on = parts.filter((p) => p.file);
+    /* nothing before the scene; a picture a frame while the bar grows; then one picture for all it stands */
+    assert.equal(parts[0].file, null);
+    assert.equal(on[0].a, 10);
+    const widths = on.map((p) => { const shot = pixels(p.file); let w = 0; while (w < shot.w && shot.at(w, 40 - p.y)[3] === 255 && shot.at(w, 40 - p.y)[0] === 255) w++; return w + p.x; });
+    assert.deepEqual(widths.slice(0, 5), [20, 60, 100, 140, 180], `workers ${workers}`);
+    assert.ok(widths.slice(5).every((w) => w === 180));
+    /* the bar standing is one picture within each stretch a page drew, not one a frame */
+    assert.ok(on.length <= 5 + 3, `${on.length} pictures`);
+    assert.equal(new Set(on.slice(0, 5).map((p) => p.file)).size, 5);
+  }
+});
+
+test('a page with the library\'s still script is read as markup and CSS: one picture while it stands; any other script is a program', { timeout: 120_000 }, async (t) => {
+  const LIBRARY = '/* a library effect */\nwindow.film = { frame() {} };\nif (!window.filmHost) {\n  const t0 = performance.now();\n  const loop = () => { const t = (performance.now() - t0) / 1000; window.film.frame(window.film.duration ? t % window.film.duration : t); requestAnimationFrame(loop); };\n  loop();\n}';
+  const shade = '<div style="position:absolute;inset:0;background:rgba(0,0,0,.5)"></div>';
+  const effect = PAGE(`${shade}<script>${LIBRARY}</script>`);
+  /* the same empty frame, and a script of its own beside it: nothing says what that one draws */
+  {
+    const { draw } = await stage(t, { 'page.html': PAGE(`${shade}<script>${LIBRARY}</script><script>window.more = 1;</script>`), 'film.html': FILM('<section><iframe id="page" src="page.html#t=0,3" at="0"></iframe></section>') });
+    const { parts } = await draw({ crop: false });
+    assert.ok(parts.some((p) => p.once), 'a page with another script is drawn a frame at a time');
+  }
+  const { draw } = await stage(t, { 'page.html': effect, 'film.html': FILM('<section><iframe id="page" src="page.html#t=0,3" at="0"></iframe></section>') });
+  const { parts, result } = await draw({ crop: false });
+  whole(parts, 30);
+  assert.equal(new Set(parts.map((p) => p.file)).size, 1, 'one picture for the whole film');
+  assert.ok(result.pictures <= 2, `${result.pictures} pictures taken`);
+  assert.ok(parts.every((p) => !p.once), 'a picture told by its reading');
+});
+
+test('the pages asked for are drawn alone, and a photo left to the browser is drawn with them, once', { timeout: 120_000 }, async (t) => {
+  const box = (/** @type {number} */ left, /** @type {string} */ color) => PAGE(`<div style="position:absolute;left:${left}px;top:0;width:40px;height:40px;background:${color}"></div>`);
+  const { draw } = await stage(t, {
+    'still.png': png(320, 180, [0, 200, 0]), 'a.html': box(0, 'rgb(255,0,0)'), 'b.html': box(100, 'rgb(0,0,255)'),
+    'film.html': FILM('<section><iframe id="a" src="a.html#t=0,3" at="0"></iframe></section><section><iframe id="b" src="b.html#t=0,3" at="0"></iframe></section>'
+      + '<section><img id="still" src="still.png#t=0,2" at="1" style="left: 200px; top: 100px; width: 80px; height: 45px"></section>'),
+  });
+  /** what a drawing shows at a frame: the pixel in page a's box, in page b's, and in the photo's */
+  const seen = (/** @type {any[]} */ parts, /** @type {number} */ f) => {
+    const part = parts.find((p) => p.a <= f && f < p.b);
+    if (!part?.file) return [0, 0, 0];
+    const px = pixels(part.file);
+    return [px.at(10, 10), px.at(110, 10), px.at(240, 120)].map((c) => c[3]);
+  };
+  const all = await draw({ crop: false });
+  whole(all.parts, 30);
+  assert.deepEqual(seen(all.parts, 15), [255, 255, 0], 'both pages, the photo off as all footage is');
+  const only = await draw({ crop: false, pages: { only: ['a'] } });
+  assert.deepEqual(seen(only.parts, 15), [255, 0, 0], 'page a alone');
+  const rest = await draw({ crop: false, pages: { skip: ['a'], clips: ['still'], placed: true } });
+  whole(rest.parts, 30);
+  assert.deepEqual(seen(rest.parts, 5), [0, 255, 0], 'the rest: page b, the photo not on yet');
+  assert.deepEqual(seen(rest.parts, 15), [0, 255, 255], 'and the photo once it is on');
+  /* the photo standing is one picture, told by its box and look: not one a frame */
+  assert.equal(new Set(rest.parts.filter((p) => p.a >= 10).map((p) => p.file)).size, 1);
+});
+
 test('a page that is more than markup and CSS, or not simply over the footage, is refused', { timeout: 180_000 }, async (t) => {
   const plain = PAGE('<p>plain</p>');
   const { dir, draw } = await stage(t, { 'still.png': png(320, 180, [0, 200, 0]), 'plain.html': plain, 'film.html': '' });
   const page = '<section><iframe id="page" src="page.html#t=0,1" at="2"></iframe></section>';
   /** @type {[string, RegExp, string, string, string][]} what is refused, why, its page, the film's tracks, the film's CSS */
   const refused = [
-    ['a script', /script/, '<!doctype html><script>window.film = { duration: 1, frame() {} }</script>', page, ''],
-    ['an event handler', /script \(onclick\)/, PAGE('<p onclick="1">x</p>'), page, ''],
-    ['a canvas', /<canvas>/, PAGE('<canvas></canvas>'), page, ''],
     ['SMIL', /<animate>/, PAGE('<svg><rect width="9" height="9"><animate attributeName="x" from="0" to="9" dur="1s"/></rect></svg>'), page, ''],
-    ['a blend inside', /mix-blend-mode/, PAGE('<p style="mix-blend-mode: multiply">x</p>'), page, ''],
-    ['a backdrop-filter inside', /backdrop-filter/, PAGE('<p style="backdrop-filter: blur(2px)">x</p>'), page, ''],
     ['a blend with the footage', /page "page" blends/, plain, page, '#page { mix-blend-mode: screen; }'],
     ['a page under a still', /page "page" is under clip "still"/, plain, `<section><img id="still" src="still.png#t=0,3"></section>${page}`, ''],
     ['a camera in 3D', /3D/, plain, page, 'body { perspective: 800px; }'],
@@ -217,4 +282,57 @@ test('cancelled, or failed by the one it tells: it stops and says so', { timeout
   /* its pages are closed whichever way it ends */
   assert.equal(browser.contexts().length, 0);
   await assert.rejects(draw({ frames: 0 }), TypeError);
+});
+
+test('a picture no later stretch shows is let go of, and never told again after it', { timeout: 180_000 }, async (t) => {
+  /* a box that moves all through a long film (a picture a frame), then the same pictures again in a second showing */
+  const mover = PAGE('<div class="b"></div>', '.b { position: absolute; top: 20px; width: 30px; height: 30px; background: rgb(255,0,0); animation: go 30s linear both; } @keyframes go { from { left: 0 } to { left: 280px } }');
+  const { draw } = await stage(t, { 'page.html': mover, 'film.html': FILM('<section><iframe id="one" src="page.html#t=0,30" at="0"></iframe><iframe id="two" src="page.html#t=0,30" at="30"></iframe></section>') });
+  /** @type {(string | { a: number, b: number, file: string | null })[]} what was said, in order: a stretch told, or a file let go of */
+  const said = [];
+  const { parts, result } = await draw({ crop: false, frames: 600, duration: 60, workers: 3,
+    emit: async (/** @type {any} */ p) => { said.push(p); }, retire: (/** @type {string} */ file) => { said.push(file); } });
+  assert.equal(parts.length, 0);
+  const rows = said.filter((s) => typeof s !== 'string');
+  whole(rows, 600);
+  const gone = said.filter((s) => typeof s === 'string');
+  assert.ok(gone.length > 200, `${gone.length} pictures let go of before the end, of ${result.pictures}`);
+  assert.equal(new Set(gone).size, gone.length, 'each once');
+  for (const file of gone) {
+    const at = said.indexOf(file);
+    assert.ok(said.slice(0, at).some((s) => typeof s !== 'string' && s.file === file), 'told before it went');
+    assert.ok(!said.slice(at + 1).some((s) => typeof s !== 'string' && s.file === file), 'not told after it went');
+  }
+  /* the second showing reads as the first did: what had gone is drawn again, the same picture */
+  const first = rows.find((r) => r.a <= 100 && 100 < r.b), second = rows.find((r) => r.a <= 400 && 400 < r.b);
+  assert.ok(first?.file && second?.file && first.file !== second.file);
+  assert.deepEqual(pixels(second.file).at(10 + Math.round(280 * 100 / 300), 30), pixels(first.file).at(10 + Math.round(280 * 100 / 300), 30));
+});
+
+test('a picture let go of and shown again by the same reading is drawn again, never told from the file that went', { timeout: 180_000 }, async (t) => {
+  /* one box that walks across in steps and back again: the way back reads as the way out did, frame for frame */
+  const walker = PAGE('<div class="b"></div>', '.b { position: absolute; top: 20px; width: 30px; height: 30px; background: rgb(255,0,0); animation: go 60s steps(300) 2 alternate both; } @keyframes go { from { left: 0 } to { left: 280px } }');
+  const { draw } = await stage(t, { 'page.html': walker, 'film.html': FILM('<section><iframe id="one" src="page.html#t=0,120" at="0"></iframe></section>') });
+  /** @type {(string | { a: number, b: number, file: string | null })[]} */
+  const said = [];
+  const { result } = await draw({ crop: false, frames: 1200, duration: 120, workers: 3,
+    emit: async (/** @type {any} */ p) => { said.push(p); }, retire: (/** @type {string} */ file) => { said.push(file); } });
+  const rows = /** @type {{ a: number, b: number, file: string | null }[]} */ (said.filter((s) => typeof s !== 'string'));
+  whole(rows, 1200);
+  const of = (/** @type {number} */ f) => rows.find((r) => r.a <= f && f < r.b)?.file;
+  /* either side of the turn the same reading is one picture: these are told from one file */
+  assert.ok(of(595) && of(595) === of(605), 'the same reading, the same picture');
+  assert.notEqual(of(595), of(585));
+  /* far from it (eight stretches on) the first picture had gone before the reading came back: drawn again to a file
+     of its own */
+  const out = of(101), back = of(1099);
+  assert.ok(out && back && out !== back, 'drawn again');
+  assert.ok(said.indexOf(out) >= 0 && said.indexOf(out) < said.findIndex((s) => typeof s !== 'string' && s.file === back), 'the first had gone before');
+  assert.deepEqual(pixels(back).at(10 + Math.round(280 * 50 / 300), 30), pixels(out).at(10 + Math.round(280 * 50 / 300), 30));
+  const gone = said.filter((s) => typeof s === 'string');
+  assert.ok(gone.length > 50, `${gone.length} pictures let go of before the end, of ${result.pictures}`);
+  for (const file of gone) {
+    const at = said.indexOf(file);
+    assert.ok(!said.slice(at + 1).some((s) => typeof s !== 'string' && s.file === file), 'not told after it went');
+  }
 });
