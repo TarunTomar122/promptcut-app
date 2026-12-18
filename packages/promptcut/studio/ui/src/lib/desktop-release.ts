@@ -1,11 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.23',
-  title: 'Faster exports on Apple Silicon',
+  version: '0.5.24',
+  title: 'Just open it',
   features: [
-    { name: 'More videos use Metal', detail: 'Reels, layered footage and picture-in-picture can now use hardware acceleration.' },
-    { name: 'Animated B-roll', detail: 'Export more scenes with motion, crops, fades and speed changes on the fast path.' },
-    { name: 'Clip entrances', detail: 'Entrance animations now start at the right time even when a video loads late.' },
+    { name: 'Edit by hand', detail: 'Drop a video on Home, leave the prompt blank and click Just open it. Your whole clip lands on the timeline.' },
+    { name: 'Keep the original', detail: 'No automatic cuts, captions or effects. The agent stays idle until you ask.' },
+    { name: 'Bring several clips', detail: 'The first video goes on the timeline. The rest are ready in Media.' },
   ],
 };
 
