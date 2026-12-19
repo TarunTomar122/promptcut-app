@@ -1,11 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.24',
-  title: 'Just open it',
+  version: '0.5.25',
+  title: 'Faster exports for video grids',
   features: [
-    { name: 'Edit by hand', detail: 'Drop a video on Home, leave the prompt blank and click Just open it. Your whole clip lands on the timeline.' },
-    { name: 'Keep the original', detail: 'No automatic cuts, captions or effects. The agent stays idle until you ask.' },
-    { name: 'Bring several clips', detail: 'The first video goes on the timeline. The rest are ready in Media.' },
+    { name: 'More videos at once', detail: 'On Apple Silicon, High quality exports can now use hardware acceleration for up to 16 clips on screen at once.' },
+    { name: 'Smaller tiles', detail: 'Even tiny video tiles can stay on the fast path when you shrink them to a fraction of their original size.' },
+    { name: 'Phone footage', detail: 'More recordings can export quickly when the audio starts just before the first picture.' },
   ],
 };
 
