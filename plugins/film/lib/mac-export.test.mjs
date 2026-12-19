@@ -303,11 +303,18 @@ test('native encoder shows the first frame of a picture that starts after its fi
       writeFileSync(manifest,JSON.stringify({w:320,h:180,frames,num:30,den:1,gop:60,quality:.72,ground:[0,0,0],clips:[{a:0,b:frames,layers}],captions:[]}));
       run(helper,[manifest,out],Array.from({length:frames},(_,a)=>JSON.stringify({a,b:a+1,file:null,x:0,y:0})+'\n').join(''));
       return out; };
-    /* sound from 0, the picture a tenth of a second later: the Mac hands out a black frame for the wait */
-    const late = clip('late.mp4','red',true);
-    const first = run('ffmpeg',['-v','error','-i',film('late',[layer(late,[0,0,320,180])],6),'-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','-']);
-    assert.equal(first.length,18);
-    for(let i=0;i<6;i++)assert.ok(first[3*i]>180,`frame ${i} is the picture, not the wait before it`);
+    /* sound from 0, the picture a tenth of a second later (three red frames, then blue): the Mac hands out a black
+       frame for the wait. The first frame is shown until the second one's time, each later one at its own */
+    const late = join(root,'late.mp4');
+    run('ffmpeg',['-v','error','-itsoffset','0.1','-f','lavfi','-i','color=red:s=320x180:d=0.1:r=30,format=yuv420p[a];color=blue:s=320x180:d=0.9:r=30,format=yuv420p[b];[a][b]concat',
+      '-f','lavfi','-i','sine=d=1','-map','0:v','-map','1:a','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',late]);
+    const first = run('ffmpeg',['-v','error','-i',film('late',[layer(late,[0,0,320,180])],9),'-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','-']);
+    assert.equal(first.length,27);
+    for(let i=0;i<9;i++)assert.ok(first[3*i+(i<6?0:2)]>180 && first[3*i+(i<6?2:0)]<60,`frame ${i} is ${i<6?'red':'blue'}`);
+    /* the same file on twice at once, half a second apart: each side reads its own moment */
+    const twice = run('ffmpeg',['-v','error','-i',film('twice',[layer(late,[0,0,160,180]),{...layer(late,[160,0,160,180]),want:.5}],2),
+      '-frames:v','1','-vf','format=rgb24,scale=2:1:flags=area','-pix_fmt','rgb24','-f','rawvideo','-']);
+    assert.ok(twice[0]>180 && twice[2]<60 && twice[5]>180 && twice[3]<60,'red on the left, blue on the right');
     /* a wall: four rows of four, red and blue by turns */
     const red = clip('red.mp4','red'), blue = clip('blue.mp4','blue');
     const wall = Array.from({length:16},(_,i)=>layer((i+(i>>2))%2?blue:red,[80*(i%4),45*(i>>2),80,45]));

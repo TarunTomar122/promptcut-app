@@ -87,7 +87,7 @@ export function lateStart(stream) {
 
 /** The most clips drawn at one frame (the helper's MOST): a wall of small pictures over a background. */
 const MOST = 16;
-/** How much smaller than its file a clip is drawn, a side, at most (the helper's TAPS, two pixels a tap). */
+/** How much smaller than its file a clip is drawn, a side, at most (the helper's TAPS: a tap for each pixel averaged). */
 const SMALLEST = 32;
 
 /**

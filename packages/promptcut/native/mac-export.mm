@@ -95,8 +95,9 @@ kernel void paint(texture2d<float,access::write> yout [[texture(2)]], texture2d<
 
 // The most clips drawn at one frame (the shader's lists are this long: a wall of small pictures over a background).
 const int MOST=16;
-// The most of a picture's pixels a side that are averaged into one, in taps (two pixels each without a table).
-const int TAPS=16;
+// The most of a picture's pixels a side that are averaged into one (the planner's SMALLEST): a tap is one pixel
+// under a table, so that each is colored before the mean is taken, and two without.
+const int TAPS=32;
 struct Layer {
     float rx,ry,rw,rh, bx0,by0,bx1,by1, m0,m1,m2,m3,m4,m5, norm,yoff,yscale,coff,cscale,kr,kb, flip,alpha;
     int grade,look,tx,ty;
@@ -344,7 +345,8 @@ int main(int argc,char **argv) { @autoreleasepool {
         if(!item || item==(id)NSNull.null) return identity;
         id<MTLTexture> t=tables[item[@"file"]];
         // A film of many grades is not all kept on the chip: the few in use are, the rest are read again.
-        if(!t){ if(tables.count>=8)[tables removeAllObjects]; t=tables[item[@"file"]]=texture(item); }
+        // A wall of clips each with a grade and a look of its own is kept whole (a row holds its own in any case).
+        if(!t){ if(tables.count>=2*MOST)[tables removeAllObjects]; t=tables[item[@"file"]]=texture(item); }
         return t;
     };
     auto pages=preparePages(total,w,h);
