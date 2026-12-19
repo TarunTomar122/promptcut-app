@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { banded, fitted, forwardCuts, frameFrom, macPlan, viewOf } from './mac-export.mjs';
+import { banded, fitted, forwardCuts, frameFrom, lateStart, macPlan, viewOf } from './mac-export.mjs';
 
 const view = { w: 1920, h: 1080 };
 function example() {
@@ -33,7 +33,7 @@ test('a clip this renderer does not draw is left to the browser, with the pages;
   for (const [patch, why] of [[{busy:[[0,.2]]},/^moving/],[{filter:'blur(2px)'},/^filter/],[{kind:'still'},/photo/],
     [{why:['opacity']},/opacity/],[{position:'left top'},/^position/],[{fit:'none'},/^box/],[{w:0},/^box/],[{rect:[0,0,0,1080]},/^box/],
     [{view:'circle(40%)',why:['object-view-box']},/object-view-box/],[{view:'inset(60%)',why:['object-view-box']},/object-view-box/],
-    [{rect:[0,0,200,112.5]},/eighth/]]) {
+    [{rect:[0,0,50,28.125]},/32th/]]) {
     const { layers, plan } = example();
     Object.assign(layers[1],patch);
     const cut = plan();
@@ -97,10 +97,14 @@ test('films that are not put together from these pictures stay with the standard
     graded.layers[1].why = ['clip-path'];
     assert.equal(graded.plan(),null,'a graded clip left to the browser');
   }
-  /* four clips at once, none hiding another */
+  /* a wall of small clips over one that fills the stage: sixteen at once are read here, seventeen are not */
   const { layers: four, doc: film } = example();
-  const small = (i) => ({...four[0],id:'one',track:1,order:i,at:0,end:2,rect:[i*400,0,400,225]});
-  assert.equal(forwardCuts([four[0],small(0),small(1),small(2)],film,view,30,60),null);
+  const small = (i) => ({...four[0],id:'one',track:1,order:i,at:0,end:2,rect:[i*100,0,100,56.25]});
+  const wall = n => forwardCuts([four[0],...Array.from({length:n},(_,i) => small(i))],film,view,30,60);
+  assert.equal(wall(16),null);
+  const most = wall(15);
+  assert.equal(most.clips[0].layers.length,16);
+  assert.deepEqual(most.clips[0].layers.map(l => l.rect[0]),[0,...Array.from({length:15},(_,i) => i*100)],'the lowest first');
   const { layers, doc } = example();
   const said = [];
   assert.equal(forwardCuts([...layers,{kind:'sound',id:'hum',track:1}],doc,view,30,60,why => { said.push(why); return null; }),null);
@@ -269,6 +273,48 @@ test('native encoder receives ordered plates, renders a gapless video and refuse
     assert.equal(rgb.length,90);
     for(let i=0;i<30;i++)assert.ok(rgb[3*i+(i%2?2:0)]>180);
     assert.throws(()=>run(helper,[manifest,join(root,'bad.mp4')],plates[0]), /Incomplete page stream/);
+  } finally {rmSync(root,{recursive:true,force:true});}
+});
+
+test('a picture that starts a little after its file is read here; a file whose clock starts elsewhere is not', () => {
+  for (const [stream, late] of [
+    [{ start_time: '0.000000', file_start: '0.000000' }, false],
+    [{ start_time: '0.088700', file_start: '0.000000' }, false],
+    [{ start_time: '0.000000' }, false],
+    [{ start_time: '0.088700', file_start: '0.088700' }, true],
+    [{ start_time: '0.088700' }, true],
+    [{ start_time: '1.000000', file_start: '0.000000' }, true],
+    [{ start_time: '-0.020000', file_start: '-0.020000' }, true],
+    [{ file_start: '0.000000' }, true],
+  ]) assert.equal(lateStart(stream), late, JSON.stringify(stream));
+});
+
+test('native encoder shows the first frame of a picture that starts after its file does, and sixteen clips at once',
+  {skip: process.platform!=='darwin' || process.arch!=='arm64' || !existsSync(helper)}, async () => {
+  const root = mkdtempSync(join(tmpdir(),'metal-test-'));
+  try {
+    const run = (cmd,args,input) => execFileSync(cmd,args,{ input, timeout:30000, stdio:'pipe' });
+    const {writeFileSync} = await import('node:fs');
+    const clip = (name,color,late) => { const file = join(root,name);
+      run('ffmpeg',['-v','error',...(late ? ['-itsoffset','0.1'] : []),'-f','lavfi','-i',`color=${color}:s=320x180:d=1:r=30`,'-f','lavfi','-i','sine=d=1',
+        '-map','0:v','-map','1:a','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',file]); return file; };
+    const layer = (file,rect) => ({file,size:[320,180],full:false,depth:8,matrix:'bt709',rect,box:rect,flip:1,want:0});
+    const film = (name,layers,frames) => { const manifest = join(root,name+'.json'), out = join(root,name+'-out.mp4');
+      writeFileSync(manifest,JSON.stringify({w:320,h:180,frames,num:30,den:1,gop:60,quality:.72,ground:[0,0,0],clips:[{a:0,b:frames,layers}],captions:[]}));
+      run(helper,[manifest,out],Array.from({length:frames},(_,a)=>JSON.stringify({a,b:a+1,file:null,x:0,y:0})+'\n').join(''));
+      return out; };
+    /* sound from 0, the picture a tenth of a second later: the Mac hands out a black frame for the wait */
+    const late = clip('late.mp4','red',true);
+    const first = run('ffmpeg',['-v','error','-i',film('late',[layer(late,[0,0,320,180])],6),'-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','-']);
+    assert.equal(first.length,18);
+    for(let i=0;i<6;i++)assert.ok(first[3*i]>180,`frame ${i} is the picture, not the wait before it`);
+    /* a wall: four rows of four, red and blue by turns */
+    const red = clip('red.mp4','red'), blue = clip('blue.mp4','blue');
+    const wall = Array.from({length:16},(_,i)=>layer((i+(i>>2))%2?blue:red,[80*(i%4),45*(i>>2),80,45]));
+    const cells = run('ffmpeg',['-v','error','-i',film('wall',wall,2),'-frames:v','1','-vf','format=rgb24,scale=4:4:flags=area','-pix_fmt','rgb24','-f','rawvideo','-']);
+    assert.equal(cells.length,48);
+    for(let i=0;i<16;i++){ const mine = (i+(i>>2))%2?2:0;
+      assert.ok(cells[3*i+mine]>180 && cells[3*i+2-mine]<60,`tile ${i}`); }
   } finally {rmSync(root,{recursive:true,force:true});}
 });
 

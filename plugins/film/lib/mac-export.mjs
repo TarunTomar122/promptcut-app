@@ -1,11 +1,11 @@
 // The film's video clips read straight from their files by the Mac's own renderer: cuts from one recording or
-// several, on one track or stacked on a few (three at once), each fitted to its box as CSS fits it (any size, turned
+// several, on one track or stacked on a few (sixteen at once), each fitted to its box as CSS fits it (any size, turned
 // as a phone turns it, moving or fading a frame at a time, at its own speed), graded by its LUTs and colored by its
 // CSS filter as the browser shows it. The film's pages are the browser's pictures, laid under the footage, over it or
 // over the captions as the film has them, and so is any clip this renderer does not read (a photo, a file the Mac
 // does not decode, a clip turned or masked): that one clip is drawn by the browser, the rest of the film here.
 // Use Studio's actual layout and caption/overlay renderers. A film that can't be put together that way (a clip that
-// blends with what is under it, a page between two clips read here, four clips at once) uses render's ordinary
+// blends with what is under it, a page between two clips read here, more than sixteen clips at once) uses render's ordinary
 // grade, seek and compose paths, as does any film on helper failure.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs';
@@ -74,11 +74,24 @@ export function frameFrom(second, fps) {
   return f;
 }
 
-/** The most clips drawn at one frame (the helper's MOST). */
-const MOST = 3;
+/**
+ * Whether a file's picture starts somewhere this renderer does not read. A picture that starts a little after its
+ * file's clock does (sound from 0, the first frame a few hundredths of a second later, as phones record) is read as
+ * it is: the browser and this renderer both show that first frame until the second one's time. A file whose own
+ * clock does not start at 0, or whose picture is a second or more late, is the browser's.
+ */
+export function lateStart(stream) {
+  const at = Number(stream.start_time);
+  return !(at === 0 || (Number(stream.file_start) === 0 && at > 0 && at < 1));
+}
+
+/** The most clips drawn at one frame (the helper's MOST): a wall of small pictures over a background. */
+const MOST = 16;
+/** How much smaller than its file a clip is drawn, a side, at most (the helper's TAPS, two pixels a tap). */
+const SMALLEST = 32;
 
 /**
- * The film's video clips as rows of frames [a, b): in each, the clips on (`layers`, the lowest first, three at most),
+ * The film's video clips as rows of frames [a, b): in each, the clips on (`layers`, the lowest first, sixteen at most),
  * each with its file's second at `a` (`want`), where its picture lands, its CSS filter and which clip it is (`s`, into
  * `chains`, its LUTs, and `ids`). A clip that fills the stage hides those under it, which are then not read; a
  * stretch with no clip on is a row with none, the stage's ground.
@@ -156,8 +169,8 @@ export function forwardCuts(layers, doc, size, fps, frames, no = () => null, unr
       if (alpha < 1/510) continue;
       if (!now.rect.every(Number.isFinite) || !(now.rect[2] > 0 && now.rect[3] > 0)) { bad = `box at frame ${f}`; break; }
       const where = fitted({...shot,...now},position,view);
-      /* the chip averages up to eight of the picture's pixels a side into one */
-      if (shot.w > where.rect[2]*8 || shot.h > where.rect[3]*8) { bad = 'shown under an eighth of its size'; break; }
+      /* the chip averages up to this many of the picture's pixels a side into one */
+      if (shot.w > where.rect[2]*SMALLEST || shot.h > where.rect[3]*SMALLEST) { bad = `shown under a ${SMALLEST}th of its size`; break; }
       const [x,y,w,h] = where.rect, [bx,by,bw,bh] = where.box;
       run = {key,a:f,b:f+1,s,want:want+(f-a)/fps*speed,src:row.src,filter,...where,...(alpha < 1 ? {alpha} : {}),...(speed !== 1 ? {speed} : {}),track:shot.track,order:shot.order ?? 0,
         fills: alpha === 1 && Math.max(x,bx) <= 0 && Math.max(y,by) <= 0 && Math.min(x+w,bx+bw) >= size.w && Math.min(y+h,by+bh) >= size.h};
@@ -177,7 +190,7 @@ export function forwardCuts(layers, doc, size, fps, frames, no = () => null, unr
   const under = plates.filter(p => !top.includes(p) && shots.some(v => both(v,p) && above(v,p)));
   for (const p of under) {
     const low = shots.find(v => both(v,p) && above(p,v));
-    if (low) return no(`${p.kind} ${p.id} between clips (over ${low.id})`);
+    if (low) return no(`${p.kind} ${p.id} between clips (over ${low.id})${drawn.has(p.id) ? ': left to the browser, '+drawn.get(p.id) : ''}`);
     const other = plates.find(q => !top.includes(q) && !under.includes(q) && both(q,p) && above(p,q));
     if (other) return no(`${p.kind} ${p.id} under a clip and over ${other.kind} ${other.id}`);
   }
@@ -260,7 +273,7 @@ export async function macPlan(probe, opts, rate) {
     const kind = stream && lookKind(stream);
     /* a file that does not say its matrix is shown by the browser's guess, which no table made from a tagged file tells */
     const odd = !kind || !stream.color_space || stream.color_space === 'unknown' || stream.view_ids_available || Number(stream.tags?.alpha_mode) === 1
-      || !['tv','pc',undefined,'unknown'].includes(stream.color_range) || Number(stream.start_time)!==0
+      || !['tv','pc',undefined,'unknown'].includes(stream.color_range) || lateStart(stream)
       || !(stream.width>=16 && stream.height>=16 && stream.width<=8192 && stream.height<=8192)
       || ![undefined,'1:1','N/A'].includes(stream.sample_aspect_ratio) || ![undefined,'unknown','progressive'].includes(stream.field_order);
     const plain = !odd && kind.depth===8 && stream.color_space==='bt709' && stream.color_transfer==='bt709' && stream.color_primaries==='bt709';

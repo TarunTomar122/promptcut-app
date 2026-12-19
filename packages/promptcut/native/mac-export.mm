@@ -24,7 +24,7 @@ struct Layer {
 };
 // The clips on at a frame, the lowest first: each is drawn over the ones before it.
 struct Settings {
-    Layer l[3];
+    Layer l[16];
     float gr,gg,gb;             // the stage's ground
     int px,py,cx,cy,count;
     int ox,oy,ux,uy;            // where the pages over the captions, and the ones under the footage, are laid
@@ -46,9 +46,9 @@ float3 applyGrade(texture3d<float, access::read> lut, float3 rgb) {
 }
 kernel void paint(texture2d<float,access::write> yout [[texture(2)]], texture2d<float,access::write> uvout [[texture(3)]],
                   texture2d<float,access::read> page [[texture(5)]], texture2d<float,access::read> sub [[texture(6)]],
-                  array<texture2d<float>,3> luma [[texture(8)]], array<texture2d<float>,3> chroma [[texture(11)]],
-                  array<texture3d<float,access::read>,3> table [[texture(14)]], array<texture3d<float,access::read>,3> shown [[texture(17)]],
-                  texture2d<float,access::read> above [[texture(20)]], texture2d<float,access::read> below [[texture(21)]],
+                  array<texture2d<float>,16> luma [[texture(8)]], array<texture2d<float>,16> chroma [[texture(24)]],
+                  array<texture3d<float,access::read>,16> table [[texture(40)]], array<texture3d<float,access::read>,16> shown [[texture(56)]],
+                  texture2d<float,access::read> above [[texture(72)]], texture2d<float,access::read> below [[texture(73)]],
                   constant Settings &s [[buffer(0)]], uint2 group [[thread_position_in_grid]]) {
     constexpr sampler linear(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 sum = 0;
@@ -93,7 +93,10 @@ kernel void paint(texture2d<float,access::write> yout [[texture(2)]], texture2d<
 }
 )MSL";
 
-const int MOST=3;
+// The most clips drawn at one frame (the shader's lists are this long: a wall of small pictures over a background).
+const int MOST=16;
+// The most of a picture's pixels a side that are averaged into one, in taps (two pixels each without a table).
+const int TAPS=16;
 struct Layer {
     float rx,ry,rw,rh, bx0,by0,bx1,by1, m0,m1,m2,m3,m4,m5, norm,yoff,yscale,coff,cscale,kr,kb, flip,alpha;
     int grade,look,tx,ty;
@@ -202,6 +205,11 @@ static void openSource(Source &src,NSString *file,double want,bool full,bool wid
     src.wide=wide;
     src.format=formatOf(full,wide);
     NSDictionary *input=@{(id)kCVPixelBufferMetalCompatibilityKey:@YES,(id)kCVPixelBufferIOSurfacePropertiesKey:@{},(id)kCVPixelBufferPixelFormatTypeKey:@(src.format)};
+    double begins=0;
+    for(AVAssetTrackSegment *part in track.segments){
+        if(!part.empty) break;
+        begins=CMTimeGetSeconds(CMTimeRangeGetEnd(part.timeMapping.target));
+    }
     static const double back_by[]={1,4,16,-1};
     for(double lead:back_by){
         NSError *err=nil;
@@ -214,8 +222,14 @@ static void openSource(Source &src,NSString *file,double want,bool full,bool wid
         [reader addOutput:read];
         require([reader startReading],@"Cannot decode",reader.error);
         CMSampleBufferRef first=[read copyNextSampleBuffer];
+        // A picture that starts after its file does (sound from 0, the first frame a few hundredths later) is
+        // handed out with a black frame for the wait: the first real frame is shown from the start instead.
+        while(first && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(first))<begins-1e-6){
+            CFRelease(first);
+            first=[read copyNextSampleBuffer];
+        }
         // Never use a later frame in place of the one shown at `want`.
-        if(start>0 && !(first && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(first))<=want)){
+        if(start>0 && !(first && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(first))<=fmax(want,begins))){
             if(first)CFRelease(first);
             [reader cancelReading];
             continue;
@@ -353,7 +367,10 @@ int main(int argc,char **argv) { @autoreleasepool {
             for(int i=0;i<count;i++){
                 NSString *file=layers[i][@"file"];
                 double first=[layers[i][@"want"] doubleValue];
-                for(int j=0;j<MOST;j++) if(srcs[j].reader && [srcs[j].file isEqualToString:file] && first>=srcs[j].asked && first-srcs[j].asked<=1.5){ std::swap(on[i],srcs[j]); break; }
+                // Of several readers of one file (it is on twice at once), the one nearest behind: each clip keeps its own.
+                int best=-1;
+                for(int j=0;j<MOST;j++) if(srcs[j].reader && [srcs[j].file isEqualToString:file] && first>=srcs[j].asked && first-srcs[j].asked<=1.5 && (best<0 || srcs[j].asked>srcs[best].asked)) best=j;
+                if(best>=0) std::swap(on[i],srcs[best]);
             }
             for(int j=0;j<MOST;j++){ srcs[j].close(); std::swap(srcs[j],on[j]); }
             fit=base; fit.count=count;
@@ -385,8 +402,8 @@ int main(int argc,char **argv) { @autoreleasepool {
                 l.grade=grade[i]!=identity; l.look=look[i]!=identity;
                 // Source pixels an output pixel covers: one to a tap under a table, two without.
                 double each=l.grade||l.look?1:2;
-                l.tx=(int)fmin(4,fmax(1,ceil(src.shownW/l.rw/each-1e-3)));
-                l.ty=(int)fmin(4,fmax(1,ceil(src.shownH/l.rh/each-1e-3)));
+                l.tx=(int)fmin(TAPS,fmax(1,ceil(src.shownW/l.rw/each-1e-3)));
+                l.ty=(int)fmin(TAPS,fmax(1,ceil(src.shownH/l.rh/each-1e-3)));
             }
         }
         if(!plate || f>=[plate[@"b"] intValue]){
@@ -441,11 +458,11 @@ int main(int argc,char **argv) { @autoreleasepool {
         [pass setTexture:CVMetalTextureGetTexture((__bridge CVMetalTextureRef)outC) atIndex:3];
         // Every place of the shader's lists is filled: a clip's planes and tables, or ones that are never read.
         for(int i=0;i<MOST;i++){
-            [pass setTexture:i<count?lumas[i]:blank atIndex:8+i]; [pass setTexture:i<count?chromas[i]:blank atIndex:11+i];
-            [pass setTexture:i<count?grade[i]:identity atIndex:14+i]; [pass setTexture:i<count?look[i]:identity atIndex:17+i];
+            [pass setTexture:i<count?lumas[i]:blank atIndex:8+i]; [pass setTexture:i<count?chromas[i]:blank atIndex:8+MOST+i];
+            [pass setTexture:i<count?grade[i]:identity atIndex:8+2*MOST+i]; [pass setTexture:i<count?look[i]:identity atIndex:8+3*MOST+i];
         }
         [pass setTexture:page atIndex:5];[pass setTexture:sub atIndex:6];
-        [pass setTexture:above atIndex:20];[pass setTexture:below atIndex:21];
+        [pass setTexture:above atIndex:8+4*MOST];[pass setTexture:below atIndex:8+4*MOST+1];
         Settings s=fit;
         s.px=[plate[@"x"] intValue];s.py=[plate[@"y"] intValue];s.cx=[title[@"x"] intValue];s.cy=[title[@"y"] intValue];
         s.ox=[plate[@"top"][@"x"] intValue];s.oy=[plate[@"top"][@"y"] intValue];s.ux=[plate[@"under"][@"x"] intValue];s.uy=[plate[@"under"][@"y"] intValue];

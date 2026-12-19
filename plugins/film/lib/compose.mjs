@@ -243,9 +243,14 @@ export function positionOf(css) {
 export function probed(file) {
   return new Promise((done) => {
     execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
-      'stream=codec_name,pix_fmt,width,height,start_time,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range,view_ids_available:stream_tags=alpha_mode', '-of', 'json', file],
+      'stream=codec_name,pix_fmt,width,height,start_time,sample_aspect_ratio,field_order,color_space,color_transfer,color_primaries,color_range,view_ids_available:stream_tags=alpha_mode:format=start_time', '-of', 'json', file],
     { windowsHide: true, timeout: 20_000 }, (error, stdout) => {
-      try { done(error ? undefined : JSON.parse(String(stdout)).streams?.[0] ?? null); } catch { done(undefined); }
+      /* `file_start`: where the file's own clock starts (its earliest stream: sound that begins before the picture) */
+      try {
+        const got = error ? undefined : JSON.parse(String(stdout));
+        const stream = got?.streams?.[0] ?? null;
+        done(error ? undefined : stream && { ...stream, file_start: got.format?.start_time });
+      } catch { done(undefined); }
     });
   });
 }
