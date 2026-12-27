@@ -1,0 +1,28 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: brew install ffmpeg gitleaks
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit:public
+      # plugins/film has older type errors still to fix, so it is not checked here yet
+      - run: pnpm --filter promptcut --filter @promptcut/shared --filter @promptcut/desktop typecheck
+      - run: pnpm --filter @promptcut/desktop test
+      - run: node --test apps/release-worker/src/*.test.mjs
+      - run: node --test packages/promptcut/src/brand-compat.test.mjs

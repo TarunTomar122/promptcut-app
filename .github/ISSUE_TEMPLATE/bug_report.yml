@@ -1,0 +1,14 @@
+name: Something is broken
+description: A bug in the app
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happened, description: What you did, what you expected and what you got. }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Promptcut version, description: Promptcut → About Promptcut }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Your Mac, description: 'Chip and macOS version, e.g. M2, macOS 26.1' }
+  - type: textarea
+    attributes: { label: Anything else, description: Screenshots or a short clip help. Check them for anything private first. }

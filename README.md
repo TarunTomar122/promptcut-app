@@ -1,11 +1,18 @@
 # Promptcut
 
+**Free and open source.** [Download for Mac](https://promptcut.pro/download) (Apple silicon) · [promptcut.pro](https://promptcut.pro)
+
 Promptcut is a macOS video editor for talking-head creators. Drop in your raw recording and it comes back cut,
 cleaned, graded, captioned and mixed. It also marks where B-roll would help. Then you finish the edit by chatting
 with an AI editor, by working through the transcript, or on a normal timeline.
 
 Everything runs on your Mac: the speech recognition, the cuts and the render. The AI editor is the Claude Code or
 Codex you already have signed in.
+
+> **Built on [OpenFilm](https://github.com/openfilm/openfilm).** The film format, Studio, the timeline and much of the
+> desktop app come from OpenFilm (MIT). Promptcut adds Auto Cut, your-own-clips B-roll, reel and creator styles, the live
+> sound mix and a faster Mac export. It is a separate project, not made or endorsed by OpenFilm. Thank you to its
+> contributors.
 
 ## What it does
 
@@ -75,11 +82,17 @@ Codex you already have signed in.
 
 ## Requirements
 
-- macOS.
+- A Mac with Apple silicon (M1 or later).
 - FFmpeg. The app downloads it if it's missing.
 - The speech model (Whisper Large v3 Turbo, about 1.6 GB), downloaded once in setup.
 - For the AI editor: Claude Code or Codex, signed in. If one Claude account hits its limit, the next one signed in on
   your Mac is used, then Codex.
+
+## Install
+
+[Download the app](https://promptcut.pro/download), open the `.dmg` and drag Promptcut into Applications. It isn't
+notarized by Apple yet, so macOS stops it the first time: open it once, then go to **System Settings → Privacy &
+Security** and click **Open Anyway**.
 
 ## Run from source
 
@@ -108,7 +121,11 @@ The Auto Cut and sound checks alone: `node --test plugins/autocut/test/`.
 - [User guide](docs/USER_GUIDE.md): the app screen by screen.
 - [How it's built](docs/ARCHITECTURE.md): where each feature lives in the code.
 - [Making a plugin](plugins/README.md).
+- [Contributing](CONTRIBUTING.md) and [reporting a security problem](SECURITY.md).
 
 ## License
 
-MIT; see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The code is [MIT](LICENSE). Fonts, music, sounds, models and other bundled material have their own licenses: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [the package's notices](packages/promptcut/THIRD_PARTY_NOTICES.md) and
+[the library's](packages/promptcut/library/LICENSE.md). The Promptcut name and logo are not covered by the code's
+license: see [TRADEMARK.md](packages/promptcut/TRADEMARK.md).

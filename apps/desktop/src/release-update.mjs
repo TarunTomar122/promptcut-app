@@ -2,7 +2,7 @@
  * Updates from Promptcut's own release server (apps/release-worker), for an app that is not Apple-signed yet, so
  * Squirrel.Mac cannot install it. Nothing downloads until the person clicks Update (updates.mjs):
  *
- *   check     POST <updatesUrl>/latest { key, instance, token, arch } → { version, notes, url, sha512, size } over HTTPS:
+ *   check     POST <updatesUrl>/latest { arch } → { version, notes, url, sha512, size } over HTTPS:
  *             the server's latest.json, `url` good for minutes
  *   download  the .zip, by the app itself (so macOS never quarantines it), its SHA-512 and size checked against what
  *             the server said; its entries checked (no absolute paths, no `..`), unpacked with ditto, no link in it
@@ -42,11 +42,11 @@ export async function replaceable(bundle) {
 }
 
 /**
- * @param {{ url: string, credentials: () => { key: string, instance: string, token?: string | null } | null, version: string,
+ * @param {{ url: string, version: string,
  *           bundleId: string, dir: string, arch?: string, fetch?: typeof fetch }} options
  * `dir`: where downloads and the unpacked app go (the app's data folder), emptied before each download.
  */
-export function createReleaseFeed({ url, credentials, version, bundleId, dir, arch = process.arch, fetch: get = fetch }) {
+export function createReleaseFeed({ url, version, bundleId, dir, arch = process.arch, fetch: get = fetch }) {
   const feed = new EventEmitter();
   const base = url.replace(/\/+$/, '');
   /** the release the last check found, and the app unpacked from it */
@@ -55,11 +55,9 @@ export function createReleaseFeed({ url, credentials, version, bundleId, dir, ar
   const offline = (error) => Object.assign(new Error('offline'), { code: error?.cause?.code ?? 'ENOTFOUND' });
 
   async function latest() {
-    const sent = credentials();
-    if (!sent) throw Object.assign(new Error('no license'), { statusCode: 403 });
     if (!secure(base)) throw new Error('the update server is not HTTPS');
     const res = await get(`${base}/latest`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...sent, arch }), signal: AbortSignal.timeout(20_000),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ arch }), signal: AbortSignal.timeout(20_000),
     }).catch((error) => { throw offline(error); });
     const body = await res.json().catch(() => null);
     /* the server paused itself to stay in its free allowance (apps/release-worker): the app is fine, updates wait */

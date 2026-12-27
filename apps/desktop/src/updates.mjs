@@ -5,7 +5,7 @@
  *   `desktop.updates`), on the channel chosen here (update-channel.mjs). It downloads a new version in the background,
  *   Studio's top bar offers Restart once it is ready (shell/bridge.ts `update`), and quitting installs it too. On macOS
  *   the next launch makes sure of it (update-launch.mjs).
- * - Promptcut's release server (product.json `desktop.updatesUrl`, `updatesUrl` here), for a licensed app Squirrel.Mac
+ * - Promptcut's release server (product.json `desktop.updatesUrl`, `updatesUrl` here), for an app Squirrel.Mac
  *   cannot update (not Apple-signed yet), with release-update.mjs as the feed. It looks at most once every 6 hours,
  *   across launches, and never retries sooner (the server stays in its free allowance); a click looks at once. Nothing
  *   downloads until the person clicks Update (`restart`): download and check it (its progress in the top bar) → wait
@@ -36,7 +36,7 @@ const { autoUpdater } = electronUpdater;
 const BUSY_RETRY_MS = 5000;
 
 /**
- * @param {{ updatesUrl?: string, bundleId?: string, credentials?: () => { key: string, instance: string, token?: string | null } | null,
+ * @param {{ updatesUrl?: string, bundleId?: string,
  *           dataDir: string, productName: string, getWindow: () => Electron.BaseWindow | null,
  *           showMessage: (options: Electron.MessageBoxOptions) => Promise<{ response: number }>, onState: (state: object) => void,
  *           prepareRestart: () => Promise<{ ok: true } | { ok: false, error: string }>,
@@ -44,7 +44,7 @@ const BUSY_RETRY_MS = 5000;
  * `prepareRestart` refuses a restart that would lose work; `beforeInstall` stops what quitting would otherwise stop,
  * so the quit that installs goes straight through.
  */
-export function startUpdates({ updatesUrl = '', bundleId = '', credentials = () => null, dataDir, productName, getWindow, showMessage, onState, prepareRestart, beforeInstall }) {
+export function startUpdates({ updatesUrl = '', bundleId = '', dataDir, productName, getWindow, showMessage, onState, prepareRestart, beforeInstall }) {
   const server = Boolean(updatesUrl);
   /* run from source, or built with no update feed (electron-builder writes app-update.yml only with one) */
   if (!app.isPackaged || (!server && !existsSync(join(process.resourcesPath, 'app-update.yml')))) {
@@ -57,7 +57,7 @@ export function startUpdates({ updatesUrl = '', bundleId = '', credentials = () 
     };
   }
   let channel = server ? 'stable' : readUpdateChannel(dataDir);
-  const feed = server ? createReleaseFeed({ url: updatesUrl, credentials, version: app.getVersion(), bundleId, dir: join(dataDir, 'update') }) : autoUpdater;
+  const feed = server ? createReleaseFeed({ url: updatesUrl, version: app.getVersion(), bundleId, dir: join(dataDir, 'update') }) : autoUpdater;
   if (!server) {
     autoUpdater.logger = null;
     useUpdateChannel(autoUpdater, channel);

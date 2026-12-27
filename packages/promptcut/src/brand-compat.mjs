@@ -1,8 +1,8 @@
 // @ts-check
-// Read names written by earlier releases. New writes use Promptcut names.
-/* the earlier releases' name, put together here so it is written nowhere else */
-const OLD = ['open', 'film'].join('');
-const OLD_TITLE = `${OLD[0].toUpperCase()}${OLD.slice(1, 4)}${OLD[4].toUpperCase()}${OLD.slice(5)}`;
+// Promptcut is built on OpenFilm (https://github.com/openfilm/openfilm). This reads the names earlier releases wrote,
+// which were OpenFilm's. New writes use Promptcut names.
+const OLD = 'openfilm';
+const OLD_TITLE = 'OpenFilm';
 const OLD_ENV = OLD.toUpperCase();
 export const LEGACY_BRAND = OLD;
 export const LEGACY_PACKS = `${OLD_TITLE} Packs`;

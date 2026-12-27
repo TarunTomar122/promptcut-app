@@ -14,7 +14,7 @@
  *   5. only then is the bucket kept small (`plan`): the newest KEEP_VERSIONS versions stay (this one counted), only
  *      this one with its .dmg, the others with their .zip alone. What goes is printed.
  *
- * Refused before anything changes: a paid build without its release server and Dodo product in product.json, a
+ * Refused before anything changes: a build without its release server in product.json, a
  * latest.json unreadable or without a version (or missing from a bucket that holds more than this build's files), a
  * version not newer than the one out, and a release that would take the bucket over MAX_BYTES (7.5 GB: 75% of R2's
  * free 10 GB) while it goes up beside the old ones.
@@ -229,18 +229,13 @@ export async function publish({ version, notes = '', files, bucket, dryRun = fal
 }
 
 /**
- * The bucket's settings for a paid build (product.json `desktop`): the release server's HTTPS address and the Dodo
- * product it sells. Throws what is missing: a build without them would sell an app that can't be activated or updated.
- * @param {{ updatesUrl?: string, dodo?: { productId?: string, businessId?: string } }} desktop
+ * The release server's HTTPS address (product.json `desktop`). Throws without it: that app could never be updated.
+ * @param {{ updatesUrl?: string }} desktop
  */
-export function checkPaidConfig(desktop) {
-  const missing = [];
+export function checkReleaseConfig(desktop) {
   let url = null;
   try { url = new URL(String(desktop?.updatesUrl ?? '')); } catch { /* missing */ }
-  if (url?.protocol !== 'https:') missing.push('desktop.updatesUrl (the release server, https://…)');
-  if (!/^pdt_\w+$/.test(desktop?.dodo?.productId ?? '')) missing.push('desktop.dodo.productId');
-  if (!/^bus_\w+$/.test(desktop?.dodo?.businessId ?? '')) missing.push('desktop.dodo.businessId');
-  if (missing.length) throw new Error(`packages/promptcut/product.json needs ${missing.join(', ')} for a paid build: nothing was built or uploaded.`);
+  if (url?.protocol !== 'https:') throw new Error('packages/promptcut/product.json needs desktop.updatesUrl (the release server, https://…): nothing was built or uploaded.');
 }
 
 /** What went, newest version first: a whole version as its folder, else each file. */
@@ -266,9 +261,9 @@ async function main() {
   } });
   const env = process.env;
   const dryRun = Boolean(values['dry-run']);
-  /* a paid build only with its release server and product (fails closed); a dry run says so and goes on */
+  /* only with its release server (fails closed); a dry run says so and goes on */
   try {
-    checkPaidConfig(JSON.parse(readFileSync(join(dirname(createRequire(import.meta.url).resolve('promptcut/package.json')), 'product.json'), 'utf8')).desktop);
+    checkReleaseConfig(JSON.parse(readFileSync(join(dirname(createRequire(import.meta.url).resolve('promptcut/package.json')), 'product.json'), 'utf8')).desktop);
   } catch (error) {
     if (!dryRun) throw error;
     console.warn(`(dry run) ${error.message}`);

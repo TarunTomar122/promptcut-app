@@ -66,7 +66,10 @@ A long-form talking head edited like a YouTube video, with Auto Cut's own module
 | `server/sound-mix.mjs` | Measures each clip as the film plays it and applies the plan. |
 | `server/sound-kind.mjs` | Recognises a dropped sound as an effect, music or a voice: its length, pauses, bass and song tags. |
 
-## Publishing
+## Where the code comes from
 
-The private repository `TarunTomar122/promptcut-app` gets one commit per local commit (same message), checked so the
-upstream project's name never appears outside `LICENSE`.
+Promptcut started from [OpenFilm](https://github.com/openfilm/openfilm) (MIT): the film format, the command, Studio, the
+timeline, the film library and much of the desktop app come from it, and have been changed here since. Auto Cut and all
+of `plugins/autocut/`, the reel and creator styles, B-roll spots, the live sound mix and the fast Mac export were
+written for Promptcut. `packages/promptcut/src/brand-compat.mjs` still reads projects and settings saved under
+OpenFilm's names.

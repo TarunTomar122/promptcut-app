@@ -1,5 +1,7 @@
 # Third-party notices
 
+This package is built on **OpenFilm** (https://github.com/openfilm/openfilm), MIT License, © OpenFilm contributors.
+
 Studio's editor (`studio/ui/dist`) bundles:
 
 - **Geist** by The Geist Project Authors (https://github.com/vercel/geist-font, the variable web font of release
