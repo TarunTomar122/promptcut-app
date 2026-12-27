@@ -47,6 +47,7 @@ function harness() {
     workspaceChatWidth,
     exposeLegacyHost,
     readAttach,
+    earlyProject: () => null, // no answer was asked for ahead of the page
     addEventListener: (name, listener) => events.set(name, listener),
     flushSync: (fn) => fn(),
     fetch: (url, init) => new Promise((resolve) => {

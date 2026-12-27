@@ -20,6 +20,8 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: brew install ffmpeg gitleaks
       - run: pnpm install --frozen-lockfile
+      # two desktop tests open the interface in a real browser
+      - run: pnpm --filter @promptcut/desktop exec playwright-core install chromium-headless-shell
       - run: pnpm audit:public
       # plugins/film has older type errors still to fix, so it is not checked here yet
       - run: pnpm --filter promptcut --filter @promptcut/shared --filter @promptcut/desktop typecheck
