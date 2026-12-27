@@ -238,6 +238,7 @@ const pairs = value => Array.isArray(value) && value.every(pair => Array.isArray
 // this build made from which inputs. Never media. Every use checks the build,
 // the inputs, the dependencies and the finished files again. `file` unset:
 // memory only. `build`: a stamp, or how to take it now (null: no reuse at all).
+/** @param {string | null | undefined} file @param {string | null | (() => Promise<string | null>)} [build] */
 export function receiptFile(file, build = buildStamp) {
   const now = async () => typeof build === 'function' ? await build() : build;
   const read = stamp => {

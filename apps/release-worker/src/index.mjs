@@ -1,18 +1,15 @@
 /**
- * Promptcut's release server, a Cloudflare Worker. Releases sit in a private R2 bucket; only a Promptcut license key
- * gets a link to one, and the link lasts 15 minutes.
+ * Promptcut's release server, a Cloudflare Worker. Releases sit in a private R2 bucket; anyone gets a link to the newest,
+ * and the link lasts 15 minutes.
  *
- *   POST /activate { license_key, name }              → Dodo's activation, plus `token`   (the app's license screen)
- *   POST /latest   { key, instance, token, arch }     → { version, notes, url, sha512, size }   the update .zip
+ *   POST /latest   { arch }     → { version, notes, url, sha512, size }   the update .zip
+ *   GET  /download (?arch=x64)  → the newest .dmg
  *
- * Dodo Payments' public license endpoints need no API key, but only activate says which product a key is for. So the
- * app activates through here: a key of any other product (PRODUCT_ID, BUSINESS_ID) is refused and its activation given
- * back, and the instance of one that is ours is signed (`token`, HMAC with LICENSE_SECRET). /latest takes only a
- * signed instance, and asks Dodo's validate that the key is still good on it. What is released is the bucket's
- * latest.json (apps/desktop/scripts/release-publish.mjs writes it):
+ * Apps up to 0.5.25 were sold with a license key and still send it to /latest: it is neither read nor kept, and they
+ * get the update like everyone else. What is released is the bucket's latest.json (apps/desktop/scripts/release-publish.mjs writes it):
  *   { version, notes, files: { arm64: { zip: { key, sha512, size }, dmg: {…} }, x64: {…} } }
- * Secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, CF_ANALYTICS_TOKEN, LICENSE_SECRET) are env bindings; nothing here
- * logs a request, a key or a secret.
+ * Secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, CF_ANALYTICS_TOKEN) are env bindings; nothing here logs a
+ * request or a secret.
  *
  * The spending guard (`guardUsage`, the hourly cron): this month's R2 use on the account, from Cloudflare's GraphQL
  * Analytics API in one call. At 75% of R2's free allowance on any of storage, Class A or Class B operations it writes
@@ -21,10 +18,6 @@
  * { paused: true } and the app says updates are paused. It and latest.json are read at most every 10 minutes per
  * Worker instance.
  */
-import { Buffer } from 'node:buffer';
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
-const DODO = { live: 'https://live.dodopayments.com', test: 'https://test.dodopayments.com' };
 const EXPIRES_S = 900;
 const DAY_MS = 24 * 60 * 60_000;
 const CACHE_MS = 10 * 60_000;
@@ -51,21 +44,17 @@ async function cached(cache, key, now, read) {
 
 /**
  * @param {Request} request @param {Record<string, any>} env
- * @param {{ fetch?: typeof fetch, now?: () => number, cache?: Record<string, { at: number, value: any }> }} [options]
+ * @param {{ now?: () => number, cache?: Record<string, { at: number, value: any }> }} [options]
  */
-export async function handle(request, env, { fetch: get = fetch, now = Date.now, cache = memory } = {}) {
+export async function handle(request, env, { now = Date.now, cache = memory } = {}) {
   const url = new URL(request.url);
   if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download') return download(env, url, now, cache);
   if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/sample') return sampleVideo(env, request, now, cache);
   if (['GET', 'HEAD'].includes(request.method) && url.pathname.startsWith('/music/')) return musicTrack(env, request, url, now, cache);
-  if (request.method !== 'POST' || !['/activate', '/latest'].includes(url.pathname)) return new Response('Not found', { status: 404 });
+  if (request.method !== 'POST' || url.pathname !== '/latest') return new Response('Not found', { status: 404 });
   try {
     const body = await request.json().catch(() => ({}));
-    if (url.pathname === '/activate') return await activate(env, get, body);
-    /* the signature first: a request without one costs no read of the bucket */
-    if (!signed(env, body?.instance, body?.token)) return json({ error: 'license' }, 403);
     if (await cached(cache, PAUSED, now(), async () => Boolean(await env.RELEASES.head(PAUSED)))) return json({ paused: true }, 503);
-    if (!(await licensed(env, get, body?.key, body.instance))) return json({ error: 'license' }, 403);
     const release = await cached(cache, 'latest.json', now(), async () => (await env.RELEASES.get('latest.json'))?.json() ?? null);
     const file = release?.files?.[body?.arch === 'x64' ? 'x64' : 'arm64']?.zip;
     if (!file) return json({ error: 'no release' }, 404);
@@ -77,8 +66,7 @@ export async function handle(request, env, { fetch: get = fetch, now = Date.now,
 
 /**
  * GET /download (?arch=x64): the newest release's .dmg for anyone, a link that never changes (promptcut.pro/download
- * points here). The app is locked without a license, so the installer needs none; it is sent on to a fresh 15-minute
- * link, never one that a release can break. Paused by the spending guard: no download either.
+ * points here), sent on to a fresh 15-minute link, never one that a release can break. Paused by the spending guard: no download either.
  */
 async function download(env, url, now, cache) {
   const text = (body, status) => new Response(body, { status, headers: { 'content-type': 'text/plain;charset=UTF-8', 'cache-control': 'no-store' } });
@@ -171,43 +159,6 @@ function byteRange(header) {
 }
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
-const dodo = (env, get, path, body) => get(`${DODO[env.DODO_MODE] ?? DODO.live}/licenses/${path}`, {
-  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-});
-const goodKey = (key) => typeof key === 'string' && Boolean(key.trim()) && key.length <= 200;
-const sign = (env, instance) => createHmac('sha256', env.LICENSE_SECRET).update(`${env.PRODUCT_ID}\0${instance}`).digest('base64url');
-
-/** the token is this worker's signature of the instance (no LICENSE_SECRET or PRODUCT_ID set: nothing is) */
-function signed(env, instance, token) {
-  if (!env.LICENSE_SECRET || !env.PRODUCT_ID || typeof instance !== 'string' || !instance || typeof token !== 'string') return false;
-  const want = Buffer.from(sign(env, instance));
-  const given = Buffer.from(token);
-  return given.length === want.length && timingSafeEqual(given, want);
-}
-
-/** Dodo's activation, kept only for a key of PRODUCT_ID (of BUSINESS_ID); Dodo's refusals passed on as they are. */
-async function activate(env, get, body) {
-  if (!env.LICENSE_SECRET || !env.PRODUCT_ID || !env.BUSINESS_ID) return json({ error: 'unavailable' }, 503);
-  const key = body?.license_key;
-  if (!goodKey(key) || typeof body?.name !== 'string') return json({ error: 'license' }, 404);
-  const res = await dodo(env, get, 'activate', { license_key: key.trim(), name: body.name.slice(0, 100) });
-  if (res.status === 429 || res.status >= 500) return json({ error: 'unavailable' }, 503);
-  const got = await res.json().catch(() => null);
-  if ((res.status !== 200 && res.status !== 201) || typeof got?.id !== 'string') return json({ error: 'license' }, res.ok ? 502 : res.status);
-  if (got.product?.product_id !== env.PRODUCT_ID || got.business_id !== env.BUSINESS_ID) {
-    await dodo(env, get, 'deactivate', { license_key: key.trim(), license_key_instance_id: got.id }).catch(() => {});
-    return json({ error: 'product' }, 403);
-  }
-  return json({ id: got.id, business_id: got.business_id, product: { product_id: got.product.product_id }, token: sign(env, got.id) }, 201);
-}
-
-/** Dodo says the key is good and still activated on this Mac. Dodo down or busy is an error, not a no. */
-async function licensed(env, get, key, instance) {
-  if (!goodKey(key)) return false;
-  const res = await dodo(env, get, 'validate', { license_key: key.trim(), license_key_instance_id: instance });
-  if (res.status >= 500 || res.status === 429) throw new Error('dodo');
-  return res.status === 200 && (await res.json().catch(() => null))?.valid === true;
-}
 
 const link = (env, key, now) => presign({
   host: `${env.ACCOUNT_ID}.r2.cloudflarestorage.com`, path: `/${env.R2_BUCKET}/${key}`, region: 'auto',

@@ -10,6 +10,6 @@ The music and its excerpts in `music/` follow the individual CC0 1.0 or CC BY 4.
 The typefaces of the line of words (`text/text/files/fonts/`) are under the SIL Open Font License 1.1, each with its
 license beside it: Smiley Sans (© atelierAnchor) and ZCOOL KuaiLe (© The ZCOOL KuaiLe Project Authors).
 
-The transitions and effects, the remaining bundled templates and editor assets are made by the upstream and Promptcut contributors and dedicated to the public domain under
+The transitions and effects, the remaining bundled templates and editor assets are made by the OpenFilm and Promptcut contributors and dedicated to the public domain under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): it can be used in any film, commercial or not, changed and
 shared, with no need to credit anyone. The voices' samples (`voices/`, `pairs/`) are each voice-over service's own.

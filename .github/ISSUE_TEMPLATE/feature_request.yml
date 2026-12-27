@@ -1,0 +1,9 @@
+name: An idea
+description: Something Promptcut could do
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: { label: What are you trying to do, description: 'The video or the task, before the feature.' }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: How it could work }

@@ -1,7 +1,8 @@
 # Third-party notices
 
-Promptcut includes MIT-licensed code; its copyright notice is in LICENSE.
-
+Promptcut is built on **OpenFilm** (https://github.com/openfilm/openfilm), MIT License, © OpenFilm contributors. A large part of
+the code here comes from it, changed since; its copyright notice is in LICENSE. Promptcut is a separate project, not
+made or endorsed by OpenFilm.
 
 Studio's editor (`studio/ui/dist`) bundles:
 

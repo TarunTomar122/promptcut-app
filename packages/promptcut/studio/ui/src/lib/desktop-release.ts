@@ -1,11 +1,11 @@
 /** Native releases have a different version from the standalone Studio package. */
 export const DESKTOP_RELEASE = {
-  version: '0.5.25',
-  title: 'Faster exports for video grids',
+  version: '0.6.0',
+  title: 'Promptcut is free and open source',
   features: [
-    { name: 'More videos at once', detail: 'On Apple Silicon, High quality exports can now use hardware acceleration for up to 16 clips on screen at once.' },
-    { name: 'Smaller tiles', detail: 'Even tiny video tiles can stay on the fast path when you shrink them to a fraction of their original size.' },
-    { name: 'Phone footage', detail: 'More recordings can export quickly when the audio starts just before the first picture.' },
+    { name: 'Free for everyone', detail: 'No license key, no trial and no account. If you had a key, you no longer need it.' },
+    { name: 'Open source', detail: 'The code is public under the MIT license. Read it, change it, or send a fix.' },
+    { name: 'Built on OpenFilm', detail: 'Promptcut started from the open source OpenFilm project. Thank you to everyone who made it.' },
   ],
 };
 

@@ -27,64 +27,16 @@ function fakeBucket({ release = RELEASE, paused = null } = {}) {
 }
 
 const envWith = (bucket = fakeBucket()) => ({
-  LICENSE_SECRET: 'license-secret-123', PRODUCT_ID: 'pdt_promptcut', BUSINESS_ID: 'bus_1',
-  DODO_MODE: 'test', ACCOUNT_ID: 'acct', R2_BUCKET: 'promptcut-releases', R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'shh-secret',
+  ACCOUNT_ID: 'acct', R2_BUCKET: 'promptcut-releases', R2_ACCESS_KEY_ID: 'AKID', R2_SECRET_ACCESS_KEY: 'shh-secret',
   CF_ANALYTICS_TOKEN: 'tok-secret', RELEASES: bucket,
 });
 
-/**
- * Dodo: validate is good for GOOD (any instance but lki_gone); activate answers `activate` ([status, body]); 'down'
- * answers 500 to all.
- */
-function fakeDodo({ down = false, activate = [201, { id: 'lki_1', business_id: 'bus_1', product: { product_id: 'pdt_promptcut' } }] } = {}) {
-  const calls = [];
-  const fetch = async (url, init) => {
-    const body = JSON.parse(init.body);
-    calls.push({ path: new URL(url).pathname, host: new URL(url).host, body });
-    if (down) return new Response('', { status: 500 });
-    if (url.endsWith('/activate')) return Response.json(activate[1], { status: activate[0] });
-    if (url.endsWith('/deactivate')) return new Response(null, { status: 200 });
-    return Response.json({ valid: body.license_key === 'GOOD' && body.license_key_instance_id !== 'lki_gone' });
-  };
-  return { fetch, calls };
-}
+const post = (path, env, body, cache = {}, now = NOW) =>
+  handle(new Request(`https://releases.example${path}`, { method: 'POST', body: JSON.stringify(body) }), env, { now: () => now, cache });
 
-const post = (path, env, dodo, body, cache = {}, now = NOW) =>
-  handle(new Request(`https://releases.example${path}`, { method: 'POST', body: JSON.stringify(body) }), env, { fetch: dodo.fetch, now: () => now, cache });
-/** activate through the worker, and the token it gives */
-const tokenFor = async (env, dodo = fakeDodo()) => (await (await post('/activate', env, dodo, { license_key: 'GOOD', name: 'Mac' })).json()).token;
-
-test('POST /activate: a Promptcut key is activated and its instance signed; another product’s is refused and given back', async () => {
+test('POST /latest: anyone gets the release and a 15-minute link to its zip', async () => {
   const env = envWith();
-  const dodo = fakeDodo();
-  const res = await post('/activate', env, dodo, { license_key: ' GOOD ', name: 'Studio MacBook' });
-  assert.equal(res.status, 201);
-  const body = await res.json();
-  assert.deepEqual({ ...body, token: typeof body.token }, { id: 'lki_1', business_id: 'bus_1', product: { product_id: 'pdt_promptcut' }, token: 'string' });
-  assert.deepEqual(dodo.calls, [{ path: '/licenses/activate', host: 'test.dodopayments.com', body: { license_key: 'GOOD', name: 'Studio MacBook' } }]);
-
-  for (const answer of [{ id: 'lki_x', business_id: 'bus_1', product: { product_id: 'pdt_other' } }, { id: 'lki_y', business_id: 'bus_2', product: { product_id: 'pdt_promptcut' } }]) {
-    const other = fakeDodo({ activate: [201, answer] });
-    const refused = await post('/activate', env, other, { license_key: 'GOOD', name: 'Mac' });
-    assert.equal(refused.status, 403);
-    assert.deepEqual(await refused.json(), { error: 'product' });
-    assert.deepEqual(other.calls.at(-1), { path: '/licenses/deactivate', host: 'test.dodopayments.com', body: { license_key: 'GOOD', license_key_instance_id: answer.id } });
-  }
-});
-
-test('POST /activate: Dodo’s refusals pass through (one Mac a key: 422); Dodo busy or down is 503', async () => {
-  for (const [status, want] of [[404, 404], [403, 403], [422, 422], [429, 503], [500, 503]]) {
-    const res = await post('/activate', envWith(), fakeDodo({ activate: [status, {}] }), { license_key: 'GOOD', name: 'Mac' });
-    assert.equal(res.status, want, `Dodo ${status}`);
-  }
-  assert.equal((await post('/activate', { ...envWith(), PRODUCT_ID: '' }, fakeDodo(), { license_key: 'GOOD', name: 'Mac' })).status, 503, 'no product set: nothing is activated');
-});
-
-test('POST /latest: a good key with its signed instance gets the release and a 15-minute link to its zip', async () => {
-  const env = envWith();
-  const token = await tokenFor(env);
-  const dodo = fakeDodo();
-  const res = await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token, arch: 'arm64' });
+  const res = await post('/latest', env, { arch: 'arm64' });
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.deepEqual({ ...body, url: undefined }, { version: '0.6.0', notes: 'Faster export.', url: undefined, sha512: 'zipsha', size: 100 });
@@ -94,46 +46,37 @@ test('POST /latest: a good key with its signed instance gets the release and a 1
   assert.equal(link.searchParams.get('X-Amz-Expires'), '900');
   assert.match(link.searchParams.get('X-Amz-Signature'), /^[0-9a-f]{64}$/);
   assert.ok(!body.url.includes('shh-secret'), 'the secret never leaves');
-  assert.deepEqual(dodo.calls, [{ path: '/licenses/validate', host: 'test.dodopayments.com', body: { license_key: 'GOOD', license_key_instance_id: 'lki_1' } }]);
-  const intel = await (await post('/latest', env, fakeDodo(), { key: 'GOOD', instance: 'lki_1', token, arch: 'x64' })).json();
-  assert.equal(intel.sha512, 'zipx');
+  assert.equal((await (await post('/latest', env, { arch: 'x64' })).json()).sha512, 'zipx');
 });
 
-test('POST /latest: no token, a token for another instance, a bad key or a deactivated Mac is refused without a link', async () => {
-  const env = envWith();
-  const token = await tokenFor(env);
-  const gone = await tokenFor(env, fakeDodo({ activate: [201, { id: 'lki_gone', business_id: 'bus_1', product: { product_id: 'pdt_promptcut' } }] }));
-  for (const body of [{ key: 'GOOD', instance: 'lki_1' }, { key: 'GOOD', instance: 'lki_2', token }, { key: 'GOOD', instance: 'lki_1', token: `${token}x` },
-    { key: 'BAD', instance: 'lki_1', token }, { key: 'GOOD', instance: 'lki_gone', token: gone }, {}]) {
-    const res = await post('/latest', env, fakeDodo(), body);
-    assert.equal(res.status, 403, JSON.stringify(body));
-    assert.deepEqual(await res.json(), { error: 'license' });
-  }
-  assert.equal((await post('/latest', { ...env, LICENSE_SECRET: 'another' }, fakeDodo(), { key: 'GOOD', instance: 'lki_1', token })).status, 403, 'signed with another secret');
-});
-
-test('Dodo down or busy is 503 (the app tries again later), not a refusal; no release is 404; nothing else is served', async () => {
-  const env = envWith();
-  const token = await tokenFor(env);
-  assert.equal((await post('/latest', env, fakeDodo({ down: true }), { key: 'GOOD', instance: 'lki_1', token })).status, 503);
-  assert.equal((await post('/latest', envWith(fakeBucket({ release: null })), fakeDodo(), { key: 'GOOD', instance: 'lki_1', token })).status, 404);
-  for (const [method, path] of [['POST', '/download'], ['GET', '/latest'], ['POST', '/kill'], ['GET', '/download/x']]) {
-    assert.equal((await handle(new Request(`https://releases.example${path}`, { method }), env, { fetch: fakeDodo().fetch, cache: {} })).status, 404, path);
+test('POST /latest: an app from when Promptcut was sold (it sends its key) is updated too, whatever the key', async () => {
+  for (const key of ['GOOD', 'REVOKED']) {
+    const res = await post('/latest', envWith(), { key, instance: 'lki_1', token: 'signed', arch: 'arm64' });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).version, '0.6.0');
   }
 });
 
-const get = (path, env, cache = {}) => handle(new Request(`https://releases.example${path}`), env, { fetch: fakeDodo().fetch, now: () => NOW, cache });
+test('no release is 404, paused is 503; nothing else is served', async () => {
+  assert.equal((await post('/latest', envWith(fakeBucket({ release: null })), { arch: 'arm64' })).status, 404);
+  const paused = await post('/latest', envWith(fakeBucket({ paused: { hard: true } })), { arch: 'arm64' });
+  assert.equal(paused.status, 503);
+  assert.deepEqual(await paused.json(), { paused: true });
+  for (const [method, path] of [['POST', '/activate'], ['POST', '/download'], ['GET', '/latest'], ['POST', '/kill'], ['GET', '/download/x']]) {
+    assert.equal((await handle(new Request(`https://releases.example${path}`, { method }), envWith(), { cache: {} })).status, 404, path);
+  }
+});
 
-test('GET /download: anyone is sent to a fresh 15-minute link to the newest .dmg, no license asked', async () => {
-  const dodo = fakeDodo();
-  const res = await handle(new Request('https://releases.example/download'), envWith(), { fetch: dodo.fetch, now: () => NOW, cache: {} });
+const get = (path, env, cache = {}) => handle(new Request(`https://releases.example${path}`), env, { now: () => NOW, cache });
+
+test('GET /download: anyone is sent to a fresh 15-minute link to the newest .dmg', async () => {
+  const res = await handle(new Request('https://releases.example/download'), envWith(), { now: () => NOW, cache: {} });
   assert.equal(res.status, 302);
   assert.equal(res.headers.get('cache-control'), 'no-store');
   const link = new URL(res.headers.get('location'));
   assert.equal(link.pathname, '/promptcut-releases/desktop/0.6.0/Promptcut-arm64.dmg');
   assert.equal(link.searchParams.get('X-Amz-Expires'), '900');
   assert.ok(!res.headers.get('location').includes('shh-secret'), 'the secret never leaves');
-  assert.deepEqual(dodo.calls, [], 'no license check');
 });
 
 test('GET /sample: the sample video streamed with its size, readable from any page; none is 404; paused is 503', async () => {
@@ -220,34 +163,19 @@ test('presigned URLs match AWS’s own example (Signature Version 4, query strin
   assert.equal(new URL(url).searchParams.get('X-Amz-Signature'), 'aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404');
 });
 
-test('no signed instance: refused before the bucket is read at all', async () => {
+test('paused.json and latest.json are each read once per 10 minutes', async () => {
   const bucket = fakeBucket({ paused: { hard: true } });
-  for (const body of [{ key: 'GOOD', instance: 'lki_1', token: 'x' }, {}]) {
-    assert.equal((await post('/latest', envWith(bucket), fakeDodo(), body)).status, 403);
-  }
-  assert.deepEqual(bucket.log, []);
-});
-
-test('paused (soft or hard): 503 { paused: true } without asking Dodo; one head() per 10 minutes, latest.json the same', async () => {
-  const bucket = fakeBucket({ paused: { hard: true } });
-  const env = envWith(bucket);
-  const token = await tokenFor(env);
-  const dodo = fakeDodo();
   const cache = {};
-  const res = await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token }, cache);
-  assert.equal(res.status, 503);
-  assert.deepEqual(await res.json(), { paused: true });
-  await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token }, cache, NOW + 60_000);
-  assert.equal(dodo.calls.length, 0);
+  const ask = (env, kept, now = NOW) => post('/latest', env, { arch: 'arm64' }, kept, now);
+  assert.equal((await ask(envWith(bucket), cache)).status, 503);
+  await ask(envWith(bucket), cache, NOW + 60_000);
   assert.deepEqual(bucket.log, ['head paused.json'], 'read once within 10 minutes');
-  await post('/latest', env, dodo, { key: 'GOOD', instance: 'lki_1', token }, cache, NOW + 11 * 60_000);
+  await ask(envWith(bucket), cache, NOW + 11 * 60_000);
   assert.deepEqual(bucket.log, ['head paused.json', 'head paused.json']);
 
   const open = fakeBucket();
-  const openEnv = envWith(open);
-  const openToken = await tokenFor(openEnv);
   const openCache = {};
-  for (let i = 0; i < 3; i++) assert.equal((await post('/latest', openEnv, fakeDodo(), { key: 'GOOD', instance: 'lki_1', token: openToken }, openCache)).status, 200);
+  for (let i = 0; i < 3; i++) assert.equal((await ask(envWith(open), openCache)).status, 200);
   assert.deepEqual(open.log, ['head paused.json', 'get latest.json']);
 });
 

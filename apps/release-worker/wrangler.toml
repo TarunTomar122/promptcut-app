@@ -3,16 +3,9 @@ name = "promptcut-releases"
 account_id = "07bb2d3a6737ca28a437de9d4440b9e3"
 main = "src/index.mjs"
 compatibility_date = "2026-11-01"
-# node:crypto (HMAC, timingSafeEqual) and node:buffer
-compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [vars]
-# "live": the real product. "test" only to try the worker against Dodo test mode
-DODO_MODE = "live"
-# a key must be for this product of this business (packages/promptcut/product.json `desktop.dodo`)
-PRODUCT_ID = "pdt_0NtaQrQ6hMmIxfRL4e2HL"
-BUSINESS_ID = "bus_iyVDYhEmczkV1RYhCTsJK"
 R2_BUCKET = "promptcut-releases"
 # the account (not a secret): R2's S3 endpoint, and the analytics query
 ACCOUNT_ID = "07bb2d3a6737ca28a437de9d4440b9e3"
@@ -31,4 +24,3 @@ crons = ["0 * * * *"]
 #   R2_ACCESS_KEY_ID      an R2 API token's key id, for this bucket
 #   R2_SECRET_ACCESS_KEY  its secret
 #   CF_ANALYTICS_TOKEN    an API token with Account Analytics: Read only
-#   LICENSE_SECRET        signs the instances /activate lets through (openssl rand -hex 32)

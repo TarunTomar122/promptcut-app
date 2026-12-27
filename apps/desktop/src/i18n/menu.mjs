@@ -4,7 +4,7 @@
  */
 export const MENU_WORDS = {
   en: {
-    about: 'About {name}', checkForUpdates: 'Check for Updates…', license: 'License…', betaUpdates: 'Beta Updates', settings: 'Settings…', services: 'Services',
+    about: 'About {name}', checkForUpdates: 'Check for Updates…', betaUpdates: 'Beta Updates', settings: 'Settings…', services: 'Services',
     hide: 'Hide {name}', hideOthers: 'Hide Others', showAll: 'Show All', quit: 'Quit {name}',
     file: 'File', newTab: 'New Tab', openProject: 'Open Project…', closeTab: 'Close Tab', reopenClosedTab: 'Reopen Closed Tab',
     edit: 'Edit', undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', pasteAndMatchStyle: 'Paste and Match Style',

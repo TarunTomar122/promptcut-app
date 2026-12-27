@@ -318,7 +318,7 @@ function defaultWorkers(parts) {
  *   `retire(file)`: asked for, a picture told that no later stretch will be told again is said so (the caller may remove it once it has used it),
  *   `pages`: the page clips drawn, by id (`only` these, or all but `skip`), `under`: they are laid under the footage,
  *   `clips`: the videos and photos the engine does not draw itself, drawn here with the pages (by id, as `only` and `skip` have them)
- * @returns {Promise<{ frames: number, intervals: number, pictures: number, workers: number, external: boolean, firstMs: number, ms: number }>}
+ * @returns {Promise<{ frames: number, intervals: number, pictures: number, workers: number, external: boolean, firstMs: number, ms: number, spent: { read: number, seek: number, shot: number, keep: number, shots: number } }>}
  */
 export async function macPages({ browser, site, entry, fps, frames, duration, size, dir, signal, emit, workers, first = 0, crop = true, lookahead, pages, retire }) {
   const began = performance.now();

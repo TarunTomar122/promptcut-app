@@ -53,32 +53,31 @@ function zipOf(app) {
   return readFileSync(zip);
 }
 
-const credentials = () => ({ key: 'PC-KEY', instance: 'lki_1', token: 'signed' });
 
-test('check: the key and instance are sent; a newer version is offered, the same one is not', async () => {
+test('check: only the chip is sent; a newer version is offered, the same one is not', async () => {
   const server = await fakeServer({ zip: Buffer.from('zip'), release: { version: '0.6.0', notes: 'Faster export.', sha512: 'x', size: 3 } });
   try {
     for (const [version, event] of [['0.5.1', 'update-available'], ['0.6.0', 'update-not-available']]) {
-      const feed = createReleaseFeed({ url: server.url, credentials, version, bundleId: BUNDLE, dir: mkdtempSync(join(tmpdir(), 'upd-')), arch: 'arm64' });
+      const feed = createReleaseFeed({ url: server.url, version, bundleId: BUNDLE, dir: mkdtempSync(join(tmpdir(), 'upd-')), arch: 'arm64' });
       const events = [];
       for (const name of ['checking-for-update', 'update-available', 'update-not-available']) feed.on(name, (info) => events.push([name, info?.version]));
       await feed.checkForUpdates();
       assert.deepEqual(events, [['checking-for-update', undefined], [event, '0.6.0']]);
     }
-    assert.deepEqual(server.asked[0], { path: '/latest', body: { key: 'PC-KEY', instance: 'lki_1', token: 'signed', arch: 'arm64' } });
+    assert.deepEqual(server.asked[0], { path: '/latest', body: { arch: 'arm64' } });
   } finally { server.close(); }
 });
 
 test('check refused by the server (a key it does not take) is an error with its status', async () => {
-  const feed = createReleaseFeed({ url: 'https://x.invalid', credentials, version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => new Response('', { status: 403 }) });
+  const feed = createReleaseFeed({ url: 'https://x.invalid', version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => new Response('', { status: 403 }) });
   await assert.rejects(feed.checkForUpdates(), (error) => error.statusCode === 403);
 });
 
 test('a server that paused itself says so (the app says updates are paused, not that they failed)', async () => {
   const { classifyUpdateError } = await import('./update-controller.mjs');
-  const feed = createReleaseFeed({ url: 'https://x.invalid', credentials, version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => Response.json({ paused: true }, { status: 503 }) });
+  const feed = createReleaseFeed({ url: 'https://x.invalid', version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => Response.json({ paused: true }, { status: 503 }) });
   await assert.rejects(feed.checkForUpdates(), (error) => classifyUpdateError(error) === 'paused');
-  const busy = createReleaseFeed({ url: 'https://x.invalid', credentials, version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => Response.json({ error: 'unavailable' }, { status: 503 }) });
+  const busy = createReleaseFeed({ url: 'https://x.invalid', version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => Response.json({ error: 'unavailable' }, { status: 503 }) });
   await assert.rejects(busy.checkForUpdates(), (error) => classifyUpdateError(error) === 'unavailable');
 });
 
@@ -87,7 +86,7 @@ test('a download whose SHA-512 is not the release’s is refused, and nothing is
   const server = await fakeServer({ zip, release: { version: '0.6.0', sha512: createHash('sha512').update('other bytes').digest('base64'), size: zip.length } });
   const dir = join(mkdtempSync(join(tmpdir(), 'upd-')), 'update');
   try {
-    const feed = createReleaseFeed({ url: server.url, credentials, version: '0.5.1', bundleId: BUNDLE, dir });
+    const feed = createReleaseFeed({ url: server.url, version: '0.5.1', bundleId: BUNDLE, dir });
     let downloaded = false;
     feed.on('update-downloaded', () => { downloaded = true; });
     await assert.rejects(feed.downloadUpdate(), { code: 'ERR_BAD_FILE' });
@@ -102,7 +101,7 @@ test('an app that is another app, or another version, is refused', { skip: !mac 
     const zip = zipOf(fakeApp(mkdtempSync(join(tmpdir(), 'new-')), inside));
     const server = await fakeServer({ zip, release: { version: '0.6.0', sha512: createHash('sha512').update(zip).digest('base64'), size: zip.length } });
     try {
-      const feed = createReleaseFeed({ url: server.url, credentials, version: '0.5.1', bundleId: BUNDLE, dir: join(mkdtempSync(join(tmpdir(), 'upd-')), 'update') });
+      const feed = createReleaseFeed({ url: server.url, version: '0.5.1', bundleId: BUNDLE, dir: join(mkdtempSync(join(tmpdir(), 'upd-')), 'update') });
       await assert.rejects(feed.downloadUpdate(), { code: 'ERR_BAD_FILE' });
       assert.equal(feed.staged(), null);
     } finally { server.close(); }
@@ -119,7 +118,7 @@ test('the release downloads with progress, unpacks, and takes the old app’s pl
   mkdirSync(trashDir);
   const current = fakeApp(applications, { version: '0.5.1' });
   try {
-    const feed = createReleaseFeed({ url: server.url, credentials, version: '0.5.1', bundleId: BUNDLE, dir: join(root, 'data', 'update') });
+    const feed = createReleaseFeed({ url: server.url, version: '0.5.1', bundleId: BUNDLE, dir: join(root, 'data', 'update') });
     const progress = [];
     feed.on('download-progress', ({ percent }) => progress.push(percent));
     let downloaded = null;
@@ -176,7 +175,7 @@ test('a release whose zip has a path out of its folder, or a link out of the app
     const server = await fakeServer({ zip, release: { version: '0.6.0', sha512: createHash('sha512').update(zip).digest('base64'), size: zip.length } });
     const dir = join(mkdtempSync(join(tmpdir(), 'upd-')), 'update');
     try {
-      const feed = createReleaseFeed({ url: server.url, credentials, version: '0.5.1', bundleId: BUNDLE, dir });
+      const feed = createReleaseFeed({ url: server.url, version: '0.5.1', bundleId: BUNDLE, dir });
       await assert.rejects(feed.downloadUpdate(), { code: 'ERR_BAD_FILE' });
       assert.equal(existsSync(dir), false);
       assert.equal(existsSync(join(dir, '..', 'escaped.txt')), false);
@@ -189,23 +188,23 @@ test('a download cut off midway fails, and the part downloaded is deleted', asyn
   const fetch = async (url) => (url.endsWith('/latest')
     ? Response.json({ version: '0.6.0', url: 'https://files.example/release.zip', sha512: 'x', size: 100 })
     : new Response(new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(40)); controller.error(Object.assign(new Error('reset'), { code: 'ECONNRESET' })); } })));
-  const feed = createReleaseFeed({ url: 'https://releases.example', credentials, version: '0.5.1', bundleId: BUNDLE, dir, fetch });
+  const feed = createReleaseFeed({ url: 'https://releases.example', version: '0.5.1', bundleId: BUNDLE, dir, fetch });
   await assert.rejects(feed.downloadUpdate(), { code: 'ECONNRESET' });
   assert.equal(existsSync(dir), false);
 });
 
 test('an update server or a link that is not HTTPS is not used', async () => {
   let asked = 0;
-  const plain = createReleaseFeed({ url: 'http://releases.example', credentials, version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => { asked++; return Response.json({}); } });
+  const plain = createReleaseFeed({ url: 'http://releases.example', version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => { asked++; return Response.json({}); } });
   await assert.rejects(plain.checkForUpdates(), /HTTPS/);
   assert.equal(asked, 0);
-  const link = createReleaseFeed({ url: 'https://releases.example', credentials, version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => Response.json({ version: '0.6.0', url: 'http://files.example/a.zip', sha512: 'x' }) });
+  const link = createReleaseFeed({ url: 'https://releases.example', version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(), fetch: async () => Response.json({ version: '0.6.0', url: 'http://files.example/a.zip', sha512: 'x' }) });
   await assert.rejects(link.checkForUpdates(), /not a release/);
 });
 
 test('a release without a positive size is not one', async () => {
   for (const size of [undefined, 0, -5, '100']) {
-    const feed = createReleaseFeed({ url: 'https://releases.example', credentials, version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(),
+    const feed = createReleaseFeed({ url: 'https://releases.example', version: '0.5.1', bundleId: BUNDLE, dir: tmpdir(),
       fetch: async () => Response.json({ version: '0.6.0', url: 'https://files.example/a.zip', sha512: 'x', size }) });
     await assert.rejects(feed.checkForUpdates(), /not a release/, String(size));
   }

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { KEEP_VERSIONS, MAX_BYTES, bumpVersion, checkPaidConfig, publish, r2Bucket, releaseFiles } from './release-publish.mjs';
+import { KEEP_VERSIONS, MAX_BYTES, bumpVersion, checkReleaseConfig, publish, r2Bucket, releaseFiles } from './release-publish.mjs';
 
 /** a build's output folder for arm64 at 0.6.0, as scripts/release.mjs leaves it */
 function built() {
@@ -210,13 +210,11 @@ test('a release that would take the bucket over 7.5 GB while it goes up beside t
   assert.equal(fits.puts.at(-1).key, 'latest.json');
 });
 
-test('a paid build needs its release server (https) and its Dodo product', () => {
-  const good = { updatesUrl: 'https://promptcut-releases.example.workers.dev', dodo: { productId: 'pdt_0NtaQrQ6hMmIxfRL4e2HL', businessId: 'bus_iyVDYhEmczkV1RYhCTsJK' } };
-  assert.doesNotThrow(() => checkPaidConfig(good));
-  assert.throws(() => checkPaidConfig({ ...good, updatesUrl: '' }), /desktop\.updatesUrl/);
-  assert.throws(() => checkPaidConfig({ ...good, updatesUrl: 'http://promptcut-releases.example.workers.dev' }), /desktop\.updatesUrl/);
-  assert.throws(() => checkPaidConfig({ ...good, dodo: { productId: '' } }), /productId, desktop\.dodo\.businessId/);
-  assert.throws(() => checkPaidConfig(undefined), /nothing was built or uploaded/);
+test('a release needs its release server (https)', () => {
+  assert.doesNotThrow(() => checkReleaseConfig({ updatesUrl: 'https://promptcut-releases.example.workers.dev' }));
+  for (const desktop of [{ updatesUrl: '' }, { updatesUrl: 'http://promptcut-releases.example.workers.dev' }, undefined]) {
+    assert.throws(() => checkReleaseConfig(desktop), /desktop\.updatesUrl.*nothing was built or uploaded/);
+  }
 });
 
 test('the bucket is listed page by page and objects deleted with signed links', async () => {

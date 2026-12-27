@@ -4,8 +4,8 @@
  * `--preview` for "Promptcut Preview", an app of its own to try a build in).
  * `--discard-stage` frees the temporary copies after packing, before making the DMG and ZIP.
  *
- * Promptcut builds use product.json. It ships without an update feed. Its `desktop.dodo` and `desktop.updatesUrl` (the
- * license and the release server, src/licensing.mjs and src/updates.mjs) go in with it; release-publish.mjs
+ * Promptcut builds use product.json. It ships without an update feed. Its `desktop.updatesUrl` (the
+ * release server, src/updates.mjs) goes in with it; release-publish.mjs
  * builds with this and uploads the result.
  *
  *   1. the window's page (shell/: Studio's editor with the chat beside it) and Studio's editor on its own (the
