@@ -15,19 +15,6 @@
 Drop in a raw recording. Promptcut cuts the ums, pauses and retakes, then adds captions, color and clean sound.
 Want something changed? Ask in the chat, or do it yourself on the timeline.
 
-<table>
-<tr>
-<td width="29.5%"><img src="docs/images/transcript.webp" alt="The transcript, with every cut word crossed out"></td>
-<td width="41%"><img src="docs/images/chat.webp" alt="The chat, with the request: add b-roll when I say timeline"></td>
-<td width="29.5%"><img src="docs/images/looks.webp" alt="Nine color looks, previewed on the video"></td>
-</tr>
-<tr>
-<td><b>See every cut.</b> Click a crossed-out word to put it back.</td>
-<td><b>Just ask.</b> B-roll, music, titles, or a vertical Short.</td>
-<td><b>Pick a look.</b> Previewed on your own video.</td>
-</tr>
-</table>
-
 - **Copy a style.** Paste a link to a video you like and get yours edited that way.
 - **Use the AI you already have.** Chat runs on your Claude Code or Codex. No extra subscription.
 - **Cuts happen on your Mac.** No Promptcut account, and automatic cuts work without any AI sign-in.
