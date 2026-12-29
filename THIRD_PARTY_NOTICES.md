@@ -23,3 +23,6 @@ The home page's pictures are photos from Unsplash, used under the Unsplash Licen
 - `plugins/autocut/templates/launch-poster.jpg` (Launch film, graded with film grain): unsplash.com/photos/LabLZOb4iTw
 - `plugins/autocut/templates/start-video.jpg` (New video): unsplash.com/photos/R5O3KIf0kgI
 - `plugins/autocut/templates/start-like.jpg` (Make it like that): unsplash.com/photos/wX19IfJwbag
+
+The person in the README's screenshots (`docs/images/`) is from a Mixkit stock video (mixkit.co, clip 41272), used under
+the Mixkit Stock Video Free License. The footage is not covered by this repository's license.
